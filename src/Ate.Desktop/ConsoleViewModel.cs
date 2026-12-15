@@ -211,7 +211,10 @@ public sealed partial class ConsoleViewModel : ObservableObject
         if (trace != null)
         {
             Wave = Chart(trace);
-            DetailInfo = $"RMS    {station.Reading} V       {Limit}       {trace.Samples.Length} 点      采样间隔 {trace.Period * 1e6:G4} μs";
+            var stats = run.Steps.FirstOrDefault(step => step.Invocation.StepPath == "main/statistics");
+            string selection = stats?.Inputs.GetValueOrDefault("count")?.Number == 128
+                ? (stats.Inputs.GetValueOrDefault("start")?.Number == 128 ? "后 128 点" : "前 128 点") : "全段";
+            DetailInfo = $"RMS    {station.Reading} V       {Limit}    统计 {selection}    采样间隔 {trace.Period * 1e6:G4} μs";
         }
         else
         {

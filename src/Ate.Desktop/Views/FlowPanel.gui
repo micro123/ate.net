@@ -1,0 +1,34 @@
+namespace Ate.Views
+using Ate
+
+component FlowPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "50,*,48,52"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "*,*,*,136"
+            ColumnSpacing: 10
+            Button AddWaitKey { Text: "添加等待"; on Click: bind(AddWaitCommand) }
+            Button AddVoltageKey { Grid.Column: 1; Text: "添加电压读回"; on Click: bind(AddVoltageCommand) }
+            Button AddCheckKey { Grid.Column: 2; Text: "添加仪表自检"; on Click: bind(AddCheckCommand) }
+            Button BackKey { Grid.Column: 3; Text: "返回草稿"; on Click: bind(LeaveFlowCommand) }
+        }
+        Border {
+            Grid.Row: 1
+            Padding: 12
+            BackgroundColor: theme.Surface
+            ScrollViewer { TextBlock { Text: Flow; Wrap: true } }
+        }
+        TextBlock { Grid.Row: 2; Text: Selection; VerticalAlignment: Center }
+        Grid {
+            Grid.Row: 3
+            ColumnSpec: "130,130,130,*"
+            ColumnSpacing: 12
+            Button NextKey { Text: "选择下一项"; on Click: bind(NextItemCommand) }
+            Button UpKey { Grid.Column: 1; Text: "上移"; on Click: bind(MoveUpCommand) }
+            Button DeleteKey { Grid.Column: 2; Text: "删除选中项"; on Click: bind(RemoveItemCommand) }
+            Button WindowKey { Grid.Column: 3; Text: WindowLabel; on Click: bind(NextWindowCommand) }
+        }
+    }
+}

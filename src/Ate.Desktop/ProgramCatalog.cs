@@ -6,7 +6,8 @@ using SimpleSharp.TestEngine.ScpiSimulation;
 
 namespace Ate;
 
-public sealed record ProductProgram(string Product, int Version, decimal Limit, bool Readback)
+public sealed record ProductProgram(string Product, int Version, decimal Limit, bool Readback,
+    CaptureAction[]? Items = null, SampleWindow Window = SampleWindow.Entire)
 {
     public string Id => $"rms-{Product}";
     public string Label => $"{Product}  /  v{Version}    波形有效值";
@@ -23,6 +24,24 @@ public sealed record ProductProgram(string Product, int Version, decimal Limit, 
             var capture = children[0];
             var read = new TestStepDefinition { Id = "readback", TypeId = "scpi.measure", DependsOn = ["power"] };
             children[0] = capture with { Children = [capture.Children[0], read, capture.Children[1] with { DependsOn = ["readback"] }] };
+        }
+        if (Items is { Length: > 8 } || !Enum.IsDefined(Window)) throw new InvalidDataException("采集参数错误。");
+        if (Items is { Length: > 0 })
+        {
+            var capture = children[0];
+            var nodes = capture.Children.SkipLast(1).ToList();
+            for (int i = 0; i < Items.Length; i++) nodes.Add(AdditionalSteps.Make(Items[i], i + 1, nodes[^1].Id));
+            nodes.Add(capture.Children[^1] with { DependsOn = [nodes[^1].Id] });
+            children[0] = capture with { Children = nodes.ToArray() };
+        }
+        if (Window != SampleWindow.Entire)
+        {
+            var args = new Dictionary<string, TestBinding>(children[1].Arguments)
+            {
+                ["start"] = new(TestBindingSource.Literal, TestValue.Numeric(Window == SampleWindow.FirstHalf ? 0 : 128, "count")),
+                ["count"] = new(TestBindingSource.Literal, TestValue.Numeric(128, "count"))
+            };
+            children[1] = children[1] with { Arguments = args };
         }
         return baseline with
         {
@@ -42,6 +61,7 @@ public sealed record ProductProgram(string Product, int Version, decimal Limit, 
         registry.Register(ScpiTestSteps.Operation("scpi.measure", 1, "meter", ScpiSimulationWorkspace.Measure));
         registry.Register(ScpiTestSteps.Operation("scpi.waveform", 1, "meter", ScpiSimulationWorkspace.Waveform));
         registry.Register(Float64StatisticsStep.Registration());
+        AdditionalSteps.Register(registry);
         return registry.Compile(Definition()).ContentId;
     }
 }
@@ -49,6 +69,7 @@ public sealed record ProductProgram(string Product, int Version, decimal Limit, 
 public sealed record Release(ProductProgram Program, string Hash, DateTimeOffset Published);
 public sealed record CatalogState(int Revision, string Selected, Release[] Releases)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
     public Release Active => Latest(Selected);
     public Release Latest(string product) => Releases.Last(r => r.Program.Product == product);
 }
@@ -97,6 +118,7 @@ public sealed class ProgramCatalog(string storage)
 
     public static CompiledTestPlan Prepare(ScpiSimulationWorkspace workspace, Release release)
     {
+        AdditionalSteps.Register(workspace.Registry);
         var draft = workspace.Plans.SaveDraft(release.Program.Definition(), 0);
         var plan = workspace.Plans.Publish(draft.Definition.Id, draft.Revision);
         if (plan.ContentId != release.Hash) throw new InvalidDataException("执行计划与发布内容不符。");

@@ -199,6 +199,17 @@ return DesktopThread.Run(() =>
             Check(plus.Results.All(r => r.Verdict == TestVerdict.Pass &&
                 r.Steps.Any(s => s.Invocation.StepPath.EndsWith("/readback"))), "second model");
             Key("EngineeringKey");
+            InPanel(editor, "FlowKey");
+            var flow = console.Find<ComponentHost>("FlowEditor").MountedComponent!;
+            InPanel(flow, "AddWaitKey");
+            InPanel(flow, "AddVoltageKey");
+            InPanel(flow, "DeleteKey");
+            InPanel(flow, "AddCheckKey");
+            InPanel(flow, "UpKey");
+            InPanel(flow, "WindowKey");
+            InPanel(flow, "WindowKey");
+            Save("flow");
+            InPanel(flow, "BackKey");
             model.DraftLimit = "1.8";
             InPanel(editor, "PublishKey");
             Check(model.Limit.Contains("1.800"), model.EngineeringStatus);
@@ -206,6 +217,10 @@ return DesktopThread.Run(() =>
             Key("StartKey");
             WaitForCompletion();
             Check(model.LastBatch?.Results.All(r => r.Verdict == TestVerdict.Fail) == true, "new release " + model.Message);
+            var edited = model.LastBatch!.Results[0];
+            Check(edited.Steps.Any(step => step.Invocation.StepPath.EndsWith("/item-1") &&
+                step.Outputs.ContainsKey("passed")) && edited.Steps.Single(step =>
+                step.Invocation.StepPath == "main/statistics").Inputs["start"].Number == 128, "bound steps");
             var old = archive.ReadAsync(new(plus.Id, plus.Results[0].StationRunId)).Result.Run;
             Check(old.Verdict == TestVerdict.Pass && old.Inputs["maximumRms"].Number == 3, "frozen limit");
             Key("EngineeringKey");

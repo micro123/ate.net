@@ -22,7 +22,8 @@ component OperatorConsole {
                     TextBlock { Grid.Column: 2; Text: "仅仿真    /    TCP · SCPI"; Foreground: theme.Cyan; VerticalAlignment: Center }
                 }
             }
-            view EngineeringPanel Programs { Grid.Row: 1; Margin: "16,10"; Visible: EngineeringOpen && !DebugOpen }
+            view EngineeringPanel Programs { Grid.Row: 1; Margin: "16,10"; Visible: EngineeringOpen && !DebugOpen && !FlowOpen }
+            view FlowPanel FlowEditor { Grid.Row: 1; Margin: "16,10"; Visible: FlowOpen }
             view DebugPanel Diagnostics { Grid.Row: 1; Margin: "16,10"; Visible: DebugOpen }
             view LinePanel Continuous { Grid.Row: 1; Margin: "16,12"; Visible: LineOpen }
             view HistoryPanel Archive { Grid.Row: 1; Visible: HistoryOpen }
