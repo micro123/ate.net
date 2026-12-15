@@ -218,6 +218,7 @@ public sealed partial class ConsoleViewModel
 
     [Command] private void OpenSequence() => StudioAction(() =>
     {
+        if (ManualConnected) throw new InvalidOperationException("请先断开手动仪器连接。");
         _stepIndex = _libraryIndex = 0;
         var plan = CurrentLab();
         _sequenceEdits = 0;

@@ -22,7 +22,7 @@ internal sealed class ScriptWorker : IDisposable
     private readonly CancellationToken _token;
     public bool Debugging => _debug != null;
     public int ProcessId => _process.Id;
-    public ScriptWorker(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug)
+    public ScriptWorker(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug, bool manual = false)
     {
         token.ThrowIfCancellationRequested();
         _debug = debug;
@@ -41,7 +41,7 @@ internal sealed class ScriptWorker : IDisposable
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
             RedirectStandardInput = true, RedirectStandardOutput = true
         }) ?? throw new IOException("无法启动脚本进程。");
-        try { First = Ask(new("init", project, station, serial, debug?.File, debug?.Line ?? 0), token); }
+        try { First = Ask(new(manual ? "manual" : "init", project, station, serial, debug?.File, debug?.Line ?? 0), token); }
         catch { Dispose(); throw; }
     }
     public WorkerReply First { get; }
@@ -98,13 +98,14 @@ internal sealed class ScriptWorker : IDisposable
         {
             var init = JsonSerializer.Deserialize<WorkerInput>(Console.ReadLine()!)!;
             using var runtime = new ScriptRuntime(init);
-            Send(new(Next: runtime.Begin(init.Station!, init.Serial!)));
+            Send(init.Action == "manual" ? new() : new(Next: runtime.Begin(init.Station!, init.Serial!)));
             while (Console.ReadLine() is { } line)
             {
                 var command = JsonSerializer.Deserialize<WorkerInput>(line)!;
                 Send(command.Action switch
                 {
                     "exchange" => runtime.Exchange(command.Request!),
+                    "read" when init.Action == "manual" => runtime.Exchange(command.Request!, includeSamples: true),
                     "evaluate" => runtime.Evaluate(command.Request!, command.Raw),
                     "advance" => new(Next: runtime.Advance(command.Value, command.Pass, command.Raw)),
                     _ => throw new InvalidDataException("未知脚本请求。")

@@ -48,6 +48,7 @@ internal sealed partial class StudioDock : IDisposable
         foreach (var root in _model.Entries) _tree.SetExpanded(root.Id, true);
         _tree.SelectionChanged += SelectFile;
         _tree.ItemActivated += SelectFile;
+        _model.PanelRequested += OpenInstrument;
         _model.InsertRequested += Insert;
         _model.FocusRequested += FocusDocument;
         _model.ExpandRequested += ToggleTree;
@@ -390,6 +391,8 @@ internal sealed partial class StudioDock : IDisposable
         _tree.SelectionChanged -= SelectFile;
         _tree.ItemActivated -= SelectFile;
 
+        _model.PanelRequested -= OpenInstrument;
+        DisposeInstruments();
         _model.InsertRequested -= Insert;
         _model.FocusRequested -= FocusDocument;
         _model.ExpandRequested -= ToggleTree;

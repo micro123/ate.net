@@ -12,6 +12,7 @@ internal sealed class StudioFixture : IDisposable
     public ConsoleViewModel Model { get; private set; } = null!;
     public StudioShell Shell { get; private set; } = null!;
     public DockWorkspace Workspace => Shell.Find<DockLayout>("Workspace").Workspace;
+    public StudioDock Dock => _dock;
     private readonly StudioDock _dock;
     private readonly string? _output;
     private int _touch;

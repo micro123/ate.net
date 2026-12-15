@@ -58,9 +58,9 @@ public sealed partial class ConsoleViewModel
         bool same = ready && string.Equals(ProjectName.Trim(), Path.GetFileName(_scriptFolder), StringComparison.Ordinal);
         CanUndoScript = ready && _undo.Count > 0;
         CanSaveScript = same && ScriptDirty;
-        CanRunScript = same;
-        CanDebugScript = same && IsScript(FileName(_scriptIndex));
-        CanPublishScript = same && !ScriptDirty;
+        CanRunScript = same && !ManualConnected;
+        CanDebugScript = CanRunScript && IsScript(FileName(_scriptIndex));
+        CanPublishScript = CanRunScript && !ScriptDirty;
         CanExportScript = CanPublishScript && HasScriptVersion && _publishedSource == _scripts;
     }
 

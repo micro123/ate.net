@@ -125,3 +125,11 @@ async function flow(station, serial) {
 - 结果含 label、raw、value、low、high、unit、pass、verdict、waveform。波形为 null 或含只读 samples 和 period（秒）的对象。驱动可以返回数值或 `ate.waveform(value, samples, period)`，也可返回解析到这些值的 Promise。
 - 在 items.js 使用 `ate.item("double", ({raw}) => raw * 2)` 注册测试算法，可接收 argument、waveform，返回有限数值或解析到有限数值的 Promise。identity 为保留名称。三个入口都能访问 ate.version、ate.station、ate.serial 及 ate.variables。脚本内部的异步运算限工作进程内可以完成的 Promise，不提供网络、定时器或外部 I/O。
 - 参考[异步流程](../src/Ate.Studio/Scripts/Example/sdk-flow.js)和[自定义测试项](../src/Ate.Studio/Scripts/Example/sdk-items.js)。工程发布后，Runner 自带兼容 SDK 实现，运行无需开发端示例。
+
+## 手动仪器
+
+按 Ctrl+Alt+I 打开仪器管理。断开状态下选中角色点“配置仪器”，可新增、修改和删除角色，已被引用的角色须先调整测试项。驱动函数来自当前工程的 driver.js。资源名中的 `{station}` 在连接时替换为工位字母。选择工位后点“连接台架”。在表格选择角色、打开独立面板，面板可拆分或浮动。各面板共用一个手动工作进程和虚拟 DUT 状态。
+
+在 VirtualLab 的 A 站，向 load 发送 set，参数为 2，在 meter 发送 read，参数为 0，得到 4.94 V。向 scope 发送 capture，参数为 128，可检查相同直流电平上的波形。“模拟断线”锁定该仪器，未捕获的驱动异常会使整个手动工作进程停止。“复位台架”重建手动工作进程，清除全部手动读数并恢复配置的初始状态，保留工程内配置的故障。
+
+面板关闭后仍保持连接，回到“仪器管理”显式断开。编辑工程后先断开再连接。自动测试与手动会话在同一应用进程内按资源互斥。手动读数不生成测试记录，Studio 退出后释放所有模拟资源。独立 Runner 和 Studio 之间不共享设备状态。

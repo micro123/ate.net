@@ -40,6 +40,8 @@ public static class ScriptBench
     {
         token.ThrowIfCancellationRequested();
         project.CheckSize();
+        using var reservation = new BenchReservation(project.Lab == null ? null : LabPlan.Parse(project.Lab),
+            inputs.Select(s => s.Id), manual: false);
         var sequences = new Dictionary<string, ScriptSequence>();
         try
         {

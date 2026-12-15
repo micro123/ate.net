@@ -76,7 +76,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
             if (change.PropertyName == nameof(BindingId)) SelectBinding();
             if (change.PropertyName == nameof(ScriptSource)) UpdateScript();
             if (change.PropertyName == nameof(BreakLine)) RememberLine();
-            if (change.PropertyName is nameof(Busy) or nameof(ProjectName) or nameof(StudioOpen) or nameof(SequenceOpen))
+            if (change.PropertyName is nameof(Busy) or nameof(ProjectName) or nameof(StudioOpen) or nameof(SequenceOpen) or nameof(ManualConnected))
                 UpdateCommands();
             if (change.PropertyName is nameof(DraftLimit) or nameof(Readback)) DescribeChange();
             if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen) or nameof(LineOpen) or nameof(DebugOpen) or nameof(LimitsOpen) or nameof(StudioOpen))

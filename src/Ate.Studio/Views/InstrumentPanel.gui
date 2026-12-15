@@ -1,0 +1,57 @@
+namespace Ate.Views
+using Ate
+using SimpleSharp.Gui.Charts
+
+component InstrumentPanel {
+    viewmodel InstrumentViewModel
+    Grid {
+        RowSpec: "46,38,*,44,44"
+        RowSpacing: 6
+        Border {
+            BackgroundColor: theme.ConsoleBar
+            Padding: "14,0"
+            Grid {
+                ColumnSpec: "*,auto"
+                TextBlock { Text: Role; FontSize: 19; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                TextBlock { Grid.Column: 1; Text: State; Foreground: theme.OnAccent; VerticalAlignment: Center }
+            }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "*,auto"
+            Margin: "10,0"
+            TextBlock { Text: Address; VerticalAlignment: Center }
+            TextBlock { Grid.Column: 1; Text: Reading; FontSize: 23; Foreground: theme.Accent; VerticalAlignment: Center }
+        }
+        Border {
+            Grid.Row: 2
+            BackgroundColor: theme.Surface
+            Grid {
+                WaveformView Trace { Data: Samples; ActiveSeriesId: "manual"; Visible: HasSamples }
+                TextBlock { Visible: !HasSamples; Text: Description; Wrap: true; Margin: 10; HorizontalAlignment: Center; VerticalAlignment: Center }
+            }
+        }
+        Grid {
+            Grid.Row: 3
+            ColumnSpec: "46,*,46,*,92"
+            ColumnSpacing: 6
+            Margin: "8,0"
+            IsEnabled: CanRead
+            TextBlock { Text: "命令"; VerticalAlignment: Center }
+            TextBox OperationInput { Grid.Column: 1; Text: bind(Operation, mode: TwoWay) }
+            TextBlock { Grid.Column: 2; Text: "参数"; VerticalAlignment: Center }
+            TextBox ParameterInput { Grid.Column: 3; Text: bind(Parameter, mode: TwoWay) }
+            Button ExecuteKey { Grid.Column: 4; Text: "执行"; use PrimaryKey; on Click: bind(MeasureCommand) }
+        }
+        Grid {
+            Grid.Row: 4
+            ColumnSpec: "*,100,100,100"
+            ColumnSpacing: 6
+            Margin: "8,0"
+            TextBlock { Text: Description; Visible: HasSamples; VerticalAlignment: Center }
+            Button FaultKey { Grid.Column: 1; Text: "模拟断线"; IsEnabled: CanRead; on Click: bind(DisconnectCommand) }
+            Button ResetKey { Grid.Column: 2; Text: "复位台架"; IsEnabled: CanReset; on Click: bind(ResetCommand) }
+            Button ManagerKey { Grid.Column: 3; Text: "仪器管理"; on Click: bind(ManagerCommand) }
+        }
+    }
+}

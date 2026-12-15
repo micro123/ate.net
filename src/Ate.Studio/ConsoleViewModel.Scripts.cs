@@ -100,6 +100,7 @@ public sealed partial class ConsoleViewModel
         HideKeyboard?.Invoke();
         try
         {
+            if (ManualConnected) throw new IOException("请先断开手动仪器连接。");
             if (ScriptDirty) throw new IOException("请先保存当前更改，或点“还原”恢复已载入版本。");
             string folder = SelectedFolder();
             if (create) (template ?? Templates.Example()).Create(folder);
@@ -108,7 +109,7 @@ public sealed partial class ConsoleViewModel
             _scriptVersion = latest?.Version ?? 0;
             _publishedSource = latest?.Source;
             _scriptFolder = folder;
-            Routing = false;
+            Routing = ConfiguringInstrument = false;
             _undo.Clear();
             _historyVersion = _scriptVersion;
             VersionLabel = _historyVersion == 0 ? "未发布" : $"选择 v{_historyVersion}";
@@ -161,6 +162,7 @@ public sealed partial class ConsoleViewModel
         RefreshFileNames();
         UpdateTools();
         RefreshVariables();
+        UpdateInstruments();
         DocumentsChanged?.Invoke();
         ProjectInfo = Path.GetFileName(_scriptFolder);
         DocumentInfo = $"{FileName(_scriptIndex)}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";
@@ -223,9 +225,11 @@ public sealed partial class ConsoleViewModel
     [Command] private void NextTarget()
     {
         if (Busy) return;
+        if (ManualConnected) { ScriptStatus = "请先断开手动仪器连接。"; return; }
         _scriptStation = (_scriptStation + 1) % _stations.Length;
         ScriptTarget = "工位 " + _stations[_scriptStation].Id;
         RefreshVariables();
+        UpdateInstruments();
     }
     [Command] private void PublishScripts() => ExecuteScripts(false, publish: true);
     [Command] private void CheckScripts() => ExecuteScripts(false);
@@ -235,6 +239,7 @@ public sealed partial class ConsoleViewModel
     {
         if (_scripts == null || Busy || !Engineer || !StudioOpen) return;
         HideKeyboard?.Invoke();
+        if (ManualConnected) { ScriptStatus = "请先断开手动仪器连接。"; return; }
         var source = _scripts;
         DebugPoint? point = null;
         if (debug)

@@ -193,7 +193,7 @@ internal sealed class ScriptRuntime : IDisposable
         return _flow.Call("__ateTake").AsString();
     }
 
-    public WorkerReply Exchange(ScriptRequest request)
+    public WorkerReply Exchange(ScriptRequest request, bool includeSamples = false)
     {
         var parts = request.Command.Split('.', 2);
         var route = _lab?.Routes.Single(r => r.Role == parts[0]);
@@ -204,7 +204,7 @@ internal sealed class ScriptRuntime : IDisposable
         var root = response.RootElement;
         _samples = root.TryGetProperty("samples", out var samples) ? samples.Deserialize<double[]>() : null;
         _period = _samples != null ? root.GetProperty("period").GetDouble() : 0;
-        return new(Value: root.GetProperty("value").GetDouble());
+        return new(Value: root.GetProperty("value").GetDouble(), Samples: includeSamples ? _samples : null, Period: _period);
     }
     public WorkerReply Evaluate(ScriptRequest request, double raw) =>
         new(Value: _items.Number(_lab?.SdkVersion == null ? "convert" : "__ateCalculate",
