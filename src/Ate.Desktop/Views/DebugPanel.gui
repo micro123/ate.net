@@ -1,0 +1,42 @@
+namespace Ate.Views
+using Ate
+
+component DebugPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "52,52,*,42,54"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "116,*,140,140"
+            ColumnSpacing: 12
+            Button Station { Text: DebugStation; IsEnabled: !Busy; on Click: bind(NextStationCommand) }
+            Button Channel { Grid.Column: 1; Text: DebugChannel; IsEnabled: !Busy; on Click: bind(NextChannelCommand) }
+            Button Fault { Grid.Column: 2; Text: DebugFault; IsEnabled: !Busy; on Click: bind(NextFaultCommand) }
+            Button Close { Grid.Column: 3; Text: "返回工程"; IsEnabled: !Busy; on Click: bind(LeaveDebugCommand) }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "*,*,*"
+            ColumnSpacing: 12
+            Button Check { Text: "连接并自检"; IsEnabled: !Busy; on Click: bind(CheckDeviceCommand) }
+            Button Capture { Grid.Column: 1; Text: "局部执行采集"; IsEnabled: !Busy; on Click: bind(CaptureOnlyCommand) }
+            Button Break { Grid.Column: 2; use PrimaryKey; Text: "统计前断点"; IsEnabled: !Busy; on Click: bind(BreakRunCommand) }
+        }
+        Border {
+            Grid.Row: 2
+            BackgroundColor: theme.Surface
+            Padding: 12
+            ScrollViewer { TextBlock { Text: DebugLog; Wrap: true } }
+        }
+        TextBlock { Grid.Row: 3; Text: DebugStatus; VerticalAlignment: Center }
+        Grid {
+            Grid.Row: 4
+            ColumnSpec: "*,132,132,132"
+            ColumnSpacing: 12
+            TextBlock { Text: "仿真调试 · 独立记录"; VerticalAlignment: Center }
+            Button Cancel { Grid.Column: 1; Text: "取消"; IsEnabled: CanStop; on Click: bind(StopCommand) }
+            Button Step { Grid.Column: 2; Text: "单步"; IsEnabled: Paused; on Click: bind(StepFrameCommand) }
+            Button Continue { Grid.Column: 3; Text: "继续"; IsEnabled: Paused; on Click: bind(ContinueRunCommand) }
+        }
+    }
+}

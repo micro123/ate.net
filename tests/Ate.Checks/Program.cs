@@ -195,6 +195,48 @@ return DesktopThread.Run(() =>
             InPanel(editor, "PreviousKey");
             InPanel(editor, "PublishKey");
             Check(model.Limit.Contains("3.000"), "restore as new release");
+            if (width == 800)
+            {
+                InPanel(editor, "DevicesKey");
+                var debug = console.Find<ComponentHost>("Diagnostics").MountedComponent!;
+                InPanel(debug, "Channel");
+                InPanel(debug, "Station");
+                InPanel(debug, "Check");
+                WaitForCompletion();
+                Check(model.DebugResult?.Purpose == TestRunPurpose.Diagnostic && model.DebugLog.Contains("自检通过"), model.DebugLog);
+                InPanel(debug, "Capture");
+                WaitForCompletion();
+                Check(model.DebugResult?.Selection?.DebugPartial == true &&
+                    model.DebugResult.State == TestRunState.Completed, model.DebugLog);
+                void WaitPause()
+                {
+                    var clock = Stopwatch.StartNew();
+                    while (!model.Paused && model.Busy && clock.Elapsed.TotalSeconds < 8) session.Pump(5);
+                    session.WaitForIdle();
+                    Check(model.Paused && model.DebugStatus.Contains("statistics"), model.DebugStatus + model.DebugLog);
+                }
+                InPanel(debug, "Break");
+                WaitPause();
+                Save("debug");
+                InPanel(debug, "Step");
+                WaitPause();
+                InPanel(debug, "Continue");
+                WaitForCompletion();
+                Check(model.DebugResult?.Purpose == TestRunPurpose.LiveDebug, "live debug");
+                InPanel(debug, "Break");
+                WaitPause();
+                InPanel(debug, "Cancel");
+                WaitForCompletion();
+                Check(model.DebugResult?.State == TestRunState.Cancelled, "debug cancel");
+                for (int i = 0; i < 2; i++)
+                {
+                    InPanel(debug, "Fault");
+                    InPanel(debug, "Capture");
+                    WaitForCompletion();
+                    Check(model.DebugResult?.State is TestRunState.Error or TestRunState.TimedOut, model.DebugLog);
+                }
+                InPanel(debug, "Close");
+            }
             InPanel(editor, "StdKey");
             InPanel(editor, "ActivateKey");
             InPanel(editor, "CloseKey");
