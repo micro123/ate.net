@@ -1,0 +1,26 @@
+namespace Ate.Views
+using Ate
+
+component VerdictTable {
+    viewmodel ConsoleViewModel
+    Border {
+        BackgroundColor: theme.Surface
+        ScrollViewer {
+            Grid {
+                RowSpec: "32,auto,auto"
+                Margin: "16,6"
+                ColumnSpec: "60,96,*,*"
+                TextBlock { Text: "判定"; Foreground: theme.MutedForeground }
+                TextBlock { Grid.Column: 1; Text: "测试项"; Foreground: theme.MutedForeground }
+                TextBlock { Grid.Column: 2; Text: "测量值"; Foreground: theme.MutedForeground }
+                TextBlock { Grid.Column: 3; Text: "规格限值"; Foreground: theme.MutedForeground }
+                TextBlock { Grid.Row: 1; Text: ItemStatus; VerticalAlignment: Start; Foreground: Color.FromRgb(0x00715B) }
+                TextBlock { Grid.Row: 1; Text: FailedItems; VerticalAlignment: Start; Foreground: theme.ErrorForeground }
+                TextBlock { Grid.Row: 1; Grid.Column: 1; Text: ItemNames; VerticalAlignment: Start }
+                TextBlock { Grid.Row: 1; Grid.Column: 2; Text: ItemValues; VerticalAlignment: Start }
+                TextBlock { Grid.Row: 1; Grid.Column: 3; Text: ItemRules; VerticalAlignment: Start }
+                TextBlock { Grid.Row: 2; Grid.ColumnSpan: 4; Text: ItemNote; Margin: "0,8,0,0"; Wrap: true; Foreground: theme.MutedForeground }
+            }
+        }
+    }
+}

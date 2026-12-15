@@ -11,7 +11,7 @@ public sealed record BatchResult(Guid Id, string Directory, IReadOnlyList<TestRu
 public static class SimulationBatch
 {
     public static async Task<BatchResult> RunAsync(string storage, IReadOnlyList<StationInput> inputs, Release release,
-        bool disconnect, CancellationToken token, Action<TestRunResult> onCompleted)
+        bool disconnect, CancellationToken token, Action<TestRunResult> onCompleted, LoadFault loadFault = LoadFault.None)
     {
         if (!inputs.Select(input => input.Id).SequenceEqual(new[] { "A", "B", "C", "D" }) ||
             inputs.Any(input => string.IsNullOrWhiteSpace(input.Serial) || input.Serial.Length > 48 ||
@@ -24,7 +24,7 @@ public static class SimulationBatch
         await using var workspace = new ScpiSimulationWorkspace(root,
             disconnect ? ScpiSimulationFault.Disconnect : ScpiSimulationFault.None);
         var plan = ProgramCatalog.Prepare(workspace, release);
-        await workspace.ConnectAsync(token);
+        await SimulatedLoad.ConnectAsync(workspace, release, token, loadFault);
         var runs = new List<TestRun>();
         try
         {

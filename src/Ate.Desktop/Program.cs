@@ -9,8 +9,10 @@ using SimpleSharp.Gui.Dsl;
 return DesktopThread.Run(() =>
 {
     using var app = new Application(BackendKind.Auto) { Theme = ConsoleTheme.Value };
-    using var window = new GuiWindow(app, "ATE.NET  |  四工位操作台", 1100, 680,
-        args.Contains("--fullscreen") ? WindowTarget.Fullscreen : WindowTarget.Window);
+    bool fullscreen = args.Contains("--fullscreen");
+    var size = ConsoleBindings.LaunchSize(app);
+    using var window = new GuiWindow(app, "ATE.NET  |  四工位操作台", size.Width, size.Height,
+        fullscreen ? WindowTarget.Fullscreen : WindowTarget.Window);
     var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ate.Net", "Simulation");
     var model = new ConsoleViewModel(storage, app.Dispatcher, engineer: !args.Contains("--operator"));
     var console = new OperatorConsole(model);
@@ -27,16 +29,29 @@ return DesktopThread.Run(() =>
 
 public static class ConsoleBindings
 {
+    public static (int Width, int Height) LaunchSize(Application app)
+    {
+        const int width = 1920, height = 1080;
+        if (!app.TryGetScreenGeometryAt(new ScreenPoint(0, 0), out var screen) || screen.Scale <= 0)
+            return (width, height);
+        // Native window creation takes logical units. Leave space for the OS frame on smaller desktops.
+        int w = Math.Min((int)(width / screen.Scale), (int)(screen.WorkArea.Width / screen.Scale) - 24);
+        int h = Math.Min((int)(height / screen.Scale), (int)(screen.WorkArea.Height / screen.Scale) - 64);
+        return (Math.Max(800, w), Math.Max(480, h));
+    }
+
     public static IDisposable Attach(GuiWindow window, OperatorConsole console)
     {
         var scope = console.Find<WaveformView>("Scope");
         console.ViewModel.FitRequested += () => window.Application.Dispatcher.TryPost(() =>
         {
             if (!console.ViewModel.HasTrace) return;
-            scope.Fit();
-            var range = scope.GetChannelRange("voltage");
+            var chart = console.ViewModel.DetailsOpen ? scope : console.Find<WaveformView>("Preview");
+            if (!console.ViewModel.DetailsOpen && !console.ViewModel.Wide) return;
+            chart.Fit();
+            var range = chart.GetChannelRange("voltage");
             double pad = range.Span * .1;
-            scope.SetChannelRange("voltage", new(range.Minimum - pad, range.Maximum + pad));
+            chart.SetChannelRange("voltage", new(range.Minimum - pad, range.Maximum + pad));
         });
         console.ViewModel.ArchiveChanged += () =>
         {
@@ -77,14 +92,26 @@ public static class ConsoleBindings
         var header = console.Find<Grid>("TableHeader");
         var review = console.Find<Grid>("ReviewKeys");
         var defaults = (monitor.RowSpec, header.ColumnSpec, Review: review.ColumnSpec);
-        bool compact = false;
+        var dashboard = console.Find<Grid>("Dashboard");
+        var reviewBody = console.Find<Grid>("ReviewBody");
+        var limitColumns = (Grid)console.Find<ComponentHost>("LimitsEditor").MountedComponent!.Root;
+        var programColumns = console.Find<ComponentHost>("Programs").MountedComponent!.Find<Grid>("ProgramColumns");
+        bool compact = false, midSize = false;
         void Resize()
         {
             bool small = window.ClientSize.Height < 575 || window.ClientSize.Width < 960;
-            if (compact == small) return;
+            bool wide = window.ClientSize.Width >= 1260 && window.ClientSize.Height >= 700;
+            bool medium = wide && window.ClientSize.Width < 1520;
+            if (compact == small && console.ViewModel.Wide == wide && midSize == medium) return;
+            midSize = medium;
+            console.ViewModel.Wide = wide;
+            dashboard.ColumnSpec = wide ? "3*,2*" : "*,0";
+            reviewBody.ColumnSpec = wide ? "3*,2*" : "*,0";
+            limitColumns.ColumnSpec = medium ? "310,490,*" : wide ? "360,680,*" : "310,*,0";
+            programColumns.ColumnSpec = wide ? "*,*,*" : "*,*,0";
             compact = small;
-            monitor.RowSpec = small ? "40,*,36,68" : defaults.RowSpec;
-            header.ColumnSpec = small ? "52,*,92,114,84,86" : defaults.ColumnSpec;
+            monitor.RowSpec = small ? "40,*,36,68" : wide && !medium ? "76,*,68,100" : defaults.RowSpec;
+            header.ColumnSpec = small || medium ? "52,*,92,114,84,86" : defaults.ColumnSpec;
             review.ColumnSpec = small ? "80,80,80,80,*,122,122" : defaults.Review;
             foreach (string row in new[] { "RowA", "RowB", "RowC", "RowD" })
                 if (console.Find<ComponentHost>(row).MountedComponent is { } component)

@@ -3,11 +3,17 @@ using SimpleSharp.TestEngine;
 
 internal static class Endurance
 {
-    public static async Task RunAsync(string root, int cycles)
+    public static async Task RunAsync(string root, int cycles, bool full)
     {
         if (cycles is < 1 or > 1000) throw new ArgumentOutOfRangeException(nameof(cycles));
         string directory = Path.Combine(root, "cycles");
-        var profile = new ProgramCatalog(directory).Read().Active;
+        var catalog = new ProgramCatalog(directory);
+        var state = catalog.Read();
+        var profile = full ? catalog.Save(state, "STD", state.Active.Program with
+        {
+            Version = 2, Limits = Metric.All.Select(m => m.Default).ToArray(), Readback = true,
+            Items = Enumerable.Repeat(CaptureAction.Read, 8).ToArray()
+        }).Active : state.Active;
         var start = System.Diagnostics.Stopwatch.StartNew();
         await using (var line = await LineSession.OpenAsync(directory, profile, true))
         {
@@ -22,6 +28,9 @@ internal static class Endurance
                     try { line.Start("A", "SERIES-0-A", false).GetAwaiter().GetResult(); throw new Exception("duplicate across storage segments"); }
                     catch (InvalidOperationException ex) when (ex.Message.Contains("已接纳")) { }
                 }
+                if (full && results.Any(r => Metric.Results(r).Count() != 6))
+                    throw new InvalidOperationException($"Missing measurements at cycle {i+1}: " +
+                        string.Join(" ", results.SelectMany(r => r.Errors)));
                 if (results.Any(r => !r.EvidenceComplete || !r.Simulation || r.State != TestRunState.Completed) ||
                     results.Count(r => r.Verdict == TestVerdict.Pass) != 3 || results[3].Verdict != TestVerdict.Fail)
                     throw new InvalidOperationException($"Unexpected cycle {i+1}. " + string.Join(" | ", results.Select(r =>

@@ -15,10 +15,12 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (!args.Contains("--only-cycles")) MeasurementChecks.RunAsync(Path.Combine(root, "metrics")).GetAwaiter().GetResult();
+        if (args.Contains("--only-measurements")) return 0;
         if (args.Contains("--only-cycles") && !args.Any(a => a.StartsWith("--cycles=")))
             throw new ArgumentException("Specify --cycles=N with --only-cycles");
         if (!args.Contains("--only-cycles"))
-        foreach (var (width, height) in new[] { (800, 480), (1024, 600), (1280, 720) })
+        foreach (var (width, height) in new[] { (1920, 1080), (800, 480), (1024, 600), (1280, 720) }.Where(size => !args.Contains("--1080p") || size.Item1 == 1920))
         {
             ConsoleViewModel model = null!;
             OperatorConsole console = null!;
@@ -29,6 +31,22 @@ return DesktopThread.Run(() =>
                 console = new(model);
                 return console.Root;
             }, width, height, backend: args.Contains("--win32") ? BackendKind.Win32 : BackendKind.Offscreen, initialize: app => app.Theme = ConsoleTheme.Value);
+            if (width == 1920)
+            {
+                var launch = ConsoleBindings.LaunchSize(session.Window.Application);
+                Console.WriteLine($"Launch {launch}, window {session.Window.ClientSize}, pixels {session.Window.PixelSize}, scale {session.Window.Scale}");
+                if (args.Contains("--physical"))
+                {
+                    Check(Math.Abs(launch.Width * session.Window.Scale - 1920) <= 2 &&
+                        Math.Abs(launch.Height * session.Window.Scale - 1080) <= 2, "launch geometry on 1080p-capable display");
+                    if (!session.Window.TryGetScreenGeometry(out var screen) ||
+                        !session.Window.TrySetScreenBounds(new(screen.WorkArea.X + 40, screen.WorkArea.Y + 64, 1920, 1080)))
+                        throw new Exception("Cannot set physical 1080p frame.");
+                    session.WaitForIdle();
+                    Console.WriteLine($"Physical frame {session.Window.ClientSize} / {session.Window.PixelSize}");
+                    Check(session.Window.PixelSize is { Width: 1920, Height: 1080 }, "pixel geometry");
+                }
+            }
             using var bindings = ConsoleBindings.Attach(session.Window, console);
             int touch = 0;
             void Tap(float x, float y)
@@ -44,9 +62,12 @@ return DesktopThread.Run(() =>
             }
             void Save(string name)
             {
-                if (!args.Contains("--capture")) return;
+                if (!args.Contains("--capture") && !(args.Contains("--capture-hd") && width == 1920) && !(args.Contains("--capture-limits") && name is "limits" or "verdicts")) return;
                 using var file = File.Create(Path.Combine(output, name + "-" + width + ".png"));
-                PngImage.Write(file, width, height, session.Screenshot());
+                var pixels = session.Window.PixelSize;
+                var buffer = session.Screenshot();
+                Check(buffer.Length == (int)pixels.Width * (int)pixels.Height * 4, "capture size");
+                PngImage.Write(file, (int)pixels.Width, (int)pixels.Height, buffer);
             }
             void WaitForCompletion()
             {
@@ -262,7 +283,7 @@ return DesktopThread.Run(() =>
                 InPanel(debug, "Cancel");
                 WaitForCompletion();
                 Check(model.DebugResult?.State == TestRunState.Cancelled, "debug cancel");
-                for (int i = 0; i < 2; i++)
+                for (int i = 0; i < 4; i++)
                 {
                     InPanel(debug, "Fault");
                     InPanel(debug, "Capture");
@@ -271,6 +292,77 @@ return DesktopThread.Run(() =>
                 }
                 InPanel(debug, "Close");
             }
+            InPanel(editor, "LimitsKey");
+            var limits = console.Find<ComponentHost>("LimitsEditor").MountedComponent!;
+            void TouchLimit(string name)
+            {
+                var rect = limits.Find<Button>(name).WindowBounds;
+                Check(rect.Width >= 44 && rect.Height >= 44 && rect.Bottom <= height && rect.Right <= width, name + " " + rect);
+                InPanel(limits, name);
+            }
+            TouchLimit("AllKey");
+            TouchLimit("CancelKey");
+            Check(!model.LimitsOpen && !model.Flow.Contains("峰峰值"), "discard limit editor");
+            InPanel(editor, "LimitsKey");
+            TouchLimit("AllKey");
+            TouchLimit("CurrentKey");
+            TouchLimit("HighKey");
+            TouchLimit("OneKey");
+            TouchLimit("SaveKey");
+            Check(model.LimitsOpen && model.MetricStatus.Contains("上下限"), "reversed limits");
+            TouchLimit("HighKey");
+            TouchLimit("TwoKey");
+            TouchLimit("SixKey");
+            TouchLimit("OhmKeyButton");
+            TouchLimit("ZeroKey");
+            TouchLimit("SaveKey");
+            Check(model.LimitsOpen && model.MetricStatus.Contains("阻值"), "invalid resistance");
+            TouchLimit("OhmKeyButton");
+            TouchLimit("OneKey");
+            TouchLimit("ZeroKey");
+            TouchLimit("OneKey");
+            Check(model.LimitComparison.Contains("[20, 26] mA") && model.LimitComparison.Contains("101 Ω"), model.LimitComparison);
+            Save("limits");
+            TouchLimit("SaveKey");
+            Check(model.Flow.Contains("101 Ω") && model.Flow.Contains("26] mA"), model.Flow);
+            InPanel(editor, "PublishKey");
+            Check(model.ProgramTitle.Contains("6 项"), model.EngineeringStatus);
+            InPanel(editor, "CloseKey");
+            Key("ModeKey");
+            Key("ModeKey");
+            Check(model.Mode.Contains("开路"), model.Mode);
+            Key("StartKey");
+            WaitForCompletion();
+            Check(model.C.Status == "超限" && model.A.Status == "合格", model.Message);
+            if (width == 1920)
+            {
+                Check(model.Wide && console.Find<WaveformView>("Preview").WindowBounds.Width > 450, "1080p preview");
+                Key("PreviewA");
+                Check(model.DetailTitle.Contains(model.A.Serial) && !model.DetailsOpen, "inline A");
+                Key("PreviewC");
+                Save("multi");
+            }
+            Key("ReviewKey");
+            Check(model.ShowItems && model.DetailTitle.Contains(model.C.Serial) &&
+                model.FailedItems.StartsWith("超限") && model.ItemNames.Contains("负载电流") &&
+                model.ItemNote.Contains("开路") && model.ItemNote.Contains("101 Ω"), model.ItemNote);
+            Save("verdicts");
+            if (!model.Wide) Key("ItemsKey");
+            Check(model.HasTrace && (model.Wide || !model.ShowItems), "waveform after multi-item review");
+            Key("ReturnKey");
+            Key("HistoryKey");
+            WaitHistory();
+            model.Filter = model.C.Serial;
+            ArchiveKey("SearchKey");
+            Check(model.HistoryText.Contains("负载电流") && model.HistoryText.Contains("开路"), model.HistoryText);
+            InPanel(panel, "CloseKey");
+            Key("ModeKey");
+            Check(model.Mode.Contains("减半"), model.Mode);
+            Key("ModeKey");
+            Key("EngineeringKey");
+            InPanel(editor, "PreviousKey");
+            InPanel(editor, "PublishKey");
+            Check(!model.ProgramTitle.Contains("6 项"), "restore without range checks");
             InPanel(editor, "StdKey");
             InPanel(editor, "ActivateKey");
             InPanel(editor, "CloseKey");
@@ -345,7 +437,7 @@ return DesktopThread.Run(() =>
             }
         }
         if (args.FirstOrDefault(a => a.StartsWith("--cycles=")) is { } option)
-            Endurance.RunAsync(root, int.Parse(option[9..])).GetAwaiter().GetResult();
+            Endurance.RunAsync(root, int.Parse(option[9..]), args.Contains("--full")).GetAwaiter().GetResult();
         return 0;
     }
     finally

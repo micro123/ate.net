@@ -45,6 +45,8 @@ public sealed partial class ConsoleViewModel
         {
             ScpiSimulationFault.None => (ScpiSimulationFault.Disconnect, "断线仿真"),
             ScpiSimulationFault.Disconnect => (ScpiSimulationFault.Timeout, "超时仿真"),
+            ScpiSimulationFault.Timeout => (ScpiSimulationFault.MalformedBlock, "波形帧错误"),
+            ScpiSimulationFault.MalformedBlock => (ScpiSimulationFault.NonFinite, "无效采样"),
             _ => (ScpiSimulationFault.None, "正常仿真")
         };
         if (_fault != ScpiSimulationFault.None) { _meter = 1; DebugChannel = "电压  /  meter-c"; }
@@ -74,7 +76,7 @@ public sealed partial class ConsoleViewModel
     {
         if (!DebugOpen || Busy) return;
         if (_meter != 1 && _fault != ScpiSimulationFault.None)
-        { DebugStatus = "断线和超时注入仅支持 meter-c，请切换电压通道。"; return; }
+        { DebugStatus = "故障注入仅支持 meter-c，请切换电压通道。"; return; }
         Busy = CanStop = true;
         DebugStatus = "正在连接并检查仿真设备…";
         DebugLog = "";
@@ -94,10 +96,9 @@ public sealed partial class ConsoleViewModel
                 string directory = Path.Combine(_storage, Guid.NewGuid().ToString("N"));
                 await using var ws = new ScpiSimulationWorkspace(directory, fault);
                 ws.Rack.RequireThreeMeters = false;
-                ws.Host.ConfigureStation(new(station, [new("dut", "dut-" + station), new("meter", meter)]));
                 ws.Registry.Register(ScpiTestSteps.Operation("bench.selftest", 1, "meter", ScpiSimulationWorkspace.SelfTest));
                 var plan = ProgramCatalog.Prepare(ws, program);
-                await ws.ConnectAsync(token);
+                await SimulatedLoad.ConnectAsync(ws, program, token, debugStation: station, debugMeter: meter);
                 var device = ws.Host.Devices.Snapshot().Single(d => d.Id == meter);
                 if (device.Identity?.Simulation != true) throw new InvalidDataException("未确认仿真身份。");
                 log.Add($"{station}   电压 → {device.Identity.PhysicalId}   连接代次 {device.Generation}");
@@ -160,6 +161,17 @@ public sealed partial class ConsoleViewModel
         });
     }
 
-    private static string Timing(TestStepResult step) =>
-        $"{step.Invocation.StepPath}    {step.State}    {step.Verdict}    {step.Elapsed.TotalMilliseconds:F1} ms";
+    private static string Timing(TestStepResult step)
+    {
+        var name = step.Invocation.StepPath.Split('/')[^1];
+        string label = name switch
+        {
+            "power" => "模拟上电", "readback" => "电压读回", "waveform" => "波形采集",
+            "statistics" => "RMS 统计", "load" => "模拟负载",
+            _ => Metric.All.FirstOrDefault(m => m.Step == name)?.Label ?? name
+        };
+        string state = step.State != TestStepState.Completed ? step.State.ToString() :
+            step.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "完成" };
+        return $"{label}      {state}      {step.Elapsed.TotalMilliseconds:F1} ms";
+    }
 }

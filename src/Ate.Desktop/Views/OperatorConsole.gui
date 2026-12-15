@@ -22,63 +22,109 @@ component OperatorConsole {
                     TextBlock { Grid.Column: 2; Text: "仅仿真    /    TCP · SCPI"; Foreground: theme.Cyan; VerticalAlignment: Center }
                 }
             }
-            view EngineeringPanel Programs { Grid.Row: 1; Margin: "16,10"; Visible: EngineeringOpen && !DebugOpen && !FlowOpen }
+            view EngineeringPanel Programs { Grid.Row: 1; Margin: "16,10"; Visible: EngineeringOpen && !DebugOpen && !FlowOpen && !LimitsOpen }
+            view LimitsPanel LimitsEditor { Grid.Row: 1; Margin: "16,10"; Visible: LimitsOpen }
             view FlowPanel FlowEditor { Grid.Row: 1; Margin: "16,10"; Visible: FlowOpen }
             view DebugPanel Diagnostics { Grid.Row: 1; Margin: "16,10"; Visible: DebugOpen }
             view LinePanel Continuous { Grid.Row: 1; Margin: "16,12"; Visible: LineOpen }
             view HistoryPanel Archive { Grid.Row: 1; Visible: HistoryOpen }
-            Grid Monitor {
+            Grid Dashboard {
                 Grid.Row: 1
                 Visible: HomeVisible
-                RowSpec: "56,*,48,80"
-                Margin: "16,0"
-                Grid {
-                    ColumnSpec: "*,auto"
-                    Margin: "4,0"
-                    TextBlock { Text: ProgramTitle; FontSize: 19; VerticalAlignment: Center }
-                    TextBlock { Grid.Column: 1; Text: Limit; VerticalAlignment: Center }
-                }
-                Border {
-                    Grid.Row: 1
-                    BackgroundColor: theme.Strip
-                    BorderColor: theme.Strip
-                    BorderThickness: 1
+                ColumnSpec: "*,0"
+                Grid Monitor {
+                    RowSpec: "56,*,48,80"
+                    Margin: "16,0"
                     Grid {
-                        RowSpec: "42,*,*,*,*"
-                        RowSpacing: 1
-                        Grid TableHeader {
-                            ColumnSpec: "72,*,114,148,108,108"
-                            Margin: "16,0"
-                            ColumnSpacing: 10
-                            TextBlock { Text: "工位"; VerticalAlignment: Center }
-                            TextBlock { Grid.Column: 1; Text: "产品序列号"; VerticalAlignment: Center; HorizontalAlignment: Center }
-                            TextBlock { Grid.Column: 2; Text: "仪表"; VerticalAlignment: Center }
-                            TextBlock { Grid.Column: 3; Text: "RMS  /  V"; VerticalAlignment: Center }
-                            TextBlock { Grid.Column: 4; Text: "用时"; VerticalAlignment: Center }
-                            TextBlock { Grid.Column: 5; Text: "状态"; VerticalAlignment: Center }
+                        ColumnSpec: "*,auto"
+                        Margin: "4,0"
+                        TextBlock { Text: ProgramTitle; FontSize: 19; VerticalAlignment: Center }
+                        TextBlock { Grid.Column: 1; Text: Limit; VerticalAlignment: Center }
+                    }
+                    Border {
+                        Grid.Row: 1
+                        BackgroundColor: theme.Strip
+                        BorderColor: theme.Strip
+                        BorderThickness: 1
+                        Grid {
+                            RowSpec: "42,*,*,*,*"
+                            RowSpacing: 1
+                            Grid TableHeader {
+                                ColumnSpec: "72,*,114,148,108,108"
+                                Margin: "16,0"
+                                ColumnSpacing: 10
+                                TextBlock { Text: "工位"; VerticalAlignment: Center }
+                                TextBlock { Grid.Column: 1; Text: "产品序列号"; VerticalAlignment: Center; HorizontalAlignment: Center }
+                                TextBlock { Grid.Column: 2; Text: "仪表"; VerticalAlignment: Center }
+                                TextBlock { Grid.Column: 3; Text: "RMS  /  V"; VerticalAlignment: Center }
+                                TextBlock { Grid.Column: 4; Text: "用时"; VerticalAlignment: Center }
+                                TextBlock { Grid.Column: 5; Text: "状态"; VerticalAlignment: Center }
+                            }
+                            view StationRow RowA { Grid.Row: 1; ViewModel: A }
+                            view StationRow RowB { Grid.Row: 2; ViewModel: B }
+                            view StationRow RowC { Grid.Row: 3; ViewModel: C }
+                            view StationRow RowD { Grid.Row: 4; ViewModel: D }
                         }
-                        view StationRow RowA { Grid.Row: 1; ViewModel: A }
-                        view StationRow RowB { Grid.Row: 2; ViewModel: B }
-                        view StationRow RowC { Grid.Row: 3; ViewModel: C }
-                        view StationRow RowD { Grid.Row: 4; ViewModel: D }
+                    }
+                    Grid {
+                        Grid.Row: 2
+                        ColumnSpec: "*,auto"
+                        Margin: "4,0"
+                        TextBlock { Text: Message; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+                        TextBlock { Grid.Column: 1; Text: Progress; VerticalAlignment: Center }
+                    }
+                    Grid {
+                        Grid.Row: 3
+                        ColumnSpec: "166,144,*,144,186"
+                        ColumnSpacing: 12
+                        Margin: "0,6,0,16"
+                        Button ModeKey { Text: Mode; IsEnabled: CanOperate; on Click: bind(SwitchModeCommand) }
+                        Button ReviewKey { Grid.Column: 1; Text: "结果复核"; IsEnabled: HasBatch; on Click: bind(ReviewCommand) }
+                        Button StopKey { Grid.Column: 3; Text: "取消测试"; IsEnabled: CanStop; on Click: bind(StopCommand) }
+                        Button StartKey { Grid.Column: 4; use PrimaryKey; Text: "开始测试"; IsEnabled: CanOperate; on Click: bind(StartCommand) }
                     }
                 }
                 Grid {
-                    Grid.Row: 2
-                    ColumnSpec: "*,auto"
-                    Margin: "4,0"
-                    TextBlock { Text: Message; VerticalAlignment: Center; Foreground: theme.MutedForeground }
-                    TextBlock { Grid.Column: 1; Text: Progress; VerticalAlignment: Center }
-                }
-                Grid {
-                    Grid.Row: 3
-                    ColumnSpec: "166,144,*,144,186"
-                    ColumnSpacing: 12
-                    Margin: "0,6,0,16"
-                    Button ModeKey { Text: Mode; IsEnabled: CanOperate; on Click: bind(SwitchModeCommand) }
-                    Button ReviewKey { Grid.Column: 1; Text: "结果复核"; IsEnabled: HasBatch; on Click: bind(ReviewCommand) }
-                    Button StopKey { Grid.Column: 3; Text: "取消测试"; IsEnabled: CanStop; on Click: bind(StopCommand) }
-                    Button StartKey { Grid.Column: 4; use PrimaryKey; Text: "开始测试"; IsEnabled: CanOperate; on Click: bind(StartCommand) }
+                    Grid.Column: 1
+                    Visible: Wide
+                    Margin: "0,0,16,16"
+                    RowSpec: "76,*,auto,84"
+                    Grid {
+                        ColumnSpec: "*,auto"
+                        TextBlock { Text: "当前程序"; FontSize: 21; VerticalAlignment: Center; Visible: !HasBatch }
+                        TextBlock { Text: DetailTitle; FontSize: 21; VerticalAlignment: Center; Visible: HasBatch }
+                        TextBlock { Grid.Column: 1; Text: "仿真"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                    }
+                    Border {
+                        Grid.Row: 1
+                        Grid.RowSpan: 3
+                        Visible: !HasBatch
+                        BackgroundColor: theme.Surface
+                        Padding: 24
+                        Grid {
+                            RowSpec: "44,*,44,auto,64,auto"
+                            TextBlock { Text: "执行顺序"; Foreground: theme.Accent; FontSize: 20 }
+                            ScrollViewer { Grid.Row: 1; TextBlock { Text: ActiveFlow; FontSize: 20 } }
+                            TextBlock { Grid.Row: 2; Text: "规格限值"; Foreground: theme.Accent; FontSize: 20 }
+                            TextBlock { Grid.Row: 3; Text: ActiveRules; FontSize: 20 }
+                            TextBlock { Grid.Row: 4; Text: "模拟通道"; Foreground: theme.Accent; FontSize: 20; VerticalAlignment: Center }
+                            TextBlock { Grid.Row: 5; Text: "A / B     M01  共享          C     M02          D     M03"; FontSize: 19 }
+                        }
+                    }
+                    WaveformView Preview { Grid.Row: 1; Data: Wave; Visible: HasTrace && HasBatch; ActiveSeriesId: "voltage" }
+                    TextBlock { Grid.Row: 1; Text: "未取得波形"; Visible: !HasTrace && HasBatch; HorizontalAlignment: Center; VerticalAlignment: Center }
+                    view VerdictTable PreviewTable { Grid.Row: 2; Visible: HasBatch; Margin: "0,12,0,0" }
+                    Grid {
+                        Grid.Row: 3
+                        Visible: HasBatch
+                        ColumnSpec: "*,*,*,*"
+                        ColumnSpacing: 12
+                        Margin: "0,16,0,0"
+                        Button PreviewA { Text: "工位 A"; on Click: bind(ViewACommand) }
+                        Button PreviewB { Grid.Column: 1; Text: "工位 B"; on Click: bind(ViewBCommand) }
+                        Button PreviewC { Grid.Column: 2; Text: "工位 C"; on Click: bind(ViewCCommand) }
+                        Button PreviewD { Grid.Column: 3; Text: "工位 D"; on Click: bind(ViewDCommand) }
+                    }
                 }
             }
             Grid {
@@ -87,12 +133,33 @@ component OperatorConsole {
                 Margin: "16,0"
                 RowSpec: "54,*,50,76"
                 Grid {
-                    ColumnSpec: "*,120"
+                    ColumnSpec: "*,134,120"
+                    ColumnSpacing: 10
                     TextBlock { Text: DetailTitle; FontSize: 20; VerticalAlignment: Center }
-                    Button FitKey { Grid.Column: 1; Text: "全波形"; Height: 44; VerticalAlignment: Center; IsEnabled: HasTrace; on Click: bind(FitCommand) }
+                    Button ItemsKey { Grid.Column: 1; Visible: !Wide; Text: ReviewToggle; Height: 44; VerticalAlignment: Center; on Click: bind(ToggleItemsCommand) }
+                    Button FitKey { Grid.Column: 2; Text: "全波形"; Height: 44; VerticalAlignment: Center; IsEnabled: HasTrace && (!ShowItems || Wide); on Click: bind(FitCommand) }
                 }
-                WaveformView Scope { Grid.Row: 1; Data: Wave; Visible: HasTrace; ActiveSeriesId: "voltage" }
-                TextBlock { Grid.Row: 1; Visible: !HasTrace; Text: "本次运行没有可显示的电压波形"; FontSize: 20; HorizontalAlignment: Center; VerticalAlignment: Center }
+                Grid ReviewBody {
+                    Grid.Row: 1
+                    ColumnSpec: "*,0"
+                    WaveformView Scope { Data: Wave; Visible: HasTrace && (!ShowItems || Wide); ActiveSeriesId: "voltage" }
+                    view VerdictTable CompactResults { Visible: ShowItems && !Wide }
+                    Grid {
+                        Grid.Column: 1
+                        Visible: Wide
+                        Margin: "16,0,0,0"
+                        RowSpec: "auto,58,*"
+                        view VerdictTable FullResults {}
+                        TextBlock { Grid.Row: 1; Text: "步骤耗时与诊断"; FontSize: 20; VerticalAlignment: Center }
+                        Border {
+                            Grid.Row: 2
+                            BackgroundColor: theme.Surface
+                            Padding: 16
+                            ScrollViewer { TextBlock { Text: RunTimings; Wrap: true } }
+                        }
+                    }
+                    TextBlock { Visible: !HasTrace && (!ShowItems || Wide); Text: "本次运行没有可显示的电压波形"; FontSize: 20; HorizontalAlignment: Center; VerticalAlignment: Center }
+                }
                 TextBlock { Grid.Row: 2; Text: DetailInfo; VerticalAlignment: Center }
                 Grid ReviewKeys {
                     Grid.Row: 3

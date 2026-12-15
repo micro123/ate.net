@@ -7,10 +7,13 @@ using SimpleSharp.TestEngine.ScpiSimulation;
 namespace Ate;
 
 public sealed record ProductProgram(string Product, int Version, decimal Limit, bool Readback,
-    CaptureAction[]? Items = null, SampleWindow Window = SampleWindow.Entire)
+    CaptureAction[]? Items = null, SampleWindow Window = SampleWindow.Entire,
+    MeasurementLimit[]? Limits = null, int Resistance = 100)
 {
+    internal bool UsesLoad => Limits?.Any(l => l?.Id is "current" or "power") == true;
     public string Id => $"rms-{Product}";
-    public string Label => $"{Product}  /  v{Version}    波形有效值";
+    public string Label => $"{Product}  /  v{Version}    波形有效值" +
+        (Limits is { Length: > 0 } ? $"  +  {Limits.Length} 项" : "");
     public string LimitText => $"RMS 上限    {Limit:F3} V";
 
     public TestPlanDefinition Definition()
@@ -43,10 +46,13 @@ public sealed record ProductProgram(string Product, int Version, decimal Limit, 
             };
             children[1] = children[1] with { Arguments = args };
         }
+        var nodesWithLimits = children.ToList();
+        var exports = new Dictionary<string, TestExport>(baseline.Main.Exports);
+        Metric.Append(this, nodesWithLimits, exports);
         return baseline with
         {
             Id = Id, Title = Label, Version = Version,
-            Main = baseline.Main with { Children = children },
+            Main = baseline.Main with { Children = nodesWithLimits, Exports = exports },
             Inputs = [new("maximumRms", TestValueKind.Number, Unit: "V", Default: TestValue.Numeric((double)Limit, "V"))],
             AllowedRunOverrides = new HashSet<string>()
         };

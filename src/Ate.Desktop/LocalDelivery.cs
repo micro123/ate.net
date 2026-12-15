@@ -5,8 +5,13 @@ using SimpleSharp.TestEngine;
 namespace Ate;
 
 public sealed record DeliveryReceipt(RunKey Key, string ResultHash, string PackageHash);
+public sealed record DeliveredLoad(double ResistanceOhms, string Mode);
 public sealed record DeliveryPayload(RunKey Key, bool Simulation, string Serial, string Station, string Plan, int Version,
-    string PlanHash, TestVerdict Verdict, DateTimeOffset Finished, Guid? RetestGroup, double? RmsV, double? MaximumV);
+    string PlanHash, TestVerdict Verdict, DateTimeOffset Finished, Guid? RetestGroup, double? RmsV, double? MaximumV,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    MeasurementResult[]? Measurements = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    DeliveredLoad? Load = null);
 
 // A local spool/receiver pair. The two steps never call Submit and never open a network connection.
 public sealed class LocalDelivery(string storage)
@@ -56,9 +61,13 @@ public sealed class LocalDelivery(string storage)
         Directory.CreateDirectory(path);
         var json = Path.Combine(path, "result.json");
         var package = Path.Combine(path, "evidence.zip");
+        var measurements = Metric.Results(result).ToArray();
+        var load = result.Steps.FirstOrDefault(s => s.Invocation.StepPath == "main/load");
         WriteOnce(json, new DeliveryPayload(key, true, result.DutId, result.StationId, result.PlanId,
             result.PlanVersion, result.PlanHash, result.Verdict, result.FinishedAt, result.RetestGroupId,
-            result.Outputs.GetValueOrDefault("rms")?.Number, result.Inputs.GetValueOrDefault("maximumRms")?.Number));
+            result.Outputs.GetValueOrDefault("rms")?.Number, result.Inputs.GetValueOrDefault("maximumRms")?.Number,
+            measurements.Length == 0 ? null : measurements,
+            load == null ? null : new(load.Inputs["resistance"].Number, load.Outputs["mode"].Text!)));
         if (!File.Exists(package)) await TestDataPackage.ExportAsync(data, key.Run, package, cancellationToken: token);
         using var reopened = TestDataPackage.Open(package);
         var manifest = reopened.Manifest;

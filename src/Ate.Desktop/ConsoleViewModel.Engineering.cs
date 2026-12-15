@@ -14,6 +14,39 @@ public sealed partial class ConsoleViewModel
     public string ProgramTitle => CatalogAvailable ? _catalogState.Active.Program.Label : "发布目录异常 · 只读历史";
     public string Limit => CatalogAvailable ? _catalogState.Active.Program.LimitText : "禁止运行";
 
+    public string ActiveFlow
+    {
+        get
+        {
+            if (!CatalogAvailable) return "发布目录异常，请检查程序版本。";
+            var p = _catalogState.Active.Program;
+            var steps = new List<string> { "模拟上电与回读确认" };
+            if (p.Readback) steps.Add("电压读回");
+            steps.AddRange((p.Items ?? []).Select(AdditionalSteps.Label));
+            steps.Add("波形采集      256 点    /    100 μs");
+            steps.Add("统计分析      " + AdditionalSteps.WindowLabel(p.Window));
+            if (p.UsesLoad) steps.Add($"模拟阻性负载      {p.Resistance} Ω");
+            steps.Add("判定与报告");
+            return string.Join("\n\n", steps.Select((s, i) => $"{i+1:00}      {s}"));
+        }
+    }
+
+    public string ActiveRules
+    {
+        get
+        {
+            if (!CatalogAvailable) return "禁止运行";
+            var p = _catalogState.Active.Program;
+            return $"RMS    ≤ {p.Limit:F3} V" + FormatLimits(p.Limits ?? []);
+        }
+    }
+
+    private static string FormatLimits(MeasurementLimit[] limits) => string.Concat(limits.Select(item =>
+    {
+        var m = Metric.All.Single(m => m.Id == item.Id);
+        return $"\n{m.Label}    [{item.Low:G}, {item.High:G}] {m.Unit}";
+    }));
+
     private bool CheckRevision()
     {
         try
@@ -24,6 +57,8 @@ public sealed partial class ConsoleViewModel
             ResetBatch();
             OnPropertyChanged(nameof(ProgramTitle));
             OnPropertyChanged(nameof(Limit));
+            OnPropertyChanged(nameof(ActiveFlow));
+            OnPropertyChanged(nameof(ActiveRules));
             Message = "发布版本已变化，请核对后再次启动。";
         }
         catch (Exception error) { Message = "禁止启动。 " + error.Message; }
@@ -35,6 +70,7 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _changeSummary = "";
     [Observable] private string _engineeringStatus = "";
     [Observable] private string _flow = "";
+    [Observable] private string _comparison = "";
     public event Action? HideKeyboard;
 
     [Command]
@@ -67,6 +103,8 @@ public sealed partial class ConsoleViewModel
         _items.AddRange(program.Items ?? []);
         _selectedItem = 0;
         _sampleWindow = program.Window;
+        _limits = program.Limits ?? [];
+        _resistance = program.Resistance;
         DraftLimit = program.Limit.ToString(CultureInfo.InvariantCulture);
         Readback = program.Readback;
         DescribeChange();
@@ -85,6 +123,22 @@ public sealed partial class ConsoleViewModel
             (Readback ? "  │    ├  电压读回\n" : "") +
             string.Concat(_items.Select((item, i) => $"  │    ├  {(i == _selectedItem ? "▶" : " ")} {i+1}   {AdditionalSteps.Label(item)}\n")) +
             "  │    └  波形采集 → raw / count\n  └  统计分析 ← raw / count / 上限\n        输出 RMS 与分析附件    " + WindowLabel;
+        if (_limits.Any(l => l.Id is "current" or "power")) Flow += $"\n模拟阻性负载    {_resistance} Ω";
+        Flow += FormatLimits(_limits);
+        Comparison = CompareLimits(current, _limits, _resistance.ToString(CultureInfo.InvariantCulture));
+        ChangeSummary += $"\n附加判定  {current.Limits?.Length ?? 0} → {_limits.Length} 项";
+    }
+
+    private string CompareLimits(ProductProgram current, IEnumerable<MeasurementLimit> draft, string resistance)
+    {
+        var comparison = $"已发布  v{current.Version}    →    当前草稿\n\nRMS 上限    {current.Limit:G} → {DraftLimit} V";
+        foreach (var m in Metric.All)
+        {
+            string Range(IEnumerable<MeasurementLimit>? limits) => limits?.FirstOrDefault(l => l.Id == m.Id) is { } l
+                ? $"[{l.Low:G}, {l.High:G}] {m.Unit}" : "关闭";
+            comparison += $"\n\n{m.Label}    {Range(current.Limits)} → {Range(draft)}";
+        }
+        return comparison + $"\n\n标称阻值    {current.Resistance} → {resistance} Ω";
     }
 
     [Command] private void Std() => LoadProduct("STD");
@@ -115,11 +169,13 @@ public sealed partial class ConsoleViewModel
                 if (!decimal.TryParse(DraftLimit, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
                     || value is < .001m or > 100m || decimal.Round(value, 3) != value)
                     throw new InvalidDataException("上限应为 0.001 至 100 V，最多三位小数。");
-                draft = new(_product, _catalogState.Latest(_product).Program.Version + 1, value, Readback, _items.ToArray(), _sampleWindow);
+                draft = new(_product, _catalogState.Latest(_product).Program.Version + 1, value, Readback, _items.ToArray(), _sampleWindow, _limits, _resistance);
             }
             _catalogState = _catalog.Save(_catalogState, _product, draft);
             OnPropertyChanged(nameof(ProgramTitle));
             OnPropertyChanged(nameof(Limit));
+            OnPropertyChanged(nameof(ActiveFlow));
+            OnPropertyChanged(nameof(ActiveRules));
             ResetBatch();
             LoadProduct(_product);
             EngineeringStatus = $"已启用  {ProgramTitle}   ·   {Limit}";

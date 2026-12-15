@@ -15,9 +15,9 @@ component EngineeringPanel {
             Button PreviousKey { Grid.Column: 3; Text: "载入上一版"; on Click: bind(PreviousCommand) }
             Button CloseKey { Grid.Column: 4; Text: "返回监控"; on Click: bind(LeaveEngineeringCommand) }
         }
-        Grid {
+        Grid ProgramColumns {
             Grid.Row: 1
-            ColumnSpec: "*,*"
+            ColumnSpec: "*,*,0"
             ColumnSpacing: 12
             Border {
                 Padding: 12
@@ -31,7 +31,7 @@ component EngineeringPanel {
                         TextBox LimitInput { Grid.Column: 1; Text: bind(DraftLimit, mode: TwoWay) }
                     }
                     CheckBox ReadbackKey { Grid.Row: 1; Text: "采集前增加电压读回"; IsChecked: bind(Readback, mode: TwoWay) }
-                    TextBlock { Grid.Row: 2; Text: ChangeSummary; Wrap: true; Foreground: theme.MutedForeground }
+                    ScrollViewer { Grid.Row: 2; TextBlock { Text: ChangeSummary; Wrap: true; Foreground: theme.MutedForeground } }
                 }
             }
             Border {
@@ -40,16 +40,24 @@ component EngineeringPanel {
                 Padding: 12
                 ScrollViewer { TextBlock { Text: Flow; Wrap: true } }
             }
+            Border {
+                Grid.Column: 2
+                Visible: Wide
+                BackgroundColor: theme.Surface
+                Padding: 16
+                ScrollViewer { TextBlock { Text: Comparison; FontSize: 19; Wrap: true } }
+            }
         }
         TextBlock { Grid.Row: 2; Text: EngineeringStatus; VerticalAlignment: Center }
         Grid {
             Grid.Row: 3
-            ColumnSpec: "*,*,168,184"
+            ColumnSpec: "*,*,*,150,174"
             ColumnSpacing: 12
             Button DevicesKey { Text: "设备与调试"; on Click: bind(DevicesCommand) }
             Button FlowKey { Grid.Column: 1; Text: "编辑流程"; on Click: bind(EditFlowCommand) }
-            Button ActivateKey { Grid.Column: 2; Text: "启用已发布版"; on Click: bind(ActivateCommand) }
-            Button PublishKey { Grid.Column: 3; use PrimaryKey; Text: "发布并启用草稿"; on Click: bind(PublishCommand) }
+            Button LimitsKey { Grid.Column: 2; Text: "判定项目"; on Click: bind(EditLimitsCommand) }
+            Button ActivateKey { Grid.Column: 3; Text: "启用已发布版"; on Click: bind(ActivateCommand) }
+            Button PublishKey { Grid.Column: 4; use PrimaryKey; Text: "发布并启用草稿"; on Click: bind(PublishCommand) }
         }
     }
 }

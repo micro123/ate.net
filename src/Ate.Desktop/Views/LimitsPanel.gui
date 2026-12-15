@@ -1,0 +1,85 @@
+namespace Ate.Views
+using Ate
+
+component LimitsPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        ColumnSpec: "310,*,0"
+        ColumnSpacing: 7
+        RowSpec: "*,50"
+        RowSpacing: 10
+        Grid {
+            RowSpec: "*,*,*,*,*,*"
+            RowSpacing: 6
+            Button SpanKey { Text: SpanRange; on Click: bind(PickSpanCommand) }
+            Button MeanKey { Grid.Row: 1; Text: MeanRange; on Click: bind(PickMeanCommand) }
+            Button MinKey { Grid.Row: 2; Text: MinRange; on Click: bind(PickMinCommand) }
+            Button MaxKey { Grid.Row: 3; Text: MaxRange; on Click: bind(PickMaxCommand) }
+            Button CurrentKey { Grid.Row: 4; Text: CurrentRange; on Click: bind(PickCurrentCommand) }
+            Button PowerKey { Grid.Row: 5; Text: PowerRange; on Click: bind(PickPowerCommand) }
+        }
+        Grid {
+            Grid.Column: 1
+            RowSpec: "46,52,*"
+            RowSpacing: 8
+            Grid {
+                ColumnSpec: "*,114,126"
+                ColumnSpacing: 8
+                TextBlock { Text: MetricTitle; FontSize: 19; VerticalAlignment: Center }
+                Button ToggleKey { Grid.Column: 1; Text: ToggleLabel; on Click: bind(ToggleMetricCommand) }
+                Button AllKey { Grid.Column: 2; Text: "全部启用"; on Click: bind(AllMetricsCommand) }
+            }
+            Grid {
+                Grid.Row: 1
+                ColumnSpec: "*,*,110"
+                ColumnSpacing: 8
+                Button LowKey { Text: LowerKey; on Click: bind(EditLowCommand) }
+                Button HighKey { Grid.Column: 1; Text: UpperKey; on Click: bind(EditHighCommand) }
+                Button OhmKeyButton { Grid.Column: 2; Text: OhmKey; on Click: bind(EditResistanceCommand) }
+            }
+            Grid {
+                Grid.Row: 2
+                RowSpec: "*,*,*,*"
+                ColumnSpec: "*,*,*,*"
+                ColumnSpacing: 6
+                RowSpacing: 6
+                Button SevenKey { Text: "7"; on Click: bind(SevenCommand) }
+                Button EightKey { Grid.Column: 1; Text: "8"; on Click: bind(EightCommand) }
+                Button NineKey { Grid.Column: 2; Text: "9"; on Click: bind(NineCommand) }
+                Button EraseKey { Grid.Column: 3; Text: "退格"; on Click: bind(EraseCommand) }
+                Button FourKey { Grid.Row: 1; Text: "4"; on Click: bind(FourCommand) }
+                Button FiveKey { Grid.Row: 1; Grid.Column: 1; Text: "5"; on Click: bind(FiveCommand) }
+                Button SixKey { Grid.Row: 1; Grid.Column: 2; Text: "6"; on Click: bind(SixCommand) }
+                Button ClearKey { Grid.Row: 1; Grid.Column: 3; Text: "清空"; on Click: bind(ClearFieldCommand) }
+                Button OneKey { Grid.Row: 2; Text: "1"; on Click: bind(OneCommand) }
+                Button TwoKey { Grid.Row: 2; Grid.Column: 1; Text: "2"; on Click: bind(TwoCommand) }
+                Button ThreeKey { Grid.Row: 2; Grid.Column: 2; Text: "3"; on Click: bind(ThreeCommand) }
+                Button SignKey { Grid.Row: 2; Grid.Column: 3; Grid.RowSpan: 2; Text: "±"; on Click: bind(SignCommand) }
+                Button ZeroKey { Grid.Row: 3; Grid.ColumnSpan: 2; Text: "0"; on Click: bind(ZeroCommand) }
+                Button DotKey { Grid.Row: 3; Grid.Column: 2; Text: "."; on Click: bind(DotCommand) }
+            }
+        }
+        Border {
+            Grid.Column: 2
+            Visible: Wide
+            BackgroundColor: theme.Surface
+            Padding: 22
+            Grid {
+                RowSpec: "52,auto,72,*"
+                TextBlock { Text: "模拟负载预估"; FontSize: 22; Foreground: theme.Accent }
+                TextBlock { Grid.Row: 1; Text: LoadPreview; FontSize: 20; Wrap: true }
+                TextBlock { Grid.Row: 2; Text: "正常仿真 · 正弦波    /    RMS、电流、功率"; Wrap: true; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+                ScrollViewer { Grid.Row: 3; TextBlock { Text: LimitComparison; Wrap: true } }
+            }
+        }
+        Grid {
+            Grid.Row: 1
+            Grid.ColumnSpan: 3
+            ColumnSpec: "*,128,162"
+            ColumnSpacing: 10
+            TextBlock { Text: MetricStatus; VerticalAlignment: Center }
+            Button CancelKey { Grid.Column: 1; Text: "放弃更改"; on Click: bind(DiscardLimitsCommand) }
+            Button SaveKey { Grid.Column: 2; use PrimaryKey; Text: "写入草稿"; on Click: bind(AcceptLimitsCommand) }
+        }
+    }
+}

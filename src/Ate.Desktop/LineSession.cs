@@ -39,7 +39,7 @@ public sealed class LineSession : IAsyncDisposable
         {
             workspace.Rack.RequireThreeMeters = false;
             var session = new LineSession(workspace, directory, release, engineer);
-            await workspace.ConnectAsync();
+            await SimulatedLoad.ConnectAsync(workspace, release);
             session.Log("Open");
             return session;
         }
@@ -136,7 +136,7 @@ public sealed class LineSession : IAsyncDisposable
             _closed = false;
             _workspace.Rack.RequireThreeMeters = false;
             _plan = ProgramCatalog.Prepare(_workspace, _release);
-            await _workspace.ConnectAsync().ConfigureAwait(false);
+            await SimulatedLoad.ConnectAsync(_workspace, _release).ConfigureAwait(false);
             Log("Resume");
             _accepted = 0;
         }

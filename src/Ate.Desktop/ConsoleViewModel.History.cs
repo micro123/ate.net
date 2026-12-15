@@ -18,7 +18,7 @@ public sealed partial class ConsoleViewModel
     [Observable] private ChartData _archiveWave = new([]);
     public bool HomeVisible => !LineOpen && !EditorOpen && !DetailsOpen && !HistoryOpen && !EngineeringOpen;
     public bool AtHome => HomeVisible && !Busy;
-    public string PageTitle => LineOpen ? "连续工位" : DebugOpen ? "调试" : HistoryOpen ? "历史复核" : EngineeringOpen ? "工程设置" :
+    public string PageTitle => LimitsOpen ? "判定项目" : LineOpen ? "连续工位" : DebugOpen ? "调试" : HistoryOpen ? "历史复核" : EngineeringOpen ? "工程设置" :
         DetailsOpen ? "结果复核" : EditorOpen ? "序列号" : "运行监控";
 
     private RunIndex _index = new([], 0);
@@ -101,9 +101,7 @@ public sealed partial class ConsoleViewModel
             $"复测组  {r.RetestGroupId?.ToString("N") ?? "—"}",
             $"{entry.Evidence}    报告{(entry.ReportVerified ? "已核验" : "未核验")}"
         };
-        if (r.Inputs.TryGetValue("maximumRms", out var limit) && limit.Kind == TestValueKind.Number)
-            lines.Add($"上限  {limit.Number:G} {limit.Unit}    RMS  " +
-                (r.Outputs.TryGetValue("rms", out var value) && value.Kind == TestValueKind.Number ? $"{value.Number:F4} V" : "—"));
+        lines.InsertRange(0, Metric.Describe(r));
         if (r.Steps.FirstOrDefault(s => s.Invocation.StepPath == "main/statistics") is { } stats &&
             stats.Inputs.TryGetValue("count", out var count) && count.Kind == TestValueKind.Number)
             lines.Add($"统计起点  {stats.Inputs.GetValueOrDefault("start")?.Number ?? 0}    点数  {count.Number}");

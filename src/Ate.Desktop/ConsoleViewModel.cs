@@ -29,6 +29,24 @@ public sealed partial class ConsoleViewModel : ObservableObject
     [Observable] private string _detailTitle = "";
     [Observable] private string _detailInfo = "";
     [Observable] private bool _hasTrace;
+    [Observable] private bool _showItems;
+    [Observable] private bool _wide;
+    [Observable] private string _itemStatus = "";
+    [Observable] private string _itemNames = "";
+    [Observable] private string _itemValues = "";
+    [Observable] private string _itemRules = "";
+    [Observable] private string _itemNote = "";
+    [Observable] private string _runTimings = "";
+    [Observable] private string _failedItems = "";
+    [Observable] private string _reviewToggle = "逐项判定";
+
+    [Command] private void ToggleItems() => SetReviewPage(!ShowItems);
+    private void SetReviewPage(bool items)
+    {
+        ShowItems = items;
+        ReviewToggle = items ? "查看波形" : "逐项判定";
+        if (DetailsOpen && (!items || Wide)) Fit();
+    }
     [Observable] private ChartData _wave = new([]);
     [Observable] private bool _busy;
     [Observable] private bool _canStop;
@@ -55,7 +73,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
         PropertyChanged += (_, change) =>
         {
             if (change.PropertyName is nameof(DraftLimit) or nameof(Readback)) DescribeChange();
-            if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen) or nameof(LineOpen) or nameof(DebugOpen))
+            if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen) or nameof(LineOpen) or nameof(DebugOpen) or nameof(LimitsOpen))
             {
                 OnPropertyChanged(nameof(HomeVisible));
                 OnPropertyChanged(nameof(AtHome));
@@ -107,12 +125,18 @@ public sealed partial class ConsoleViewModel : ObservableObject
     }
 
     private bool _disconnect;
+    private LoadFault _loadFault;
     [Command]
     private void SwitchMode()
     {
         if (!CanOperate) return;
-        _disconnect = !_disconnect;
-        Mode = _disconnect ? "C 站断线仿真" : "正常仿真";
+        (_disconnect, _loadFault, Mode) = (_disconnect, _loadFault) switch
+        {
+            (false, LoadFault.None) => (true, LoadFault.None, "C 站断线仿真"),
+            (true, _) when _catalogState.Active.Program.UsesLoad => (false, LoadFault.Open, "C 站负载开路"),
+            (_, LoadFault.Open) => (false, LoadFault.HalfResistance, "C 站阻值减半"),
+            _ => (false, LoadFault.None, "正常仿真")
+        };
         ResetBatch();
     }
 
@@ -121,10 +145,17 @@ public sealed partial class ConsoleViewModel : ObservableObject
         foreach (var station in _stations) station.Reset(false);
         LastBatch = null;
         Wave = new([]);
+        HasTrace = false;
         HasBatch = false;
         HasReport = false;
         Progress = "等待启动";
-        Message = _disconnect ? "下次测试将模拟 C 工位通信中断。" : "四个工位已就绪。";
+        if (!_catalogState.Active.Program.UsesLoad && _loadFault != LoadFault.None)
+        {
+            _loadFault = LoadFault.None;
+            Mode = "正常仿真";
+        }
+        Message = _disconnect ? "下次测试将模拟 C 工位通信中断。" :
+            _loadFault != LoadFault.None ? $"下次测试将模拟{Mode}。" : "四个工位已就绪。";
     }
 
     [Command]
@@ -153,7 +184,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
         string? error = null;
         try
         {
-            batch = await Task.Run(() => SimulationBatch.RunAsync(_storage, inputs, _catalogState.Active, disconnect, token, Complete)).ConfigureAwait(false);
+            batch = await Task.Run(() => SimulationBatch.RunAsync(_storage, inputs, _catalogState.Active, disconnect, token, Complete, _loadFault)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { error = "本次测试已取消。"; }
         catch (Exception ex) { error = "测试未完成，需复核。 " + ex.Message; }
@@ -169,6 +200,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
             {
                 foreach (var result in batch.Results) _stations.Single(s => s.Id == result.StationId).Show(result);
                 HasBatch = true;
+                FocusBatch(batch);
                 HasReport = Directory.Exists(Path.Combine(batch.Directory, "reports"));
                 Message = string.Join("      ", _stations.GroupBy(s => s.Status).Select(g => $"{g.Key}  {g.Count()}"));
                 Progress = "本批结束";
@@ -198,19 +230,30 @@ public sealed partial class ConsoleViewModel : ObservableObject
     private void Review()
     {
         if (LastBatch is not { } batch) return;
+        if (!Wide) FocusBatch(batch);
+        DetailsOpen = true;
+        Fit();
+    }
+
+    private void FocusBatch(BatchResult batch)
+    {
         var focus = batch.Results.FirstOrDefault(r => r.Verdict == TestVerdict.Fail)
             ?? batch.Results.FirstOrDefault(r => r.State != TestRunState.Completed || !r.EvidenceComplete)
             ?? batch.Results[0];
-        Select(_stations.Single(station => station.Id == focus.StationId));
+        Select(_stations.Single(station => station.Id == focus.StationId), initial: true);
     }
     [Command] private void ViewA() => Select(A);
     [Command] private void ViewB() => Select(B);
     [Command] private void ViewC() => Select(C);
     [Command] private void ViewD() => Select(D);
-    [Command] private void Back() => DetailsOpen = false;
+    [Command] private void Back()
+    {
+        DetailsOpen = false;
+        if (Wide) Fit();
+    }
     [Command] private void Exit() { if (!Busy) CloseRequested?.Invoke(); }
 
-    private void Select(StationViewModel station)
+    private void Select(StationViewModel station, bool initial = false)
     {
         if (LastBatch is not { } batch) return;
         var run = batch.Results.Single(r => r.StationId == station.Id);
@@ -229,8 +272,18 @@ public sealed partial class ConsoleViewModel : ObservableObject
             Wave = new([]);
             DetailInfo = $"执行状态    {run.State}      判定    {run.Verdict}      未取得波形";
         }
-        DetailsOpen = true;
-        Fit();
+        var rows = Metric.Rows(run);
+        ItemStatus = string.Join("\n", rows.Select(r => r.Verdict == TestVerdict.Fail ? "" : r.Status));
+        FailedItems = string.Join("\n", rows.TakeWhile(r => r.Verdict == TestVerdict.Fail).Select(r => r.Status));
+        ItemNames = string.Join("\n", rows.Select(r => r.Label));
+        ItemValues = string.Join("\n", rows.Select(r => r.Reading));
+        ItemRules = string.Join("\n", rows.Select(r => r.Rule));
+        ItemNote = Metric.Note(run);
+        RunTimings = string.Join("\n", run.Steps.OrderByDescending(s => s.Verdict == TestVerdict.Fail || s.State == TestStepState.Error)
+            .SelectMany(s => new[] { Timing(s) }.Concat(s.Diagnostics)).Concat(run.Errors));
+        bool openItems = initial ? Metric.Results(run).Any(r => r.Verdict == TestVerdict.Fail) : ShowItems;
+        SetReviewPage(openItems || !HasTrace);
+        if (Wide && !DetailsOpen) Fit();
     }
 
     [Command]

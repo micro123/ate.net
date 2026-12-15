@@ -19,6 +19,10 @@ public static class AdditionalSteps
 
     public static void Register(TestRegistry registry)
     {
+        registry.RegisterUnit("mA");
+        registry.RegisterUnit("mW");
+        registry.Register(SimulatedLoad.Registration());
+        foreach (var metric in Metric.All) registry.Register(metric.Registration());
         registry.Register(new TestStepRegistration("ate.wait", 1, [], [], () => new DelayStep()));
         registry.Register(new TestStepRegistration("ate.check", 1, [], [new("passed", TestValueKind.Boolean)],
             () => new CheckStep(), RequiredDeviceCapabilities: new Dictionary<string, string> { ["meter"] = "selftest" }));
