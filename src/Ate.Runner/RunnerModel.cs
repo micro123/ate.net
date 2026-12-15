@@ -6,8 +6,40 @@ using SimpleSharp.TestEngine;
 
 namespace Ate.Runner;
 
-public sealed partial class RunnerModel(IUiDispatcher dispatcher, string storage) : ObservableObject
+public sealed partial class RunnerModel : ObservableObject
 {
+    private readonly Action<Action> _post;
+    private readonly string _storage;
+    public RunnerModel(IUiDispatcher dispatcher, string storage) : this(action => dispatcher.TryPost(action), storage) { }
+
+    internal RunnerModel(Action<Action> post, string storage)
+    {
+        _post = post;
+        _storage = storage;
+        PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName is nameof(SerialA) or nameof(SerialB) or nameof(SerialC) or nameof(SerialD))
+            {
+                if (Loaded && !Running && !Finished && Confirmed != 0) Status = "编号已变更，请重新确认。";
+                ResetChecks();
+            }
+        };
+    }
+
+    internal RunPackage? Package => _package;
+    public OperatorPlan Operation => _package?.Operation ?? OperatorPlan.Default;
+    public string? LastDirectory { get; private set; }
+    public int Confirmed { get; private set; }
+    public event Action? LayoutChanged;
+    public event Action? EditingDone;
+    [Observable] private bool _needsCheck;
+    [Observable] private bool _receiptPending;
+    [Observable] private string _prompt = "";
+    [Observable] private string _startText = OperatorPlan.Default.StartLabel;
+    [Observable] private string _caption = OperatorPlan.Default.Caption;
+    [Observable] private string _workflow = "";
+    [Observable] private string _serialHint = "产品序列号";
+
     private RunPackage? _package;
     private CancellationTokenSource? _stop;
     private string? _reports;
@@ -23,6 +55,10 @@ public sealed partial class RunnerModel(IUiDispatcher dispatcher, string storage
     [Observable] private string _serialB = "";
     [Observable] private string _serialC = "";
     [Observable] private string _serialD = "";
+    [Observable] private string _summaryA = "";
+    [Observable] private string _summaryB = "";
+    [Observable] private string _summaryC = "";
+    [Observable] private string _summaryD = "";
     [Observable] private string _stateA = "等待";
     [Observable] private string _stateB = "等待";
     [Observable] private string _stateC = "等待";
@@ -32,103 +68,189 @@ public sealed partial class RunnerModel(IUiDispatcher dispatcher, string storage
 
     [Command] private void Browse()
     {
-        if (Running) return;
+        if (Running || ReceiptPending) return;
         try { if (SelectPackage?.Invoke() is { } path) Load(path); }
         catch (Exception e) { Status = e.Message; }
     }
 
     public void Load(string path)
     {
-        if (Running) return;
+        if (Running || ReceiptPending) return;
+        EditingDone?.Invoke();
         Loaded = CanReport = Finished = false;
         SerialA = SerialB = SerialC = SerialD = "";
         _package = null;
-        _reports = null;
+        LastDirectory = _reports = null;
         Title = "尚未装载运行包";
         Info = Details = "";
         StateA = StateB = StateC = StateD = "等待";
+        SummaryA = SummaryB = SummaryC = SummaryD = "";
         try
         {
             _package = RunPackage.Open(path);
             var release = _package.Release;
             Title = $"{release.Name}    /    v{release.Version}";
             Info = $"{Path.GetFileName(path)}    ·    SHA-256  {release.Digest[..16]}…";
-            Details = release.Source.Lab is { } lab ? LabPlan.Parse(lab).Tree() : "三文件脚本工程";
+            Details = release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程";
             Loaded = true;
-            Status = "请确认工程版本，输入四个不同的序列号后启动。";
+            Status = "请确认工程版本，输入四个不同的序列号。";
         }
-        catch (Exception error) { Status = "装载失败    " + error.Message; }
+        catch (Exception error) { _package = null; Status = "装载失败    " + error.Message; }
+        Caption = Operation.Caption;
+        StartText = Operation.StartLabel;
+        SerialHint = Operation.Prefix == "" ? "产品序列号" : "编号前缀    " + Operation.Prefix;
+        Workflow = Loaded ? $"{Operation.Order}    /    {(Operation.Unique ? "跨批排重" : "同批排重")}" +
+            (Operation.Review ? "    /    结果签收" : "") : "";
+        ResetChecks();
+        LayoutChanged?.Invoke();
     }
 
-    [Command] private void NextBatch()
+    private StationInput[] Inputs() => [new("A", SerialA), new("B", SerialB), new("C", SerialC), new("D", SerialD)];
+
+    private void ResetChecks()
     {
-        if (!Loaded || Running || !Finished) return;
+        Confirmed = 0;
+        UpdatePrompt();
+    }
+
+    private void UpdatePrompt()
+    {
+        NeedsCheck = Loaded && Confirmed < Operation.Checks.Length;
+        Prompt = NeedsCheck ? $"{Confirmed + 1} / {Operation.Checks.Length}    {Operation.Checks[Confirmed]}" : "";
+    }
+
+    [Command] public void ConfirmStep()
+    {
+        if (!NeedsCheck || Running || Finished) return;
+        EditingDone?.Invoke();
+        try { Operation.ValidateSerials(Inputs()); }
+        catch (ArgumentException e) { Status = e.Message; return; }
+        Confirmed++;
+        UpdatePrompt();
+        Status = NeedsCheck ? "请继续核对准备步骤。" : "准备完成，核对编号后再启动。";
+    }
+
+    [Command] public void AcceptResults()
+    {
+        if (!ReceiptPending || Running || !Finished) return;
+        if (LastDirectory is { } directory)
+        {
+            try
+            {
+                var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    Reviewed = DateTimeOffset.UtcNow, Package = _package!.Release.Digest, Stations = Inputs()
+                });
+                string destination = Path.Combine(directory, "review.json");
+                string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+                    {
+                        file.Write(data);
+                        file.Flush(true);
+                    }
+                    File.Move(temporary, destination);
+                }
+                finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            }
+            catch (Exception e) { Status = "签收记录未保存，请检查目录。 " + e.Message; return; }
+        }
+        ReceiptPending = false;
+        Status = "已复核，可换件或装载其他运行包。";
+    }
+
+    [Command] public void NextBatch()
+    {
+        if (!Loaded || Running || !Finished || ReceiptPending) return;
         SerialA = SerialB = SerialC = SerialD = "";
         StateA = StateB = StateC = StateD = "等待";
+        SummaryA = SummaryB = SummaryC = SummaryD = "";
         Finished = CanReport = false;
+        LastDirectory = _reports = null;
         Status = "请录入下一批四个不同的序列号。";
         Details = "";
+        ResetChecks();
     }
 
     [Command] public void Start()
     {
         if (_package is not { } package || Running || Finished) return;
-        StationInput[] inputs = [new("A", SerialA), new("B", SerialB), new("C", SerialC), new("D", SerialD)];
-        try { RunData.Validate(inputs); }
+        EditingDone?.Invoke();
+        var inputs = Inputs();
+        try { Operation.ValidateSerials(inputs); }
         catch (ArgumentException e) { Status = e.Message; return; }
+        if (NeedsCheck) { Status = "请先按顺序核对准备步骤。"; return; }
+        var confirmed = Operation.Checks.Take(Confirmed).ToArray();
         Running = true;
         CanReport = false;
         StateA = StateB = StateC = StateD = "运行中";
+        SummaryA = SummaryB = SummaryC = SummaryD = "执行仿真序列…";
         Status = "正在执行四工位仿真…";
         Details = "";
         _stop = new();
         var token = _stop.Token;
         Pending = Task.Run(async () =>
         {
+            Task<BatchResult>? execution = null;
             try
             {
-                var batch = await package.RunAsync(storage, inputs, token, result =>
-                    dispatcher.TryPost(() => Display(result)));
+                execution = package.RunAsync(_storage, inputs, token, result => _post(() => Display(result)), confirmed);
+                var batch = await execution;
                 var text = string.Join("\n\n", batch.Results.Select(r => string.Join("\n", ScriptBench.Describe(r))));
-                dispatcher.TryPost(() =>
+                _post(() =>
                 {
+                    LastDirectory = batch.Directory;
                     _reports = Path.Combine(batch.Directory, "reports");
                     CanReport = Directory.Exists(_reports);
                     Details = text;
                     bool review = batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
                         r.Verdict is not (TestVerdict.Pass or TestVerdict.Fail));
-                    Status = review ? "存在异常或未完成的记录，请复核。" :
+                    Status = batch.Results.Any(r => r.State == TestRunState.Cancelled) ? "取消完成，请复核已记录的结果。" :
+                        review ? "存在异常或未完成的记录，请复核。" :
                         $"测试结束    合格 {batch.Results.Count(r => r.Verdict == TestVerdict.Pass)}    超限 {batch.Results.Count(r => r.Verdict == TestVerdict.Fail)}";
                     Finished = true;
+                    ReceiptPending = package.Operation.Review;
                 });
             }
             catch (Exception e)
             {
-                dispatcher.TryPost(() =>
+                _post(() =>
                 {
+                    SummaryA = SummaryB = SummaryC = SummaryD = "";
+                    if (execution == null && !token.IsCancellationRequested)
+                    {
+                        StateA = StateB = StateC = StateD = "未接纳";
+                        Status = "未启动    " + e.Message;
+                        ResetChecks();
+                        return;
+                    }
                     Finished = true;
-                    Status = token.IsCancellationRequested ? "已取消" : "执行异常    " + e.Message;
+                    ReceiptPending = package.Operation.Review;
+                    Status = token.IsCancellationRequested ? "取消完成" : "执行异常    " + e.Message;
                     if (StateA == "运行中") StateA = "未完成";
                     if (StateB == "运行中") StateB = "未完成";
                     if (StateC == "运行中") StateC = "未完成";
                     if (StateD == "运行中") StateD = "未完成";
                 });
             }
-            finally { dispatcher.TryPost(() => { Running = false; _stop?.Dispose(); _stop = null; }); }
+            finally { _post(() => { Running = false; _stop?.Dispose(); _stop = null; }); }
         });
     }
 
     private void Display(TestRunResult r)
     {
-        string state = r.State != TestRunState.Completed ? r.State.ToString() : !r.EvidenceComplete ? "待复核" :
+        string state = r.State == TestRunState.Cancelled ? "已取消" : r.State != TestRunState.Completed ? "异常" : !r.EvidenceComplete ? "待复核" :
             r.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "待复核" };
         state += $"   {r.Steps.Count} 步";
+        var main = ScriptBench.Rows(r).FirstOrDefault();
+        var summary = r.State != TestRunState.Completed ? "请查看运行明细" : main == null ? "" : $"{main.Label}    {main.Reading}";
         switch (r.StationId)
         {
-            case "A": StateA = state; break;
-            case "B": StateB = state; break;
-            case "C": StateC = state; break;
-            case "D": StateD = state; break;
+            case "A": StateA = state; SummaryA = summary; break;
+            case "B": StateB = state; SummaryB = summary; break;
+            case "C": StateC = state; SummaryC = summary; break;
+            case "D": StateD = state; SummaryD = summary; break;
         }
     }
 

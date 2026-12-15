@@ -1,0 +1,75 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+internal sealed record RunnerReply(bool Ok, string? Error, bool Loaded, bool Running, bool Finished, bool ReceiptPending,
+    bool NeedsCheck, string Prompt, string Title, string Status, string? LastDirectory, string Order, string Layout,
+    string Prefix, bool Unique, string? Digest, string[] Serials, string[] States);
+
+// Exercise the installed executable, including its own child processes, over local standard streams.
+internal sealed class RunnerClient : IDisposable
+{
+    public static string Published => Path.GetFullPath("build/managed/publish/Ate.Runner/release/Ate.Runner.exe");
+    public Process Process { get; }
+    private readonly Task<string> _errors;
+    private bool _disposed;
+
+    internal RunnerClient(string storage, string? executable = null)
+    {
+        var binary = Path.GetFullPath(executable ?? Published);
+        Process = Process.Start(new ProcessStartInfo(binary)
+        {
+            WorkingDirectory = Path.GetDirectoryName(binary)!,
+            ArgumentList = { "--session", Path.GetFullPath(storage) },
+            UseShellExecute = false, CreateNoWindow = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        }) ?? throw new IOException("Cannot start Runner");
+        _errors = Process.StandardError.ReadToEndAsync();
+    }
+
+    public RunnerReply Request(string action, string? path = null, string[]? serials = null, bool expected = true, int timeout = 45)
+    {
+        Process.StandardInput.WriteLine(JsonSerializer.Serialize(new { Action = action, Path = path, Serials = serials }));
+        Process.StandardInput.Flush();
+        string? text = Process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(timeout)).GetAwaiter().GetResult();
+        if (text == null) throw new IOException("Runner closed: " + _errors.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult());
+        var reply = JsonSerializer.Deserialize<RunnerReply>(text) ?? throw new InvalidDataException(text);
+        if (reply.Ok != expected) throw new InvalidOperationException($"Unexpected response to {action}: {reply}");
+        return reply;
+    }
+
+    public RunnerReply Load(string path, bool expected = true) => Request("load", Path.GetFullPath(path), expected: expected);
+    public RunnerReply Scan(string prefix) => Request("scan", serials: "ABCD".Select(s => prefix + s).ToArray());
+    public void Prepare(string prefix)
+    {
+        var state = Scan(prefix);
+        for (int i = 0; i < 4 && state.NeedsCheck; i++) state = Request("confirm");
+        if (state.NeedsCheck || state.Running) throw new Exception("Check workflow incomplete");
+    }
+    public void Next()
+    {
+        if (Request("status").ReceiptPending) Request("review");
+        Request("next");
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try
+        {
+            if (!Process.HasExited)
+            {
+                Request("exit", timeout:10);
+                if (!Process.WaitForExit(10000)) throw new TimeoutException("Runner did not exit");
+            }
+            if (Process.ExitCode != 0) throw new Exception($"Runner exit {Process.ExitCode}, {_errors.GetAwaiter().GetResult()}");
+        }
+        finally
+        {
+            if (!Process.HasExited) { Process.Kill(entireProcessTree:true); Process.WaitForExit(); }
+            Process.Dispose();
+        }
+    }
+}

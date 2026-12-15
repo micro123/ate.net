@@ -110,6 +110,7 @@ public sealed partial class ConsoleViewModel
             _publishedSource = latest?.Source;
             _scriptFolder = folder;
             _specSource = null;
+            _operatorSource = null;
             MatrixDraft = "";
             EditingProduct = false;
             _productIndex = 0;
@@ -175,6 +176,7 @@ public sealed partial class ConsoleViewModel
         RefreshSpecifications();
         UpdateInstruments();
         RefreshNetwork();
+        ResetOperator();
         DocumentsChanged?.Invoke();
         ProjectInfo = Path.GetFileName(_scriptFolder);
         DocumentInfo = $"{FileName(_scriptIndex)}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";

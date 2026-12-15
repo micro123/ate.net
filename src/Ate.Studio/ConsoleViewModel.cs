@@ -72,6 +72,8 @@ public sealed partial class ConsoleViewModel : ObservableObject
         }
         PropertyChanged += (_, change) =>
         {
+            if (change.PropertyName is nameof(ConsoleCaption) or nameof(ConsoleLaunch) or nameof(ConsoleOrder)
+                or nameof(ConsolePrefix) or nameof(ConsoleChecks)) PreviewConsole();
             if (change.PropertyName is nameof(ReportTitle) or nameof(ReportSize) or nameof(ReportDigits)) BuildPreview();
             if (change.PropertyName == nameof(ReportRow)) SelectReportRow();
             if (change.PropertyName == nameof(SpecItemId)) SelectSpecItem();

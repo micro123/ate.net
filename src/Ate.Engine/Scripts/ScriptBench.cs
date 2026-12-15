@@ -36,11 +36,11 @@ public static class ScriptBench
 
     internal static async Task<BatchResult> ExecuteAsync(string storage, ScriptProject project, StationInput[] inputs,
         ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName, DebugPoint? debug = null, Guid? group = null, Guid? campaign = null,
-        Action<int>? stepStarted = null)
+        Action<int>? stepStarted = null, OperatorAdmission? admission = null)
     {
         token.ThrowIfCancellationRequested();
         project.CheckSize();
-        using var reservation = new BenchReservation(project.Lab == null ? null : LabPlan.Parse(project.Lab),
+        using var reservation = new BenchReservation(project.DevicePlan(),
             inputs.Select(s => s.Id), manual: false);
         var sequences = new Dictionary<string, ScriptSequence>();
         try
@@ -48,9 +48,10 @@ public static class ScriptBench
             foreach (var input in inputs) sequences.Add(input.Id, new(project, input.Id, input.Serial, token, debug) { StepStarted = stepStarted });
             var registry = new TestRegistry();
             var plan = ScriptSequence.Prepare(registry, project.Digest(), sequences, projectName, release?.Version ?? 1, debug != null);
-            var batch = Guid.NewGuid();
+            var batch = admission?.Batch ?? Guid.NewGuid();
             string folder = Path.Combine(storage, batch.ToString("N"));
             project.Create(Path.Combine(folder, "source"));
+            admission?.Save(folder);
             await using var data = new TestDataStore(Path.Combine(folder, "data"));
             await using var host = new TestEngineHost(registry, data);
             foreach (var input in inputs)

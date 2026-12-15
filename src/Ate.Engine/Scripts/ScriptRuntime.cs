@@ -121,7 +121,7 @@ internal sealed class ScriptRuntime : IDisposable
         _station = init.Station!;
         var modules = new ModuleGraph(project);
         var debugger = _debugger = init.Debug == null ? null : new ScriptDebugger(project, init.Debug);
-        _lab = project.Lab == null ? null : LabPlan.Parse(project.Lab);
+        _lab = project.DevicePlan();
         if (_lab?.Network != null) _signals = new(_lab.Network, _lab.Routes, _station);
         var frame = _lab?.SdkVersion != null || _lab?.Variables != null || _lab?.Sequence.Any(x => x.Bindings != null) == true
             ? new VariableFrame(_lab!, _station, init.Serial!) : null;

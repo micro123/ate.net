@@ -33,6 +33,15 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
         _ => throw new ArgumentOutOfRangeException(nameof(index))
     };
 
+    internal LabPlan? DevicePlan()
+    {
+        if (Lab == null) return null;
+        var plan = LabPlan.Parse(Lab);
+        // Adding a console alone to a three-file project must preserve exchange() semantics.
+        return plan.Operator != null && plan.Routes.Length == 0 && (plan with { Operator = null }).Text() == LabPlan.Blank.Text()
+            ? null : plan;
+    }
+
     public string Digest() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)));
 
     internal static ScriptProject Empty() => new("", "", "", LabPlan.Blank.Text());

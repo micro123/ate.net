@@ -43,6 +43,8 @@ Ctrl+F 查找、Ctrl+H 替换、F3 继续查找。可切换当前文件和整个
 
 在“序列与产品规格”中，双击分组可收展子项。分组名用斜杠分层，如 `main/电压/空载`，最多四层。拖至目标行的上、下沿可前后排序，拖到分组中央可移入。Ctrl 或 Shift 多选，选中分组会包含全部子项。批量应用时空白保留原值，右键可启用、禁用、删除或撤销。仿真中的绿色箭头指示最近开始的 `recipe()` 步骤。自编脚本可以按组运行 `yield* recipe("main")`，包含其子组。序列和脚本共用工程保存。
 
+按 Ctrl+Alt+R 载入本机仿真记录后，可查看[信号、质量和报告](docs/scripting.md#历史与信号分析)。按 Ctrl+Alt+O [设计 Runner 操作台](docs/scripting.md#操作台设计与换件)。可选跨批排重、准备步骤和结果签收。需要确认或签收的包请使用窗口或 [Runner 本机会话](docs/scripting.md#本机标准输入会话)。
+
 ## 兼容操作台
 
 以下为已有 TCP/SCPI 模拟操作台及历史查看功能。开发端通过 `Ate.Studio.exe --console` 进入。旧版 `--operator` 和 `--project=工程名` 也继续可用。独立部署请使用 Runner。
@@ -118,6 +120,7 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --specifications 
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --signals --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --quality --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --reports --published --win32 --capture
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --operator --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measurements

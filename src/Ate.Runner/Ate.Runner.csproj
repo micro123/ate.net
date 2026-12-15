@@ -6,6 +6,7 @@
     <SimpleSharpBaseTheme>Ate.Runner.RunnerTheme</SimpleSharpBaseTheme>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Ate.Checks" />
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Platform/SimpleSharp.Gui.Platform.csproj" />
   </ItemGroup>

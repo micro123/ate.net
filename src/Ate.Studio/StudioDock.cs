@@ -20,7 +20,7 @@ internal sealed partial class StudioDock : IDisposable
     private readonly RecipeTable _recipe;
     private readonly NodeGraph _diagram;
     private readonly WaveformView _reviewPlot;
-    private readonly IDisposable _portSelection, _reviewSize;
+    private readonly IDisposable _portSelection, _reviewSize, _operatorSize;
     private DockItem[] _documents;
     private string? _lastLayout, _designerTab;
     private bool _confirming;
@@ -36,6 +36,7 @@ internal sealed partial class StudioDock : IDisposable
         _window = window;
         _reviewPlot = shell.Find<ComponentHost>("ReviewView").MountedComponent!.Find<WaveformView>("Plot");
         _model.FitSignal += FitReview;
+        _operatorSize = FitDesigner(shell.Find<ScrollViewer>("OperatorViewport"), shell.Find<Grid>("OperatorArea"), 692, 346);
         _reviewSize = FitDesigner(shell.Find<ScrollViewer>("ReviewViewport"), shell.Find<Grid>("ReviewArea"), 712, 358);
         _diagram = shell.Find<ComponentHost>("NetworkView").MountedComponent!.Find<NodeGraph>("Diagram");
         _diagram.ValidateConnection = _model.ValidateWire;
@@ -432,6 +433,7 @@ internal sealed partial class StudioDock : IDisposable
         _recipe.Dispose();
         _model.FitSignal -= FitReview;
         _reviewSize.Dispose();
+        _operatorSize.Dispose();
         _model.FitNetwork -= _diagram.FitOnNextLayout;
         _portSelection.Dispose();
         _window.Closing -= Closing;

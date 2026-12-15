@@ -16,7 +16,14 @@ public sealed class RunPackage
         AllowDuplicateProperties = false, MaxDepth = 12
     };
     public ScriptRelease Release { get; }
-    private RunPackage(ScriptRelease release) => Release = release;
+    public OperatorPlan Operation { get; }
+    private readonly bool _designed;
+    private RunPackage(ScriptRelease release, OperatorPlan? plan)
+    {
+        Release = release;
+        _designed = plan != null;
+        Operation = plan ?? OperatorPlan.Default;
+    }
 
     internal static string Checksum(ScriptRelease release) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Format, Release = release })));
@@ -33,17 +40,27 @@ public sealed class RunPackage
             throw new InvalidDataException("运行包内容或摘要不一致。");
         ScriptRelease.ValidName(r.Name);
         r.Source.CheckSize();
-        if (r.Source.Lab != null) LabPlan.Parse(r.Source.Lab);
+        var plan = r.Source.Lab == null ? null : LabPlan.Parse(r.Source.Lab);
         if (r.Source.Extras != null) _ = new ModuleGraph(r.Source);
-        return new(r);
+        return new(r, plan?.Operator);
     }
 
     public Task<BatchResult> RunAsync(string storage, StationInput[] inputs, CancellationToken token,
-        Action<SimpleSharp.TestEngine.TestRunResult>? completed = null)
+        Action<SimpleSharp.TestEngine.TestRunResult>? completed = null, IReadOnlyList<string>? confirmed = null)
     {
         var snapshot = inputs.ToArray();
-        RunData.Validate(snapshot);
+        Operation.ValidateSerials(snapshot);
+        var checks = confirmed?.ToArray() ?? [];
+        if (!checks.SequenceEqual(Operation.Checks))
+            throw new InvalidOperationException("必须按操作台流程逐项确认后再启动。");
+        token.ThrowIfCancellationRequested();
+        OperatorAdmission? admission = null;
+        if (_designed)
+        {
+            admission = new(Guid.NewGuid(), DateTimeOffset.UtcNow, Release.Name, Release.Version, Release.Digest, snapshot, checks);
+            if (Operation.Unique) admission.Reserve(storage);
+        }
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,
-            completed ?? (_ => { }), Release.Name);
+            completed ?? (_ => { }), Release.Name, admission: admission);
     }
 }

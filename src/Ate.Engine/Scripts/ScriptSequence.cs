@@ -24,7 +24,7 @@ internal sealed class ScriptSequence : IDisposable
 
     public ScriptSequence(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug = null)
     {
-        Lab = project.Lab == null ? null : LabPlan.Parse(project.Lab);
+        Lab = project.DevicePlan();
         Worker = new ScriptWorker(project, station, serial, token, debug);
         try { Next = Request(Worker.First.Next) ?? throw new InvalidDataException("flow.js 没有测试项。"); }
         catch { Worker.Dispose(); throw; }

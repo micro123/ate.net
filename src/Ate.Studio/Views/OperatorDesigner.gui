@@ -1,0 +1,100 @@
+namespace Ate.Views
+using Ate
+
+component OperatorDesigner {
+    viewmodel ConsoleViewModel
+    Grid {
+        Margin: 8
+        IsEnabled: !Busy
+        RowSpec: "*,42"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "324,*"
+            ColumnSpacing: 14
+            Grid {
+                RowSpec: "36,36,36,36,23,*"
+                RowSpacing: 5
+                Grid {
+                    ColumnSpec: "70,*"
+                    TextBlock { Text: "操作台头"; VerticalAlignment: Center }
+                    TextBox CaptionInput { Grid.Column: 1; Text: bind(ConsoleCaption, mode: TwoWay) }
+                }
+                Grid {
+                    Grid.Row: 1
+                    ColumnSpec: "70,*"
+                    TextBlock { Text: "启动按钮"; VerticalAlignment: Center }
+                    TextBox LaunchInput { Grid.Column: 1; Text: bind(ConsoleLaunch, mode: TwoWay) }
+                }
+                Grid {
+                    Grid.Row: 2
+                    ColumnSpec: "70,82,42,*"
+                    ColumnSpacing: 4
+                    TextBlock { Text: "扫码顺序"; VerticalAlignment: Center }
+                    TextBox OrderInput { Grid.Column: 1; Text: bind(ConsoleOrder, mode: TwoWay) }
+                    TextBlock { Grid.Column: 2; Text: "前缀"; VerticalAlignment: Center }
+                    TextBox PrefixInput { Grid.Column: 3; Text: bind(ConsolePrefix, mode: TwoWay); ToolTipText: "可选，不区分大小写" }
+                }
+                Grid {
+                    Grid.Row: 3
+                    ColumnSpec: "*,*,*"
+                    ColumnSpacing: 4
+                    Button LayoutKey { Text: ConsoleLayout; on Click: bind(ToggleLayoutCommand) }
+                    Button UniqueKey { Grid.Column: 1; Text: ConsoleUnique; ToolTipText: "同批排重或同一记录目录、同一工程跨批排重"; on Click: bind(ToggleUniqueCommand) }
+                    Button ReviewKey { Grid.Column: 2; Text: ConsoleReview; on Click: bind(ToggleReviewCommand) }
+                }
+                TextBlock { Grid.Row: 4; Text: "准备步骤    每行一项，最多四项"; VerticalAlignment: Center }
+                TextBox ChecksInput { Grid.Row: 5; Text: bind(ConsoleChecks, mode: TwoWay); AcceptsReturn: true }
+            }
+            Border {
+                Grid.Column: 1
+                BackgroundColor: theme.Surface
+                Padding: 8
+                Grid {
+                    RowSpec: "30,*,56,34"
+                    RowSpacing: 5
+                    Border {
+                        BackgroundColor: theme.ConsoleBar
+                        Padding: "9,0"
+                        TextBlock { Text: ConsoleCaption; VerticalAlignment: Center; Foreground: theme.OnAccent }
+                    }
+                    Grid {
+                        Grid.Row: 1
+                        Visible: !ConsoleTiles
+                        RowSpec: "*,*,*,*"
+                        RowSpacing: 4
+                        Button RowFirst { Text: PreviewFirst; on Click: bind(SwapFirstCommand) }
+                        Button RowSecond { Grid.Row: 1; Text: PreviewSecond; on Click: bind(SwapSecondCommand) }
+                        Button RowThird { Grid.Row: 2; Text: PreviewThird; on Click: bind(SwapThirdCommand) }
+                        Button RowFourth { Grid.Row: 3; Text: PreviewFourth; on Click: bind(SwapFourthCommand) }
+                    }
+                    Grid {
+                        Grid.Row: 1
+                        Visible: ConsoleTiles
+                        RowSpec: "*,*"
+                        ColumnSpec: "*,*"
+                        RowSpacing: 5
+                        ColumnSpacing: 5
+                        Button TileFirst { Text: PreviewFirst; on Click: bind(SwapFirstCommand) }
+                        Button TileSecond { Grid.Column: 1; Text: PreviewSecond; on Click: bind(SwapSecondCommand) }
+                        Button TileThird { Grid.Row: 1; Text: PreviewThird; on Click: bind(SwapThirdCommand) }
+                        Button TileFourth { Grid.Row: 1; Grid.Column: 1; Text: PreviewFourth; on Click: bind(SwapFourthCommand) }
+                    }
+                    ScrollViewer { Grid.Row: 2; TextBlock { Text: ConsoleSequence; Wrap: true } }
+                    Border {
+                        Grid.Row: 3
+                        BackgroundColor: theme.Accent
+                        TextBlock { Text: ConsoleLaunch; HorizontalAlignment: Center; VerticalAlignment: Center; Foreground: theme.OnAccent }
+                    }
+                }
+            }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "*,98,108"
+            ColumnSpacing: 6
+            TextBlock { Text: ConsoleHint; VerticalAlignment: Center; Foreground: theme.Accent; Wrap: true }
+            Button RestoreKey { Grid.Column: 1; Text: "恢复默认"; on Click: bind(RestoreOperatorCommand) }
+            Button ApplyKey { Grid.Column: 2; use PrimaryKey; Text: "应用操作台"; on Click: bind(ApplyOperatorCommand) }
+        }
+    }
+}

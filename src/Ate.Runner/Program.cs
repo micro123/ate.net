@@ -8,11 +8,18 @@ using SimpleSharp.TestEngine;
 if (args is ["--script-worker"]) return ScriptWorker.Serve();
 var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
     "Ate.Net", "Runner", "Simulation");
+if (args is ["--session", var destination])
+{
+    try { return OperatorSession.Run(Path.GetFullPath(destination)); }
+    catch (Exception error) { Console.Error.WriteLine(error.Message); return 2; }
+}
 if (args is ["--run", var package, var folder, var a, var b, var c, var d])
 {
     try
     {
         var plan = RunPackage.Open(package);
+        if (plan.Operation.Review || plan.Operation.Checks.Length != 0)
+            throw new InvalidOperationException("需要逐项确认或结果签收，请使用窗口或 --session。");
         var batch = await plan.RunAsync(Path.GetFullPath(folder), [new("A", a), new("B", b), new("C", c), new("D", d)], default);
         Console.WriteLine(batch.Directory);
         if (batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
@@ -30,6 +37,7 @@ return DesktopThread.Run(() =>
     var model = new RunnerModel(app.Dispatcher, storage);
     var view = new RunnerWindow(model);
     window.Mount(view);
+    using var bindings = new RunnerBindings(window, view);
     model.SelectPackage = () =>
     {
         var result = platform.Files.OpenFile(window, new()

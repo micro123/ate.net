@@ -41,6 +41,7 @@ component StudioShell {
                 MenuButton {
                     Text: "视图"
                     MenuItem { Text: "测试序列与规格"; IsEnabled: !Busy; on Click: bind(OpenSequenceCommand) }
+                    MenuItem { Text: "操作台设计器"; Shortcut: "Ctrl+Alt+O"; IsEnabled: !Busy; on Click: bind(ShowOperatorCommand) }
                     MenuItem { Text: "历史、分析与报告"; Shortcut: "Ctrl+Alt+R"; on Click: bind(ShowReviewCommand) }
                     MenuItem { Text: "测试项与产品矩阵"; Shortcut: "Ctrl+Alt+P"; IsEnabled: !Busy; on Click: bind(ShowSpecificationsCommand) }
                     MenuItem { Text: "虚拟实验室"; Shortcut: "Ctrl+Alt+L"; on Click: bind(ShowNetworkCommand) }
@@ -140,7 +141,7 @@ component StudioShell {
                         Ratio: 0.67
                         [first] DockGroupLayout {
                             GroupId: "documents"
-                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@variables", "@instruments", "@network", "@specifications", "@review"]
+                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@variables", "@instruments", "@network", "@specifications", "@review", "@operator"]
                             ActiveItemId: "driver.js"
                         }
                         [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "toolbox", "points"] }
@@ -245,6 +246,19 @@ component StudioShell {
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
                 view NetworkDesigner NetworkView {}
+            }
+            DockItem {
+                ItemId: "@operator"
+                Title: "操作台"
+                Kind: Document
+                CanAutoHide: false
+                IsEnabled: !SequenceOpen
+                ScrollViewer OperatorViewport {
+                    HorizontalScrollBarVisibility: Auto
+                    Grid OperatorArea {
+                        view OperatorDesigner OperatorView {}
+                    }
+                }
             }
             DockItem {
                 ItemId: "@review"
