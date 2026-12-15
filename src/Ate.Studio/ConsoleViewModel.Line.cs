@@ -202,6 +202,7 @@ public sealed partial class ConsoleViewModel
         var tasks = _lineTasks.Values.ToArray();
         foreach (var id in _lineTasks.Keys) line?.Cancel(id);
         await Pending.ConfigureAwait(false);
+        _reviewStop.Cancel();
         await _reviewWork.ConfigureAwait(false);
         _manual?.Dispose();
         _manual = null;

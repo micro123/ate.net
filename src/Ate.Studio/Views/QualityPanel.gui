@@ -1,0 +1,55 @@
+namespace Ate.Views
+using Ate
+using SimpleSharp.Gui.Charts
+
+component QualityPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "36,24,*,26,26,26"
+        RowSpacing: 4
+        Grid {
+            IsEnabled: !ReviewBusy
+            ColumnSpec: "100,*,100,70,70,84"
+            ColumnSpacing: 5
+            Button AnalyzeKey { Text: "核验并统计"; use PrimaryKey; on Click: bind(AnalyzeQualityCommand) }
+            Button ItemKey { Grid.Column: 1; Text: QualityItemName; ToolTipText: "切换测试项和步骤"; on Click: bind(NextQualityItemCommand) }
+            Button ScopeKey { Grid.Column: 2; Text: QualityScope; on Click: bind(NextAttemptScopeCommand) }
+            Button TrendKey { Grid.Column: 3; Text: "趋势"; on Click: bind(TrendQualityCommand) }
+            Button HistogramKey { Grid.Column: 4; Text: "分布"; on Click: bind(HistogramQualityCommand) }
+            Button ParetoKey { Grid.Column: 5; Text: "Pareto"; on Click: bind(ParetoQualityCommand) }
+        }
+        TextBlock { Grid.Row: 1; Text: QualityCaption; VerticalAlignment: Center; Foreground: theme.Accent }
+        Grid {
+            Grid.Row: 2
+            ColumnSpec: "*,324"
+            ColumnSpacing: 6
+            CartesianChart Plot { Data: QualityPlot; ShowLegend: false; BarGroupWidth: 0.88 }
+            DataGrid<int> Details {
+                Grid.Column: 1
+                ItemHeight: 31
+                AlternatingRowBackground: theme.Surface
+                ColumnDefinitions: [
+                    new DataGridColumn("entry", "记录或分组", 136),
+                    new DataGridColumn("value", "值或次数", 78),
+                    new DataGridColumn("status", "判定或占比", 105),
+                ]
+                SelectedKey: bind(QualityRowId, mode: TwoWay)
+                repeat item: QualityRow in QualityRows key item.Id {
+                    DataGridRow {
+                        TextBlock { Text: Title; VerticalAlignment: Center }
+                        TextBlock { Text: Data; VerticalAlignment: Center }
+                        TextBlock { Text: Note; VerticalAlignment: Center }
+                    }
+                }
+            }
+        }
+        Grid {
+            Grid.Row: 3
+            ColumnSpec: "*,116"
+            TextBlock { Text: QualityLegend; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+            Button InspectKey { Grid.Column: 1; Text: "查看趋势记录"; on Click: bind(InspectQualityPointCommand) }
+        }
+        TextBlock { Grid.Row: 4; Text: QualityCounts; VerticalAlignment: Center }
+        TextBlock { Grid.Row: 5; Text: QualityStats; VerticalAlignment: Center; Foreground: theme.Accent }
+    }
+}

@@ -3,8 +3,14 @@ using SimpleSharp.TestEngine;
 namespace Ate;
 
 public sealed record RunKey(Guid Batch, Guid Run);
+public sealed record PlanIdentity(string Project, int Version, string Digest)
+{
+    public static PlanIdentity Of(TestRunResult run) => new(run.Inputs.GetValueOrDefault("project")?.Text ?? run.PlanId,
+        run.PlanVersion, run.Inputs.GetValueOrDefault("sourceHash")?.Text ?? run.PlanHash);
+}
+
 public sealed record RunSummary(RunKey Key, string Serial, string Station, DateTimeOffset Start, TestRunPurpose Purpose,
-    TestRunState State, TestVerdict Verdict, bool Complete, bool Simulation, Guid? RetestGroup);
+    TestRunState State, TestVerdict Verdict, bool Complete, bool Simulation, Guid? RetestGroup, PlanIdentity? Plan = null);
 public sealed record RunIndex(RunSummary[] Rows, int Unavailable);
 public sealed record ArchivedRun(TestRunResult Run, Trace? Trace, string Evidence, string[] Events, bool ReportVerified)
 {
@@ -42,7 +48,7 @@ public sealed class RunArchive(string storage)
                     string haystack = $"{run.Inputs.GetValueOrDefault("project")?.Text} v{run.PlanVersion} {run.DutId} {batch:N} {batch:D} {run.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm} {run.StationId}";
                     if (!haystack.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
                     rows.Add(new(key, run.DutId, run.StationId, run.StartedAt, run.Purpose, run.State, run.Verdict,
-                        run.EvidenceComplete, run.Simulation, run.RetestGroupId));
+                        run.EvidenceComplete, run.Simulation, run.RetestGroupId, PlanIdentity.Of(run)));
                 }
             }
             catch (Exception error) when (error is not OutOfMemoryException) { unavailable++; }

@@ -72,7 +72,6 @@ public sealed partial class ConsoleViewModel : ObservableObject
         }
         PropertyChanged += (_, change) =>
         {
-            if (change.PropertyName == nameof(ReviewTab)) OnPropertyChanged(nameof(ReviewSearchVisible));
             if (change.PropertyName == nameof(SpecItemId)) SelectSpecItem();
             if (change.PropertyName == nameof(VariableId)) SelectVariable();
             if (change.PropertyName == nameof(BindingId)) SelectBinding();

@@ -98,7 +98,7 @@ public sealed record QualitySummary(int Total, int Passed, int Failed, int Revie
         var all = source.ToArray();
         var runs = all.Where(r => r.Purpose == TestRunPurpose.Simulation && r.Simulation).ToArray();
         static bool Pass(RunSummary r) => r.Complete && r.State == TestRunState.Completed && r.Verdict == TestVerdict.Pass;
-        var first = runs.GroupBy(r => (r.Serial, Group: r.RetestGroup ?? r.Key.Run))
+        var first = runs.GroupBy(r => (Serial: r.Serial.ToUpperInvariant(), Group: r.RetestGroup ?? r.Key.Run))
             .Select(group => group.OrderBy(r => r.Start).ThenBy(r => r.Key.Run).First()).ToArray();
         int passes = runs.Count(Pass);
         int fails = runs.Count(r => r.Complete && r.State == TestRunState.Completed && r.Verdict == TestVerdict.Fail);

@@ -7,6 +7,7 @@ public sealed record ReviewRow(int Id, string Serial, string Station, string Tim
 
 public sealed partial class ConsoleViewModel
 {
+    private readonly CancellationTokenSource _reviewStop = new();
     private Task _reviewWork = Task.CompletedTask;
     private ArchivedRun? _reviewRun;
     private string? _reviewStorage;
@@ -21,7 +22,6 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _reviewDetails = "";
     [Observable] private bool _reviewBusy;
     [Observable] private int _reviewTab;
-    public bool ReviewSearchVisible => ReviewTab == 0;
     [Observable] private string _reviewIdentity = "未载入记录";
 
     [Command] private void ShowReview()
@@ -51,9 +51,9 @@ public sealed partial class ConsoleViewModel
             _dispatcher.TryPost(() =>
             {
                 ReviewBusy = false;
-                if (error != null) { ReviewSummary = error; return; }
+                if (error != null) { ReviewSummary = ScriptStatus = error; return; }
                 try { accept(value); }
-                catch (Exception e) { ReviewSummary = e.Message; }
+                catch (Exception e) { ReviewSummary = ScriptStatus = e.Message; }
             });
         });
     }
@@ -85,6 +85,7 @@ public sealed partial class ConsoleViewModel
     private void ResetReview()
     {
         _reviewRun = null;
+        ResetQuality();
         ReviewDetails = "";
         ReviewIdentity = "未载入记录";
         SetTraces([]);
