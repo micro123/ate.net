@@ -72,6 +72,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
         }
         PropertyChanged += (_, change) =>
         {
+            if (change.PropertyName == nameof(SpecItemId)) SelectSpecItem();
             if (change.PropertyName == nameof(VariableId)) SelectVariable();
             if (change.PropertyName == nameof(BindingId)) SelectBinding();
             if (change.PropertyName == nameof(ScriptSource)) UpdateScript();

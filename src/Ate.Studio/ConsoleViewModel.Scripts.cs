@@ -109,6 +109,10 @@ public sealed partial class ConsoleViewModel
             _scriptVersion = latest?.Version ?? 0;
             _publishedSource = latest?.Source;
             _scriptFolder = folder;
+            _specSource = null;
+            MatrixDraft = "";
+            _productIndex = 0;
+            MatrixId = SpecItemId = 0;
             Routing = ConfiguringInstrument = false;
             _undo.Clear();
             _historyVersion = _scriptVersion;
@@ -167,6 +171,7 @@ public sealed partial class ConsoleViewModel
         RefreshFileNames();
         UpdateTools();
         RefreshVariables();
+        RefreshSpecifications();
         UpdateInstruments();
         RefreshNetwork();
         DocumentsChanged?.Invoke();
@@ -235,6 +240,7 @@ public sealed partial class ConsoleViewModel
         _scriptStation = (_scriptStation + 1) % _stations.Length;
         ScriptTarget = "工位 " + _stations[_scriptStation].Id;
         RefreshVariables();
+        RefreshSpecifications();
         UpdateInstruments();
     }
     [Command] private void PublishScripts() => ExecuteScripts(false, publish: true);

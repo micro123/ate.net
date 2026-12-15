@@ -4,10 +4,33 @@ using System.Text.Json.Serialization;
 namespace Ate.Scripts;
 
 public sealed record Route(string Role, string Driver, string Channel, string Resource, string Unit);
-public sealed record LibraryItem(string Name, string Role, string Command, string Method, string Unit, double Min, double Max);
+public sealed record LibraryItem(string Name, string Role, string Command, string Method, string Unit, double Min, double Max,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Category = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Limits? ResultRange = null)
+{
+    internal void Validate()
+    {
+        if (!LabPlan.Name(Name) || !LabPlan.Name(Role) || !LabPlan.Name(Command) || !LabPlan.Name(Method) ||
+            !LabPlan.Unit(Unit) || Category != null && !LabPlan.Name(Category))
+            throw new InvalidDataException($"测试项 {Name} 的名称、分类、单位或命令无效。");
+        if (!double.IsFinite(Min) || !double.IsFinite(Max) || Min > Max)
+            throw new InvalidDataException($"测试项 {Name} 的参数范围无效。");
+        if (ResultRange != null) CheckLimits(ResultRange, "结果范围");
+    }
+
+    internal void CheckLimits(Limits limits, string origin)
+    {
+        if (limits.Unit != null && limits.Unit != Unit)
+            throw new InvalidDataException($"{origin} {Name} 单位冲突，期望 {Unit}，实际 {limits.Unit}。");
+        if (!double.IsFinite(limits.Low) || !double.IsFinite(limits.High) || limits.Low > limits.High ||
+            ResultRange != null && (limits.Low < ResultRange.Low || limits.High > ResultRange.High))
+            throw new InvalidDataException($"{origin} {Name} 限值倒置或超出结果范围。");
+    }
+}
 public sealed record RecipeStep(string Item, double Argument, double Low, double High, string Group = "main", bool Enabled = true,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StepBindings? Bindings = null);
-public sealed record Limits(double Low, double High);
+public sealed record Limits(double Low, double High,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Unit = null);
 public sealed record ProductSpec(string Product, double Nominal, double Resistance, Dictionary<string, Limits> Limits);
 public sealed record LabPlan(string Product, double Nominal, double Resistance, string FaultStation,
     Route[] Routes, LibraryItem[] Library, RecipeStep[] Sequence,
@@ -20,7 +43,7 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
     {
         WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(
             System.Text.Unicode.UnicodeRanges.BasicLatin, System.Text.Unicode.UnicodeRanges.CjkUnifiedIdeographs), RespectRequiredConstructorParameters = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+        AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
     public string Text() => JsonSerializer.Serialize(this, Format);
     public static LabPlan Blank => new("DUT", 5, 0.03, "", [], [], []);
@@ -29,12 +52,17 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
     {
         var spec = Products?.SingleOrDefault(p => p.Product == name)
             ?? throw new InvalidDataException("请先在台架中配置产品规格。");
-        return this with
+        foreach (var step in Sequence)
+            if (spec.Limits.ContainsKey(step.Item) && step.Bindings is { } b && (b.Low != "" || b.High != ""))
+                throw new InvalidDataException($"{step.Item} 已绑定限值表达式，请先解除绑定。");
+        var applied = this with
         {
             Product = spec.Product, Nominal = spec.Nominal, Resistance = spec.Resistance,
             Sequence = Sequence.Select(step => spec.Limits.TryGetValue(step.Item, out var bounds)
                 ? step with { Low = bounds.Low, High = bounds.High } : step).ToArray()
         };
+        applied.Validate();
+        return applied;
     }
 
     public static LabPlan Parse(string text)
@@ -50,7 +78,8 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
 
     internal static bool Name(string? s) => !string.IsNullOrWhiteSpace(s) && s.Length <= 32 &&
         s.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');
-    internal static bool Unit(string? unit) => unit is "A" or "V" or "mA" or "mV" or "W" or "mW" or "Hz" or "Ohm" or "%" or "count";
+    internal static bool Unit(string? unit) => unit is "A" or "V" or "mA" or "mV" or "W" or "mW" or "Hz" or "Ohm" or "%" or "count" or
+        "°C" or "°C/s" or "s" or "ms" or "us" or "dB" or "dBV" or "deg" or "rad" or "kHz" or "V/V";
 
     public void Validate()
     {
@@ -69,24 +98,34 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
             if (r == null || !Name(r.Role) || !roles.Add(r.Role) || !Name(r.Driver) || !Name(r.Channel) ||
                 !Name(r.Resource?.Replace("{station}", "A")) || !Unit(r.Unit))
                 throw new InvalidDataException("lab.json 设备角色重复或路由无效。");
-        var items = new HashSet<string>();
-        foreach (var i in Library)
-            if (i == null || !Name(i.Name) || !items.Add(i.Name) || !roles.Contains(i.Role) ||
-                !Name(i.Command) || !Name(i.Method) || !Unit(i.Unit) || !double.IsFinite(i.Min) ||
-                !double.IsFinite(i.Max) || i.Min > i.Max)
-                throw new InvalidDataException("lab.json 测试项重复、未绑定或参数模式无效。");
+        var items = new Dictionary<string, LibraryItem>(StringComparer.Ordinal);
+        foreach (var item in Library)
+        {
+            if (item == null) throw new InvalidDataException("lab.json 测试项为空。");
+            item.Validate();
+            if (!items.TryAdd(item.Name, item) || !roles.Contains(item.Role))
+                throw new InvalidDataException($"lab.json 测试项 {item.Name} 重复或未绑定角色 {item.Role}。");
+            if (item.Method == "identity" && Routes.Single(r => r.Role == item.Role).Unit != item.Unit)
+                throw new InvalidDataException($"lab.json 测试项 {item.Name} 与 {item.Role} 原始单位冲突。");
+        }
         var products = new HashSet<string>();
         foreach (var p in Products ?? [])
-            if (p == null || !Name(p.Product) || !products.Add(p.Product) || !Model(p.Nominal, p.Resistance) ||
-                p.Limits == null || p.Limits.Any(pair => !items.Contains(pair.Key) || pair.Value is not { } limits ||
-                    !double.IsFinite(limits.Low) || !double.IsFinite(limits.High) || limits.Low > limits.High))
-                throw new InvalidDataException("lab.json 产品规格名称、测试项引用或限值无效。");
+        {
+            if (p == null || !Name(p.Product) || !products.Add(p.Product) || !Model(p.Nominal, p.Resistance) || p.Limits == null)
+                throw new InvalidDataException("lab.json 产品规格名称或模型无效。");
+            foreach (var (key, limits) in p.Limits)
+            {
+                if (!items.TryGetValue(key, out var item) || limits == null)
+                    throw new InvalidDataException($"lab.json 产品 {p.Product} 引用无效测试项 {key}。");
+                item.CheckLimits(limits, p.Product);
+            }
+        }
         foreach (var s in Sequence)
         {
-            var i = Library.FirstOrDefault(i => i.Name == s?.Item);
-            if (s == null || i == null || !Group(s.Group) || !double.IsFinite(s.Argument) ||
-                s.Argument < i.Min || s.Argument > i.Max || !double.IsFinite(s.Low) || !double.IsFinite(s.High) || s.Low > s.High)
-                throw new InvalidDataException("lab.json 序列引用、参数或规格错误。");
+            if (s == null || !Name(s.Item) || !items.TryGetValue(s.Item, out var item) || !Group(s.Group) ||
+                !double.IsFinite(s.Argument) || s.Argument < item.Min || s.Argument > item.Max)
+                throw new InvalidDataException($"lab.json 序列引用、参数或规格错误，请核对分组和测试项 {s?.Item}。");
+            item.CheckLimits(new(s.Low, s.High), "序列");
         }
         Network?.Validate(Routes);
         if (Variables != null || Sequence.Any(s => s.Bindings != null))

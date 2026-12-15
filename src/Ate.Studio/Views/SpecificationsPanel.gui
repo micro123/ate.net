@@ -1,0 +1,154 @@
+namespace Ate.Views
+using Ate
+
+component SpecificationsPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        Margin: "8,0"
+        RowSpec: "*,28"
+        IsEnabled: !Busy
+        TabControl Tabs {
+            ContentPadding: "0,5,0,0"
+            HeaderHeight: 34
+            TabItem {
+                Header: "测试项定义"
+                Grid {
+                    RowSpec: "*,34,34,34,36"
+                    RowSpacing: 5
+                    DataGrid<int> Catalog {
+                        ItemHeight: 32
+                        FrozenColumnCount: 1
+                        AlternatingRowBackground: theme.Surface
+                        ColumnDefinitions: [
+                            new DataGridColumn("name", "名称", 128),
+                            new DataGridColumn("origin", "来源", 62),
+                            new DataGridColumn("category", "分类", 90),
+                            new DataGridColumn("action", "操作与算法", 205),
+                            new DataGridColumn("unit", "单位", 56),
+                            new DataGridColumn("arguments", "参数范围", 112),
+                            new DataGridColumn("result", "结果范围", 130),
+                        ]
+                        SelectedKey: bind(SpecItemId, mode: TwoWay)
+                        repeat item: SpecItemRow in SpecItems key item.Id {
+                            DataGridRow {
+                                TextBlock { Text: Name; VerticalAlignment: Center }
+                                TextBlock { Text: Origin; VerticalAlignment: Center }
+                                TextBlock { Text: Category; VerticalAlignment: Center }
+                                TextBlock { Text: Action; VerticalAlignment: Center }
+                                TextBlock { Text: Unit; VerticalAlignment: Center }
+                                TextBlock { Text: ArgumentRange; VerticalAlignment: Center }
+                                TextBlock { Text: ResultRange; VerticalAlignment: Center }
+                            }
+                        }
+                    }
+                    Grid {
+                        Grid.Row: 1
+                        ColumnSpec: "42,*,42,*,42,*"
+                        ColumnSpacing: 6
+                        TextBlock { Text: "名称"; VerticalAlignment: Center }
+                        TextBox SpecNameInput { Grid.Column: 1; Text: bind(SpecName, mode: TwoWay) }
+                        TextBlock { Grid.Column: 2; Text: "分类"; VerticalAlignment: Center }
+                        TextBox CategoryInput { Grid.Column: 3; Text: bind(ItemCategory, mode: TwoWay) }
+                        TextBlock { Grid.Column: 4; Text: "单位"; VerticalAlignment: Center }
+                        TextBox UnitInput { Grid.Column: 5; Text: bind(SpecUnit, mode: TwoWay) }
+                    }
+                    Grid {
+                        Grid.Row: 2
+                        ColumnSpec: "42,*,42,*,42,*"
+                        ColumnSpacing: 6
+                        TextBlock { Text: "角色"; VerticalAlignment: Center }
+                        TextBox RoleInput { Grid.Column: 1; Text: bind(SpecRole, mode: TwoWay) }
+                        TextBlock { Grid.Column: 2; Text: "命令"; VerticalAlignment: Center }
+                        TextBox CommandInput { Grid.Column: 3; Text: bind(SpecCommand, mode: TwoWay) }
+                        TextBlock { Grid.Column: 4; Text: "算法"; VerticalAlignment: Center }
+                        TextBox MethodInput { Grid.Column: 5; Text: bind(SpecMethod, mode: TwoWay) }
+                    }
+                    Grid {
+                        Grid.Row: 3
+                        ColumnSpec: "76,*,16,*,76,*,16,*"
+                        ColumnSpacing: 6
+                        TextBlock { Text: "参数范围"; VerticalAlignment: Center }
+                        TextBox ArgMinInput { Grid.Column: 1; Text: bind(ArgMin, mode: TwoWay) }
+                        TextBlock { Grid.Column: 2; Text: "至"; VerticalAlignment: Center }
+                        TextBox ArgMaxInput { Grid.Column: 3; Text: bind(ArgMax, mode: TwoWay) }
+                        TextBlock { Grid.Column: 4; Text: "结果范围"; VerticalAlignment: Center }
+                        TextBox ResultMin { Grid.Column: 5; Text: bind(OutputMin, mode: TwoWay) }
+                        TextBlock { Grid.Column: 6; Text: "至"; VerticalAlignment: Center }
+                        TextBox ResultMax { Grid.Column: 7; Text: bind(OutputMax, mode: TwoWay) }
+                    }
+                    Grid {
+                        Grid.Row: 4
+                        ColumnSpec: "*,*,*,*,*,*"
+                        ColumnSpacing: 5
+                        Button AddKey { Text: "新增"; on Click: bind(AddSpecItemCommand) }
+                        Button ChangeKey { Grid.Column: 1; use PrimaryKey; Text: "更新"; on Click: bind(UpdateSpecItemCommand) }
+                        Button RemoveKey { Grid.Column: 2; Text: "删除"; on Click: bind(DeleteSpecItemCommand) }
+                        Button ShareKey { Grid.Column: 3; Text: "共享副本"; ToolTipText: "写入本机共享库，替换同名定义"; on Click: bind(ShareSpecItemCommand) }
+                        Button ImportKey { Grid.Column: 4; Text: "导入工程"; ToolTipText: "从共享库复制，替换工程同名定义"; on Click: bind(ImportSpecItemCommand) }
+                        Button ReloadKey { Grid.Column: 5; Text: "刷新库"; on Click: bind(ReloadSharedCommand) }
+                    }
+                }
+            }
+            TabItem {
+                Header: "产品矩阵"
+                Grid {
+                    RowSpec: "36,*,34,24,74,36"
+                    RowSpacing: 4
+                    Grid {
+                        ColumnSpec: "*,100,108"
+                        ColumnSpacing: 6
+                        TextBlock { Text: MatrixTitle; VerticalAlignment: Center; Foreground: theme.Accent }
+                        Button NextKey { Grid.Column: 1; Text: "下一产品"; on Click: bind(RotateProductCommand) }
+                        Button ActivateKey { Grid.Column: 2; use PrimaryKey; Text: "套用产品"; on Click: bind(ActivateProductCommand) }
+                    }
+                    DataGrid<int> Matrix {
+                        Grid.Row: 1
+                        ItemHeight: 32
+                        FrozenColumnCount: 1
+                        AlternatingRowBackground: theme.Surface
+                        ColumnDefinitions: [
+                            new DataGridColumn("item", "测试项", 116),
+                            new DataGridColumn("unit", "单位", 56),
+                            new DataGridColumn("active", "选中产品", 205),
+                            new DataGridColumn("next", "对照产品", 205),
+                            new DataGridColumn("more", "对照产品", 205),
+                        ]
+                        SelectedKey: bind(MatrixId, mode: TwoWay)
+                        repeat item: MatrixRow in MatrixRows key item.Id {
+                            DataGridRow {
+                                TextBlock { Text: Name; VerticalAlignment: Center }
+                                TextBlock { Text: Unit; VerticalAlignment: Center }
+                                TextBlock { Text: Active; VerticalAlignment: Center; Foreground: theme.Accent }
+                                TextBlock { Text: Second; VerticalAlignment: Center }
+                                TextBlock { Text: Third; VerticalAlignment: Center }
+                            }
+                        }
+                    }
+                    Grid {
+                        Grid.Row: 2
+                        ColumnSpec: "36,*,46,*,46,*,108"
+                        ColumnSpacing: 5
+                        TextBlock { Text: "产品"; VerticalAlignment: Center }
+                        TextBox ProductInput { Grid.Column: 1; Text: bind(MatrixProduct, mode: TwoWay) }
+                        TextBlock { Grid.Column: 2; Text: "标称"; VerticalAlignment: Center }
+                        TextBox NominalInput { Grid.Column: 3; Text: bind(MatrixNominal, mode: TwoWay) }
+                        TextBlock { Grid.Column: 4; Text: "内阻"; VerticalAlignment: Center }
+                        TextBox ResistanceInput { Grid.Column: 5; Text: bind(MatrixResistance, mode: TwoWay) }
+                        Button StoreKey { Grid.Column: 6; Text: "新增或更新"; on Click: bind(StoreProductCommand) }
+                    }
+                    TextBlock { Grid.Row: 3; Text: "每行填写    产品    测试项    下限    上限    单位      /      * 代表全部产品"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                    TextBox DraftInput { Grid.Row: 4; Text: bind(MatrixDraft, mode: TwoWay); AcceptsReturn: true }
+                    Grid {
+                        Grid.Row: 5
+                        ColumnSpec: "*,*,*"
+                        ColumnSpacing: 6
+                        Button CopyKey { Text: "填入选中规格"; on Click: bind(CopyCellCommand) }
+                        Button ClearKey { Grid.Column: 1; Text: "移除选中规格"; on Click: bind(ClearCellCommand) }
+                        Button BatchKey { Grid.Column: 2; use PrimaryKey; Text: "批量写入预设"; on Click: bind(BatchSpecsCommand) }
+                    }
+                }
+            }
+        }
+        TextBlock { Grid.Row: 1; Text: SpecInfo; VerticalAlignment: Center }
+    }
+}

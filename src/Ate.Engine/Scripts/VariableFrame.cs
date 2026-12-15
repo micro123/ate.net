@@ -105,6 +105,7 @@ public sealed class VariableFrame
             var item = plan.Library.Single(v => v.Name == step.Item);
             if (bound.Argument < item.Min || bound.Argument > item.Max || bound.Low > bound.High)
                 throw new InvalidDataException($"lab.json 工位 {station} 步骤 {i + 1} 的绑定参数或限值越界。");
+            item.CheckLimits(new(bound.Low, bound.High), $"工位 {station} 步骤 {i + 1}");
             steps[i] = bound;
         }
         Resolved = plan with { Sequence = steps };

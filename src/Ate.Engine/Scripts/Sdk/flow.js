@@ -63,6 +63,8 @@ const ate = Object.freeze({
         const spec = __ateConfig.library.find(item => item.Name === name);
         if (!spec || !Number.isFinite(argument) || argument < spec.Min || argument > spec.Max)
             throw new Error("Unknown item or argument outside library range: " + name);
+        if (spec.ResultRange && (options?.low < spec.ResultRange.Low || options?.high > spec.ResultRange.High))
+            throw new Error("Limits outside library result range: " + name);
         return this.device(spec.Role).read(spec.Command, argument,
             { ...options, label: name, item: spec.Method, unit: spec.Unit });
     },
