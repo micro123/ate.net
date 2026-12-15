@@ -6,6 +6,7 @@
     <SimpleSharpBaseTheme>Ate.Views.ConsoleTheme</SimpleSharpBaseTheme>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Ate.Checks" />
     <PackageReference Include="Jint" Version="4.10.1" />
     <EmbeddedResource Include="Scripts/Example/*.js" LogicalName="Ate.Example.%(Filename)%(Extension)" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Charts/SimpleSharp.Gui.Charts.csproj" />

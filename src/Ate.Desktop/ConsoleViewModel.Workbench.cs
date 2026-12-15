@@ -1,0 +1,267 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Ate.Scripts;
+using SimpleSharp.Gui.Mvvm;
+
+namespace Ate;
+
+public sealed partial class ConsoleViewModel
+{
+    private readonly List<(ScriptProject Source, int Index)> _undo = [];
+    private bool _loadingSource;
+    private int _historyVersion, _stepIndex, _libraryIndex;
+    private TaskCompletionSource<bool>? _pauseCommand;
+    private string WorkspaceFile => Path.Combine(_storage, "studio.json");
+    private sealed record WorkspaceState(string Project, int Document, string BreakLine);
+    [Observable] private bool _sequenceOpen;
+    [Observable] private bool _scriptPaused;
+    [Observable] private string _breakLine = "3";
+    [Observable] private string _projectTree = "";
+    [Observable] private string _sequenceTree = "";
+    [Observable] private string _stepTitle = "";
+    [Observable] private string _stepArg = "";
+    [Observable] private string _stepLow = "";
+    [Observable] private string _stepHigh = "";
+    [Observable] private string _stepGroup = "main";
+    [Observable] private string _libraryLabel = "";
+    [Observable] private string _productAction = "";
+    [Observable] private bool _hasScriptVersion;
+    [Observable] private string _versionLabel = "";
+    public event Action<int>? LocateSource;
+
+    private void RememberWorkspace()
+    {
+        if (_scripts == null || Busy || !StudioOpen) return;
+        try
+        {
+            File.WriteAllText(WorkspaceFile, JsonSerializer.Serialize(new WorkspaceState(
+                Path.GetFileName(_scriptFolder), _scriptIndex, BreakLine)));
+        }
+        catch (IOException e) { ScriptStatus = e.Message; }
+    }
+
+    private bool RestoreWorkspace()
+    {
+        if (!File.Exists(WorkspaceFile)) return false;
+        try
+        {
+            var saved = JsonSerializer.Deserialize<WorkspaceState>(File.ReadAllText(WorkspaceFile))!;
+            if (saved == null || saved.Document is < 0 or > 3 ||
+                !Directory.Exists(Path.Combine(ScriptRoot, ScriptRelease.ValidName(saved.Project)))) return false;
+            ProjectName = saved.Project;
+            BreakLine = saved.BreakLine;
+            LoadScripts(false);
+            if (_scripts == null) return false;
+            EditScript(saved.Document);
+            return true;
+        }
+        catch (Exception) { ProjectName = "LoadSweep"; return false; }
+    }
+
+    private void PushUndo()
+    {
+        if (_scripts == null || _loadingSource) return;
+        if (_undo.Count == 64) _undo.RemoveAt(0);
+        _undo.Add((_scripts, _scriptIndex));
+    }
+
+    [Command] private void UndoChange()
+    {
+        if (_undo.Count == 0 || Busy) return;
+        var old = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+        _scripts = old.Source;
+        EditScript(old.Index);
+        ScriptStatus = "已撤销一步。";
+    }
+    [Command] private void EmptyProject() => LoadScripts(true, ScriptProject.Empty());
+    [Command] private void LabTab() => EditScript(3);
+    [Command] private void NewLab() => LoadScripts(true, ScriptProject.Laboratory(LabPlan.Demo()));
+    [Command] private void Differences()
+    {
+        if (_scripts == null || _savedScripts == null || Busy) return;
+        var lines = new List<string>();
+        for (int i = 0; i < 4; i++)
+        {
+            var a = _savedScripts.Source(i).Split('\n');
+            var b = _scripts.Source(i).Split('\n');
+            for (int n = 0; n < Math.Max(a.Length,b.Length) && lines.Count < 80; n++)
+                if (a.ElementAtOrDefault(n) != b.ElementAtOrDefault(n))
+                    lines.Add($"{ScriptProject.Names[i]}  L{n+1}\n− {a.ElementAtOrDefault(n)}\n+ {b.ElementAtOrDefault(n)}");
+        }
+        ScriptOutput = lines.Count == 0 ? "与磁盘载入版本一致。" : string.Join("\n\n", lines);
+        ScriptStatus = "与上次保存或打开时逐行对照，最多 80 行。";
+    }
+
+    [Command] private void PreviousRelease()
+    {
+        if (_scripts == null || Busy || _scriptVersion < 1) { ScriptStatus = "尚未发布。"; return; }
+        _historyVersion = _historyVersion <= 1 ? _scriptVersion : _historyVersion - 1;
+        VersionLabel = $"选择 v{_historyVersion}";
+        StudioAction(() =>
+        {
+            var old = ScriptRelease.At(_storage, Path.GetFileName(_scriptFolder), _historyVersion);
+            ScriptOutput = $"v{old.Version}    {old.Digest[..12]}\n\n{old.Source.Flow}";
+            ScriptStatus = "点“载入版本”放入草稿。保存并重新发布可回退。";
+        });
+    }
+    [Command] private void RestoreRelease() => StudioAction(() =>
+    {
+        var old = ScriptRelease.At(_storage, Path.GetFileName(_scriptFolder), _historyVersion);
+        PushUndo();
+        _scripts = old.Source;
+        EditScript(2);
+        ScriptStatus = $"已载入 v{old.Version} 至草稿，已发布内容保持不变。";
+        ScriptOutput = "已载入历史版本，可点“差异”与上次保存的内容对照。";
+    });
+
+    [Command] private void LocateError()
+    {
+        var match = Regex.Match(ScriptOutput, @"(driver\.js|flow\.js|items\.js|lab\.json)(?:[:(]| 第 )(\d+)");
+        if (match.Success)
+        {
+            EditScript(Array.IndexOf(ScriptProject.Names.ToArray(), match.Groups[1].Value));
+            LocateSource?.Invoke(int.Parse(match.Groups[2].Value));
+        }
+        else if (int.TryParse(BreakLine, out int line)) LocateSource?.Invoke(line);
+    }
+
+    [Command] private void DebugScript() => ExecuteScripts(true, debug: true);
+    [Command] private void StepScript() => ContinueScript(true);
+    [Command] private void ResumeScript() => ContinueScript(false);
+    private void ContinueScript(bool step)
+    {
+        ScriptPaused = false;
+        ScriptStatus = "调试中…";
+        _pauseCommand?.TrySetResult(step);
+    }
+    private Task<bool> PauseScript(ScriptPause pause, CancellationToken token)
+    {
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.TryPost(() =>
+        {
+            if (token.IsCancellationRequested) { gate.TrySetCanceled(); return; }
+            _pauseCommand = gate;
+            ScriptPaused = true;
+            EditScript(Array.IndexOf(ScriptProject.Names.ToArray(), pause.File));
+            ScriptStatus = $"已暂停    {pause.File}  L{pause.Line}";
+            ScriptOutput = $"调用栈    {pause.Stack}\n\n变量\n{pause.Variables}";
+            ScriptHelp = $"第 {pause.Line} 行    ▶    " + ScriptSource.Split('\n')[pause.Line-1].Trim();
+            LocateSource?.Invoke(pause.Line);
+        });
+        return gate.Task;
+    }
+
+    private void StudioAction(Action action)
+    {
+        if (!StudioOpen || !Engineer || Busy || _scripts == null) return;
+        HideKeyboard?.Invoke();
+        try { action(); }
+        catch (Exception e) { ScriptStatus = e.Message; }
+    }
+
+    [Command] private void OpenSequence() => StudioAction(() =>
+    {
+        _stepIndex = _libraryIndex = 0;
+        RefreshSequence(CurrentLab());
+        SequenceOpen = true;
+    });
+    [Command] private void CloseSequence()
+    {
+        HideKeyboard?.Invoke();
+        SequenceOpen = false;
+        EditScript(3);
+    }
+    private LabPlan CurrentLab() => LabPlan.Parse(_scripts!.Source(3));
+    private void RefreshSequence(LabPlan lab)
+    {
+        ProductAction = NextSpec(lab) is { } spec ? "套用 " + spec.Product : "无规格预设";
+        _stepIndex = Math.Clamp(_stepIndex, 0, Math.Max(0, lab.Sequence.Length - 1));
+        SequenceTree = lab.Tree(_stepIndex);
+        var step = lab.Sequence.ElementAtOrDefault(_stepIndex);
+        if (step != null) _libraryIndex = Array.FindIndex(lab.Library, i => i.Name == step.Item);
+        StepTitle = step == null ? "空序列" : $"步骤 {_stepIndex+1} / {lab.Sequence.Length}    {(step.Enabled ? "启用" : "禁用")}";
+        StepArg = FormattableString.Invariant($"{step?.Argument ?? 0:G}");
+        StepLow = FormattableString.Invariant($"{step?.Low ?? 0:G}");
+        StepHigh = FormattableString.Invariant($"{step?.High ?? 0:G}");
+        StepGroup = step?.Group ?? "main";
+        ShowLibrary(lab);
+    }
+    private void ShowLibrary(LabPlan lab)
+    {
+        var item = lab.Library.ElementAtOrDefault(_libraryIndex);
+        LibraryLabel = item == null ? "请先添加测试项" : $"{item.Name}  /  {item.Unit}    参数 [{item.Min:G}, {item.Max:G}]";
+    }
+
+    private static ProductSpec? NextSpec(LabPlan lab)
+    {
+        if (lab.Products is not { Length: > 0 } products) return null;
+        int index = Array.FindIndex(products, p => p.Product == lab.Product);
+        return products[(index + 1) % products.Length];
+    }
+
+    [Command] private void NextProduct() => StudioAction(() =>
+    {
+        var lab = CurrentLab();
+        var spec = NextSpec(lab) ?? throw new InvalidDataException("请在台架中添加 Products。");
+        SetLabProject(_scripts! with { Lab = lab.ApplyProduct(spec.Product).Text() });
+        ScriptStatus = "已套用 " + spec.Product + "，请核对各步骤限值后保存。返回编辑器可撤销。";
+    });
+
+    [Command] private void NextLibrary() => StudioAction(() =>
+    {
+        var lab = CurrentLab();
+        _libraryIndex = (_libraryIndex + 1) % Math.Max(1,lab.Library.Length);
+        ShowLibrary(lab);
+    });
+    [Command] private void NextStep() => StudioAction(() =>
+    {
+        var lab = CurrentLab();
+        _stepIndex = (_stepIndex + 1) % Math.Max(1,lab.Sequence.Length);
+        RefreshSequence(lab);
+    });
+    [Command] private void AddStep() => ChangeSequence("add");
+    [Command] private void UpdateStep() => ChangeSequence("apply");
+    [Command] private void DeleteStep() => ChangeSequence("delete");
+    [Command] private void ToggleStep() => ChangeSequence("toggle");
+    [Command] private void RaiseStep() => ChangeSequence("up");
+    [Command] private void InstallLab() => StudioAction(() =>
+    {
+        if (_scripts != ScriptProject.Empty()) throw new InvalidDataException("仅空白工程可以直接安装示例库。");
+        SetLabProject(ScriptProject.Laboratory(LabPlan.Demo() with { Sequence = [] }));
+    });
+    private void SetLabProject(ScriptProject project)
+    {
+        var lab = LabPlan.Parse(project.Source(3));
+        PushUndo();
+        _scripts = project;
+        EditScript(3);
+        RefreshSequence(lab);
+        ScriptStatus = "已写入草稿，返回编辑器后保存。";
+    }
+    private void ChangeSequence(string op) => StudioAction(() =>
+    {
+        var lab = CurrentLab();
+        var steps = lab.Sequence.ToList();
+        int n = _stepIndex;
+        if (op is "add" or "apply")
+        {
+            double Parse(string s) => double.Parse(s, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture);
+            var item = lab.Library.ElementAtOrDefault(_libraryIndex) ?? throw new InvalidDataException("请先选择库项目。");
+            var step = new RecipeStep(item.Name, Parse(StepArg), Parse(StepLow), Parse(StepHigh), StepGroup);
+            if (op == "add") { n = steps.Count; steps.Add(step); }
+            else if (steps.Count != 0) steps[n] = step with { Enabled = steps[n].Enabled };
+        }
+        else if (steps.Count != 0)
+        {
+            if (op == "up" && n > 0) { (steps[n], steps[n-1]) = (steps[n-1], steps[n]); n--; }
+            if (op == "toggle") steps[n] = steps[n] with { Enabled = !steps[n].Enabled };
+            if (op == "delete") steps.RemoveAt(n);
+        }
+        var next = lab with { Sequence = steps.ToArray() };
+        next.Validate();
+        _stepIndex = n;
+        SetLabProject(_scripts! with { Lab = next.Text() });
+    });
+}

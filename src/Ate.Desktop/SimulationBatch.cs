@@ -4,7 +4,7 @@ using SimpleSharp.TestEngine.ScpiSimulation;
 namespace Ate;
 
 public sealed record StationInput(string Id, string Serial);
-public sealed record Trace(Guid Source, double[] Samples, double Period);
+public sealed record Trace(Guid Source, double[] Samples, double Period, string Unit = "V");
 public sealed record BatchResult(Guid Id, string Directory, IReadOnlyList<TestRunResult> Results,
     IReadOnlyDictionary<string, Trace> Traces);
 
@@ -67,7 +67,8 @@ public static class SimulationBatch
 
     internal static Trace? ReadTrace(TestDataStore data, TestRunResult result)
     {
-        var raw = result.Steps.Select(s => s.Outputs.GetValueOrDefault("raw"))
+        bool script = result.PlanId == "script-bench";
+        var raw = result.Steps.Select(s => s.Outputs.GetValueOrDefault(script ? "wave" : "raw"))
             .FirstOrDefault(v => v?.Kind == TestValueKind.Artifact);
         if (raw is null) return null;
         Guid source = Guid.Parse(raw.Text!);
@@ -75,14 +76,15 @@ public static class SimulationBatch
         var descriptor = reader.Artifact.Descriptor;
         var meta = descriptor.Metadata;
         if (descriptor.StationRunId != result.StationRunId || descriptor.Kind != TestDataKind.RawDevice ||
-            descriptor.Source != "ScpiFloat64LE/v1" || meta is null || meta["unit"].Text != "V" ||
+            descriptor.Source != (script ? "ScriptFloat64LE/v1" : "ScpiFloat64LE/v1") || meta is null ||
+            (!script && meta["unit"].Text != "V") ||
             meta["samplePeriod"].Unit != "s" || meta["samplePeriod"].Number <= 0 ||
-            meta["sampleCount"].Number != ScpiSimulationWorkspace.Waveform.Samples ||
+            (script ? meta["sampleCount"].Number is < 2 or > 1024 : meta["sampleCount"].Number != ScpiSimulationWorkspace.Waveform.Samples) ||
             reader.Stream.Length != meta["sampleCount"].Number * sizeof(double))
             throw new InvalidDataException("波形来源或格式与仿真程序不一致。");
         using var binary = new BinaryReader(reader.Stream);
-        var values = new double[ScpiSimulationWorkspace.Waveform.Samples];
+        var values = new double[(int)meta["sampleCount"].Number];
         for (int i = 0; i < values.Length; i++) values[i] = binary.ReadDouble();
-        return new(source, values, meta["samplePeriod"].Number);
+        return new(source, values, meta["samplePeriod"].Number, meta["unit"].Text!);
     }
 }

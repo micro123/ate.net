@@ -9,18 +9,17 @@ public static class ScriptBench
     public static void Check(ScriptProject project, string station, string serial, CancellationToken token)
     {
         project.CheckSize();
-        using var driver = new JsModule("driver.js", project.Driver, "exchange", token);
         using var sequence = new ScriptSequence(project, station, serial, token);
         ScriptSequence.Prepare(new TestRegistry(), project.Digest(), new Dictionary<string, ScriptSequence> { [station] = sequence });
     }
 
     public static async Task<ScriptRun> RunAsync(string storage, ScriptProject project, string station,
-        string serial, CancellationToken token = default, string projectName = "draft")
+        string serial, CancellationToken token = default, string projectName = "draft", DebugPoint? debug = null)
     {
         if (station is not ("A" or "B" or "C" or "D") || string.IsNullOrWhiteSpace(serial) ||
             serial.Length > 48 || serial.Any(char.IsControl))
             throw new ArgumentException("无效工位或序列号。");
-        var batch = await ExecuteAsync(storage, project, [new(station, serial)], null, token, _ => {}, ScriptRelease.ValidName(projectName));
+        var batch = await ExecuteAsync(storage, project, [new(station, serial)], null, token, _ => {}, ScriptRelease.ValidName(projectName), debug);
         var result = batch.Results.Single();
         return new(new(batch.Id, result.StationRunId), result, batch.Directory);
     }
@@ -34,17 +33,17 @@ public static class ScriptBench
         return ExecuteAsync(storage, release.Source, inputs, release, token, completed, release.Name);
     }
 
-    private static async Task<BatchResult> ExecuteAsync(string storage, ScriptProject project, StationInput[] inputs,
-        ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName)
+    internal static async Task<BatchResult> ExecuteAsync(string storage, ScriptProject project, StationInput[] inputs,
+        ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName, DebugPoint? debug = null, Guid? group = null, Guid? campaign = null)
     {
         token.ThrowIfCancellationRequested();
         project.CheckSize();
         var sequences = new Dictionary<string, ScriptSequence>();
         try
         {
-            foreach (var input in inputs) sequences.Add(input.Id, new(project, input.Id, input.Serial, token));
+            foreach (var input in inputs) sequences.Add(input.Id, new(project, input.Id, input.Serial, token, debug));
             var registry = new TestRegistry();
-            var plan = ScriptSequence.Prepare(registry, project.Digest(), sequences, projectName, release?.Version ?? 1);
+            var plan = ScriptSequence.Prepare(registry, project.Digest(), sequences, projectName, release?.Version ?? 1, debug != null);
             var batch = Guid.NewGuid();
             string folder = Path.Combine(storage, batch.ToString("N"));
             project.Create(Path.Combine(folder, "source"));
@@ -53,7 +52,7 @@ public static class ScriptBench
             foreach (var input in inputs)
             {
                 string id = "virtual-" + input.Id;
-                host.Devices.RegisterProvider(id, 1, () => new ScriptDevice(project, input.Id, token));
+                host.Devices.RegisterProvider(id, 1, () => new ScriptDevice(sequences[input.Id], input.Id));
                 host.Devices.Add(new(id, id, 1, new Dictionary<string, TestValue>(), "SIMULATED:js-" + input.Id));
                 host.ConfigureStation(new(input.Id, [new("bench", id)]));
                 await host.Devices.ConnectAsync(id, token);
@@ -62,7 +61,7 @@ public static class ScriptBench
                 throw new InvalidDataException("仿真身份缺失。");
             var results = await Task.WhenAll(inputs.Select(async input =>
             {
-                var options = new TestRunOptions(CampaignId: batch,
+                var options = new TestRunOptions(CampaignId: campaign ?? batch, RetestGroupId: group,
                     Purpose: release == null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
                     Report: new("js", 1, "脚本工程 / " + (release?.Name ?? "仿真调试")),
                     ReportDirectory: Path.Combine(folder, "reports", input.Id), ReportRequired: true);
@@ -70,7 +69,10 @@ public static class ScriptBench
                 completed(run);
                 return run;
             }));
-            return new(batch, folder, results, new Dictionary<string, Trace>());
+            var traces = new Dictionary<string, Trace>();
+            foreach (var result in results)
+                if (SimulationBatch.ReadTrace(data, result) is { } trace) traces.Add(result.StationId, trace);
+            return new(batch, folder, results, traces);
         }
         finally { foreach (var seq in sequences.Values) seq.Dispose(); }
     }
@@ -105,7 +107,9 @@ public static class ScriptBench
             var v = step.Outputs;
             if (v.TryGetValue("label", out var label))
                 yield return $"{++index:00}   {(step.Verdict == TestVerdict.Pass ? "合格" : "超限")}   {label.Text}   " +
-                    $"{v["value"].Number:G7} {v["unit"].Text}    [{v["low"].Number:G}, {v["high"].Number:G}]";
+                    $"{v["value"].Number:G7} {v["unit"].Text}    [{v["low"].Number:G}, {v["high"].Number:G}]" +
+                    (v.TryGetValue("resource", out var resource)
+                        ? $"\n      {resource.Text} / {v["channel"].Text}    等待 {v["waitMs"].Number:F2} ms" : "");
             else yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";
         }
         foreach (string error in run.Errors) yield return error;

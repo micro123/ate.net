@@ -6,6 +6,8 @@ using SimpleSharp.Gui.Charts;
 using SimpleSharp.Gui.Core;
 using SimpleSharp.Gui.Dsl;
 
+if (args is ["--script-worker"]) return Ate.Scripts.ScriptWorker.Serve();
+
 return DesktopThread.Run(() =>
 {
     using var app = new Application(BackendKind.Auto) { Theme = ConsoleTheme.Value };
@@ -24,7 +26,8 @@ return DesktopThread.Run(() =>
         try { model.UsePublishedProject(selected[10..]); }
         catch (Exception error) { Console.Error.WriteLine(error.Message); return 2; }
     }
-    if (args.Contains("--studio")) model.OpenStudio();
+    if (args.Contains("--lab")) model.OpenStudio(laboratory: true);
+    else if (args.Contains("--studio")) model.OpenStudio();
     try { app.Run(window); }
     finally
     {
@@ -69,6 +72,21 @@ public static class ConsoleBindings
             });
         };
         console.ViewModel.HideKeyboard += () => window.VirtualKeyboard.Hide();
+        var source = console.Find<ComponentHost>("StudioView").MountedComponent!.Find<TextBox>("Source");
+        console.ViewModel.LocateSource += line => window.Application.Dispatcher.TryPost(() =>
+        {
+            if (line < 1) return;
+            string text = source.Text;
+            int start = 0;
+            for (int i = 1; i < line; i++)
+            {
+                int pos = text.IndexOf('\n', start);
+                if (pos < 0) return;
+                start = pos + 1;
+            }
+            int end = text.IndexOf('\n', start);
+            source.Select(start, (end < 0 ? text.Length : end) - start);
+        });
         var scanner = console.Find<ComponentHost>("Continuous").MountedComponent!.Find<TextBox>("Scanner");
         scanner.KeyDown += (_, key) =>
         {

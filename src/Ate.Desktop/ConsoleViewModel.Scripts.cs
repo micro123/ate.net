@@ -60,13 +60,20 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _scriptTarget = "工位 A";
     [Observable] private bool _scriptDirty;
 
-    public void OpenStudio()
+    public void OpenStudio(bool laboratory = false)
     {
         if (!CatalogAvailable || !Engineer || Busy || StudioOpen || !(AtHome || EngineeringOpen)) return;
         HideKeyboard?.Invoke();
         StudioOpen = true;
         if (_scripts != null) return;
-        LoadScripts(create: !Directory.Exists(Path.Combine(ScriptRoot, ProjectName)));
+        if (laboratory)
+        {
+            ProjectName = "VirtualLab";
+            LoadScripts(!Directory.Exists(SelectedFolder()), ScriptProject.Laboratory(LabPlan.Demo()));
+            BreakLine = "5";
+            EditScript(0);
+        }
+        else if (!RestoreWorkspace()) LoadScripts(create: !Directory.Exists(Path.Combine(ScriptRoot, ProjectName)));
     }
 
     [Command] private void Studio() => OpenStudio();
@@ -85,21 +92,26 @@ public sealed partial class ConsoleViewModel
 
     [Command] private void NewScripts() => LoadScripts(true);
     [Command] private void OpenScripts() => LoadScripts(false);
-    private void LoadScripts(bool create)
+    private void LoadScripts(bool create, ScriptProject? template = null)
     {
         if (!StudioOpen || Busy || !Engineer) return;
         HideKeyboard?.Invoke();
         try
         {
-            if (ScriptDirty) throw new IOException("请先保存当前更改，或点“撤销编辑”恢复已载入版本。");
+            if (ScriptDirty) throw new IOException("请先保存当前更改，或点“还原”恢复已载入版本。");
             string folder = SelectedFolder();
-            if (create) ScriptProject.Example().Create(folder);
+            if (create) (template ?? ScriptProject.Example()).Create(folder);
             var source = ScriptProject.Read(folder);
             _scriptVersion = ScriptRelease.Latest(_storage, Path.GetFileName(folder))?.Version ?? 0;
             _scriptFolder = folder;
+            _undo.Clear();
+            _historyVersion = _scriptVersion;
+            VersionLabel = _historyVersion == 0 ? "未发布" : $"选择 v{_historyVersion}";
             _savedScripts = _scripts = source;
             EditScript(2);
-            ScriptOutput = "选中工位后点“运行仿真”。示例按负载阶梯测量电压，D 站会触发偏差复核。";
+            ScriptOutput = source.Lab != null
+                ? "点“序列”编辑步骤与产品规格。空白工程可先安装示例库。点“台架”配置设备、接线和故障。"
+                : "选中工位后点“运行仿真”。示例按负载阶梯测量电压，D 站会触发偏差复核。";
             ScriptStatus = "已载入    " + Path.GetFileName(folder) + "    ·    仅运行可信的本地模拟脚本";
         }
         catch (Exception error) { ScriptStatus = error.Message; }
@@ -111,14 +123,20 @@ public sealed partial class ConsoleViewModel
 
     private void EditScript(int index)
     {
-        if (_scripts == null || Busy) return;
+        if (_scripts == null || (Busy && !ScriptPaused)) return;
         HideKeyboard?.Invoke();
         _scriptIndex = index;
-        ScriptSource = _scripts.Source(index);
+        _loadingSource = true;
+        try { ScriptSource = _scripts.Source(index); }
+        finally { _loadingSource = false; }
+        RememberWorkspace();
         ScriptHelp = index switch
         {
+            0 when _scripts.Lab != null => "驱动函数 (command, argument, station, route, dut)    返回读数或含采样的对象。",
+            1 when _scripts.Lab != null => "evaluate(item, raw, argument, samples)    返回判定数值。无波形时 samples 为 null。",
             0 => "exchange(command, argument, station)    返回模拟读数。模块变量在本次运行中保留。",
             1 => "evaluate(item, raw, argument)    返回用于上下限比较的有限数值。",
+            3 => "设备路由、DUT、参数与规格矩阵。流程可用 yield* recipe() 执行可视化序列。",
             _ => "yield test(名称, 指令, 参数, 测试项, 单位, 下限, 上限)    返回 value、pass 和 raw。"
         };
         UpdateScriptTitle();
@@ -127,7 +145,15 @@ public sealed partial class ConsoleViewModel
     private void UpdateScriptTitle()
     {
         if (_scripts == null) return;
+        HasScriptVersion = _scriptVersion > 0;
         ScriptDirty = _savedScripts != _scripts;
+        ProjectTree = "工程    " + Path.GetFileName(_scriptFolder) + "\n  ├  driver.js\n  ├  items.js\n  ├  flow.js";
+        if (_scripts.Lab != null)
+        {
+            ProjectTree += "\n  └  lab.json\n\n";
+            try { ProjectTree += CurrentLab().Tree(); }
+            catch (Exception e) { ProjectTree += e.Message; }
+        }
         string version = _scriptVersion == 0 ? "未发布" : $"已发布 v{_scriptVersion}";
         ScriptTitle = $"{Path.GetFileName(_scriptFolder)}   {version}    /    {ScriptProject.Names[_scriptIndex]}{(ScriptDirty ? "    ·    未保存" : "")}";
     }
@@ -135,6 +161,8 @@ public sealed partial class ConsoleViewModel
     private void UpdateScript()
     {
         if (_scripts == null || Busy) return;
+        if (_loadingSource) return;
+        PushUndo();
         _scripts = _scripts.WithSource(_scriptIndex, ScriptSource);
         UpdateScriptTitle();
     }
@@ -142,9 +170,10 @@ public sealed partial class ConsoleViewModel
     [Command] private void RevertScripts()
     {
         if (_savedScripts == null || Busy) return;
+        PushUndo();
         _scripts = _savedScripts;
         EditScript(_scriptIndex);
-        ScriptStatus = "三个文件均已恢复至上次载入或保存状态。";
+        ScriptStatus = "工程文件均已恢复至上次载入或保存状态。";
     }
 
     [Command] private void SaveScripts()
@@ -183,11 +212,19 @@ public sealed partial class ConsoleViewModel
     [Command] private void CheckScripts() => ExecuteScripts(false);
     [Command] private void RunScripts() => ExecuteScripts(true);
 
-    private void ExecuteScripts(bool run, bool publish = false)
+    private void ExecuteScripts(bool run, bool publish = false, bool debug = false)
     {
         if (_scripts == null || Busy || !Engineer || !StudioOpen) return;
         HideKeyboard?.Invoke();
         var source = _scripts;
+        DebugPoint? point = null;
+        if (debug)
+        {
+            if (_scriptIndex == 3 || !int.TryParse(BreakLine, out int line) || line < 1 ||
+                line > ScriptSource.Split('\n').Length) { ScriptStatus = "请在 JS 文件中指定断点行。"; return; }
+            point = new(ScriptProject.Names[_scriptIndex], line, PauseScript);
+        }
+        RememberWorkspace();
         try
         {
             if (SelectedFolder() != _scriptFolder) throw new IOException("请先打开目标工程。");
@@ -216,7 +253,7 @@ public sealed partial class ConsoleViewModel
                 }
                 else if (run)
                 {
-                    var execution = await ScriptBench.RunAsync(_storage, source, station, serial, token, name);
+                    var execution = await ScriptBench.RunAsync(_storage, source, station, serial, token, name, point);
                     var result = execution.Result;
                     output = string.Join("\n\n", ScriptBench.Describe(result));
                     status = $"{station}    {result.State}    {result.Verdict}    ·    {result.Steps.Count} 步    ·    已记录到历史";
@@ -235,10 +272,18 @@ public sealed partial class ConsoleViewModel
             }
             _dispatcher.TryPost(() =>
             {
-                if (published != null) { _scriptVersion = published.Version; UpdateScriptTitle(); }
+                if (published != null)
+                {
+                    _historyVersion = _scriptVersion = published.Version;
+                    VersionLabel = _historyVersion == 0 ? "未发布" : $"选择 v{_historyVersion}";
+                    UpdateScriptTitle();
+                }
+                ScriptPaused = false;
+                _pauseCommand = null;
                 ScriptStatus = status;
                 ScriptOutput = output;
                 Busy = CanStop = false;
+                if (debug) EditScript(_scriptIndex);
                 _cancel?.Dispose();
                 _cancel = null;
             });

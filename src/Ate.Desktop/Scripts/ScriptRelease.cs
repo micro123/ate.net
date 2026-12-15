@@ -18,10 +18,16 @@ public sealed record ScriptRelease(string Name, int Version, ScriptProject Sourc
         if (!Directory.Exists(folder)) return null;
         var files = Directory.GetFiles(folder, "*.json").Order(StringComparer.Ordinal).ToArray();
         if (files.Length == 0) return null;
-        var file = files[^1];
+        return At(storage, name, files.Length);
+    }
+
+    public static ScriptRelease At(string storage, string name, int version)
+    {
+        if (version < 1) throw new InvalidDataException("无效版本。");
+        var file = Path.Combine(Folder(storage, name), $"{version:D8}.json");
         if (new FileInfo(file).Length > 2_000_000) throw new InvalidDataException("发布文件过大。");
         var release = JsonSerializer.Deserialize<ScriptRelease>(File.ReadAllBytes(file));
-        if (release?.Source == null || release.Version != files.Length || Path.GetFileName(file) != $"{release.Version:D8}.json" ||
+        if (release?.Source == null || release.Version != version || Path.GetFileName(file) != $"{release.Version:D8}.json" ||
             release.Name != name || release.Digest != release.Source.Digest()) throw new InvalidDataException("脚本版本或源码摘要不一致。");
         release.Source.CheckSize();
         return release;
@@ -34,8 +40,8 @@ public sealed record ScriptRelease(string Name, int Version, ScriptProject Sourc
         using var lease = File.Open(Path.Combine(folder, ".publish"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         if ((Latest(storage, name)?.Version ?? 0) != expectedVersion)
             throw new InvalidOperationException("已有新版本，请重新打开工程。");
-        foreach (string station in new[] { "A", "B", "C", "D" })
-            ScriptBench.Check(source, station, "SIM-" + station, token);
+        Parallel.ForEach(new[] { "A", "B", "C", "D" }, new ParallelOptions { CancellationToken = token },
+            station => ScriptBench.Check(source, station, "SIM-" + station, token));
         var release = new ScriptRelease(name, expectedVersion + 1, source, source.Digest());
         string file = Path.Combine(folder, $"{release.Version:D8}.json");
         string temp = file + ".tmp";

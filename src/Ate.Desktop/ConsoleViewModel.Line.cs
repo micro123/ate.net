@@ -8,8 +8,8 @@ public sealed partial class ConsoleViewModel
     private readonly Dictionary<string, Task> _lineTasks = [];
     private readonly Dictionary<string, string> _serials = [];
     private readonly Dictionary<string, string> _states = [];
-    private LineSession? _line;
-    private Task<LineSession>? _opening;
+    private ILineSession? _line;
+    private Task<ILineSession>? _opening;
     private string _selected = "A";
     public bool Engineer { get; }
     public bool CanEngineer => CanOperate && Engineer;
@@ -31,18 +31,21 @@ public sealed partial class ConsoleViewModel
     [Command]
     private void Line()
     {
-        if (!CanOperate || ScriptMode || !CheckRevision()) return;
+        if (!CanOperate || !CheckRevision()) return;
         LineOpen = Busy = true;
         _serials.Clear();
         _states.Clear();
         SelectSlot("A");
         LineStatus = "正在连接仿真工位…";
         var release = _catalogState.Active;
-        _opening = Task.Run(() => LineSession.OpenAsync(_storage, release, Engineer));
+        var script = _batchScript;
+        _opening = Task.Run<ILineSession>(async () => script == null
+            ? await LineSession.OpenAsync(_storage, release, Engineer)
+            : new ScriptLine(_storage, script, Engineer));
         Pending = FinishOpening(_opening);
     }
 
-    private async Task FinishOpening(Task<LineSession> opening)
+    private async Task FinishOpening(Task<ILineSession> opening)
     {
         try
         {
@@ -142,6 +145,7 @@ public sealed partial class ConsoleViewModel
                 r.Verdict == TestVerdict.Pass ? "合格" : r.Verdict == TestVerdict.Fail ? "超限" : "待复核";
             detail = $"工位 {station}    {r.DutId}    {state}";
         }
+        catch (OperationCanceledException) { state = "已取消"; detail = $"工位 {station} 已取消"; }
         catch (Exception error) { state = "异常"; detail = error.Message; }
         _dispatcher.TryPost(() =>
         {

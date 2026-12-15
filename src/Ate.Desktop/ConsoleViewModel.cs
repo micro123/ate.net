@@ -225,7 +225,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
     {
         if (!CanStop) return;
         CanStop = false;
-        if (StudioOpen) ScriptStatus = "等待脚本停止…";
+        if (StudioOpen) { ScriptPaused = false; ScriptStatus = "等待脚本停止…"; }
         else if (DebugOpen) { DebugStatus = "等待调试退出并清理…"; Paused = false; }
         else Message = "已请求取消，等待所有工位退出并完成清理…";
         _cancel?.Cancel();
@@ -285,6 +285,8 @@ public sealed partial class ConsoleViewModel : ObservableObject
         ItemValues = string.Join("\n", rows.Select(r => r.Reading));
         ItemRules = string.Join("\n", rows.Select(r => r.Rule));
         ItemNote = Metric.Note(run);
+        if (ScriptMode && run.State == TestRunState.Completed)
+            ItemNote = $"设备等待合计    {run.Steps.Sum(s => s.Outputs.GetValueOrDefault("waitMs")?.Number ?? 0):F2} ms";
         RunTimings = string.Join("\n", run.Steps.OrderByDescending(s => s.Verdict == TestVerdict.Fail || s.State == TestStepState.Error)
             .SelectMany(s => new[] { Timing(s) }.Concat(s.Diagnostics)).Concat(run.Errors));
         bool openItems = initial ? Metric.Results(run).Any(r => r.Verdict == TestVerdict.Fail) : ShowItems;

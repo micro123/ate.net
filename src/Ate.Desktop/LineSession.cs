@@ -5,7 +5,7 @@ using SimpleSharp.TestEngine.ScpiSimulation;
 namespace Ate;
 
 // The console serializes admission on its dispatcher. Only the engine owns hardware resources.
-public sealed class LineSession : IAsyncDisposable
+public sealed class LineSession : ILineSession
 {
     private ScpiSimulationWorkspace _workspace;
     private readonly Release _release;

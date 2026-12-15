@@ -108,6 +108,7 @@ public sealed partial class ConsoleViewModel
         foreach (var step in r.Steps.OrderByDescending(step => step.State == TestStepState.Error || step.Verdict == TestVerdict.Fail))
         {
             lines.Add($"{step.Invocation.StepPath}    {step.State}    {step.Verdict}    {step.Elapsed.TotalMilliseconds:F1} ms");
+            if (step.Outputs.ContainsKey("resource")) lines.Add(Timing(step));
             lines.AddRange(step.Diagnostics);
         }
         lines.AddRange(r.Errors);
@@ -120,6 +121,6 @@ public sealed partial class ConsoleViewModel
         }
     }
 
-    private static ChartData Chart(Trace trace) => new([new ChartSeries("voltage", "电压",
-        new SampledData(trace.Samples, step: trace.Period * 1000), "V")], "ms", new(new(trace.Source, 1), 1));
+    private static ChartData Chart(Trace trace) => new([new ChartSeries("voltage", trace.Unit == "V" ? "电压" : "采样",
+        new SampledData(trace.Samples, step: trace.Period * 1000), trace.Unit)], "ms", new(new(trace.Source, 1), 1));
 }

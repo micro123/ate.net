@@ -1,0 +1,63 @@
+namespace Ate.Views
+using Ate
+
+component SequenceEditor {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "48,*,48,48"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "*,144,140,118,90"
+            ColumnSpacing: 8
+            TextBlock { Text: "序列与规格"; FontSize: 20; VerticalAlignment: Center }
+            Button ProductKey { Grid.Column: 1; Text: ProductAction; on Click: bind(NextProductCommand) }
+            Button InstallKey { Grid.Column: 2; Text: "安装示例库"; on Click: bind(InstallLabCommand) }
+            Button NextKey { Grid.Column: 3; Text: "下一步骤"; on Click: bind(NextStepCommand) }
+            Button CloseKey { Grid.Column: 4; Text: "返回"; on Click: bind(CloseSequenceCommand) }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "*,420"
+            ColumnSpacing: 12
+            Border {
+                BackgroundColor: theme.Surface
+                Padding: 14
+                ScrollViewer { TextBlock { Text: SequenceTree; Wrap: true } }
+            }
+            Grid {
+                Grid.Column: 1
+                RowSpec: "32,46,46,46"
+                RowSpacing: 6
+                TextBlock { Text: StepTitle; VerticalAlignment: Center }
+                Button LibraryKey { Grid.Row: 1; Text: LibraryLabel; on Click: bind(NextLibraryCommand) }
+                Grid {
+                    Grid.Row: 2
+                    ColumnSpec: "56,*,56,*"
+                    TextBlock { Text: "分组"; VerticalAlignment: Center }
+                    TextBox Group { Grid.Column: 1; Text: bind(StepGroup, mode: TwoWay) }
+                    TextBlock { Grid.Column: 2; Text: "  参数"; VerticalAlignment: Center }
+                    TextBox Argument { Grid.Column: 3; Text: bind(StepArg, mode: TwoWay) }
+                }
+                Grid {
+                    Grid.Row: 3
+                    ColumnSpec: "56,*,56,*"
+                    TextBlock { Text: "下限"; VerticalAlignment: Center }
+                    TextBox Low { Grid.Column: 1; Text: bind(StepLow, mode: TwoWay) }
+                    TextBlock { Grid.Column: 2; Text: "  上限"; VerticalAlignment: Center }
+                    TextBox High { Grid.Column: 3; Text: bind(StepHigh, mode: TwoWay) }
+                }
+            }
+        }
+        TextBlock { Grid.Row: 2; Text: ScriptStatus; Wrap: true; VerticalAlignment: Center }
+        Grid {
+            Grid.Row: 3
+            ColumnSpec: "*,*,*,*,*"
+            ColumnSpacing: 8
+            Button AddKey { Text: "追加步骤"; on Click: bind(AddStepCommand) }
+            Button UpKey { Grid.Column: 1; Text: "上移"; on Click: bind(RaiseStepCommand) }
+            Button ToggleKey { Grid.Column: 2; Text: "启用 / 禁用"; on Click: bind(ToggleStepCommand) }
+            Button RemoveKey { Grid.Column: 3; Text: "删除"; on Click: bind(DeleteStepCommand) }
+            Button ApplyKey { Grid.Column: 4; use PrimaryKey; Text: "更新步骤"; on Click: bind(UpdateStepCommand) }
+        }
+    }
+}

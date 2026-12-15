@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--platform")) { PlatformChecks.RunAsync(root).GetAwaiter().GetResult(); return 0; }
         if (!args.Contains("--only-cycles") && !args.Contains("--only-measurements"))
             ScriptChecks.RunAsync(Path.Combine(root, "scripts")).GetAwaiter().GetResult();
         if (args.Contains("--only-scripts")) return 0;
@@ -65,7 +66,7 @@ return DesktopThread.Run(() =>
             }
             void Save(string name)
             {
-                if (!(args.Contains("--capture-studio") && name == "studio" && width == 1920) && !args.Contains("--capture") && !(args.Contains("--capture-hd") && width == 1920) && !(args.Contains("--capture-limits") && name is "limits" or "verdicts")) return;
+                if (!(args.Contains("--capture-studio") && name is "studio" or "sequence" or "breakpoint" or "lab" && width == 1920) && !args.Contains("--capture") && !(args.Contains("--capture-hd") && width == 1920) && !(args.Contains("--capture-limits") && name is "limits" or "verdicts")) return;
                 using var file = File.Create(Path.Combine(output, name + "-" + width + ".png"));
                 var pixels = session.Window.PixelSize;
                 var buffer = session.Screenshot();
@@ -213,6 +214,8 @@ return DesktopThread.Run(() =>
             InPanel(editor, "StudioKey");
             Check(model.StudioOpen && model.ScriptSource.Contains("function* flow"), model.ScriptStatus);
             var studio = console.Find<ComponentHost>("StudioView").MountedComponent!;
+            model.ProjectName = "LoadSweep";
+            InPanel(studio, "OpenKey");
             InPanel(studio, "DriverKey");
             Check(model.ScriptSource.Contains("function exchange"), "driver tab");
             InPanel(studio, "ItemsKey");
@@ -239,6 +242,121 @@ return DesktopThread.Run(() =>
             WaitForCompletion();
             Check(model.ScriptStatus.Contains("Fail") && model.ScriptOutput.Contains("偏差复核"), model.ScriptOutput);
             Save("studio");
+            if (width == 1920)
+            {
+                model.ProjectName = "Visual";
+                InPanel(studio, "BlankKey");
+                Check(model.ScriptSource == "", model.ScriptStatus);
+                InPanel(studio, "TreeKey");
+                Check(model.SequenceOpen, model.ScriptStatus);
+                var recipe = console.Find<ComponentHost>("RecipeView").MountedComponent!;
+                InPanel(recipe, "InstallKey");
+                Check(model.SequenceTree.Contains("meter") && model.ScriptDirty, model.ScriptStatus);
+                void Append(string arg, string low, string high, string group)
+                {
+                    model.StepArg = arg;
+                    model.StepLow = low;
+                    model.StepHigh = high;
+                    model.StepGroup = group;
+                    InPanel(recipe, "AddKey");
+                    Check(model.ScriptStatus.Contains("已写入"), model.ScriptStatus);
+                    InPanel(recipe, "LibraryKey");
+                }
+                Append("1","1","1","setup");
+                Append("0","4.95","5.05","main");
+                Append("128","0","0.1","main");
+                InPanel(recipe, "LibraryKey");
+                Append("0","0","0","cleanup");
+                InPanel(recipe, "ProductKey");
+                Check(model.SequenceTree.Contains("DC12") && model.SequenceTree.Contains("11.9"), model.SequenceTree);
+                InPanel(recipe, "ProductKey");
+                InPanel(recipe, "ToggleKey");
+                Check(model.StepTitle.Contains("禁用"), model.StepTitle);
+                InPanel(recipe, "ToggleKey");
+                InPanel(recipe, "NextKey");
+                InPanel(recipe, "NextKey");
+                session.WaitForIdle();
+                Save("sequence");
+                InPanel(recipe, "CloseKey");
+                InPanel(studio, "SaveKey");
+                InPanel(studio, "DriverKey");
+                model.BreakLine = "5";
+                InPanel(studio, "DebugKey");
+                void WaitForPause()
+                {
+                    var timer = Stopwatch.StartNew();
+                    while (!model.ScriptPaused && model.Busy && timer.Elapsed.TotalSeconds < 8) session.Pump(5);
+                    session.WaitForIdle();
+                    Check(model.ScriptPaused && model.ScriptOutput.Contains("amps"), model.ScriptStatus + model.ScriptOutput);
+                }
+                WaitForPause();
+                Save("breakpoint");
+                InPanel(studio, "StepKey");
+                WaitForPause();
+                Check(!model.ScriptStatus.EndsWith(" L5"), model.ScriptStatus);
+                InPanel(studio, "GoKey");
+                WaitForPause();
+                InPanel(studio, "GoKey");
+                WaitForCompletion();
+                Check(model.ScriptStatus.Contains("Fail") && model.ScriptStatus.Contains("4 步"), model.ScriptStatus + model.ScriptOutput);
+                var reopened = new ConsoleViewModel(root, session.Window.Application.Dispatcher);
+                reopened.OpenStudio();
+                Check(reopened.ProjectName == "Visual" && reopened.BreakLine == "5" &&
+                    reopened.ScriptSource.Contains("function load") && reopened.ProjectTree.Contains("cleanup"), "workspace restore");
+            }
+            if (width == 1920)
+            {
+                void PublishVisual(int version)
+                {
+                    InPanel(studio, "PublishKey");
+                    WaitForCompletion();
+                    Check(model.ScriptStatus.Contains("Visual v" + version), model.ScriptStatus + model.ScriptOutput);
+                }
+                PublishVisual(1);
+                InPanel(studio, "TreeKey");
+                var sequence = console.Find<ComponentHost>("RecipeView").MountedComponent!;
+                InPanel(sequence, "ProductKey");
+                InPanel(sequence, "CloseKey");
+                InPanel(studio, "SaveKey");
+                PublishVisual(2);
+                InPanel(studio, "Versions");
+                InPanel(studio, "Restore");
+                Check(model.ScriptDirty && model.ProjectTree.Contains("DC5"), model.ScriptStatus);
+                InPanel(studio, "SaveKey");
+                PublishVisual(3);
+                InPanel(studio, "UseKey");
+                Check(model.ScriptMode && model.ProgramTitle.Contains("v3"), model.ProgramTitle);
+                Key("StartKey");
+                WaitForCompletion();
+                Check(model.LastBatch?.Traces.Count == 4 && model.LastBatch.Results.All(r =>
+                    r.PlanVersion == 3 && r.Steps[1].Outputs["low"].Number == 4.95), model.Message);
+                Key("ReviewKey");
+                Check(model.HasTrace && model.ItemNames.Contains("纹波"), model.DetailInfo);
+                Save("lab");
+                Key("ReturnKey");
+                Key("LineKey");
+                var scriptLinePanel = console.Find<ComponentHost>("Continuous").MountedComponent!;
+                void WaitForStation()
+                {
+                    var timer = Stopwatch.StartNew();
+                    while (!model.LineIdle && timer.Elapsed.TotalSeconds < 15) session.Pump(5);
+                    session.WaitForIdle();
+                    Check(model.LineIdle, model.LineStatus + model.Message);
+                }
+                WaitForStation();
+                foreach (var serial in new[] { "VIS-001", "VIS-002" })
+                {
+                    model.Scan = serial;
+                    InPanel(scriptLinePanel, "AssignKey");
+                    InPanel(scriptLinePanel, "RunKey");
+                    WaitForStation();
+                    Check(model.SlotA.Contains(serial) && model.SlotA.Contains("合格"), model.SlotA + model.LineStatus);
+                }
+                InPanel(scriptLinePanel, "EndKey");
+                WaitForCompletion();
+                Key("EngineeringKey");
+                InPanel(editor, "StudioKey");
+            }
             model.ProjectName = "Bench" + width;
             InPanel(studio, "NewKey");
             model.ScriptSource = "function* flow(){yield test('test','load',1,'identity','A',1,1);}";

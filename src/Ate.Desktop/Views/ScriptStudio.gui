@@ -4,7 +4,7 @@ using Ate
 component ScriptStudio {
     viewmodel ConsoleViewModel
     Grid {
-        RowSpec: "48,48,*,42,50"
+        RowSpec: "46,46,46,*,38,48"
         RowSpacing: 7
         Grid {
             ColumnSpec: "64,*,72,72,96,78,112,70"
@@ -20,36 +20,66 @@ component ScriptStudio {
         }
         Grid {
             Grid.Row: 1
-            ColumnSpec: "*,*,*,116,106"
+            ColumnSpec: "*,*,*,86,86,96"
             ColumnSpacing: 8
-            Button DriverKey { Text: "驱动   driver.js"; IsEnabled: !Busy; on Click: bind(DriverTabCommand) }
-            Button ItemsKey { Grid.Column: 1; Text: "测试项   items.js"; IsEnabled: !Busy; on Click: bind(ItemsTabCommand) }
-            Button FlowKey { Grid.Column: 2; Text: "流程   flow.js"; IsEnabled: !Busy; on Click: bind(FlowTabCommand) }
-            Button UndoKey { Grid.Column: 3; Text: "撤销编辑"; IsEnabled: ScriptDirty && !Busy; on Click: bind(RevertScriptsCommand) }
-            Button SaveKey { Grid.Column: 4; Text: "保存全部"; IsEnabled: ScriptDirty && !Busy; on Click: bind(SaveScriptsCommand) }
+            Button DriverKey { Text: "驱动"; IsEnabled: !Busy; on Click: bind(DriverTabCommand) }
+            Button ItemsKey { Grid.Column: 1; Text: "测试项"; IsEnabled: !Busy; on Click: bind(ItemsTabCommand) }
+            Button FlowKey { Grid.Column: 2; Text: "流程"; IsEnabled: !Busy; on Click: bind(FlowTabCommand) }
+            Button LabKey { Grid.Column: 3; Text: "台架"; IsEnabled: !Busy; on Click: bind(LabTabCommand) }
+            Button UndoKey { Grid.Column: 4; Text: "还原"; IsEnabled: ScriptDirty && !Busy; on Click: bind(RevertScriptsCommand) }
+            Button SaveKey { Grid.Column: 5; Text: "保存全部"; IsEnabled: ScriptDirty && !Busy; on Click: bind(SaveScriptsCommand) }
         }
         Grid {
             Grid.Row: 2
-            ColumnSpec: "3*,2*"
+            ColumnSpec: "*,*,*,*,*,*,*,*"
+            ColumnSpacing: 5
+            Button BlankKey { Text: "空白"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
+            Button LabNewKey { Grid.Column: 1; Text: "多仪器"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
+            Button TreeKey { Grid.Column: 2; Text: "序列"; IsEnabled: !Busy; on Click: bind(OpenSequenceCommand) }
+            Button DiffKey { Grid.Column: 3; Text: "差异"; IsEnabled: !Busy; on Click: bind(DifferencesCommand) }
+            Button UndoOne { Grid.Column: 4; Text: "撤销"; IsEnabled: !Busy; on Click: bind(UndoChangeCommand) }
+            Button Versions { Grid.Column: 5; Text: VersionLabel; IsEnabled: !Busy && HasScriptVersion; on Click: bind(PreviousReleaseCommand) }
+            Button Restore { Grid.Column: 6; Text: "载入版本"; IsEnabled: !Busy && HasScriptVersion; on Click: bind(RestoreReleaseCommand) }
+            Button Locate { Grid.Column: 7; Text: "定位"; IsEnabled: !Busy; on Click: bind(LocateErrorCommand) }
+        }
+        Grid {
+            Grid.Row: 3
+            ColumnSpec: "auto,3*,2*"
             ColumnSpacing: 12
             RowSpec: "36,*"
-            TextBlock { Text: ScriptTitle; Foreground: theme.Accent; VerticalAlignment: Center }
-            TextBlock { Grid.Column: 1; Text: "执行输出    /    JavaScript"; VerticalAlignment: Center }
-            TextBox Source { Grid.Row: 1; AcceptsReturn: true; Text: bind(ScriptSource, mode: TwoWay); IsReadOnly: Busy }
+            Border {
+                Grid.RowSpan: 2
+                Visible: Wide
+                Width: 216
+                BackgroundColor: theme.Surface
+                Padding: 10
+                ScrollViewer { TextBlock { Text: ProjectTree; Wrap: true; FontSize: 16 } }
+            }
+            TextBlock { Grid.Column: 1; Text: ScriptTitle; Foreground: theme.Accent; VerticalAlignment: Center }
+            TextBlock { Grid.Column: 2; Text: "执行输出    /    JavaScript"; VerticalAlignment: Center }
+            TextBox Source { Grid.Row: 1; Grid.Column: 1; AcceptsReturn: true; Text: bind(ScriptSource, mode: TwoWay); IsReadOnly: Busy }
             Border {
                 Grid.Row: 1
-                Grid.Column: 1
+                Grid.Column: 2
                 BackgroundColor: theme.Surface
                 Padding: 12
                 ScrollViewer { TextBlock { Text: ScriptOutput; Wrap: true } }
             }
         }
-        TextBlock { Grid.Row: 3; Text: ScriptHelp; Wrap: true; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+        TextBlock { Grid.Row: 4; Text: ScriptHelp; Wrap: true; Foreground: theme.MutedForeground; VerticalAlignment: Center }
         Grid {
-            Grid.Row: 4
-            ColumnSpec: "*,104,92,92,136"
+            Grid.Row: 5
+            ColumnSpec: "*,84,70,70,104"
             ColumnSpacing: 8
-            ScrollViewer { TextBlock { Text: ScriptStatus; Wrap: true } }
+            Grid {
+                ColumnSpec: "*,60,78,68,68"
+                ColumnSpacing: 5
+                ScrollViewer { TextBlock { Text: ScriptStatus; Wrap: true } }
+                TextBox BreakAt { Grid.Column: 1; Text: bind(BreakLine, mode: TwoWay); IsEnabled: !Busy }
+                Button DebugKey { Grid.Column: 2; Text: "断点"; IsEnabled: !Busy; on Click: bind(DebugScriptCommand) }
+                Button StepKey { Grid.Column: 3; Text: "单步"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
+                Button GoKey { Grid.Column: 4; Text: "继续"; IsEnabled: ScriptPaused; on Click: bind(ResumeScriptCommand) }
+            }
             Button TargetKey { Grid.Column: 1; Text: ScriptTarget; IsEnabled: !Busy; on Click: bind(NextTargetCommand) }
             Button CheckKey { Grid.Column: 2; Text: "检查"; IsEnabled: !Busy; on Click: bind(CheckScriptsCommand) }
             Button StopKey { Grid.Column: 3; Text: "取消"; IsEnabled: CanStop; on Click: bind(StopCommand) }

@@ -35,7 +35,7 @@ public sealed class RunArchive(string storage)
                     var run = TestHistory.Open(data, id);
                     var key = new RunKey(batch, id);
                     if (run.StartedAt < from || run.StartedAt >= until) continue;
-                    string haystack = $"{run.DutId} {batch:N} {batch:D} {run.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm} {run.StationId}";
+                    string haystack = $"{run.Inputs.GetValueOrDefault("project")?.Text} v{run.PlanVersion} {run.DutId} {batch:N} {batch:D} {run.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm} {run.StationId}";
                     if (!haystack.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
                     rows.Add(new(key, run.DutId, run.StationId, run.StartedAt, run.Purpose, run.State, run.Verdict,
                         run.EvidenceComplete, run.Simulation, run.RetestGroupId));

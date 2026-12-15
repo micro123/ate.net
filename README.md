@@ -8,6 +8,8 @@
 
 从“工程 → 脚本工程”进入，或用 `Ate.Desktop.exe --studio` 启动。可直接编辑 JavaScript 模拟驱动、测试项与流程。修改后即可试跑，无需编译脚本或重启宿主。示例 LoadSweep 支持单站调试与发布后的四工位运行。仅运行可信的本机模拟脚本。详见 [脚本接口与操作示例](docs/scripting.md)。
 
+从多仪器示例开始可执行 `Ate.Desktop.exe --lab`。首次创建 VirtualLab，后续打开已保存的同名工程。点“序列”可检查电子负载、电压表、示波器、工装和测试项绑定，切换 DC5 与 DC12 规格。驱动第 5 行可用于断点练习。工程从空白搭建、调试、发布与回退见 [多仪器实操](docs/scripting.md#从空白工程搭建两种产品)。
+
 ## 运行
 
 使用支持 net10.0 的 .NET SDK 和 .NET 10 运行时。开发期默认与 GuiNet 源码仓库并列，可用 MSBuild 属性或环境变量 `SimpleSharpRoot` 指向 SimpleSharp 仓库根。首个验证基线为 GuiNet 的 `d45a4b77`。先按该仓库说明准备匹配的 Windows Release 原生库和依赖，默认取自其 `build/windows/Release`，可设置 `SimpleSharpNativeDir`。操作台与验收程序共用本项目的 `build/managed` 输出布局。
@@ -72,12 +74,13 @@ dotnet run --project src/Ate.Desktop -c Release -- --fullscreen
 ```powershell
 dotnet build Ate.slnx -c Release
 dotnet run --project tests/Ate.Checks -c Release --no-build
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --platform
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measurements
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-cycles --cycles=60 --full
 ```
 
-默认使用离屏窗口，`--win32` 使用真实 Win32 窗口。可在离屏命令后追加 `-- --capture`，在忽略的 `build/validation/` 生成界面截图。测试只删除自己新建的临时仿真批次，用户运行数据独立保存。
+`--platform` 单独验证脚本工作进程、资源互斥、故障、双产品连续运行、报告和历史回退。默认使用离屏窗口，`--win32` 使用真实 Win32 窗口。可在离屏命令后追加 `-- --capture`，在忽略的 `build/validation/` 生成界面截图。测试只删除自己新建的临时仿真批次，用户运行数据独立保存。
 
 默认覆盖 1920×1080、800×480、1024×600、1280×720 逻辑尺寸。单独使用 `--1080p` 选择大屏用例，加 `--physical` 时要求桌面工作区足以放下 1920×1080 客户区及边框。连续测试的 `--full` 启用六项判定、电压读回和八个附加读回。验证内容包括合成触摸事件、屏幕键盘输入和撤销、空号和重号、确认、正常及断线、取消、波形范围、按原始数据核对 RMS、工位切换、报告文件和仿真标识。部分校验用例直接设置编辑草稿。未验证实体触摸屏、扫码枪、厂商仪器、硬件同步、生产统计或实际工艺。
