@@ -14,12 +14,13 @@ public static class ScriptBench
     }
 
     public static async Task<ScriptRun> RunAsync(string storage, ScriptProject project, string station,
-        string serial, CancellationToken token = default, string projectName = "draft", DebugPoint? debug = null)
+        string serial, CancellationToken token = default, string projectName = "draft", DebugPoint? debug = null,
+        Action<int>? stepStarted = null)
     {
         if (station is not ("A" or "B" or "C" or "D") || string.IsNullOrWhiteSpace(serial) ||
             serial.Length > 48 || serial.Any(char.IsControl))
             throw new ArgumentException("无效工位或序列号。");
-        var batch = await ExecuteAsync(storage, project, [new(station, serial)], null, token, _ => {}, ScriptRelease.ValidName(projectName), debug);
+        var batch = await ExecuteAsync(storage, project, [new(station, serial)], null, token, _ => {}, ScriptRelease.ValidName(projectName), debug, stepStarted: stepStarted);
         var result = batch.Results.Single();
         return new(new(batch.Id, result.StationRunId), result, batch.Directory);
     }
@@ -34,14 +35,15 @@ public static class ScriptBench
     }
 
     internal static async Task<BatchResult> ExecuteAsync(string storage, ScriptProject project, StationInput[] inputs,
-        ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName, DebugPoint? debug = null, Guid? group = null, Guid? campaign = null)
+        ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName, DebugPoint? debug = null, Guid? group = null, Guid? campaign = null,
+        Action<int>? stepStarted = null)
     {
         token.ThrowIfCancellationRequested();
         project.CheckSize();
         var sequences = new Dictionary<string, ScriptSequence>();
         try
         {
-            foreach (var input in inputs) sequences.Add(input.Id, new(project, input.Id, input.Serial, token, debug));
+            foreach (var input in inputs) sequences.Add(input.Id, new(project, input.Id, input.Serial, token, debug) { StepStarted = stepStarted });
             var registry = new TestRegistry();
             var plan = ScriptSequence.Prepare(registry, project.Digest(), sequences, projectName, release?.Version ?? 1, debug != null);
             var batch = Guid.NewGuid();

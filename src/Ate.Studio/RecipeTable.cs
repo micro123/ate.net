@@ -1,0 +1,213 @@
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Controls;
+
+namespace Ate;
+
+internal sealed class RecipeTable : IDisposable
+{
+    private readonly ConsoleViewModel _model;
+    private readonly TreeDataGrid<int> _grid;
+    private RecipeOutline _outline = new(Scripts.LabPlan.Blank);
+    private IDisposable? _binding;
+    private bool _changing;
+    private int _executing;
+
+    public RecipeTable(ConsoleViewModel model, TreeDataGrid<int> grid)
+    {
+        _model = model;
+        _grid = grid;
+        model.RecipeChanged += Bind;
+        model.RecipeExecuting += Highlight;
+        grid.SelectionChanged += Select;
+        grid.KeyDown += KeyDown;
+        grid.ContextMenu = new([
+            new MenuAction("上移", () => model.ShiftRecipe(-1)),
+            new MenuAction("下移", () => model.ShiftRecipe(1)),
+            new MenuSeparator(),
+            new MenuAction("启用所选", () => model.ModifyRecipe("enable")),
+            new MenuAction("禁用所选", () => model.ModifyRecipe("disable")),
+            new MenuAction("删除所选", () => model.ModifyRecipe("remove")),
+            new MenuSeparator(),
+            new MenuAction("撤销序列更改", model.UndoRecipeEdit)
+        ]);
+    }
+
+    private void Bind(RecipeOutline outline, int key)
+    {
+        _changing = true;
+        try
+        {
+            _outline = outline;
+            _executing = 0;
+            _binding?.Dispose();
+            _binding = _grid.Connect(outline.Roots, node => node.Key, node => node.Children,
+                node => new RecipeRow(this, node), (row, node) => ((RecipeRow)row).Display(node));
+            foreach (var group in outline.Nodes.Values.Where(n => n.Group))
+                _grid.SetExpanded(group.Key, true);
+            if (outline.Nodes.ContainsKey(key))
+            {
+                _grid.SelectedKey = key;
+                _grid.ScrollIntoView(_grid.SelectedIndex);
+            }
+            else _grid.ClearSelection();
+        }
+        finally { _changing = false; }
+    }
+
+    private void Select(object? sender, EventArgs e)
+    {
+        if (!_changing) _model.PickRecipe(_grid.SelectedKeys.Where(_outline.Nodes.ContainsKey).ToArray());
+    }
+
+    private void KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!e.IsDown || _model.Busy) return;
+        if (e.Key == (int)Key.Delete) _model.ModifyRecipe("remove");
+        else if (e.Key == (int)Key.Z && e.Modifiers == (uint)KeyModifiers.Ctrl) _model.UndoRecipeEdit();
+        else return;
+        e.Handled = true;
+    }
+
+    private IEnumerable<RecipeNode> Visible(List<RecipeNode> rows)
+    {
+        foreach (var row in rows)
+        {
+            yield return row;
+            if (row.Group && _grid.IsExpanded(row.Key))
+                foreach (var child in Visible(row.Children)) yield return child;
+        }
+    }
+
+    private void Highlight(int number)
+    {
+        _executing = number;
+        if (number > 0)
+        {
+            foreach (var group in _outline.Nodes.Values.Where(n => n.Group && n.Start < number && n.End >= number))
+                _grid.SetExpanded(group.Key, true);
+            int index = Visible(_outline.Roots).TakeWhile(row => row.Key != number).Count();
+            if (index < _grid.ItemCount) _grid.ScrollIntoView(index);
+        }
+        for (int i = _grid.FirstRealizedIndex; i < _grid.FirstRealizedIndex + _grid.RealizedCount; ++i)
+            if (_grid.GetRealizedItem(i) is ContainerControl item && item.Children[0] is RecipeRow row) row.Mark();
+    }
+
+    private void Drag(RecipeNode source, Point point, bool commit)
+    {
+        if (!_grid.WindowBounds.Contains(point)) return;
+        int index = 0;
+        foreach (var row in Visible(_outline.Roots))
+        {
+            var item = _grid.GetRealizedItem(index++);
+            if (item == null || !item.WindowBounds.Contains(point)) continue;
+            var rect = item.WindowBounds;
+            float y = (point.Y - rect.Y) / rect.Height;
+            var placement = row.Group && y is > 0.24f and < 0.76f ? Placement.Into :
+                y < 0.5f ? Placement.Before : Placement.After;
+            if (commit) _model.MoveRecipe(source.Key, row.Key, placement);
+            else
+            {
+                var where = placement switch { Placement.Before => "之前", Placement.After => "之后", _ => "组内" };
+                _model.ScriptStatus = $"移动 {source.Title}  →  {row.Title} {where}";
+            }
+            return;
+        }
+    }
+
+    private sealed class RecipeRow : DataGridRow
+    {
+        private readonly RecipeTable _table;
+        private RecipeNode _node;
+        private Point? _start;
+        private bool _dragging;
+
+        internal RecipeRow(RecipeTable table, RecipeNode node)
+        {
+            _table = table;
+            _node = node;
+            for (int i = 0; i < 7; i++) Add(new TextBlock { Wrap = false, VerticalAlignment = Alignment.Center });
+            Display(node);
+        }
+
+        private void Cell(int index, string text) => ((TextBlock)Children[index]).Text = text;
+        internal void Mark()
+        {
+            if (_node.Group) { Cell(0, _node.Title); return; }
+            var step = _table._outline.Plan.Sequence[_node.Start];
+            bool current = _table._executing == _node.Key;
+            Cell(0, $"{(current ? "▶ " : "")}{_node.Key:00}   {step.Item}");
+            ((TextBlock)Children[0]).Foreground = Color.FromRgb(current ? 0x087342u : 0x22364Au);
+        }
+
+        internal void Display(RecipeNode node)
+        {
+            _node = node;
+            Mark();
+            if (node.Group)
+            {
+                Cell(1, $"{node.End - node.Start} 步");
+                for (int i = 2; i < 7; i++) Cell(i, "");
+                return;
+            }
+            var step = _table._outline.Plan.Sequence[node.Start];
+            var item = _table._outline.Plan.Library.Single(i => i.Name == step.Item);
+            Cell(1, step.Enabled ? "启用" : "禁用");
+            Cell(2, $"{step.Argument:G}");
+            Cell(3, $"{step.Low:G}");
+            Cell(4, $"{step.High:G}");
+            Cell(5, item.Unit);
+            Cell(6, item.Role + "." + item.Command);
+        }
+
+        protected override void OnContextMenuRequested(ContextMenuRequestEventArgs e)
+        {
+            if (e.Trigger == ContextMenuTrigger.Pointer && !_table._grid.SelectedKeys.Contains(_node.Key))
+                _table._grid.SelectedKey = _node.Key;
+            base.OnContextMenuRequested(e);
+        }
+
+        protected override void OnPointerDown(PointerEventArgs e)
+        {
+            base.OnPointerDown(e);
+            if (_table._model.Busy || e.Button != PointerButton.Left || e.Modifiers != 0 || e.IsTouch) return;
+            if (TryCapturePointer()) _start = e.WindowPosition;
+        }
+
+        protected override void OnPointerMove(PointerEventArgs e)
+        {
+            base.OnPointerMove(e);
+            if (_start is not { } start) return;
+            if (!_dragging && Math.Abs(e.WindowPosition.Y - start.Y) < 5) return;
+            _dragging = true;
+            _table.Drag(_node, e.WindowPosition, false);
+        }
+
+        protected override void OnPointerUp(PointerEventArgs e)
+        {
+            base.OnPointerUp(e);
+            if (_start == null) return;
+            bool drop = _dragging;
+            ReleasePointerCapture();
+            _dragging = false;
+            _start = null;
+            if (drop) _table.Drag(_node, e.WindowPosition, true);
+        }
+
+        protected override void OnPointerCaptureLost()
+        {
+            _start = null;
+            _dragging = false;
+            base.OnPointerCaptureLost();
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.RecipeChanged -= Bind;
+        _model.RecipeExecuting -= Highlight;
+        _grid.SelectionChanged -= Select;
+        _grid.KeyDown -= KeyDown;
+        _grid.ContextMenu = null;
+        _binding?.Dispose();
+    }
+}

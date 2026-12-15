@@ -4,7 +4,7 @@ using SimpleSharp.TestEngine;
 
 namespace Ate.Scripts;
 
-internal sealed record ScriptRequest(string Label, string Command, double Argument, string Item, string Unit, double Low, double High);
+internal sealed record ScriptRequest(string Label, string Command, double Argument, string Item, string Unit, double Low, double High, int RecipeNumber = 0);
 
 internal sealed class ScriptSequence : IDisposable
 {
@@ -18,6 +18,7 @@ internal sealed class ScriptSequence : IDisposable
     internal ScriptRequest? Next;
     private Exception? _pendingError;
     private int _count;
+    internal Action<int>? StepStarted { get; init; }
     internal readonly LabPlan? Lab;
 
     public ScriptSequence(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug = null)
@@ -40,6 +41,8 @@ internal sealed class ScriptSequence : IDisposable
             !Valid(request.Unit) || !double.IsFinite(request.Low) || !double.IsFinite(request.High) ||
             !double.IsFinite(request.Argument) || request.Low > request.High)
             throw new InvalidDataException("flow.js 项目名称、操作、数值、单位或限值无效。");
+        if (request.RecipeNumber < 0 || request.RecipeNumber > (Lab?.Sequence.Length ?? 0))
+            throw new InvalidDataException("flow.js 序列位置无效。");
         if (Lab != null)
         {
             var route = RouteFor(request);
@@ -66,7 +69,7 @@ internal sealed class ScriptSequence : IDisposable
              new("unit", TestValueKind.Text), new("low", TestValueKind.Number), new("high", TestValueKind.Number),
              new("resource", TestValueKind.Text), new("channel", TestValueKind.Text),
              new("waitMs", TestValueKind.Number, Unit: "ms"), new("wave", TestValueKind.Artifact, Required: false),
-             new("done", TestValueKind.Boolean)], () => new Step(sequences),
+             new("recipeNumber", TestValueKind.Number), new("done", TestValueKind.Boolean)], () => new Step(sequences),
             RequiredDeviceCapabilities: new Dictionary<string, string> { ["bench"] = "exchange" }));
         return registry.Compile(new()
         {
@@ -96,6 +99,7 @@ internal sealed class ScriptSequence : IDisposable
         if (_pendingError != null) throw new TestStepException("Flow", _pendingError.Message);
         if (++_count > StepLimit) throw new TestStepException("StepLimit", $"flow.js 超过 {StepLimit} 项上限。");
         var request = Next ?? throw new InvalidDataException("流程已结束。");
+        StepStarted?.Invoke(request.RecipeNumber);
         var values = new Dictionary<string, TestValue>
         {
             ["command"] = TestValue.String(request.Command), ["argument"] = TestValue.Numeric(request.Argument)
@@ -120,6 +124,7 @@ internal sealed class ScriptSequence : IDisposable
         try { Next = Request(Worker.Ask(new("advance", Value: value, Pass: pass, Raw: raw), token).Next); }
         catch (InvalidDataException error) { _pendingError = error; }
         token.ThrowIfCancellationRequested();
+        values["recipeNumber"] = TestValue.Numeric(request.RecipeNumber);
         values["label"] = TestValue.String(request.Label);
         values["item"] = TestValue.String(request.Item);
         values["raw"] = TestValue.Numeric(raw);

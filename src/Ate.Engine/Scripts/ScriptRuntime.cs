@@ -90,11 +90,13 @@ internal sealed class ScriptRuntime : IDisposable
             return { Label, Command, Argument, Item, Unit, Low, High };
         }
         function* recipe(group) {
-            for (const step of lab.Sequence) {
-                if (!step.Enabled || (group !== undefined && group !== step.Group)) continue;
+            for (const [index, step] of lab.Sequence.entries()) {
+                if (!step.Enabled || (group !== undefined && group !== step.Group && !step.Group.startsWith(group + "/"))) continue;
                 const spec = lab.Library.find(x => x.Name === step.Item);
-                yield test(spec.Name, spec.Role + "." + spec.Command, step.Argument,
+                const request = test(spec.Name, spec.Role + "." + spec.Command, step.Argument,
                     spec.Method, spec.Unit, step.Low, step.High);
+                request.RecipeNumber = index + 1;
+                yield request;
             }
         }
         let sequence;

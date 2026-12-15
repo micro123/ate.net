@@ -362,7 +362,7 @@ component StudioShell {
                 }
             }
         }
-        view SequenceEditor RecipeView { Grid.Row: 3; Margin: 10; Visible: SequenceOpen }
+        view StudioSequence RecipeView { Grid.Row: 3; Margin: 10; Visible: SequenceOpen }
         Border {
             Grid.Row: 4
             BackgroundColor: theme.Accent

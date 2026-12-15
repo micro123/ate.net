@@ -3,6 +3,7 @@ using Ate.Scripts;
 using Ate.Views;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Dsl;
 
 namespace Ate;
 
@@ -15,6 +16,7 @@ internal sealed partial class StudioDock : IDisposable
     private ScriptEditor[] _editors;
     private readonly DockLayout _layout;
     private readonly TreeView<int> _tree;
+    private readonly RecipeTable _recipe;
     private DockItem[] _documents;
     private string? _lastLayout;
     private bool _confirming;
@@ -26,6 +28,7 @@ internal sealed partial class StudioDock : IDisposable
     public StudioDock(StudioShell shell, GuiWindow window)
     {
         _model = shell.ViewModel;
+        _recipe = new(_model, shell.Find<ComponentHost>("RecipeView").MountedComponent!.Find<TreeDataGrid<int>>("RecipeGrid"));
         _window = window;
         _layout = shell.Find<DockLayout>("Workspace");
         _workspace = _layout.Workspace;
@@ -373,6 +376,7 @@ internal sealed partial class StudioDock : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _recipe.Dispose();
         _window.Closing -= Closing;
         _workspace.Changed -= Changed;
         _tree.SelectionChanged -= SelectFile;

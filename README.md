@@ -41,6 +41,8 @@ $LASTEXITCODE
 
 Ctrl+F 查找、Ctrl+H 替换、F3 继续查找。可切换当前文件和整个工程，区分大小写，按字面匹配。跨文件全部替换可用工具栏撤销。Ctrl+Space 补全，点击行号或按 F9 切换断点，点“定位源码”定位检查结果。
 
+在“序列与产品规格”中，双击分组可收展子项。分组名用斜杠分层，如 `main/电压/空载`，最多四层。拖至目标行的上、下沿可前后排序，拖到分组中央可移入。Ctrl 或 Shift 多选，选中分组会包含全部子项。批量应用时空白保留原值，右键可启用、禁用、删除或撤销。仿真中的绿色箭头指示最近开始的 `recipe()` 步骤。自编脚本可以按组运行 `yield* recipe("main")`，包含其子组。序列和脚本共用工程保存。
+
 ## 兼容操作台
 
 以下为已有 TCP/SCPI 模拟操作台及历史查看功能。开发端通过 `Ate.Studio.exe --console` 进入。旧版 `--operator` 和 `--project=工程名` 也继续可用。独立部署请使用 Runner。
@@ -106,6 +108,7 @@ dotnet run --project tests/Ate.Checks -c Release --no-build
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --products
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --platform
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --modules --published
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --sequence --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measurements

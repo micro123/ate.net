@@ -218,17 +218,20 @@ public sealed partial class ConsoleViewModel
     [Command] private void OpenSequence() => StudioAction(() =>
     {
         _stepIndex = _libraryIndex = 0;
-        RefreshSequence(CurrentLab());
+        var plan = CurrentLab();
+        _sequenceEdits = 0;
         SequenceOpen = true;
+        RefreshSequence(plan);
     });
     [Command] private void CloseSequence()
     {
+        if (Busy) return;
         HideKeyboard?.Invoke();
         SequenceOpen = false;
         EditScript(3);
     }
     private LabPlan CurrentLab() => LabPlan.Parse(_scripts!.Source(3));
-    private void RefreshSequence(LabPlan lab)
+    private void RefreshSequence(LabPlan lab, bool rebuild = true)
     {
         ProductAction = NextSpec(lab) is { } spec ? "套用 " + spec.Product : "无规格预设";
         _stepIndex = Math.Clamp(_stepIndex, 0, Math.Max(0, lab.Sequence.Length - 1));
@@ -241,6 +244,13 @@ public sealed partial class ConsoleViewModel
         StepHigh = FormattableString.Invariant($"{step?.High ?? 0:G}");
         StepGroup = step?.Group ?? "main";
         ShowLibrary(lab);
+        if (rebuild)
+        {
+            SingleRecipe = true;
+            _outline = new(lab);
+            _recipeKeys = step == null ? [] : [_stepIndex + 1];
+            RecipeChanged?.Invoke(_outline, _stepIndex + 1);
+        }
     }
     private void ShowLibrary(LabPlan lab)
     {
@@ -288,7 +298,9 @@ public sealed partial class ConsoleViewModel
     private void SetLabProject(ScriptProject project)
     {
         var lab = LabPlan.Parse(project.Source(3));
+        project.CheckSize();
         PushUndo();
+        if (SequenceOpen) _sequenceEdits = Math.Min(_undo.Count, _sequenceEdits + 1);
         _scripts = project;
         EditScript(3);
         RefreshSequence(lab);

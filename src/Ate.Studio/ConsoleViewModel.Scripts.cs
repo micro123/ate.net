@@ -255,6 +255,15 @@ public sealed partial class ConsoleViewModel
         ScriptStatus = publish ? "正在检查并发布…" : run ? "正在运行脚本快照…" : "正在检查入口与首项…";
         _cancel = new();
         var token = _cancel.Token;
+        Action<int>? pointer = null;
+        if (SequenceOpen && run)
+        {
+            RecipeExecuting?.Invoke(0);
+            pointer = number => _dispatcher.TryPost(() =>
+            {
+                if (SequenceOpen && Busy) RecipeExecuting?.Invoke(number);
+            });
+        }
         Pending = Task.Run(async () =>
         {
             string status, output;
@@ -269,7 +278,7 @@ public sealed partial class ConsoleViewModel
                 }
                 else if (run)
                 {
-                    var execution = await ScriptBench.RunAsync(_storage, source, station, serial, token, name, point);
+                    var execution = await ScriptBench.RunAsync(_storage, source, station, serial, token, name, point, pointer);
                     var result = execution.Result;
                     output = string.Join("\n\n", ScriptBench.Describe(result));
                     status = $"{station}    {result.State}    {result.Verdict}    ·    {result.Steps.Count} 步    ·    已记录到历史";

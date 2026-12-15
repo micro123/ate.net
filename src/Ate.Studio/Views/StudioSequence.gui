@@ -1,0 +1,89 @@
+namespace Ate.Views
+using Ate
+
+component StudioSequence {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "48,*,46,46"
+        RowSpacing: 6
+        Grid {
+            ColumnSpec: "*,104,76,76,76"
+            ColumnSpacing: 6
+            TextBlock { Text: "测试序列    /    拖动行排序，拖入分组中央可更换层级"; VerticalAlignment: Center }
+            Button RunRecipe { Grid.Column: 1; Text: "▶  仿真"; use PrimaryKey; IsEnabled: !Busy; on Click: bind(RunScriptsCommand) }
+            Button StopRecipe { Grid.Column: 2; Text: "停止"; IsEnabled: CanStop; on Click: bind(StopCommand) }
+            Button SaveRecipe { Grid.Column: 3; Text: "保存"; IsEnabled: ScriptDirty && !Busy; on Click: bind(SaveScriptsCommand) }
+            Button CloseKey { Grid.Column: 4; Text: "返回"; IsEnabled: !Busy; on Click: bind(CloseSequenceCommand) }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "*,300"
+            ColumnSpacing: 10
+            TreeDataGrid<int> RecipeGrid {
+                ItemHeight: 36
+                SelectionMode: Multiple
+                FrozenColumnCount: 1
+                AlternatingRowBackground: theme.Surface
+                ColumnDefinitions: [
+                    new DataGridColumn("step", "分组与测试项", 240),
+                    new DataGridColumn("enabled", "状态", 92),
+                    new DataGridColumn("argument", "参数", 90),
+                    new DataGridColumn("low", "下限", 90),
+                    new DataGridColumn("high", "上限", 90),
+                    new DataGridColumn("unit", "单位", 72),
+                    new DataGridColumn("source", "设备命令", 162),
+                ]
+            }
+            ScrollViewer {
+                Grid.Column: 1
+                Grid {
+                    IsEnabled: !Busy
+                    RowSpec: "40,40,40,40,40,40,42,42"
+                    RowSpacing: 6
+                    TextBlock { Text: StepTitle; VerticalAlignment: Center }
+                    Button LibraryKey { IsEnabled: SingleRecipe; Grid.Row: 1; Text: LibraryLabel; on Click: bind(NextLibraryCommand) }
+                    Grid {
+                        Grid.Row: 2
+                        ColumnSpec: "60,*"
+                        TextBlock { Text: "分组"; VerticalAlignment: Center }
+                        TextBox Group { Grid.Column: 1; Text: bind(StepGroup, mode: TwoWay); ToolTipText: "使用 / 分隔，最多四层" }
+                    }
+                    Grid {
+                        Grid.Row: 3
+                        ColumnSpec: "60,*"
+                        TextBlock { Text: "参数"; VerticalAlignment: Center }
+                        TextBox Argument { Grid.Column: 1; Text: bind(StepArg, mode: TwoWay) }
+                    }
+                    Grid {
+                        Grid.Row: 4
+                        ColumnSpec: "60,*"
+                        TextBlock { Text: "下限"; VerticalAlignment: Center }
+                        TextBox Low { Grid.Column: 1; Text: bind(StepLow, mode: TwoWay) }
+                    }
+                    Grid {
+                        Grid.Row: 5
+                        ColumnSpec: "60,*"
+                        TextBlock { Text: "上限"; VerticalAlignment: Center }
+                        TextBox High { Grid.Column: 1; Text: bind(StepHigh, mode: TwoWay) }
+                    }
+                    Button ApplyKey { Grid.Row: 6; Text: "应用到选中步骤"; use PrimaryKey; on Click: bind(RecipeApplyCommand) }
+                    Button AddKey { IsEnabled: SingleRecipe; Grid.Row: 7; Text: "追加为新步骤"; on Click: bind(AddStepCommand) }
+                }
+            }
+        }
+        Toolbar RecipeTools {
+            Grid.Row: 2
+            Spacing: 6
+            IsEnabled: !Busy
+            Button UpKey { Width: 68; Text: "上移"; on Click: bind(RecipeUpCommand) }
+            Button DownKey { Width: 68; Text: "下移"; on Click: bind(RecipeDownCommand) }
+            Button EnableKey { Width: 68; Text: "启用"; on Click: bind(RecipeEnableCommand) }
+            Button DisableKey { Width: 68; Text: "禁用"; on Click: bind(RecipeDisableCommand) }
+            Button DeleteKey { Width: 68; Text: "删除"; on Click: bind(RecipeRemoveCommand) }
+            Button UndoKey { Width: 68; Text: "撤销"; on Click: bind(RecipeUndoCommand) }
+            Button ProductKey { Width: 140; Text: ProductAction; on Click: bind(NextProductCommand) }
+            Button InstallKey { Width: 140; Text: "安装示例库"; on Click: bind(InstallLabCommand) }
+        }
+        TextBlock { Grid.Row: 3; Text: "Ctrl / Shift 多选    ·    选择分组可批量修改全部子项    ·    双击展开与折叠    ·    右键查看更多命令"; VerticalAlignment: Center }
+    }
+}

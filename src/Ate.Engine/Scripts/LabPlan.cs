@@ -48,6 +48,7 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
     {
         static bool Name(string? s) => !string.IsNullOrWhiteSpace(s) && s.Length <= 32 &&
             s.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');
+        static bool Group(string? path) => path?.Split('/') is { Length: <= 4 } parts && parts.All(Name);
         static bool Unit(string? unit) => unit is "A" or "V" or "mA" or "mV" or "W" or "mW" or "Hz" or "Ohm" or "%" or "count";
         static bool Model(double v, double r) => double.IsFinite(v) && v is > 0 and <= 1000 &&
             double.IsFinite(r) && r is >= 0 and <= 1000;
@@ -76,7 +77,7 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
         foreach (var s in Sequence)
         {
             var i = Library.FirstOrDefault(i => i.Name == s?.Item);
-            if (s == null || i == null || !Name(s.Group) || !double.IsFinite(s.Argument) ||
+            if (s == null || i == null || !Group(s.Group) || !double.IsFinite(s.Argument) ||
                 s.Argument < i.Min || s.Argument > i.Max || !double.IsFinite(s.Low) || !double.IsFinite(s.High) || s.Low > s.High)
                 throw new InvalidDataException("lab.json 序列引用、参数或规格错误。");
         }
