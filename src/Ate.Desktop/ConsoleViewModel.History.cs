@@ -16,9 +16,9 @@ public sealed partial class ConsoleViewModel
     [Observable] private bool _archiveTrace;
     [Observable] private bool _logMode;
     [Observable] private ChartData _archiveWave = new([]);
-    public bool HomeVisible => !LineOpen && !EditorOpen && !DetailsOpen && !HistoryOpen && !EngineeringOpen;
+    public bool HomeVisible => !StudioOpen && !LineOpen && !EditorOpen && !DetailsOpen && !HistoryOpen && !EngineeringOpen;
     public bool AtHome => HomeVisible && !Busy;
-    public string PageTitle => LimitsOpen ? "判定项目" : LineOpen ? "连续工位" : DebugOpen ? "调试" : HistoryOpen ? "历史复核" : EngineeringOpen ? "工程设置" :
+    public string PageTitle => StudioOpen ? "脚本工程" : LimitsOpen ? "判定项目" : LineOpen ? "连续工位" : DebugOpen ? "调试" : HistoryOpen ? "历史复核" : EngineeringOpen ? "工程设置" :
         DetailsOpen ? "结果复核" : EditorOpen ? "序列号" : "运行监控";
 
     private RunIndex _index = new([], 0);
@@ -101,7 +101,7 @@ public sealed partial class ConsoleViewModel
             $"复测组  {r.RetestGroupId?.ToString("N") ?? "—"}",
             $"{entry.Evidence}    报告{(entry.ReportVerified ? "已核验" : "未核验")}"
         };
-        lines.InsertRange(0, Metric.Describe(r));
+        lines.InsertRange(0, r.PlanId == "script-bench" ? Scripts.ScriptBench.Describe(r) : Metric.Describe(r));
         if (r.Steps.FirstOrDefault(s => s.Invocation.StepPath == "main/statistics") is { } stats &&
             stats.Inputs.TryGetValue("count", out var count) && count.Kind == TestValueKind.Number)
             lines.Add($"统计起点  {stats.Inputs.GetValueOrDefault("start")?.Number ?? 0}    点数  {count.Number}");

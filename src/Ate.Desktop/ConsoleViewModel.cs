@@ -72,8 +72,9 @@ public sealed partial class ConsoleViewModel : ObservableObject
         }
         PropertyChanged += (_, change) =>
         {
+            if (change.PropertyName == nameof(ScriptSource)) UpdateScript();
             if (change.PropertyName is nameof(DraftLimit) or nameof(Readback)) DescribeChange();
-            if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen) or nameof(LineOpen) or nameof(DebugOpen) or nameof(LimitsOpen))
+            if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen) or nameof(LineOpen) or nameof(DebugOpen) or nameof(LimitsOpen) or nameof(StudioOpen))
             {
                 OnPropertyChanged(nameof(HomeVisible));
                 OnPropertyChanged(nameof(AtHome));
@@ -129,7 +130,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
     [Command]
     private void SwitchMode()
     {
-        if (!CanOperate) return;
+        if (!CanOperate || ScriptMode) return;
         (_disconnect, _loadFault, Mode) = (_disconnect, _loadFault) switch
         {
             (false, LoadFault.None) => (true, LoadFault.None, "C 站断线仿真"),
@@ -166,7 +167,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
         ResetBatch();
         Busy = CanStop = true;
         Progress = "0 / 4";
-        Message = "正在连接本机仿真仪器并执行测试…";
+        Message = ScriptMode ? "正在运行四工位脚本仿真…" : "正在连接本机仿真仪器并执行测试…";
         foreach (var station in _stations) station.Reset(true);
         _cancel = new();
         Pending = RunAsync(inputs, _disconnect, _cancel.Token);
@@ -184,7 +185,10 @@ public sealed partial class ConsoleViewModel : ObservableObject
         string? error = null;
         try
         {
-            batch = await Task.Run(() => SimulationBatch.RunAsync(_storage, inputs, _catalogState.Active, disconnect, token, Complete, _loadFault)).ConfigureAwait(false);
+            var script = _batchScript;
+            batch = await Task.Run(() => script != null
+                ? Scripts.ScriptBench.BatchAsync(_storage, script, inputs, token, Complete)
+                : SimulationBatch.RunAsync(_storage, inputs, _catalogState.Active, disconnect, token, Complete, _loadFault)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { error = "本次测试已取消。"; }
         catch (Exception ex) { error = "测试未完成，需复核。 " + ex.Message; }
@@ -221,7 +225,8 @@ public sealed partial class ConsoleViewModel : ObservableObject
     {
         if (!CanStop) return;
         CanStop = false;
-        if (DebugOpen) { DebugStatus = "等待调试退出并清理…"; Paused = false; }
+        if (StudioOpen) ScriptStatus = "等待脚本停止…";
+        else if (DebugOpen) { DebugStatus = "等待调试退出并清理…"; Paused = false; }
         else Message = "已请求取消，等待所有工位退出并完成清理…";
         _cancel?.Cancel();
     }
@@ -272,7 +277,8 @@ public sealed partial class ConsoleViewModel : ObservableObject
             Wave = new([]);
             DetailInfo = $"执行状态    {run.State}      判定    {run.Verdict}      未取得波形";
         }
-        var rows = Metric.Rows(run);
+        if (ScriptMode) DetailInfo = $"脚本仿真    {ProgramTitle}    {run.State}    {run.Verdict}";
+        var rows = ScriptMode ? Scripts.ScriptBench.Rows(run) : Metric.Rows(run);
         ItemStatus = string.Join("\n", rows.Select(r => r.Verdict == TestVerdict.Fail ? "" : r.Status));
         FailedItems = string.Join("\n", rows.TakeWhile(r => r.Verdict == TestVerdict.Fail).Select(r => r.Status));
         ItemNames = string.Join("\n", rows.Select(r => r.Label));

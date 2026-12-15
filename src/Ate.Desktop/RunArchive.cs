@@ -58,6 +58,8 @@ public sealed class RunArchive(string storage)
             try { using var checkedFile = data.OpenArtifact(file.ArtifactId); }
             catch (Exception error) when (error is not OutOfMemoryException) { problems.Add(file.Descriptor.Name); }
         }
+        try { Scripts.ScriptBench.VerifySource(Path.Combine(storage, key.Batch.ToString("N")), run); }
+        catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("脚本快照"); }
         Trace? trace = null;
         try { trace = SimulationBatch.ReadTrace(data, run); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("原始波形"); }

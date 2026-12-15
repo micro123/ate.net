@@ -11,13 +11,14 @@ public sealed partial class ConsoleViewModel
     private int _revision;
     public bool CatalogAvailable => _catalogState.Selected.Length > 0;
     public bool CanOperate => AtHome && CatalogAvailable;
-    public string ProgramTitle => CatalogAvailable ? _catalogState.Active.Program.Label : "发布目录异常 · 只读历史";
-    public string Limit => CatalogAvailable ? _catalogState.Active.Program.LimitText : "禁止运行";
+    public string ProgramTitle => _batchScript is { } script ? $"{script.Name}  /  v{script.Version}    脚本" : CatalogAvailable ? _catalogState.Active.Program.Label : "发布目录异常 · 只读历史";
+    public string Limit => _batchScript is { } script ? script.Digest[..12] : CatalogAvailable ? _catalogState.Active.Program.LimitText : "禁止运行";
 
     public string ActiveFlow
     {
         get
         {
+            if (ScriptMode) return "01    创建设备会话    driver.js\n\n02    逐项执行    flow.js\n\n03    测试项计算    items.js\n\n04    保存记录及报告";
             if (!CatalogAvailable) return "发布目录异常，请检查程序版本。";
             var p = _catalogState.Active.Program;
             var steps = new List<string> { "模拟上电与回读确认" };
@@ -35,6 +36,7 @@ public sealed partial class ConsoleViewModel
     {
         get
         {
+            if (ScriptMode) return "由已发布流程逐项指定";
             if (!CatalogAvailable) return "禁止运行";
             var p = _catalogState.Active.Program;
             return $"RMS    ≤ {p.Limit:F3} V" + FormatLimits(p.Limits ?? []);
@@ -172,6 +174,7 @@ public sealed partial class ConsoleViewModel
                 draft = new(_product, _catalogState.Latest(_product).Program.Version + 1, value, Readback, _items.ToArray(), _sampleWindow, _limits, _resistance);
             }
             _catalogState = _catalog.Save(_catalogState, _product, draft);
+            if (ScriptMode) ActivateScript(null);
             OnPropertyChanged(nameof(ProgramTitle));
             OnPropertyChanged(nameof(Limit));
             OnPropertyChanged(nameof(ActiveFlow));

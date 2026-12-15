@@ -1,0 +1,114 @@
+using SimpleSharp.TestEngine;
+
+namespace Ate.Scripts;
+
+public sealed record ScriptRun(RunKey Key, TestRunResult Result, string Directory);
+
+public static class ScriptBench
+{
+    public static void Check(ScriptProject project, string station, string serial, CancellationToken token)
+    {
+        project.CheckSize();
+        using var driver = new JsModule("driver.js", project.Driver, "exchange", token);
+        using var sequence = new ScriptSequence(project, station, serial, token);
+        ScriptSequence.Prepare(new TestRegistry(), project.Digest(), new Dictionary<string, ScriptSequence> { [station] = sequence });
+    }
+
+    public static async Task<ScriptRun> RunAsync(string storage, ScriptProject project, string station,
+        string serial, CancellationToken token = default, string projectName = "draft")
+    {
+        if (station is not ("A" or "B" or "C" or "D") || string.IsNullOrWhiteSpace(serial) ||
+            serial.Length > 48 || serial.Any(char.IsControl))
+            throw new ArgumentException("无效工位或序列号。");
+        var batch = await ExecuteAsync(storage, project, [new(station, serial)], null, token, _ => {}, ScriptRelease.ValidName(projectName));
+        var result = batch.Results.Single();
+        return new(new(batch.Id, result.StationRunId), result, batch.Directory);
+    }
+
+    public static Task<BatchResult> BatchAsync(string storage, ScriptRelease release, StationInput[] inputs,
+        CancellationToken token, Action<TestRunResult> completed)
+    {
+        SimulationBatch.Validate(inputs);
+        if (ScriptRelease.Latest(storage, release.Name) != release)
+            throw new InvalidOperationException("脚本发布版本已变化，请重新选择。");
+        return ExecuteAsync(storage, release.Source, inputs, release, token, completed, release.Name);
+    }
+
+    private static async Task<BatchResult> ExecuteAsync(string storage, ScriptProject project, StationInput[] inputs,
+        ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName)
+    {
+        token.ThrowIfCancellationRequested();
+        project.CheckSize();
+        var sequences = new Dictionary<string, ScriptSequence>();
+        try
+        {
+            foreach (var input in inputs) sequences.Add(input.Id, new(project, input.Id, input.Serial, token));
+            var registry = new TestRegistry();
+            var plan = ScriptSequence.Prepare(registry, project.Digest(), sequences, projectName, release?.Version ?? 1);
+            var batch = Guid.NewGuid();
+            string folder = Path.Combine(storage, batch.ToString("N"));
+            project.Create(Path.Combine(folder, "source"));
+            await using var data = new TestDataStore(Path.Combine(folder, "data"));
+            await using var host = new TestEngineHost(registry, data);
+            foreach (var input in inputs)
+            {
+                string id = "virtual-" + input.Id;
+                host.Devices.RegisterProvider(id, 1, () => new ScriptDevice(project, input.Id, token));
+                host.Devices.Add(new(id, id, 1, new Dictionary<string, TestValue>(), "SIMULATED:js-" + input.Id));
+                host.ConfigureStation(new(input.Id, [new("bench", id)]));
+                await host.Devices.ConnectAsync(id, token);
+            }
+            if (host.Devices.Snapshot().Any(d => d.Identity?.Simulation != true))
+                throw new InvalidDataException("仿真身份缺失。");
+            var results = await Task.WhenAll(inputs.Select(async input =>
+            {
+                var options = new TestRunOptions(CampaignId: batch,
+                    Purpose: release == null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
+                    Report: new("js", 1, "脚本工程 / " + (release?.Name ?? "仿真调试")),
+                    ReportDirectory: Path.Combine(folder, "reports", input.Id), ReportRequired: true);
+                var run = await host.Submit(input.Id, input.Serial, plan, cancellationToken: token, options: options).Completion;
+                completed(run);
+                return run;
+            }));
+            return new(batch, folder, results, new Dictionary<string, Trace>());
+        }
+        finally { foreach (var seq in sequences.Values) seq.Dispose(); }
+    }
+
+    public static void VerifySource(string folder, TestRunResult run)
+    {
+        if (run.PlanId == "script-bench" && ScriptProject.Read(Path.Combine(folder, "source")).Digest() !=
+            run.Inputs.GetValueOrDefault("sourceHash")?.Text)
+            throw new InvalidDataException("脚本快照摘要不一致。");
+    }
+
+    public static MeasurementResult[] Measurements(TestRunResult run) => run.Steps
+        .Where(s => s.Outputs.ContainsKey("label"))
+        .Select(s => new MeasurementResult(s.Outputs["label"].Text!, s.Outputs["unit"].Text!,
+            s.Outputs["value"].Number, s.Outputs["low"].Number, s.Outputs["high"].Number, s.Verdict)).ToArray();
+
+    public static VerdictRow[] Rows(TestRunResult run) => run.Steps
+        .Where(s => s.Outputs.ContainsKey("label"))
+        .Select(s => new VerdictRow(s.Verdict, s.Outputs["label"].Text!,
+            $"{s.Outputs["value"].Number:G7} {s.Outputs["unit"].Text}",
+            $"[{s.Outputs["low"].Number:G}, {s.Outputs["high"].Number:G}]"))
+        .OrderByDescending(r => r.Verdict == TestVerdict.Fail).ToArray();
+
+    public static IEnumerable<string> Describe(TestRunResult run)
+    {
+        if (run.PlanId != "script-bench") yield break;
+        string version = run.Purpose == TestRunPurpose.LiveDebug ? "草稿" : $"v{run.PlanVersion}";
+        yield return $"{run.Inputs.GetValueOrDefault("project")?.Text}    {version}    {run.StationId}    {run.DutId}    {run.State}    {run.Verdict}";
+        int index = 0;
+        foreach (var step in run.Steps)
+        {
+            var v = step.Outputs;
+            if (v.TryGetValue("label", out var label))
+                yield return $"{++index:00}   {(step.Verdict == TestVerdict.Pass ? "合格" : "超限")}   {label.Text}   " +
+                    $"{v["value"].Number:G7} {v["unit"].Text}    [{v["low"].Number:G}, {v["high"].Number:G}]";
+            else yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";
+        }
+        foreach (string error in run.Errors) yield return error;
+        if (run.Inputs.TryGetValue("sourceHash", out var hash)) yield return "工程摘要    " + hash.Text?[..12];
+    }
+}

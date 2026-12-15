@@ -51,13 +51,14 @@ component EngineeringPanel {
         TextBlock { Grid.Row: 2; Text: EngineeringStatus; VerticalAlignment: Center }
         Grid {
             Grid.Row: 3
-            ColumnSpec: "*,*,*,150,174"
-            ColumnSpacing: 12
-            Button DevicesKey { Text: "设备与调试"; on Click: bind(DevicesCommand) }
+            ColumnSpec: "*,*,*,*,134,158"
+            ColumnSpacing: 7
+            Button DevicesKey { Text: "设备调试"; on Click: bind(DevicesCommand) }
             Button FlowKey { Grid.Column: 1; Text: "编辑流程"; on Click: bind(EditFlowCommand) }
             Button LimitsKey { Grid.Column: 2; Text: "判定项目"; on Click: bind(EditLimitsCommand) }
-            Button ActivateKey { Grid.Column: 3; Text: "启用已发布版"; on Click: bind(ActivateCommand) }
-            Button PublishKey { Grid.Column: 4; use PrimaryKey; Text: "发布并启用草稿"; on Click: bind(PublishCommand) }
+            Button StudioKey { Grid.Column: 3; Text: "脚本工程"; on Click: bind(StudioCommand) }
+            Button ActivateKey { Grid.Column: 4; Text: "启用已发布版"; on Click: bind(ActivateCommand) }
+            Button PublishKey { Grid.Column: 5; use PrimaryKey; Text: "发布并启用草稿"; on Click: bind(PublishCommand) }
         }
     }
 }

@@ -19,6 +19,12 @@ return DesktopThread.Run(() =>
     window.Mount(console);
     using var bindings = ConsoleBindings.Attach(window, console);
     model.CloseRequested += window.RequestClose;
+    if (args.FirstOrDefault(a => a.StartsWith("--project=", StringComparison.Ordinal)) is { } selected)
+    {
+        try { model.UsePublishedProject(selected[10..]); }
+        catch (Exception error) { Console.Error.WriteLine(error.Message); return 2; }
+    }
+    if (args.Contains("--studio")) model.OpenStudio();
     try { app.Run(window); }
     finally
     {

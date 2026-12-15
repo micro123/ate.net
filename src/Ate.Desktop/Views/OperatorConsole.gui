@@ -17,12 +17,14 @@ component OperatorConsole {
                     TextBlock { Grid.Column: 1; Text: PageTitle; Foreground: theme.OnAccent; FontSize: 19; VerticalAlignment: Center }
                     Button HistoryKey { Grid.Column: 3; Text: "历史"; Height: 44; VerticalAlignment: Center; IsEnabled: AtHome; on Click: bind(HistoryCommand) }
                     Button EngineeringKey { Grid.Column: 4; Text: "工程"; Height: 44; VerticalAlignment: Center; IsEnabled: CanEngineer; on Click: bind(EngineeringCommand) }
-                    Button LineKey { Grid.Column: 5; Text: "连续"; Height: 44; VerticalAlignment: Center; IsEnabled: CanOperate; on Click: bind(LineCommand) }
+                    Button LineKey { Grid.Column: 5; Text: "连续"; Height: 44; VerticalAlignment: Center; IsEnabled: CanOperate && !ScriptMode; on Click: bind(LineCommand) }
                     Button ExitKey { Grid.Column: 6; Text: "退出"; Height: 44; VerticalAlignment: Center; IsEnabled: !Busy; on Click: bind(ExitCommand) }
-                    TextBlock { Grid.Column: 2; Text: "仅仿真    /    TCP · SCPI"; Foreground: theme.Cyan; VerticalAlignment: Center }
+                    TextBlock { Grid.Column: 2; Visible: StudioOpen || ScriptMode; Text: "仅仿真    /    JavaScript"; Foreground: theme.Cyan; VerticalAlignment: Center }
+                    TextBlock { Grid.Column: 2; Visible: !StudioOpen && !ScriptMode; Text: "仅仿真    /    TCP · SCPI"; Foreground: theme.Cyan; VerticalAlignment: Center }
                 }
             }
-            view EngineeringPanel Programs { Grid.Row: 1; Margin: "16,10"; Visible: EngineeringOpen && !DebugOpen && !FlowOpen && !LimitsOpen }
+            view ScriptStudio StudioView { Grid.Row: 1; Margin: "16,10"; Visible: StudioOpen }
+            view EngineeringPanel Programs { Grid.Row: 1; Margin: "16,10"; Visible: EngineeringOpen && !DebugOpen && !FlowOpen && !LimitsOpen && !StudioOpen }
             view LimitsPanel LimitsEditor { Grid.Row: 1; Margin: "16,10"; Visible: LimitsOpen }
             view FlowPanel FlowEditor { Grid.Row: 1; Margin: "16,10"; Visible: FlowOpen }
             view DebugPanel Diagnostics { Grid.Row: 1; Margin: "16,10"; Visible: DebugOpen }
@@ -56,7 +58,7 @@ component OperatorConsole {
                                 TextBlock { Text: "工位"; VerticalAlignment: Center }
                                 TextBlock { Grid.Column: 1; Text: "产品序列号"; VerticalAlignment: Center; HorizontalAlignment: Center }
                                 TextBlock { Grid.Column: 2; Text: "仪表"; VerticalAlignment: Center }
-                                TextBlock { Grid.Column: 3; Text: "RMS  /  V"; VerticalAlignment: Center }
+                                TextBlock { Grid.Column: 3; Text: ReadingHeader; VerticalAlignment: Center }
                                 TextBlock { Grid.Column: 4; Text: "用时"; VerticalAlignment: Center }
                                 TextBlock { Grid.Column: 5; Text: "状态"; VerticalAlignment: Center }
                             }
@@ -78,7 +80,7 @@ component OperatorConsole {
                         ColumnSpec: "166,144,*,144,186"
                         ColumnSpacing: 12
                         Margin: "0,6,0,16"
-                        Button ModeKey { Text: Mode; IsEnabled: CanOperate; on Click: bind(SwitchModeCommand) }
+                        Button ModeKey { Text: Mode; IsEnabled: CanOperate && !ScriptMode; on Click: bind(SwitchModeCommand) }
                         Button ReviewKey { Grid.Column: 1; Text: "结果复核"; IsEnabled: HasBatch; on Click: bind(ReviewCommand) }
                         Button StopKey { Grid.Column: 3; Text: "取消测试"; IsEnabled: CanStop; on Click: bind(StopCommand) }
                         Button StartKey { Grid.Column: 4; use PrimaryKey; Text: "开始测试"; IsEnabled: CanOperate; on Click: bind(StartCommand) }
@@ -108,12 +110,13 @@ component OperatorConsole {
                             TextBlock { Grid.Row: 2; Text: "规格限值"; Foreground: theme.Accent; FontSize: 20 }
                             TextBlock { Grid.Row: 3; Text: ActiveRules; FontSize: 20 }
                             TextBlock { Grid.Row: 4; Text: "模拟通道"; Foreground: theme.Accent; FontSize: 20; VerticalAlignment: Center }
-                            TextBlock { Grid.Row: 5; Text: "A / B     M01  共享          C     M02          D     M03"; FontSize: 19 }
+                            TextBlock { Grid.Row: 5; Text: ChannelSummary; FontSize: 19 }
                         }
                     }
                     WaveformView Preview { Grid.Row: 1; Data: Wave; Visible: HasTrace && HasBatch; ActiveSeriesId: "voltage" }
-                    TextBlock { Grid.Row: 1; Text: "未取得波形"; Visible: !HasTrace && HasBatch; HorizontalAlignment: Center; VerticalAlignment: Center }
-                    view VerdictTable PreviewTable { Grid.Row: 2; Visible: HasBatch; Margin: "0,12,0,0" }
+                    TextBlock { Grid.Row: 1; Text: "未取得波形"; Visible: !HasTrace && HasBatch && !ScriptMode; HorizontalAlignment: Center; VerticalAlignment: Center }
+                    view VerdictTable ScriptPreview { Grid.Row: 1; Grid.RowSpan: 2; Visible: HasBatch && ScriptMode }
+                    view VerdictTable PreviewTable { Grid.Row: 2; Visible: HasBatch && !ScriptMode; Margin: "0,12,0,0" }
                     Grid {
                         Grid.Row: 3
                         Visible: HasBatch
@@ -136,20 +139,21 @@ component OperatorConsole {
                     ColumnSpec: "*,134,120"
                     ColumnSpacing: 10
                     TextBlock { Text: DetailTitle; FontSize: 20; VerticalAlignment: Center }
-                    Button ItemsKey { Grid.Column: 1; Visible: !Wide; Text: ReviewToggle; Height: 44; VerticalAlignment: Center; on Click: bind(ToggleItemsCommand) }
+                    Button ItemsKey { Grid.Column: 1; Visible: !Wide && !ScriptMode; Text: ReviewToggle; Height: 44; VerticalAlignment: Center; on Click: bind(ToggleItemsCommand) }
                     Button FitKey { Grid.Column: 2; Text: "全波形"; Height: 44; VerticalAlignment: Center; IsEnabled: HasTrace && (!ShowItems || Wide); on Click: bind(FitCommand) }
                 }
                 Grid ReviewBody {
                     Grid.Row: 1
                     ColumnSpec: "*,0"
                     WaveformView Scope { Data: Wave; Visible: HasTrace && (!ShowItems || Wide); ActiveSeriesId: "voltage" }
+                    view VerdictTable ScriptResults { Visible: Wide && ScriptMode }
                     view VerdictTable CompactResults { Visible: ShowItems && !Wide }
                     Grid {
                         Grid.Column: 1
                         Visible: Wide
                         Margin: "16,0,0,0"
                         RowSpec: "auto,58,*"
-                        view VerdictTable FullResults {}
+                        view VerdictTable FullResults { Visible: !ScriptMode }
                         TextBlock { Grid.Row: 1; Text: "步骤耗时与诊断"; FontSize: 20; VerticalAlignment: Center }
                         Border {
                             Grid.Row: 2
@@ -158,7 +162,7 @@ component OperatorConsole {
                             ScrollViewer { TextBlock { Text: RunTimings; Wrap: true } }
                         }
                     }
-                    TextBlock { Visible: !HasTrace && (!ShowItems || Wide); Text: "本次运行没有可显示的电压波形"; FontSize: 20; HorizontalAlignment: Center; VerticalAlignment: Center }
+                    TextBlock { Visible: !ScriptMode && !HasTrace && (!ShowItems || Wide); Text: "本次运行没有可显示的电压波形"; FontSize: 20; HorizontalAlignment: Center; VerticalAlignment: Center }
                 }
                 TextBlock { Grid.Row: 2; Text: DetailInfo; VerticalAlignment: Center }
                 Grid ReviewKeys {

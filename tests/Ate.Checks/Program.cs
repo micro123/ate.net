@@ -15,6 +15,9 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (!args.Contains("--only-cycles") && !args.Contains("--only-measurements"))
+            ScriptChecks.RunAsync(Path.Combine(root, "scripts")).GetAwaiter().GetResult();
+        if (args.Contains("--only-scripts")) return 0;
         if (!args.Contains("--only-cycles")) MeasurementChecks.RunAsync(Path.Combine(root, "metrics")).GetAwaiter().GetResult();
         if (args.Contains("--only-measurements")) return 0;
         if (args.Contains("--only-cycles") && !args.Any(a => a.StartsWith("--cycles=")))
@@ -62,7 +65,7 @@ return DesktopThread.Run(() =>
             }
             void Save(string name)
             {
-                if (!args.Contains("--capture") && !(args.Contains("--capture-hd") && width == 1920) && !(args.Contains("--capture-limits") && name is "limits" or "verdicts")) return;
+                if (!(args.Contains("--capture-studio") && name == "studio" && width == 1920) && !args.Contains("--capture") && !(args.Contains("--capture-hd") && width == 1920) && !(args.Contains("--capture-limits") && name is "limits" or "verdicts")) return;
                 using var file = File.Create(Path.Combine(output, name + "-" + width + ".png"));
                 var pixels = session.Window.PixelSize;
                 var buffer = session.Screenshot();
@@ -207,6 +210,65 @@ return DesktopThread.Run(() =>
                 var rect = page.Find<Button>(name).WindowBounds;
                 Tap(rect.X + rect.Width/2, rect.Y + rect.Height/2);
             }
+            InPanel(editor, "StudioKey");
+            Check(model.StudioOpen && model.ScriptSource.Contains("function* flow"), model.ScriptStatus);
+            var studio = console.Find<ComponentHost>("StudioView").MountedComponent!;
+            InPanel(studio, "DriverKey");
+            Check(model.ScriptSource.Contains("function exchange"), "driver tab");
+            InPanel(studio, "ItemsKey");
+            Check(model.ScriptSource.Contains("function evaluate"), "items tab");
+            InPanel(studio, "FlowKey");
+            string savedFlow = model.ScriptSource;
+            var code = studio.Find<TextBox>("Source");
+            Tap(code.WindowBounds.X + 22, code.WindowBounds.Y + 18);
+            code.Select(0, code.Text.Length);
+            session.CommitText("function* flow() {");
+            session.Window.VirtualKeyboard.Hide();
+            session.WaitForIdle();
+            Check(model.ScriptSource == "function* flow() {", "script editor input");
+            InPanel(studio, "CheckKey");
+            WaitForCompletion();
+            Check(model.ScriptDirty && model.ScriptOutput.Contains("flow.js"), model.ScriptOutput);
+            InPanel(studio, "UndoKey");
+            Check(model.ScriptSource == savedFlow && !model.ScriptDirty, "revert script");
+            InPanel(studio, "CheckKey");
+            WaitForCompletion();
+            Check(model.ScriptStatus.Contains("通过"), model.ScriptOutput);
+            for (int i = 0; i < 3; i++) InPanel(studio, "TargetKey");
+            InPanel(studio, "RunKey");
+            WaitForCompletion();
+            Check(model.ScriptStatus.Contains("Fail") && model.ScriptOutput.Contains("偏差复核"), model.ScriptOutput);
+            Save("studio");
+            model.ProjectName = "Bench" + width;
+            InPanel(studio, "NewKey");
+            model.ScriptSource = "function* flow(){yield test('test','load',1,'identity','A',1,1);}";
+            InPanel(studio, "SaveKey");
+            Check(!model.ScriptDirty && model.ScriptStatus.Contains("保存"), model.ScriptStatus);
+            InPanel(studio, "OpenKey");
+            InPanel(studio, "RunKey");
+            WaitForCompletion();
+            Check(model.ScriptStatus.Contains("Pass") && model.ScriptStatus.Contains("1 步"), model.ScriptOutput);
+            InPanel(studio, "PublishKey");
+            WaitForCompletion();
+            Check(model.ScriptStatus.Contains("已发布"), model.ScriptStatus + model.ScriptOutput);
+            var operatorConsole = new ConsoleViewModel(root, session.Window.Application.Dispatcher, engineer: false);
+            operatorConsole.UsePublishedProject("Bench" + width);
+            Check(operatorConsole.ScriptMode && !operatorConsole.CanEngineer, "operator release");
+            model.ScriptSource = "function* flow(){throw new Error('unpublished');}";
+            InPanel(studio, "UseKey");
+            Check(!model.StudioOpen && !model.EngineeringOpen && model.ScriptMode, "activate published version");
+            Key("StartKey");
+            WaitForCompletion();
+            Check(model.LastBatch?.Results.All(r => r.Purpose == TestRunPurpose.Simulation && r.Simulation &&
+                r.Steps.Count == 1 && r.Verdict == TestVerdict.Pass && r.EvidenceComplete) == true, model.Message + model.ItemNote);
+            Key("ReviewKey");
+            Check(model.ItemNames.Contains("test") && model.A.Reading == "1 / 1", "published script results");
+            Key("ReturnKey");
+            Key("EngineeringKey");
+            InPanel(editor, "StudioKey");
+            InPanel(studio, "UndoKey");
+            InPanel(studio, "LeaveKey");
+            Check(!model.StudioOpen && model.EngineeringOpen, "leave studio");
             InPanel(editor, "PlusKey");
             model.DraftLimit = "0";
             InPanel(editor, "PublishKey");
@@ -369,7 +431,8 @@ return DesktopThread.Run(() =>
             if (width == 800)
             {
                 var restricted = new ConsoleViewModel(root, session.Window.Application.Dispatcher, engineer: false);
-                Check(!restricted.CanEngineer, "operator capability");
+                restricted.OpenStudio();
+                Check(!restricted.CanEngineer && !restricted.StudioOpen, "operator capability");
                 Key("LineKey");
                 var line = console.Find<ComponentHost>("Continuous").MountedComponent!;
                 void LineWait()

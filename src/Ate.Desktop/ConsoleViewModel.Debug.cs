@@ -172,6 +172,7 @@ public sealed partial class ConsoleViewModel
         };
         string state = step.State != TestStepState.Completed ? step.State.ToString() :
             step.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "完成" };
+        label = step.Outputs.GetValueOrDefault("label")?.Text ?? label;
         return $"{label}      {state}      {step.Elapsed.TotalMilliseconds:F1} ms";
     }
 }

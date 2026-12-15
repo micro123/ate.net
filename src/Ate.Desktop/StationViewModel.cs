@@ -8,7 +8,8 @@ public sealed partial class StationViewModel : ObservableObject
 {
     private readonly ConsoleViewModel _owner;
     public string Id { get; }
-    public string Meter => Id is "A" or "B" ? "M01  共享" : Id == "C" ? "M02" : "M03";
+    [Observable] private string _meter = "";
+    public void SelectMeter(bool script) => Meter = script ? "JS · " + Id : Id is "A" or "B" ? "M01  共享" : Id == "C" ? "M02" : "M03";
 
     [Observable]
     [NotifyPropertyChangedFor(nameof(SerialLabel))]
@@ -23,6 +24,7 @@ public sealed partial class StationViewModel : ObservableObject
     public StationViewModel(ConsoleViewModel owner, string id)
     {
         Id = id;
+        SelectMeter(false);
         _owner = owner;
         _serial = "SIM-000" + id;
     }
@@ -39,7 +41,9 @@ public sealed partial class StationViewModel : ObservableObject
 
     public void Show(TestRunResult result)
     {
-        if (result.Outputs.TryGetValue("rms", out var value) && value.Kind == TestValueKind.Number && value.Unit == "V")
+        if (result.PlanId == "script-bench")
+            Reading = $"{result.Steps.Count(s => s.Verdict == TestVerdict.Pass)} / {result.Steps.Count}";
+        else if (result.Outputs.TryGetValue("rms", out var value) && value.Kind == TestValueKind.Number && value.Unit == "V")
             Reading = $"{value.Number:F4}";
         Elapsed = $"{(result.FinishedAt - result.StartedAt).TotalSeconds:F2} s";
         (Status, uint color) = result switch

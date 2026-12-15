@@ -31,7 +31,7 @@ public sealed partial class ConsoleViewModel
     [Command]
     private void Line()
     {
-        if (!CanOperate || !CheckRevision()) return;
+        if (!CanOperate || ScriptMode || !CheckRevision()) return;
         LineOpen = Busy = true;
         _serials.Clear();
         _states.Clear();

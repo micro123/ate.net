@@ -10,14 +10,19 @@ public sealed record BatchResult(Guid Id, string Directory, IReadOnlyList<TestRu
 
 public static class SimulationBatch
 {
-    public static async Task<BatchResult> RunAsync(string storage, IReadOnlyList<StationInput> inputs, Release release,
-        bool disconnect, CancellationToken token, Action<TestRunResult> onCompleted, LoadFault loadFault = LoadFault.None)
+    internal static void Validate(IReadOnlyList<StationInput> inputs)
     {
         if (!inputs.Select(input => input.Id).SequenceEqual(new[] { "A", "B", "C", "D" }) ||
             inputs.Any(input => string.IsNullOrWhiteSpace(input.Serial) || input.Serial.Length > 48 ||
                 input.Serial != input.Serial.Trim() || input.Serial.Any(char.IsControl)) ||
             inputs.Select(input => input.Serial).Distinct(StringComparer.OrdinalIgnoreCase).Count() != inputs.Count)
             throw new ArgumentException("请检查工位及序列号。");
+    }
+
+    public static async Task<BatchResult> RunAsync(string storage, IReadOnlyList<StationInput> inputs, Release release,
+        bool disconnect, CancellationToken token, Action<TestRunResult> onCompleted, LoadFault loadFault = LoadFault.None)
+    {
+        Validate(inputs);
         token.ThrowIfCancellationRequested();
         var id = Guid.NewGuid();
         var root = Path.Combine(storage, id.ToString("N"));

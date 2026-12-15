@@ -1,8 +1,12 @@
 # ATE.NET
 
-基于 SimpleSharp 的原生桌面测试软件。当前版本提供四工位操作台，使用本机 TCP/SCPI 仿真。无需连接设备。界面、报告、波形和自动化场景均使用仿真数据，不能据此放行真实产品。
+基于 SimpleSharp 的原生桌面测试软件。当前版本提供四工位操作台、TCP/SCPI 仿真和 JavaScript 模拟设备工程。无需连接设备。界面、报告、波形和自动化场景均使用仿真数据，不能据此放行真实产品。
 
 [产品设计与开发计划](docs/roadmap.md) · [目标及逐项评审](docs/goal.md) · [主界面](src/Ate.Desktop/Views/OperatorConsole.gui) · [仿真执行](src/Ate.Desktop/SimulationBatch.cs) · [自动化验收](tests/Ate.Checks/Program.cs)
+
+## 脚本工程
+
+从“工程 → 脚本工程”进入，或用 `Ate.Desktop.exe --studio` 启动。可直接编辑 JavaScript 模拟驱动、测试项与流程。修改后即可试跑，无需编译脚本或重启宿主。示例 LoadSweep 支持单站调试与发布后的四工位运行。仅运行可信的本机模拟脚本。详见 [脚本接口与操作示例](docs/scripting.md)。
 
 ## 运行
 
