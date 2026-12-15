@@ -7,12 +7,12 @@ using SimpleSharp.Gui.Controls;
 namespace Ate;
 
 // Keep one editor instance per document even when it moves between native windows.
-internal sealed class StudioDock : IDisposable
+internal sealed partial class StudioDock : IDisposable
 {
     private readonly ConsoleViewModel _model;
     private readonly GuiWindow _window;
     private readonly DockWorkspace _workspace;
-    private readonly TextBox[] _editors;
+    private readonly ScriptEditor[] _editors;
     private readonly TreeView<int> _tree;
     private readonly DockItem[] _documents;
     private string? _lastLayout;
@@ -28,13 +28,19 @@ internal sealed class StudioDock : IDisposable
         _window = window;
         _workspace = shell.Find<DockLayout>("Workspace").Workspace;
         _visible = ActiveDocuments(_workspace.Snapshot);
-        _editors = Enumerable.Range(0, ScriptProject.Names.Count).Select(i => shell.Find<TextBox>("Source" + i)).ToArray();
+        _editors = Enumerable.Range(0, ScriptProject.Names.Count).Select(i => shell.Find<ScriptEditor>("Source" + i)).ToArray();
         _documents = ScriptProject.Names.Select(id => _workspace.FindItem(id)!).ToArray();
         for (int i = 0; i < _editors.Length; i++)
         {
             _documents[i].CloseRequested += ApproveDocument;
             int index = i;
             var editor = _editors[i];
+            editor.Json = index == 3;
+            editor.Foreground = Color.Transparent;
+            editor.Padding = new Thickness(76, 8, 14, 12);
+            editor.BreakpointRequested += ToggleLine;
+            editor.CompletionRequested += Complete;
+            editor.EditorMessage += text => _model.ScriptStatus = text;
             editor.GotFocus += Focused;
             _subscriptions.Add(editor.Observe(TextBox.TextProperty, _ =>
             {
@@ -49,6 +55,14 @@ internal sealed class StudioDock : IDisposable
                 Refresh();
             }));
         }
+        _finder = shell.Find<TextBox>("Query");
+        _replacement = shell.Find<TextBox>("ReplaceText");
+        _finder.KeyDown += SearchKey;
+        _replacement.KeyDown += SearchKey;
+        _model.EditorRequested += HandleEditor;
+        _model.SelectRange += SelectRange;
+        _model.PropertyChanged += UpdateBreakpoint;
+        DisplayBreakpoint();
         _tree = shell.Find<TreeView<int>>("Explorer");
         foreach (var root in _model.Entries) _tree.SetExpanded(root.Id, true);
         _tree.SelectionChanged += SelectFile;
@@ -86,7 +100,7 @@ internal sealed class StudioDock : IDisposable
     private void Insert(string text)
     {
         var editor = _editors[_model.ActiveFile];
-        if (editor.InsertText(text)) FocusDocument();
+        if (editor.InsertText(text)) { FocusDocument(); editor.Reveal(); }
         else _model.ScriptStatus = "请打开目标文件再插入代码。";
     }
 
@@ -95,7 +109,14 @@ internal sealed class StudioDock : IDisposable
         if (!_changing && sender is TextBox editor) _model.SelectDocument(Array.IndexOf(_editors, editor));
     }
 
-    private void Locate(int line) => ConsoleBindings.SelectSourceLine(_window, _editors[_model.ActiveFile], line);
+    private void Locate(int line)
+    {
+        var editor = _editors[_model.ActiveFile];
+        _window.Application.Dispatcher.TryPost(() =>
+        {
+            if (!_disposed && !editor.SelectLine(line)) _model.ScriptStatus = "行号超出文件范围。";
+        });
+    }
 
     private void Refresh()
     {
@@ -103,6 +124,7 @@ internal sealed class StudioDock : IDisposable
         _syncing = true;
         try
         {
+            DisplayBreakpoint();
             _tree.SelectedKey = _model.ActiveFile + 1;
             for (int i = 0; i < _editors.Length; i++)
             {
@@ -308,7 +330,18 @@ internal sealed class StudioDock : IDisposable
         _model.DocumentsChanged -= Refresh;
         _model.DockRequested -= Request;
         _model.LocateSource -= Locate;
-        foreach (var editor in _editors) editor.GotFocus -= Focused;
+        _completion?.Hide();
+        _finder.KeyDown -= SearchKey;
+        _replacement.KeyDown -= SearchKey;
+        _model.PropertyChanged -= UpdateBreakpoint;
+        _model.EditorRequested -= HandleEditor;
+        _model.SelectRange -= SelectRange;
+        foreach (var editor in _editors)
+        {
+            editor.GotFocus -= Focused;
+            editor.BreakpointRequested -= ToggleLine;
+            editor.CompletionRequested -= Complete;
+        }
         foreach (var subscription in _subscriptions) subscription.Dispose();
     }
 }

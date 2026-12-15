@@ -4,7 +4,7 @@ using Ate
 component StudioShell {
     viewmodel ConsoleViewModel
     Grid {
-        RowSpec: "36,50,*,28"
+        RowSpec: "36,50,auto,*,28"
         Grid {
             ColumnSpec: "138,*,auto"
             Border {
@@ -28,6 +28,11 @@ component StudioShell {
                 MenuButton {
                     Text: "编辑"
                     MenuItem UndoMenu { Text: "撤销上一步"; IsEnabled: CanUndoScript; on Click: bind(UndoChangeCommand) }
+                    MenuItem { Text: "查找"; Shortcut: "Ctrl+F"; on Click: bind(OpenFindCommand) }
+                    MenuItem { Text: "替换"; Shortcut: "Ctrl+H"; IsEnabled: !Busy; on Click: bind(OpenReplaceCommand) }
+                    MenuItem { Text: "查找下一个"; Shortcut: "F3"; on Click: bind(FindNextCommand) }
+                    MenuItem { Text: "补全单词"; Shortcut: "Ctrl+Space"; IsEnabled: !Busy; on Click: bind(CompleteWordCommand) }
+                    MenuItem { Text: "切换断点"; Shortcut: "F9"; IsEnabled: CanDebugScript; on Click: bind(ToggleBreakpointCommand) }
                     MenuItem { Text: "对照磁盘版本"; IsEnabled: !Busy; on Click: bind(DifferencesCommand) }
                     MenuItem { Text: "还原全部文件"; IsEnabled: ScriptDirty && !Busy; on Click: bind(RevertScriptsCommand) }
                 }
@@ -84,8 +89,29 @@ component StudioShell {
             Button PublishKey { Width: 52; use WorkKey; Text: "发布"; IsEnabled: CanPublishScript; on Click: bind(PublishScriptsCommand) }
             Button ExportKey { Width: 104; use PrimaryKey; Text: "导出运行包"; IsEnabled: CanExportScript; on Click: bind(ExportPackageCommand) }
         }
-        DockLayout Workspace {
+        Border {
             Grid.Row: 2
+            Visible: SearchOpen && !SequenceOpen
+            BackgroundColor: theme.Surface
+            Padding: "10,5"
+            Grid {
+                RowSpec: "32,auto"
+                RowSpacing: 4
+                ColumnSpec: "70,*,100,100,60"
+                ColumnSpacing: 5
+                TextBlock { Text: "查找"; VerticalAlignment: Center }
+                TextBox Query { Grid.Column: 1; Text: bind(FindText, mode: TwoWay) }
+                Button ScopeKey { Grid.Column: 2; Text: SearchScope; on Click: bind(SelectScopeCommand) }
+                Button FindKey { Grid.Column: 3; Text: "下一个  F3"; on Click: bind(FindNextCommand) }
+                Button EndSearch { Grid.Column: 4; Text: "关闭"; on Click: bind(CloseSearchCommand) }
+                TextBlock { Grid.Row: 1; Visible: ReplaceOpen; Text: "替换为"; VerticalAlignment: Center }
+                TextBox ReplaceText { Grid.Row: 1; Grid.Column: 1; Visible: ReplaceOpen; Height: 32; Text: bind(Replacement, mode: TwoWay) }
+                Button ReplaceKey { Grid.Row: 1; Grid.Column: 2; Visible: ReplaceOpen; IsEnabled: !Busy; Text: "替换"; on Click: bind(ReplaceHereCommand) }
+                Button ReplaceAllKey { Grid.Row: 1; Grid.Column: 3; Visible: ReplaceOpen; IsEnabled: !Busy; Text: "全部替换"; on Click: bind(ReplaceAllCommand) }
+            }
+        }
+        DockLayout Workspace {
+            Grid.Row: 3
             Visible: !SequenceOpen
             [layout] DockSplitLayout {
                 SplitId: "explorer-width"
@@ -162,7 +188,10 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                TextBox Source0 { AcceptsReturn: true; Padding: "14,9"; IsReadOnly: Busy }
+                ScrollViewer CodeScroll0 {
+                    HorizontalScrollBarVisibility: Auto
+                    ScriptEditor Source0 { IsReadOnly: Busy }
+                }
             }
             DockItem {
                 ItemId: "items.js"
@@ -170,7 +199,10 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                TextBox Source1 { AcceptsReturn: true; Padding: "14,9"; IsReadOnly: Busy }
+                ScrollViewer CodeScroll1 {
+                    HorizontalScrollBarVisibility: Auto
+                    ScriptEditor Source1 { IsReadOnly: Busy }
+                }
             }
             DockItem {
                 ItemId: "flow.js"
@@ -178,7 +210,10 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                TextBox Source2 { AcceptsReturn: true; Padding: "14,9"; IsReadOnly: Busy }
+                ScrollViewer CodeScroll2 {
+                    HorizontalScrollBarVisibility: Auto
+                    ScriptEditor Source2 { IsReadOnly: Busy }
+                }
             }
             DockItem {
                 ItemId: "lab.json"
@@ -186,7 +221,10 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                TextBox Source3 { AcceptsReturn: true; Padding: "14,9"; IsReadOnly: Busy }
+                ScrollViewer CodeScroll3 {
+                    HorizontalScrollBarVisibility: Auto
+                    ScriptEditor Source3 { IsReadOnly: Busy }
+                }
             }
             DockItem {
                 ItemId: "properties"
@@ -298,9 +336,9 @@ component StudioShell {
                 }
             }
         }
-        view SequenceEditor RecipeView { Grid.Row: 2; Margin: 10; Visible: SequenceOpen }
+        view SequenceEditor RecipeView { Grid.Row: 3; Margin: 10; Visible: SequenceOpen }
         Border {
-            Grid.Row: 3
+            Grid.Row: 4
             BackgroundColor: theme.Accent
             Padding: "12,0"
             StatusBar StudioStatus {

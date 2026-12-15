@@ -43,6 +43,9 @@ internal sealed class JsModule : IDisposable
                     return StepMode.Into;
                 };
             }
+            // Parse user code separately so bridge lines never shift a syntax diagnostic.
+            int index = Array.IndexOf(ScriptProject.Names.ToArray(), file);
+            if (index >= 0) new Acornima.Parser().ParseScript(init.Project!.Source(index), file, strict: true);
             _engine.Execute(source, file);
             if (entry != "" && !_engine.Evaluate($"typeof {entry} === 'function'").AsBoolean())
                 throw new InvalidDataException($"缺少函数 {entry}。");
@@ -56,6 +59,8 @@ internal sealed class JsModule : IDisposable
 
     private InvalidDataException Fault(Exception error)
     {
+        if (error is Acornima.ParseErrorException syntax)
+            return new InvalidDataException($"{_file}:{syntax.LineNumber}:{syntax.Column}  {syntax.Message}", error);
         string info = error.Message;
         if (error is Jint.Runtime.JavaScriptException js) info += " " + js.JavaScriptStackTrace;
         return new InvalidDataException($"{_file}  {info[..Math.Min(info.Length, 768)]}", error);

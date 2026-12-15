@@ -19,7 +19,17 @@ public sealed partial class ConsoleViewModel
     private int _historyVersion, _stepIndex, _libraryIndex;
     private TaskCompletionSource<bool>? _pauseCommand;
     private string WorkspaceFile => Path.Combine(_storage, "studio.json");
-    private sealed record WorkspaceState(string Project, int Document, string BreakLine);
+    private sealed record WorkspaceState(string Project, int Document, string BreakLine,
+        Dictionary<string, string>? FileLines = null);
+    private readonly Dictionary<string, string> _fileLines = new(StringComparer.Ordinal);
+
+    private void RememberLine()
+    {
+        if (_scripts != null && _scriptIndex != 3) _fileLines[ScriptProject.Names[_scriptIndex]] = BreakLine;
+    }
+
+    internal int BreakpointAt(int index) => index != 3 &&
+        int.TryParse(_fileLines.GetValueOrDefault(ScriptProject.Names[index]), out int line) ? line : 0;
     [Observable] private bool _sequenceOpen;
     [Observable] private bool _scriptPaused;
     [Observable] private string _breakLine = "3";
@@ -79,7 +89,7 @@ public sealed partial class ConsoleViewModel
         try
         {
             File.WriteAllText(WorkspaceFile, JsonSerializer.Serialize(new WorkspaceState(
-                Path.GetFileName(_scriptFolder), _scriptIndex, BreakLine)));
+                Path.GetFileName(_scriptFolder), _scriptIndex, BreakLine, _fileLines)));
         }
         catch (IOException e) { ScriptStatus = e.Message; }
     }
@@ -93,9 +103,12 @@ public sealed partial class ConsoleViewModel
             if (saved == null || saved.Document is < 0 or > 3 ||
                 !Directory.Exists(Path.Combine(ScriptRoot, ScriptRelease.ValidName(saved.Project)))) return false;
             ProjectName = saved.Project;
-            BreakLine = saved.BreakLine;
             LoadScripts(false);
             if (_scripts == null) return false;
+            if (saved.FileLines != null)
+                foreach (var (file, line) in saved.FileLines)
+                    if (ScriptProject.Names.Contains(file)) _fileLines[file] = line ?? "";
+            _fileLines[ScriptProject.Names[saved.Document]] = saved.BreakLine ?? "";
             EditScript(saved.Document);
             return true;
         }
@@ -165,7 +178,8 @@ public sealed partial class ConsoleViewModel
         if (match.Success)
         {
             EditScript(Array.IndexOf(ScriptProject.Names.ToArray(), match.Groups[1].Value));
-            LocateSource?.Invoke(int.Parse(match.Groups[2].Value));
+            if (int.TryParse(match.Groups[2].Value, out int row)) LocateSource?.Invoke(row);
+            else ScriptStatus = "行号无效。";
         }
         else if (int.TryParse(BreakLine, out int line)) LocateSource?.Invoke(line);
     }

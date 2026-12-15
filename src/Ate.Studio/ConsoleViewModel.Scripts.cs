@@ -71,8 +71,9 @@ public sealed partial class ConsoleViewModel
         {
             ProjectName = "VirtualLab";
             LoadScripts(!Directory.Exists(SelectedFolder()), Templates.Laboratory(Templates.Demo()));
-            BreakLine = "5";
             EditScript(0);
+            BreakLine = "5";
+            RememberWorkspace();
         }
         else if (!RestoreWorkspace()) LoadScripts(create: !Directory.Exists(Path.Combine(ScriptRoot, ProjectName)));
     }
@@ -111,6 +112,8 @@ public sealed partial class ConsoleViewModel
             _undo.Clear();
             _historyVersion = _scriptVersion;
             VersionLabel = _historyVersion == 0 ? "未发布" : $"选择 v{_historyVersion}";
+            _fileLines.Clear();
+            _fileLines["flow.js"] = "3";
             _savedScripts = _scripts = source;
             EditScript(2);
             ScriptOutput = source.Lab != null
@@ -130,6 +133,7 @@ public sealed partial class ConsoleViewModel
         if (_scripts == null || (Busy && !ScriptPaused)) return;
         HideKeyboard?.Invoke();
         ActiveFile = _scriptIndex = index;
+        BreakLine = _fileLines.GetValueOrDefault(ScriptProject.Names[index], "");
         _loadingSource = true;
         try { ScriptSource = _scripts.Source(index); }
         finally { _loadingSource = false; }

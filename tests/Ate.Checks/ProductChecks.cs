@@ -98,6 +98,7 @@ internal static class ProductChecks
             Check(workspace.Items.Count == 11 && shell.Find<Toolbar>("MainTools").Commands.Count > 8, "dock layout");
             var driver = shell.Find<TextBox>("Source0");
             var before = driver.Text;
+            EditorChecks.Run(session, shell, name => Click(session, shell, name), name => Capture(session, name));
             driver.Text = before + "// unsaved";
             Check(project.ScriptDirty && project.ScriptSource == driver.Text, "editor draft");
             session.WaitForIdle();
@@ -232,6 +233,7 @@ internal static class ProductChecks
             docking.Restore();
             session.WaitForIdle();
             var snapshot = shell.Find<DockLayout>("Workspace").Workspace.Snapshot;
+            Check(shell.Find<ScriptEditor>("Source0").Breakpoint == 5, "restored driver breakpoint");
             Check(project.DocumentName == "flow.js" && snapshot.ClosedItemIds.Contains("driver.js") &&
                 snapshot.AutoHidden.Any(item => item.ItemId == "explorer"), "restart " + project.ScriptStatus);
             var toolbar = shell.Find<Toolbar>("MainTools");

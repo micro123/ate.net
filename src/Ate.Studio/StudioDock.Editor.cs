@@ -1,0 +1,107 @@
+using System.ComponentModel;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Controls;
+
+namespace Ate;
+
+internal sealed partial class StudioDock
+{
+    private readonly TextBox _finder, _replacement;
+    private Flyout? _completion;
+    private void UpdateBreakpoint(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ConsoleViewModel.BreakLine) or nameof(ConsoleViewModel.ActiveFile))
+            DisplayBreakpoint();
+    }
+
+    private void DisplayBreakpoint()
+    {
+        for (int i = 0; i < _editors.Length; i++) _editors[i].Breakpoint = _model.BreakpointAt(i);
+    }
+
+    private void ToggleLine(int line)
+    {
+        if (!_model.CanDebugScript) return;
+        _model.BreakLine = _model.BreakLine == line.ToString() ? "" : line.ToString();
+        _model.ScriptStatus = _model.BreakLine.Length == 0 ? "已清除断点。" : $"{_model.DocumentName}    断点 L{line}";
+        _model.RememberWorkspace();
+    }
+
+    private void SelectRange(int start, int length)
+    {
+        _editors[_model.ActiveFile].GoTo(start, length);
+    }
+
+    private void HandleEditor(string command)
+    {
+        var editor = _editors[_model.ActiveFile];
+        switch (command)
+        {
+            case "find":
+                if (editor.SelectionLength is > 0 and <= 256)
+                {
+                    string query = editor.Text.Substring(editor.SelectionStart, editor.SelectionLength);
+                    if (!query.Contains('\n')) _model.FindText = query;
+                }
+                _window.Application.Dispatcher.TryPost(() =>
+                {
+                    if (_disposed) return;
+                    _finder.Context?.TryFocus(_finder);
+                    _finder.Select(0, _finder.Text.Length);
+                });
+                return;
+            case "complete": Complete(); return;
+            case "break": ToggleLine(editor.ActiveLine); return;
+            default: _model.FindFrom(editor.SelectionStart, editor.SelectionLength, command == "replace"); return;
+        }
+    }
+
+    private void SearchKey(object? sender, KeyEventArgs e)
+    {
+        if (!e.IsDown || e.Handled) return;
+        if (e.Key == (int)Key.Enter) HandleEditor(ReferenceEquals(sender, _finder) ? "next" : "replace");
+        else if (e.Key == (int)Key.Escape) _model.CloseSearch();
+        else return;
+        e.Handled = true;
+    }
+
+    private void Complete()
+    {
+        if (_model.Busy || _model.SequenceOpen) return;
+        var index = _model.ActiveFile;
+        var editor = _editors[index];
+        int start = editor.CaretIndex;
+        string source = editor.Text;
+        while (start > 0 && SourceSyntax.NameChar(source[start - 1])) start--;
+        string prefix = source[start..editor.CaretIndex];
+        string[] candidates = SourceSyntax.Suggest(source, index, prefix, start);
+        if (candidates.Length == 0) { _model.ScriptStatus = "没有匹配的补全项。"; return; }
+        void Apply(string word)
+        {
+            if (_model.Busy || _model.ActiveFile != index || source != editor.Text) return;
+            editor.GoTo(start, prefix.Length);
+            Insert(word);
+        }
+        if (candidates.Length == 1) { Apply(candidates[0]); return; }
+        _completion?.Hide();
+        var list = new Panel { Spacing = 2 };
+        var popup = _completion = new Flyout
+        {
+            Content = new ScrollViewer { Content = list, Height = Math.Min(224, 32 * candidates.Length) },
+            Width = 230, Padding = new Thickness(4), BackgroundColor = Color.White
+        };
+        foreach (var word in candidates)
+        {
+            var button = new Button { Text = word, Height = 30, HorizontalContentAlignment = Alignment.Start };
+            button.Click += (_, _) => { popup.Hide(); Apply(word); };
+            button.KeyDown += (_, e) =>
+            {
+                if (!e.IsDown || e.Handled || (Key)e.Key is not (Key.Up or Key.Down)) return;
+                button.Context?.MoveFocus(e.Key == (int)Key.Down);
+                e.Handled = true;
+            };
+            list.Add(button);
+        }
+        if (!popup.ShowAt(editor, editor.CaretRect())) _model.ScriptStatus = "请先激活编辑器。";
+    }
+}
