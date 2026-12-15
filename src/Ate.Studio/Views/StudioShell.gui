@@ -18,6 +18,7 @@ component StudioShell {
                     Text: "文件"
                     MenuItem { Text: "新建三文件示例"; IsEnabled: !Busy; on Click: bind(NewScriptsCommand) }
                     MenuItem { Text: "新建空白工程"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
+                    MenuItem { Text: "新建异步 SDK 工程"; Shortcut: "Ctrl+Alt+N"; IsEnabled: !Busy; on Click: bind(NewSdkCommand) }
                     MenuItem { Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
                     MenuItem { Text: "打开工程"; IsEnabled: !Busy; on Click: bind(OpenScriptsCommand) }
                     MenuItem { Text: "模块与资源"; Shortcut: "Ctrl+Shift+N"; IsEnabled: !Busy; on Click: bind(ShowModulesCommand) }

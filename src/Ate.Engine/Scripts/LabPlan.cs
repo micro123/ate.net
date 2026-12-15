@@ -12,7 +12,8 @@ public sealed record ProductSpec(string Product, double Nominal, double Resistan
 public sealed record LabPlan(string Product, double Nominal, double Resistance, string FaultStation,
     Route[] Routes, LibraryItem[] Library, RecipeStep[] Sequence,
     ProductSpec[]? Products = null, string UnseatedStation = "",
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VariableDefinition[]? Variables = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VariableDefinition[]? Variables = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SdkVersion = null)
 {
     public static readonly JsonSerializerOptions Format = new()
     {
@@ -54,6 +55,8 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
         static bool Unit(string? unit) => unit is "A" or "V" or "mA" or "mV" or "W" or "mW" or "Hz" or "Ohm" or "%" or "count";
         static bool Model(double v, double r) => double.IsFinite(v) && v is > 0 and <= 1000 &&
             double.IsFinite(r) && r is >= 0 and <= 1000;
+        if (SdkVersion is not (null or ScriptSdk.Version))
+            throw new InvalidDataException("lab.json 不支持脚本 SDK 版本 " + SdkVersion);
         if (!Name(Product) || !Model(Nominal, Resistance) || Products is { Length: > 32 } ||
             UnseatedStation is not ("" or "A" or "B" or "C" or "D") ||
             FaultStation is not ("" or "A" or "B" or "C" or "D") ||

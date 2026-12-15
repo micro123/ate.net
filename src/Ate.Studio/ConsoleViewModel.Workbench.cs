@@ -129,6 +129,7 @@ public sealed partial class ConsoleViewModel
     }
     [Command] private void EmptyProject() => LoadScripts(true, ScriptProject.Empty());
     [Command] private void LabTab() => EditScript(3);
+    [Command] private void NewSdk() => LoadScripts(true, Templates.Sdk());
     [Command] private void NewLab() => LoadScripts(true, Templates.Laboratory(Templates.Demo()));
     [Command] private void Differences()
     {

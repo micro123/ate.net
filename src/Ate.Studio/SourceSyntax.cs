@@ -84,10 +84,10 @@ internal static partial class SourceSyntax
     {
         string[] sdk = index switch
         {
-            0 => ["command", "argument", "station", "route", "dut", "Channel", "nominal", "resistance", "seated", "current", "samples", "period", "value"],
-            1 => ["evaluate", "item", "raw", "argument", "samples", "Math", "length", "reduce", "identity", "span"],
-            2 => ["flow", "station", "serial", "test", "recipe", "lab", "pass", "raw", "value"],
-            _ => ["Product", "Nominal", "Resistance", "Routes", "Library", "Sequence", "Products", "FaultStation", "UnseatedStation", "Role", "Driver", "Channel", "Resource", "Unit", "Item", "Argument", "High", "Low", "Enabled"]
+            0 => ["ate", "waveform", "command", "argument", "station", "route", "dut", "Channel", "nominal", "resistance", "seated", "current", "samples", "period", "value"],
+            1 => ["ate", "waveform", "period", "evaluate", "item", "raw", "argument", "samples", "Math", "length", "reduce", "identity", "span"],
+            2 => ["ate", "device", "read", "run", "sequence", "verdict", "waveform", "timeoutMs", "delayMs", "variables", "flow", "station", "serial", "test", "recipe", "lab", "pass", "raw", "value"],
+            _ => ["SdkVersion", "Variables", "Bindings", "Scope", "Expression", "Product", "Nominal", "Resistance", "Routes", "Library", "Sequence", "Products", "FaultStation", "UnseatedStation", "Role", "Driver", "Channel", "Resource", "Unit", "Item", "Argument", "High", "Low", "Enabled"]
         };
         var words = Identifier().Matches(text).Where(match => match.Index != editing).Select(match => match.Value);
         return sdk.Concat(index == 3 ? [] : Keywords).Concat(words)

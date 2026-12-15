@@ -10,6 +10,10 @@ internal static class Templates
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }
+    public static ScriptProject Sdk() =>
+        new(Resource("devices.js"), Resource("sdk-items.js"), Resource("sdk-flow.js"),
+            (Demo() with { SdkVersion = ScriptSdk.Version }).Text());
+
     public static ScriptProject Example() => new(Resource(ScriptProject.Names[0]), Resource(ScriptProject.Names[1]), Resource(ScriptProject.Names[2]));
 
     public static LabPlan Demo(string rack = "Rack1") => new("DC5", 5, 0.03, "D",

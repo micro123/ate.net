@@ -13,7 +13,7 @@ internal sealed class JsModule : IDisposable
     private readonly Engine _engine;
     private readonly string _file;
 
-    public JsModule(string file, string source, string entry, WorkerInput init, ModuleGraph modules)
+    public JsModule(string file, string source, string entry, WorkerInput init, ModuleGraph modules, string? sdk)
     {
         _file = file;
         _engine = new Engine(options =>
@@ -44,6 +44,7 @@ internal sealed class JsModule : IDisposable
                     return StepMode.Into;
                 };
             }
+            if (sdk != null) ScriptSdk.Install(_engine, file, sdk);
             modules.Install(_engine, file);
             _engine.Execute(source, file);
             if (entry != "" && !_engine.Evaluate($"typeof {entry} === 'function'").AsBoolean())
@@ -67,7 +68,12 @@ internal sealed class JsModule : IDisposable
 
     public JsValue Call(string method, params object[] args)
     {
-        try { return _engine.Invoke(method, args); }
+        try
+        {
+            var result = _engine.Invoke(method, args);
+            _engine.Advanced.ProcessTasks();
+            return result.UnwrapIfPromise(TimeSpan.FromSeconds(1));
+        }
         catch (Exception error) { throw Fault(error); }
     }
 
@@ -120,6 +126,7 @@ internal sealed class ScriptRuntime : IDisposable
     private readonly LabPlan? _lab;
     private double[]? _samples;
     private double _period;
+    private bool _async;
 
     public ScriptRuntime(WorkerInput init)
     {
@@ -127,38 +134,64 @@ internal sealed class ScriptRuntime : IDisposable
         _station = init.Station!;
         var modules = new ModuleGraph(project);
         _lab = project.Lab == null ? null : LabPlan.Parse(project.Lab);
-        var frame = _lab?.Variables != null || _lab?.Sequence.Any(x => x.Bindings != null) == true
+        var frame = _lab?.SdkVersion != null || _lab?.Variables != null || _lab?.Sequence.Any(x => x.Bindings != null) == true
             ? new VariableFrame(_lab!, _station, init.Serial!) : null;
+        string? sdk = _lab?.SdkVersion == null ? null : ScriptSdk.Configuration(init, frame!);
         string config = JsonSerializer.Serialize(frame?.Resolved ?? _lab);
         string variables = frame == null ? "" : "\nconst vars = Object.freeze(" + JsonSerializer.Serialize(frame.At("station")) + ");";
 
-        _driver = new("driver.js", project.Driver + variables + """
+        try
+        {
+            _driver = new("driver.js", project.Driver + variables + """
 
-            function hasDriver(name) { return Object.hasOwn(globalThis, name) && typeof globalThis[name] === "function"; }
-            function readDriver(method, cmd, arg, station, json) {
-                const route = JSON.parse(json);
-                const fn = globalThis[method];
-                if (typeof fn !== "function") throw new Error("Missing driver " + method);
-                const data = fn(cmd, arg, station, route, dut);
-                const reply = typeof data === "number" ? {value:data} : data;
-                if (!reply || !Number.isFinite(reply.value)) throw new Error("Invalid virtual reading");
-                if (reply.samples !== undefined && (!Array.isArray(reply.samples) ||
-                    reply.samples.length > 1024 || reply.samples.length < 2 ||
-                    !reply.samples.every(Number.isFinite) || !Number.isFinite(reply.period) || reply.period <= 0))
-                    throw new Error("Invalid waveform");
-                return JSON.stringify(reply);
-            }
-            """ + $"\nconst dut = {{nominal:{JsonSerializer.Serialize(_lab?.Nominal)}, resistance:{JsonSerializer.Serialize(_lab?.Resistance)}, current:0, seated:{JsonSerializer.Serialize(_lab?.UnseatedStation != _station)}, fault:{JsonSerializer.Serialize(_lab?.FaultStation == _station)}}};",
-            _lab == null ? "exchange" : "", init, modules);
-        foreach (var route in _lab?.Routes ?? [])
-            if (!_driver.Call("hasDriver", route.Driver).AsBoolean())
-                throw new InvalidDataException("driver.js 未找到驱动函数 " + route.Driver);
-        _items = new("items.js", project.Items + variables + "\nfunction convert(i,v,a,s){return evaluate(i,v,a,JSON.parse(s));}", "evaluate", init, modules);
-        _flow = new("flow.js", project.Flow + variables + Bridge + "\nconst lab = " + config + ";", "flow", init, modules);
+                function hasDriver(name) { return Object.hasOwn(globalThis, name) && typeof globalThis[name] === "function"; }
+                function readDriver(method, cmd, arg, station, json) {
+                    const route = JSON.parse(json);
+                    const fn = globalThis[method];
+                    if (typeof fn !== "function") throw new Error("Missing driver " + method);
+                    const data = fn(cmd, arg, station, route, dut);
+                    return data && typeof data.then === "function" ? data.then(encodeReading) : encodeReading(data);
+                }
+                function encodeReading(data) {
+                    const reply = typeof data === "number" ? {value:data} : data;
+                    if (!reply || !Number.isFinite(reply.value)) throw new Error("Invalid virtual reading");
+                    if (reply.samples !== undefined && (!Array.isArray(reply.samples) ||
+                        reply.samples.length > 1024 || reply.samples.length < 2 ||
+                        !reply.samples.every(Number.isFinite) || !Number.isFinite(reply.period) || reply.period <= 0))
+                        throw new Error("Invalid waveform");
+                    return JSON.stringify(reply);
+                }
+                """ + $"\nconst dut = {{nominal:{JsonSerializer.Serialize(_lab?.Nominal)}, resistance:{JsonSerializer.Serialize(_lab?.Resistance)}, current:0, seated:{JsonSerializer.Serialize(_lab?.UnseatedStation != _station)}, fault:{JsonSerializer.Serialize(_lab?.FaultStation == _station)}}};",
+                _lab == null ? "exchange" : "", init, modules, sdk);
+            foreach (var route in _lab?.Routes ?? [])
+                if (!_driver.Call("hasDriver", route.Driver).AsBoolean())
+                    throw new InvalidDataException("driver.js 未找到驱动函数 " + route.Driver);
+            _items = new("items.js", project.Items + variables + "\nfunction convert(i,v,a,s){return evaluate(i,v,a,JSON.parse(s));}",
+                _lab?.SdkVersion == null ? "evaluate" : "__ateCalculate", init, modules, sdk);
+            _flow = new("flow.js", project.Flow + variables + Bridge + "\nconst lab = " + config + ";", "flow", init, modules, sdk);
+        }
+        catch
+        {
+            _driver?.Dispose();
+            _items?.Dispose();
+            _flow?.Dispose();
+            throw;
+        }
     }
 
-    public string Begin(string station, string serial) => _flow.Call("begin", station, serial).AsString();
-    public string Advance(double value, bool pass, double raw) => _flow.Call("advance", value, pass, raw).AsString();
+    public string Begin(string station, string serial)
+    {
+        if (_lab?.SdkVersion == null) return _flow.Call("begin", station, serial).AsString();
+        _async = _flow.Call("__ateStart", station, serial).AsBoolean();
+        return _flow.Call(_async ? "__ateTake" : "advance").AsString();
+    }
+
+    public string Advance(double value, bool pass, double raw)
+    {
+        if (!_async) return _flow.Call("advance", value, pass, raw).AsString();
+        _flow.Call("__ateComplete", value, pass, raw, JsonSerializer.Serialize(_samples), _period);
+        return _flow.Call("__ateTake").AsString();
+    }
 
     public WorkerReply Exchange(ScriptRequest request)
     {
@@ -174,7 +207,8 @@ internal sealed class ScriptRuntime : IDisposable
         return new(Value: root.GetProperty("value").GetDouble());
     }
     public WorkerReply Evaluate(ScriptRequest request, double raw) =>
-        new(Value: _items.Number("convert", request.Item, raw, request.Argument, JsonSerializer.Serialize(_samples)),
+        new(Value: _items.Number(_lab?.SdkVersion == null ? "convert" : "__ateCalculate",
+                request.Item, raw, request.Argument, JsonSerializer.Serialize(_samples), _period),
             Samples: _samples, Period: _period);
 
     public void Dispose() { _driver.Dispose(); _flow.Dispose(); _items.Dispose(); }

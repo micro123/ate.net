@@ -20,6 +20,7 @@ internal sealed class ScriptWorker : IDisposable
     private readonly Process _process;
     private readonly DebugPoint? _debug;
     private readonly CancellationToken _token;
+    public bool Debugging => _debug != null;
     public int ProcessId => _process.Id;
     public ScriptWorker(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug)
     {

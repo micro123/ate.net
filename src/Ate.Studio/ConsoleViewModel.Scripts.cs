@@ -140,6 +140,7 @@ public sealed partial class ConsoleViewModel
         RememberWorkspace();
         ScriptHelp = index switch
         {
+            2 when _scripts.Lab?.Contains("\"SdkVersion\"") == true => "SDK 1.0    await ate.device(role).read(command, argument, options) 或 await ate.sequence()。",
             0 when _scripts.Lab != null => "驱动函数 (command, argument, station, route, dut)    返回读数或含采样的对象。",
             1 when _scripts.Lab != null => "evaluate(item, raw, argument, samples)    返回判定数值。无波形时 samples 为 null。",
             0 => "exchange(command, argument, station)    返回模拟读数。模块变量在本次运行中保留。",

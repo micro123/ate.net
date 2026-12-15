@@ -73,7 +73,7 @@ function* flow(station, serial) {
 ## 运行约束与追溯
 
 - 仅对本地可信脚本开放。三个解释器独立，工位间和运行间不共享脚本状态。宿主没有提供 CLR 对象、网络、系统文件、串口或实机控制 API。每次运行的每个工位都有独立的 Windows 工作进程。进程以当前用户权限运行，不能用作不可信代码的安全沙箱。请勿将密钥或生产数据写入脚本。
-- 一个文件最多 64 KiB。每次运行允许 1 至 64 个请求。超出时下一项记录执行错误。另设语句、递归、内存及调用时间约束，正常运行引擎上限 30 秒，单步上限 10 秒，工作进程单次响应等待上限 8 秒。取消后等待引擎退出。当前仅支持同步数值接口，不接受异步生成器。
+- 一个文件最多 64 KiB。每次运行允许 1 至 64 个请求。超出时下一项记录执行错误。另设语句、递归、内存及调用时间约束，正常运行引擎上限 30 秒，单步上限 10 秒，工作进程单次响应等待上限 8 秒。取消后等待引擎退出。默认使用同步生成器。选择 SDK 1.0 可使用 async 函数按次等待设备操作，不支持异步生成器。
 - 草稿调试使用 LiveDebug，独立于合格率及交付。发布版本记录在 `published/<工程名>/`，操作台使用 Simulation。工程名、版本和全部工程文件的摘要参与计划身份。已接纳的运行不热替换。源码在每批 `source/` 中保存，重开与本地交付会重新核对摘要。摘要用于检测内容差异，没有签名或身份认证。
 - 编辑器的“保存全部”先准备全部文件，再逐个替换。替换失败时尝试回滚，未提供断电事务保证。发布使用单个版本文件，发生冲突需重载。历史中的源码、报表和本地数据包占用磁盘，不自动清理。
 - 只验证脚本核心可用 `dotnet run --project tests/Ate.Checks -c Release -- --only-scripts`。大屏和窗口验证见 [README](../README.md)。
@@ -105,3 +105,23 @@ module.exports = value => cfg.gain * value;
 - 入口函数中可通过冻结的 `vars` 读取工程及工位变量，如 `vars.amps`。该名称在配置变量或步骤绑定时保留，分组变量限对应的步骤绑定使用。
 
 变量表最多 64 行。每个表达式最多 256 字符，支持括号、双引号字符串、有限数值、true 和 false、四则、取余、比较、同类型相等判定、逻辑运算、条件运算符及文本拼接。禁止隐式类型转换和函数调用，条件两侧都检查类型。加载台架时以四站样例预检，开始运行时按实际编号复核。
+
+## 异步脚本 SDK 1.0
+
+在 Studio 先填未使用的工程名，按 Ctrl+Alt+N 或点“文件 → 新建异步 SDK 工程”。已有多仪器工程可在 lab.json 顶层加入 `"SdkVersion": "1.0"`。未声明时沿用生成器，不支持的版本在检查工程或装载包时拒绝。所有请求交给同一仿真引擎处理。脚本工作进程没有直接控制真实设备的接口。
+
+```js
+async function flow(station, serial) {
+    const meter = ate.device("meter");
+    const result = await meter.read("read", 0, {
+        label: "空载电压", low: 4.95, high: 5.05, timeoutMs: 1500, delayMs: 20
+    });
+    if (result.pass) await ate.sequence("main");
+}
+```
+
+- 在 flow.js 逐次等待 `ate.device(role).read(command, argument, options)`，设备还提供 role、channel、unit。options 中 low、high 必填。item 默认 identity，unit 默认设备单位。timeoutMs 为 1 至 7500 毫秒，默认 5000，覆盖虚拟资源排队和操作。delayMs 为持有资源时的仿真等待，0 至 7500 毫秒。调试模式使用引擎调试时限，避免断点暂停触发设备超时。
+- `await ate.run("输出电压", 0, {low: 4.95, high: 5.05})` 按库定义指定方法及单位，`await ate.sequence()` 顺次执行已启用序列并返回结果数组。单站同时只能有一个等待中的请求。判定超限时结果的 pass 为 false。设备异常或超时会结束本次测试并留下诊断。不要依赖 finally 调用设备，取消时宿主可能终止整个工作进程。
+- 结果含 label、raw、value、low、high、unit、pass、verdict、waveform。波形为 null 或含只读 samples 和 period（秒）的对象。驱动可以返回数值或 `ate.waveform(value, samples, period)`，也可返回解析到这些值的 Promise。
+- 在 items.js 使用 `ate.item("double", ({raw}) => raw * 2)` 注册测试算法，可接收 argument、waveform，返回有限数值或解析到有限数值的 Promise。identity 为保留名称。三个入口都能访问 ate.version、ate.station、ate.serial 及 ate.variables。脚本内部的异步运算限工作进程内可以完成的 Promise，不提供网络、定时器或外部 I/O。
+- 参考[异步流程](../src/Ate.Studio/Scripts/Example/sdk-flow.js)和[自定义测试项](../src/Ate.Studio/Scripts/Example/sdk-items.js)。工程发布后，Runner 自带兼容 SDK 实现，运行无需开发端示例。

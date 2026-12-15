@@ -4,7 +4,8 @@ using SimpleSharp.TestEngine;
 
 namespace Ate.Scripts;
 
-internal sealed record ScriptRequest(string Label, string Command, double Argument, string Item, string Unit, double Low, double High, int RecipeNumber = 0);
+internal sealed record ScriptRequest(string Label, string Command, double Argument, string Item, string Unit, double Low, double High, int RecipeNumber = 0,
+    int TimeoutMs = 5000, int DelayMs = 0);
 
 internal sealed class ScriptSequence : IDisposable
 {
@@ -41,6 +42,9 @@ internal sealed class ScriptSequence : IDisposable
             !Valid(request.Unit) || !double.IsFinite(request.Low) || !double.IsFinite(request.High) ||
             !double.IsFinite(request.Argument) || request.Low > request.High)
             throw new InvalidDataException("flow.js 项目名称、操作、数值、单位或限值无效。");
+        if (request.TimeoutMs is < 1 or > 7500 || request.DelayMs is < 0 or > 7500 ||
+            (Lab?.SdkVersion == null && (request.TimeoutMs != 5000 || request.DelayMs != 0)))
+            throw new InvalidDataException("flow.js SDK 操作超时或仿真延时无效。");
         if (request.RecipeNumber < 0 || request.RecipeNumber > (Lab?.Sequence.Length ?? 0))
             throw new InvalidDataException("flow.js 序列位置无效。");
         if (Lab != null)
@@ -107,11 +111,22 @@ internal sealed class ScriptSequence : IDisposable
         var route = RouteFor(request);
         string resource = route.Resource.Replace("{station}", context.Invocation.StationId);
         double raw;
-        using (var lease = await VirtualLease.EnterAsync(resource, token))
+        using (var operation = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
-            values["waitMs"] = TestValue.Numeric(lease.WaitMs, "ms");
-            var response = await context.DeviceAsync("bench", "exchange", values, token);
-            raw = response["raw"].Number;
+            // Debugger pauses and legacy generator calls use the engine's own step budget.
+            if (Lab?.SdkVersion != null && !Worker.Debugging) operation.CancelAfter(request.TimeoutMs);
+            try
+            {
+                using var lease = await VirtualLease.EnterAsync(resource, operation.Token);
+                values["waitMs"] = TestValue.Numeric(lease.WaitMs, "ms");
+                var response = await context.DeviceAsync("bench", "exchange", values, operation.Token);
+                operation.Token.ThrowIfCancellationRequested();
+                raw = response["raw"].Number;
+            }
+            catch (Exception) when (operation.IsCancellationRequested && !token.IsCancellationRequested)
+            {
+                throw new TestStepException("Timeout", $"{request.Command} 操作超时 {request.TimeoutMs} ms。");
+            }
         }
         values["channel"] = TestValue.String(route.Channel);
         values["resource"] = TestValue.String(resource);

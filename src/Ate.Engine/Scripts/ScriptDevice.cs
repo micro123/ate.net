@@ -10,6 +10,7 @@ internal sealed class VirtualLease : IDisposable
     private static readonly Dictionary<string, Slot> Slots = new(StringComparer.OrdinalIgnoreCase);
     private readonly Slot _slot;
     private readonly string _name;
+    internal static int InUse { get { lock (Slots) return Slots.Count; } }
     public double WaitMs { get; private init; }
     private VirtualLease(string name, Slot slot) { _name = name; _slot = slot; }
 
@@ -54,16 +55,16 @@ internal sealed class ScriptDevice(ScriptSequence sequence, string station) : IT
         public TestDeviceIdentity Identity { get; } = new("SIMULATED:js-" + station, "JS virtual bench",
             new HashSet<string> { "exchange" }, Simulation: true);
         public Task<bool> VerifySafeStateAsync(CancellationToken token) => Task.FromResult(true);
-        public Task<IReadOnlyDictionary<string, TestValue>> ExecuteAsync(string operation,
+        public async Task<IReadOnlyDictionary<string, TestValue>> ExecuteAsync(string operation,
             IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             var request = sequence.Next!;
             if (operation != "exchange" || inputs["command"].Text != request.Command ||
                 inputs["argument"].Number != request.Argument) throw new InvalidDataException("请求与活动步骤不符。");
+            if (request.DelayMs > 0) await Task.Delay(request.DelayMs, token);
             var result = sequence.Worker.Ask(new("exchange", Request: request), token);
-            return Task.FromResult<IReadOnlyDictionary<string, TestValue>>(new Dictionary<string, TestValue>
-                { ["raw"] = TestValue.Numeric(result.Value) });
+            return new Dictionary<string, TestValue> { ["raw"] = TestValue.Numeric(result.Value) };
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
