@@ -18,7 +18,7 @@ internal sealed partial class StudioDock : IDisposable
     private readonly TreeView<int> _tree;
     private readonly RecipeTable _recipe;
     private DockItem[] _documents;
-    private string? _lastLayout;
+    private string? _lastLayout, _designerTab;
     private bool _confirming;
     internal ContentDialog? ClosePrompt { get; private set; }
     private readonly List<IDisposable> _subscriptions = [];
@@ -163,7 +163,11 @@ internal sealed partial class StudioDock : IDisposable
 
     private void Focused(object? sender, FocusEventArgs e)
     {
-        if (!_changing && sender is TextBox editor) _model.SelectDocument(Array.IndexOf(_editors, editor));
+        if (!_changing && sender is TextBox editor)
+        {
+            _designerTab = null;
+            _model.SelectDocument(Array.IndexOf(_editors, editor));
+        }
     }
 
     private void Locate(int line)
@@ -206,7 +210,8 @@ internal sealed partial class StudioDock : IDisposable
         void Visit(DockNode? node)
         {
             if (node is DockSplit split) { Visit(split.First); Visit(split.Second); }
-            if (node is DockGroup group && _model.FileNames.Contains(group.ActiveItemId)) active.Add(group.ActiveItemId);
+            if (node is DockGroup { ActiveItemId: { } id } && (id.StartsWith('@') || _model.FileNames.Contains(id)))
+                active.Add(id);
         }
         Visit(snapshot.MainRoot);
         foreach (var floating in snapshot.FloatingWindows) Visit(floating.Root);
@@ -220,9 +225,10 @@ internal sealed partial class StudioDock : IDisposable
         _visible = active;
         if (_disposed || _syncing) return;
         _window.Application.Dispatcher.TryPost(CacheLayout);
-        if (_changing) return;
-        if (selected == null && !active.Contains(_model.FileNames[_model.ActiveFile])) selected = active.FirstOrDefault();
-        if (selected != null) _model.SelectDocument(_model.FileIndex(selected));
+        if (selected == null && !active.Contains(_designerTab ?? _model.FileNames[_model.ActiveFile])) selected = active.FirstOrDefault();
+        if (selected != null) _designerTab = selected.StartsWith('@') ? selected : null;
+        if (_designerTab != null && !active.Contains(_designerTab)) _designerTab = null;
+        if (!_changing && selected != null && _designerTab == null) _model.SelectDocument(_model.FileIndex(selected));
     }
 
     private void CacheLayout()
@@ -230,7 +236,7 @@ internal sealed partial class StudioDock : IDisposable
         if (!_disposed && !_workspace.IsDisposed && _workspace.TrySaveLayout(out var json).Succeeded) _lastLayout = json;
     }
 
-    private void CloseActive() => _ = _workspace.HideAsync(_documents[_model.ActiveFile].ItemId);
+    private void CloseActive() => _ = _workspace.HideAsync(_designerTab ?? _documents[_model.ActiveFile].ItemId);
 
     private ValueTask<CloseDecision> ApproveDocument(DockCloseRequest request)
     {
@@ -367,6 +373,8 @@ internal sealed partial class StudioDock : IDisposable
             if (show.Outcome == DockOutcome.InvalidTarget) show = _workspace.Show(id);
             if (!show.Succeeded) throw new InvalidOperationException(show.Detail ?? show.Outcome.ToString());
             var activate = _workspace.Activate(id);
+            if (activate.Succeeded && (id.StartsWith('@') || _model.FileIndex(id) >= 0))
+                _designerTab = id.StartsWith('@') ? id : null;
             if (!activate.Succeeded) throw new InvalidOperationException(activate.Detail ?? activate.Outcome.ToString());
         }
         catch (Exception e) { _model.ScriptStatus = "停靠布局    " + e.Message; }

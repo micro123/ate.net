@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--variables")) { VariableChecks.Run(root, output, args); return 0; }
         if (args.Contains("--sequence")) { SequenceChecks.Run(root, output, args); return 0; }
         if (args.Contains("--modules")) { ModuleChecks.Run(root, args.Contains("--published")); return 0; }
         if (args.Contains("--products")) { ProductChecks.Run(root, output, args); return 0; }

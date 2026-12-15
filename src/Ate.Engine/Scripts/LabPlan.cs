@@ -5,12 +5,14 @@ namespace Ate.Scripts;
 
 public sealed record Route(string Role, string Driver, string Channel, string Resource, string Unit);
 public sealed record LibraryItem(string Name, string Role, string Command, string Method, string Unit, double Min, double Max);
-public sealed record RecipeStep(string Item, double Argument, double Low, double High, string Group = "main", bool Enabled = true);
+public sealed record RecipeStep(string Item, double Argument, double Low, double High, string Group = "main", bool Enabled = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StepBindings? Bindings = null);
 public sealed record Limits(double Low, double High);
 public sealed record ProductSpec(string Product, double Nominal, double Resistance, Dictionary<string, Limits> Limits);
 public sealed record LabPlan(string Product, double Nominal, double Resistance, string FaultStation,
     Route[] Routes, LibraryItem[] Library, RecipeStep[] Sequence,
-    ProductSpec[]? Products = null, string UnseatedStation = "")
+    ProductSpec[]? Products = null, string UnseatedStation = "",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VariableDefinition[]? Variables = null)
 {
     public static readonly JsonSerializerOptions Format = new()
     {
@@ -81,6 +83,8 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
                 s.Argument < i.Min || s.Argument > i.Max || !double.IsFinite(s.Low) || !double.IsFinite(s.High) || s.Low > s.High)
                 throw new InvalidDataException("lab.json 序列引用、参数或规格错误。");
         }
+        if (Variables != null || Sequence.Any(s => s.Bindings != null))
+            foreach (var station in new[] { "A", "B", "C", "D" }) _ = new VariableFrame(this, station, "PREVIEW-" + station);
     }
 
     public string Tree(int selected = -1) => $"{Product}    {Nominal:G} V    {Resistance:G} Ω\n" +

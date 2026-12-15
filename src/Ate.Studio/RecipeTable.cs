@@ -151,10 +151,11 @@ internal sealed class RecipeTable : IDisposable
             }
             var step = _table._outline.Plan.Sequence[node.Start];
             var item = _table._outline.Plan.Library.Single(i => i.Name == step.Item);
-            Cell(1, step.Enabled ? "启用" : "禁用");
-            Cell(2, $"{step.Argument:G}");
-            Cell(3, $"{step.Low:G}");
-            Cell(4, $"{step.High:G}");
+            static string Field(string? expression, double value) => string.IsNullOrEmpty(expression) ? $"{value:G}" : "=" + expression;
+            Cell(1, !step.Enabled ? "禁用" : string.IsNullOrEmpty(step.Bindings?.Enabled) ? "启用" : "按条件");
+            Cell(2, Field(step.Bindings?.Argument, step.Argument));
+            Cell(3, Field(step.Bindings?.Low, step.Low));
+            Cell(4, Field(step.Bindings?.High, step.High));
             Cell(5, item.Unit);
             Cell(6, item.Role + "." + item.Command);
         }

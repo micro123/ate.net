@@ -95,7 +95,7 @@ internal static class ProductChecks
             project.OpenStudio(laboratory: true);
             session.WaitForIdle();
             var workspace = shell.Find<DockLayout>("Workspace").Workspace;
-            Check(workspace.Items.Count == 12 && shell.Find<Toolbar>("MainTools").Commands.Count > 8, "dock layout");
+            Check(workspace.Items.Count >= 13 && workspace.FindItem("@variables") != null && shell.Find<Toolbar>("MainTools").Commands.Count > 8, "dock layout");
             var driver = shell.Find<TextBox>("Source0");
             var before = driver.Text;
             ModuleChecks.Studio(session, shell, name => Click(session, shell, name), name => Capture(session, name));

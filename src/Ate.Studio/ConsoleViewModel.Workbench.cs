@@ -318,7 +318,7 @@ public sealed partial class ConsoleViewModel
             var item = lab.Library.ElementAtOrDefault(_libraryIndex) ?? throw new InvalidDataException("请先选择库项目。");
             var step = new RecipeStep(item.Name, Parse(StepArg), Parse(StepLow), Parse(StepHigh), StepGroup);
             if (op == "add") { n = steps.Count; steps.Add(step); }
-            else if (steps.Count != 0) steps[n] = step with { Enabled = steps[n].Enabled };
+            else if (steps.Count != 0) steps[n] = step with { Enabled = steps[n].Enabled, Bindings = steps[n].Bindings };
         }
         else if (steps.Count != 0)
         {

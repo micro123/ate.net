@@ -109,6 +109,7 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --products
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --platform
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --modules --published
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --sequence --win32
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --variables --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measurements

@@ -72,6 +72,8 @@ public sealed partial class ConsoleViewModel : ObservableObject
         }
         PropertyChanged += (_, change) =>
         {
+            if (change.PropertyName == nameof(VariableId)) SelectVariable();
+            if (change.PropertyName == nameof(BindingId)) SelectBinding();
             if (change.PropertyName == nameof(ScriptSource)) UpdateScript();
             if (change.PropertyName == nameof(BreakLine)) RememberLine();
             if (change.PropertyName is nameof(Busy) or nameof(ProjectName) or nameof(StudioOpen) or nameof(SequenceOpen))

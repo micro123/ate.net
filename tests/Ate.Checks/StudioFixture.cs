@@ -33,6 +33,17 @@ internal sealed class StudioFixture : IDisposable
 
     public DslComponent Page(string id) => Shell.Find<ComponentHost>(id).MountedComponent!;
 
+    public void Fill(string name, string text, DslComponent? page = null)
+    {
+        var box = (page ?? Shell).Find<TextBox>(name);
+        box.Context!.TryFocus(box);
+        box.Select(0, box.Text.Length);
+        if (text.Length > 0) box.InsertText(text);
+        else Session.PressKey(Key.Backspace);
+        Session.WaitForIdle();
+        if (box.Text != text) throw new InvalidOperationException($"Text edit failed {name}");
+    }
+
     public void Click(string name, DslComponent? component = null)
     {
         var button = (component ?? Shell).Find<Button>(name);

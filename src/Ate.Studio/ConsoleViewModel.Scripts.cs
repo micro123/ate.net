@@ -159,6 +159,7 @@ public sealed partial class ConsoleViewModel
         ScriptDirty = _savedScripts != _scripts;
         RefreshFileNames();
         UpdateTools();
+        RefreshVariables();
         DocumentsChanged?.Invoke();
         ProjectInfo = Path.GetFileName(_scriptFolder);
         DocumentInfo = $"{FileName(_scriptIndex)}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";
@@ -223,6 +224,7 @@ public sealed partial class ConsoleViewModel
         if (Busy) return;
         _scriptStation = (_scriptStation + 1) % _stations.Length;
         ScriptTarget = "工位 " + _stations[_scriptStation].Id;
+        RefreshVariables();
     }
     [Command] private void PublishScripts() => ExecuteScripts(false, publish: true);
     [Command] private void CheckScripts() => ExecuteScripts(false);

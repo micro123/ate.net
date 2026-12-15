@@ -127,8 +127,12 @@ internal sealed class ScriptRuntime : IDisposable
         _station = init.Station!;
         var modules = new ModuleGraph(project);
         _lab = project.Lab == null ? null : LabPlan.Parse(project.Lab);
-        string config = JsonSerializer.Serialize(_lab);
-        _driver = new("driver.js", project.Driver + """
+        var frame = _lab?.Variables != null || _lab?.Sequence.Any(x => x.Bindings != null) == true
+            ? new VariableFrame(_lab!, _station, init.Serial!) : null;
+        string config = JsonSerializer.Serialize(frame?.Resolved ?? _lab);
+        string variables = frame == null ? "" : "\nconst vars = Object.freeze(" + JsonSerializer.Serialize(frame.At("station")) + ");";
+
+        _driver = new("driver.js", project.Driver + variables + """
 
             function hasDriver(name) { return Object.hasOwn(globalThis, name) && typeof globalThis[name] === "function"; }
             function readDriver(method, cmd, arg, station, json) {
@@ -149,8 +153,8 @@ internal sealed class ScriptRuntime : IDisposable
         foreach (var route in _lab?.Routes ?? [])
             if (!_driver.Call("hasDriver", route.Driver).AsBoolean())
                 throw new InvalidDataException("driver.js 未找到驱动函数 " + route.Driver);
-        _items = new("items.js", project.Items + "\nfunction convert(i,v,a,s){return evaluate(i,v,a,JSON.parse(s));}", "evaluate", init, modules);
-        _flow = new("flow.js", project.Flow + Bridge + "\nconst lab = " + config + ";", "flow", init, modules);
+        _items = new("items.js", project.Items + variables + "\nfunction convert(i,v,a,s){return evaluate(i,v,a,JSON.parse(s));}", "evaluate", init, modules);
+        _flow = new("flow.js", project.Flow + variables + Bridge + "\nconst lab = " + config + ";", "flow", init, modules);
     }
 
     public string Begin(string station, string serial) => _flow.Call("begin", station, serial).AsString();
