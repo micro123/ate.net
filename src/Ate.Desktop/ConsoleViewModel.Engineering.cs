@@ -22,7 +22,7 @@ public sealed partial class ConsoleViewModel
     [Command]
     private void Engineering()
     {
-        if (!AtHome) return;
+        if (!CanEngineer) return;
         try
         {
             _catalogState = _catalog.Read();
@@ -78,7 +78,7 @@ public sealed partial class ConsoleViewModel
 
     private void ApplyProgram(bool publish)
     {
-        if (!EngineeringOpen || Busy) return;
+        if (!Engineer || !EngineeringOpen || Busy) return;
         HideKeyboard?.Invoke();
         try
         {

@@ -16,9 +16,9 @@ public sealed partial class ConsoleViewModel
     [Observable] private bool _archiveTrace;
     [Observable] private bool _logMode;
     [Observable] private ChartData _archiveWave = new([]);
-    public bool HomeVisible => !EditorOpen && !DetailsOpen && !HistoryOpen && !EngineeringOpen;
+    public bool HomeVisible => !LineOpen && !EditorOpen && !DetailsOpen && !HistoryOpen && !EngineeringOpen;
     public bool AtHome => HomeVisible && !Busy;
-    public string PageTitle => HistoryOpen ? "历史复核" : EngineeringOpen ? "工程设置" :
+    public string PageTitle => LineOpen ? "连续工位" : DebugOpen ? "调试" : HistoryOpen ? "历史复核" : EngineeringOpen ? "工程设置" :
         DetailsOpen ? "结果复核" : EditorOpen ? "序列号" : "运行监控";
 
     private RunIndex _index = new([], 0);

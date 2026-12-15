@@ -12,7 +12,7 @@ return DesktopThread.Run(() =>
     using var window = new GuiWindow(app, "ATE.NET  |  四工位操作台", 1100, 680,
         args.Contains("--fullscreen") ? WindowTarget.Fullscreen : WindowTarget.Window);
     var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ate.Net", "Simulation");
-    var model = new ConsoleViewModel(storage, app.Dispatcher);
+    var model = new ConsoleViewModel(storage, app.Dispatcher, engineer: !args.Contains("--operator"));
     var console = new OperatorConsole(model);
     window.Mount(console);
     using var bindings = ConsoleBindings.Attach(window, console);
@@ -20,8 +20,7 @@ return DesktopThread.Run(() =>
     try { app.Run(window); }
     finally
     {
-        model.Stop();
-        model.Pending.GetAwaiter().GetResult();
+        model.ShutdownAsync().GetAwaiter().GetResult();
     }
     return 0;
 });
@@ -49,6 +48,15 @@ public static class ConsoleBindings
             });
         };
         console.ViewModel.HideKeyboard += () => window.VirtualKeyboard.Hide();
+        var scanner = console.Find<ComponentHost>("Continuous").MountedComponent!.Find<TextBox>("Scanner");
+        scanner.KeyDown += (_, key) =>
+        {
+            if (key.Key == (int)Key.Enter && console.ViewModel.LineOpen)
+            {
+                console.ViewModel.Assign();
+                key.Handled = true;
+            }
+        };
         var input = console.Find<TextBox>("SerialInput");
         var options = new VirtualKeyboardOptions(Presentation: VirtualKeyboardPresentation.Overlay)
             { AllowWithHardwareKeyboard = true };

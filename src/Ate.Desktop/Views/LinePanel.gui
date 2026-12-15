@@ -1,0 +1,42 @@
+namespace Ate.Views
+using Ate
+
+component LinePanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "52,*,*,44,54"
+        RowSpacing: 10
+        Grid {
+            ColumnSpec: "90,*,112,126"
+            ColumnSpacing: 10
+            TextBlock { Text: SlotTitle; VerticalAlignment: Center }
+            TextBox Scanner { Grid.Column: 1; Text: bind(Scan, mode: TwoWay); IsEnabled: CanLoad }
+            Button AssignKey { Grid.Column: 2; Text: "确认编号"; IsEnabled: CanLoad; on Click: bind(AssignCommand) }
+            Button EndKey { Grid.Column: 3; Text: "结束会话"; IsEnabled: LineIdle; on Click: bind(LeaveLineCommand) }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "*,*"
+            ColumnSpacing: 12
+            Button SlotAKey { Text: SlotA; IsEnabled: LineReady; on Click: bind(SlotOneCommand) }
+            Button SlotBKey { Grid.Column: 1; Text: SlotB; IsEnabled: LineReady; on Click: bind(SlotTwoCommand) }
+        }
+        Grid {
+            Grid.Row: 2
+            ColumnSpec: "*,*"
+            ColumnSpacing: 12
+            Button SlotCKey { Text: SlotC; IsEnabled: LineReady; on Click: bind(SlotThreeCommand) }
+            Button SlotDKey { Grid.Column: 1; Text: SlotD; IsEnabled: LineReady; on Click: bind(SlotFourCommand) }
+        }
+        TextBlock { Grid.Row: 3; Text: LineStatus; VerticalAlignment: Center }
+        Grid {
+            Grid.Row: 4
+            ColumnSpec: "*,*,*,*"
+            ColumnSpacing: 10
+            Button AbortKey { Text: "取消本站"; IsEnabled: CanAbort; on Click: bind(CancelSlotCommand) }
+            Button RetestKey { Grid.Column: 1; Text: "本站复测"; IsEnabled: CanRetest; on Click: bind(RetestSlotCommand) }
+            Button PairKey { Grid.Column: 2; Text: "C + D 协调"; IsEnabled: LineReady; on Click: bind(CoordinateCommand) }
+            Button RunKey { Grid.Column: 3; use PrimaryKey; Text: "本站启动"; IsEnabled: CanLoad; on Click: bind(StartSlotCommand) }
+        }
+    }
+}

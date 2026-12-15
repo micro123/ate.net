@@ -41,18 +41,20 @@ public sealed partial class ConsoleViewModel : ObservableObject
     [Observable] private string _mode = "正常仿真";
     [Observable] private string _progress = "等待启动";
 
-    public ConsoleViewModel(string storage, IUiDispatcher dispatcher)
+    public ConsoleViewModel(string storage, IUiDispatcher dispatcher, bool engineer = true)
     {
+        Engineer = engineer;
         _storage = storage;
         _catalog = new(storage);
         _catalogState = _catalog.Read();
         PropertyChanged += (_, change) =>
         {
             if (change.PropertyName is nameof(DraftLimit) or nameof(Readback)) DescribeChange();
-            if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen))
+            if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen) or nameof(LineOpen) or nameof(DebugOpen))
             {
                 OnPropertyChanged(nameof(HomeVisible));
                 OnPropertyChanged(nameof(AtHome));
+                OnPropertyChanged(nameof(CanEngineer));
                 OnPropertyChanged(nameof(PageTitle));
             }
         };

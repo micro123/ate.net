@@ -240,6 +240,56 @@ return DesktopThread.Run(() =>
             InPanel(editor, "StdKey");
             InPanel(editor, "ActivateKey");
             InPanel(editor, "CloseKey");
+            if (width == 800)
+            {
+                var restricted = new ConsoleViewModel(root, session.Window.Application.Dispatcher, engineer: false);
+                Check(!restricted.CanEngineer, "operator capability");
+                Key("LineKey");
+                var line = console.Find<ComponentHost>("Continuous").MountedComponent!;
+                void LineWait()
+                {
+                    var clock = Stopwatch.StartNew();
+                    while (!model.LineIdle && clock.Elapsed.TotalSeconds < 20) session.Pump(4);
+                    session.WaitForIdle();
+                    Check(model.LineIdle, model.LineStatus + model.Message);
+                }
+                void Load(string station, string serial)
+                {
+                    InPanel(line, "Slot" + station + "Key");
+                    model.Scan = serial;
+                    InPanel(line, "AssignKey");
+                }
+                LineWait();
+                InPanel(line, "PairKey");
+                Check(model.LineStatus.Contains("序列号"), model.LineStatus);
+                Load("A", "L-001");
+                InPanel(line, "RunKey");
+                Load("B", "L-002");
+                InPanel(line, "RunKey");
+                LineWait();
+                Check(model.SlotA.Contains("合格") && model.SlotB.Contains("合格"), model.SlotA + model.SlotB + model.LineStatus);
+                InPanel(line, "RunKey");
+                Check(model.LineStatus.Contains("已接纳。"), "duplicate admission");
+                InPanel(line, "RetestKey");
+                LineWait();
+                Load("A", "L-003");
+                InPanel(line, "RunKey");
+                LineWait();
+                Load("C", "L-004");
+                Load("D", "L-005");
+                InPanel(line, "PairKey");
+                LineWait();
+                Save("line");
+                Check(model.SlotC.Contains("合格") && model.SlotD.Contains("超限"), model.LineStatus + model.SlotC + model.SlotD);
+                InPanel(line, "EndKey");
+                WaitForCompletion();
+                var repeated = archive.SearchAsync("L-002").Result.Rows;
+                Check(repeated.Length == 2 && repeated[0].RetestGroup != null &&
+                    repeated[0].RetestGroup == repeated[1].RetestGroup, "explicit group");
+                var pair = archive.SearchAsync("L-00").Result.Rows.Where(r => r.Station is "C" or "D").ToArray();
+                Check(pair.Length == 2 && pair.Select(r => archive.ReadAsync(r.Key).Result.Run.CampaignId)
+                    .Distinct().Single() is not null, "shared coordinated identity");
+            }
             console.Dispose();
         }
         return 0;
