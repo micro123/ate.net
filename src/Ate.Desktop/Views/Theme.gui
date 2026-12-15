@@ -43,7 +43,7 @@ theme ConsoleTheme : Default {
 
     style PrimaryKey for Button {
         NormalColor: theme.Accent
-        Foreground: theme.OnAccent
+        Foreground: null
         HoverColor: theme.AccentHover
         PressedColor: theme.AccentPressed
         BorderColor: theme.Accent

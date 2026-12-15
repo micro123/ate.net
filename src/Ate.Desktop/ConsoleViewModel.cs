@@ -46,7 +46,12 @@ public sealed partial class ConsoleViewModel : ObservableObject
         Engineer = engineer;
         _storage = storage;
         _catalog = new(storage);
-        _catalogState = _catalog.Read();
+        try { _catalogState = _catalog.Read(); }
+        catch (Exception)
+        {
+            _catalogState = new(0, "", []);
+            Message = "请检查 programs.json 后重新启动，仍可查看历史记录。";
+        }
         PropertyChanged += (_, change) =>
         {
             if (change.PropertyName is nameof(DraftLimit) or nameof(Readback)) DescribeChange();
@@ -55,16 +60,19 @@ public sealed partial class ConsoleViewModel : ObservableObject
                 OnPropertyChanged(nameof(HomeVisible));
                 OnPropertyChanged(nameof(AtHome));
                 OnPropertyChanged(nameof(CanEngineer));
+                OnPropertyChanged(nameof(CanOperate));
                 OnPropertyChanged(nameof(PageTitle));
             }
         };
         _dispatcher = dispatcher;
         _stations = new[] { "A", "B", "C", "D" }.Select(id => new StationViewModel(this, id)).ToArray();
+        if (!CatalogAvailable)
+            foreach (var station in _stations) { station.Editable = false; station.Status = "禁用"; }
     }
 
     public void Edit(StationViewModel station)
     {
-        if (Busy || EditorOpen) return;
+        if (!CanOperate) return;
         _editing = station;
         EditorLabel = $"工位 {station.Id}    /    产品序列号";
         Draft = station.Serial;
@@ -102,7 +110,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
     [Command]
     private void SwitchMode()
     {
-        if (Busy || EditorOpen) return;
+        if (!CanOperate) return;
         _disconnect = !_disconnect;
         Mode = _disconnect ? "C 站断线仿真" : "正常仿真";
         ResetBatch();
@@ -122,7 +130,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
     [Command]
     private void Start()
     {
-        if (Busy || EditorOpen) return;
+        if (!CanOperate || !CheckRevision()) return;
         var inputs = _stations.Select(s => new StationInput(s.Id, s.Serial)).ToArray();
         ResetBatch();
         Busy = CanStop = true;

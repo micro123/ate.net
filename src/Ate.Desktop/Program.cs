@@ -51,7 +51,7 @@ public static class ConsoleBindings
         var scanner = console.Find<ComponentHost>("Continuous").MountedComponent!.Find<TextBox>("Scanner");
         scanner.KeyDown += (_, key) =>
         {
-            if (key.Key == (int)Key.Enter && console.ViewModel.LineOpen)
+            if (key.IsDown && !key.Handled && key.Key == (int)Key.Enter && console.ViewModel.LineOpen)
             {
                 console.ViewModel.Assign();
                 key.Handled = true;

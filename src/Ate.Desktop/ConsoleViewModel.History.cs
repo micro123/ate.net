@@ -104,6 +104,9 @@ public sealed partial class ConsoleViewModel
         if (r.Inputs.TryGetValue("maximumRms", out var limit) && limit.Kind == TestValueKind.Number)
             lines.Add($"上限  {limit.Number:G} {limit.Unit}    RMS  " +
                 (r.Outputs.TryGetValue("rms", out var value) && value.Kind == TestValueKind.Number ? $"{value.Number:F4} V" : "—"));
+        if (r.Steps.FirstOrDefault(s => s.Invocation.StepPath == "main/statistics") is { } stats &&
+            stats.Inputs.TryGetValue("count", out var count) && count.Kind == TestValueKind.Number)
+            lines.Add($"统计起点  {stats.Inputs.GetValueOrDefault("start")?.Number ?? 0}    点数  {count.Number}");
         foreach (var step in r.Steps.OrderByDescending(step => step.State == TestStepState.Error || step.Verdict == TestVerdict.Fail))
         {
             lines.Add($"{step.Invocation.StepPath}    {step.State}    {step.Verdict}    {step.Elapsed.TotalMilliseconds:F1} ms");

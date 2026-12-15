@@ -17,7 +17,7 @@ component OperatorConsole {
                     TextBlock { Grid.Column: 1; Text: PageTitle; Foreground: theme.OnAccent; FontSize: 19; VerticalAlignment: Center }
                     Button HistoryKey { Grid.Column: 3; Text: "历史"; Height: 44; VerticalAlignment: Center; IsEnabled: AtHome; on Click: bind(HistoryCommand) }
                     Button EngineeringKey { Grid.Column: 4; Text: "工程"; Height: 44; VerticalAlignment: Center; IsEnabled: CanEngineer; on Click: bind(EngineeringCommand) }
-                    Button LineKey { Grid.Column: 5; Text: "连续"; Height: 44; VerticalAlignment: Center; IsEnabled: AtHome; on Click: bind(LineCommand) }
+                    Button LineKey { Grid.Column: 5; Text: "连续"; Height: 44; VerticalAlignment: Center; IsEnabled: CanOperate; on Click: bind(LineCommand) }
                     Button ExitKey { Grid.Column: 6; Text: "退出"; Height: 44; VerticalAlignment: Center; IsEnabled: !Busy; on Click: bind(ExitCommand) }
                     TextBlock { Grid.Column: 2; Text: "仅仿真    /    TCP · SCPI"; Foreground: theme.Cyan; VerticalAlignment: Center }
                 }
@@ -75,10 +75,10 @@ component OperatorConsole {
                     ColumnSpec: "166,144,*,144,186"
                     ColumnSpacing: 12
                     Margin: "0,6,0,16"
-                    Button ModeKey { Text: Mode; IsEnabled: !Busy; on Click: bind(SwitchModeCommand) }
+                    Button ModeKey { Text: Mode; IsEnabled: CanOperate; on Click: bind(SwitchModeCommand) }
                     Button ReviewKey { Grid.Column: 1; Text: "结果复核"; IsEnabled: HasBatch; on Click: bind(ReviewCommand) }
                     Button StopKey { Grid.Column: 3; Text: "取消测试"; IsEnabled: CanStop; on Click: bind(StopCommand) }
-                    Button StartKey { Grid.Column: 4; use PrimaryKey; Text: "开始测试"; IsEnabled: !Busy; on Click: bind(StartCommand) }
+                    Button StartKey { Grid.Column: 4; use PrimaryKey; Text: "开始测试"; IsEnabled: CanOperate; on Click: bind(StartCommand) }
                 }
             }
             Grid {

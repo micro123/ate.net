@@ -15,6 +15,8 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--only-cycles") && !args.Any(a => a.StartsWith("--cycles=")))
+            throw new ArgumentException("Specify --cycles=N with --only-cycles");
         if (!args.Contains("--only-cycles"))
         foreach (var (width, height) in new[] { (800, 480), (1024, 600), (1280, 720) })
         {
@@ -294,7 +296,12 @@ return DesktopThread.Run(() =>
                 LineWait();
                 InPanel(line, "PairKey");
                 Check(model.LineStatus.Contains("序列号"), model.LineStatus);
-                Load("A", "L-001");
+                var scanner = line.Find<TextBox>("Scanner").WindowBounds;
+                Tap(scanner.X + 20, scanner.Y + 20);
+                session.CommitText("L-001");
+                session.PressKey(SimpleSharp.Gui.Key.Enter);
+                Check(model.SlotA.Contains("L-001") && model.LineStatus.StartsWith("已装载"), "scanner Enter " + model.LineStatus);
+                Save("scan");
                 InPanel(line, "RunKey");
                 Load("B", "L-002");
                 InPanel(line, "RunKey");
@@ -325,6 +332,17 @@ return DesktopThread.Run(() =>
                     .Distinct().Single() is not null, "shared coordinated identity");
             }
             console.Dispose();
+            if (width == 1280)
+            {
+                var state = new ProgramCatalog(root);
+                var initial = state.Read();
+                state.Save(initial, "STD");
+                try { state.Save(initial, "PLUS"); throw new Exception("stale publish accepted"); }
+                catch (InvalidOperationException ex) when (ex.Message.Contains("版本已变化")) { }
+                File.WriteAllText(Path.Combine(root, "programs.json"), "{");
+                var readOnly = new ConsoleViewModel(root, session.Window.Application.Dispatcher);
+                Check(!readOnly.CanOperate && !readOnly.CanEngineer && readOnly.AtHome, "catalog fallback");
+            }
         }
         if (args.FirstOrDefault(a => a.StartsWith("--cycles=")) is { } option)
             Endurance.RunAsync(root, int.Parse(option[9..])).GetAwaiter().GetResult();

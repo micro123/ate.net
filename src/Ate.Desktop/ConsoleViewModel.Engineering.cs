@@ -9,8 +9,26 @@ public sealed partial class ConsoleViewModel
     private CatalogState _catalogState;
     private string _product = "STD";
     private int _revision;
-    public string ProgramTitle => _catalogState.Active.Program.Label;
-    public string Limit => _catalogState.Active.Program.LimitText;
+    public bool CatalogAvailable => _catalogState.Selected.Length > 0;
+    public bool CanOperate => AtHome && CatalogAvailable;
+    public string ProgramTitle => CatalogAvailable ? _catalogState.Active.Program.Label : "发布目录异常 · 只读历史";
+    public string Limit => CatalogAvailable ? _catalogState.Active.Program.LimitText : "禁止运行";
+
+    private bool CheckRevision()
+    {
+        try
+        {
+            var current = _catalog.Read();
+            if (current.Revision == _catalogState.Revision && current.Active.Hash == _catalogState.Active.Hash) return true;
+            _catalogState = current;
+            ResetBatch();
+            OnPropertyChanged(nameof(ProgramTitle));
+            OnPropertyChanged(nameof(Limit));
+            Message = "发布版本已变化，请核对后再次启动。";
+        }
+        catch (Exception error) { Message = "禁止启动。 " + error.Message; }
+        return false;
+    }
     [Observable] private string _draftLimit = "";
     [Observable] private bool _readback;
     [Observable] private string _engineeringTitle = "";
@@ -25,7 +43,7 @@ public sealed partial class ConsoleViewModel
         if (!CanEngineer) return;
         try
         {
-            _catalogState = _catalog.Read();
+            if (!CheckRevision()) return;
             EngineeringOpen = true;
             LoadProduct(_catalogState.Selected);
         }

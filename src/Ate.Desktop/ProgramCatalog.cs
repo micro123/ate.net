@@ -83,8 +83,12 @@ public sealed class ProgramCatalog(string storage)
     {
         if (!File.Exists(PathName))
             return new(0, "STD", [Freeze(new("STD", 1, 2.5m, false)), Freeze(new("PLUS", 1, 3m, true))]);
+        if (new FileInfo(PathName).Length > 8 * 1024 * 1024) throw new InvalidDataException("版本目录超出读取上限。");
         var state = JsonSerializer.Deserialize<CatalogState>(File.ReadAllBytes(PathName))
             ?? throw new InvalidDataException("版本目录为空。");
+        if (state.Revision < 0 || state.Selected is not ("STD" or "PLUS") || state.Releases == null ||
+            state.Releases.Any(r => r?.Program?.Product is not ("STD" or "PLUS")))
+            throw new InvalidDataException("版本目录包含无效产品或修订号。");
         foreach (var product in new[] { "STD", "PLUS" })
         {
             var releases = state.Releases.Where(r => r.Program.Product == product).ToArray();
@@ -110,6 +114,7 @@ public sealed class ProgramCatalog(string storage)
         using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             JsonSerializer.Serialize(file, next);
+            if (file.Length > 8 * 1024 * 1024) throw new InvalidDataException("版本目录已达容量上限。");
             file.Flush(true);
         }
         File.Move(temp, PathName, true);

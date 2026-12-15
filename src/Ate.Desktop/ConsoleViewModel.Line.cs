@@ -12,7 +12,7 @@ public sealed partial class ConsoleViewModel
     private Task<LineSession>? _opening;
     private string _selected = "A";
     public bool Engineer { get; }
-    public bool CanEngineer => AtHome && Engineer;
+    public bool CanEngineer => CanOperate && Engineer;
     public string SlotA => Slot("A");
     public string SlotB => Slot("B");
     public string SlotC => Slot("C");
@@ -31,7 +31,7 @@ public sealed partial class ConsoleViewModel
     [Command]
     private void Line()
     {
-        if (!AtHome) return;
+        if (!CanOperate || !CheckRevision()) return;
         LineOpen = Busy = true;
         _serials.Clear();
         _states.Clear();
