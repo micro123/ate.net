@@ -1,0 +1,136 @@
+using System.Diagnostics;
+using Ate;
+using Ate.Views;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Automation;
+using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Charts;
+using SimpleSharp.Gui.Dsl;
+using SimpleSharp.TestEngine;
+
+return DesktopThread.Run(() =>
+{
+    var output = Path.GetFullPath("build/validation");
+    Directory.CreateDirectory(output);
+    var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        foreach (var (width, height) in new[] { (800, 480), (1024, 600), (1280, 720) })
+        {
+            ConsoleViewModel model = null!;
+            OperatorConsole console = null!;
+            using var session = TestSession.Start("ATE.NET", () =>
+            {
+                var app = Application.Current!;
+                model = new(root, app.Dispatcher);
+                console = new(model);
+                return console.Root;
+            }, width, height, backend: args.Contains("--win32") ? BackendKind.Win32 : BackendKind.Offscreen, initialize: app => app.Theme = ConsoleTheme.Value);
+            using var bindings = ConsoleBindings.Attach(session.Window, console);
+            int touch = 0;
+            void Tap(float x, float y)
+            {
+                session.Touch(++touch, TouchPhase.Down, new(x, y));
+                session.Touch(touch, TouchPhase.Up, new(x, y));
+            }
+            void Key(string name)
+            {
+                var rect = console.Find<Button>(name).WindowBounds;
+                Check(rect.Width >= 44 && rect.Height >= 44 && rect.Y + rect.Height <= height, name + " " + rect);
+                Tap(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+            }
+            void Save(string name)
+            {
+                if (!args.Contains("--capture")) return;
+                using var file = File.Create(Path.Combine(output, name + "-" + width + ".png"));
+                PngImage.Write(file, width, height, session.Screenshot());
+            }
+            void WaitForCompletion()
+            {
+                var clock = Stopwatch.StartNew();
+                while (model.Busy && clock.Elapsed < TimeSpan.FromSeconds(30)) session.Pump(5);
+                session.WaitForIdle();
+                Check(!model.Busy, "batch timed out");
+            }
+            session.WaitForIdle();
+            Save("ready");
+            var last = console.Find<ComponentHost>("RowD").MountedComponent!.Find<Button>("SerialKey").WindowBounds;
+            Check(last.Height >= 44 && last.Width >= 44, "serial touch target");
+            Tap(last.X + last.Width / 2, last.Y + last.Height / 2);
+            session.WaitForIdle();
+            Save("keyboard");
+            var keyboard = session.Window.VirtualKeyboard.State;
+            Check(model.EditorOpen && keyboard.IsVisible, "touch editor/keyboard");
+            var save = console.Find<Button>("SaveKey").WindowBounds;
+            Check(keyboard.Bounds.Y >= save.Y + save.Height, "keyboard obscures save");
+            Tap(keyboard.Bounds.X + keyboard.Bounds.Width * 0.05f, keyboard.Bounds.Y + keyboard.Bounds.Height * 0.12f);
+            Check(model.Draft == "1", "touch-only entry: " + model.Draft);
+            Key("BackKey");
+            Check(!model.EditorOpen && model.D.Serial == "SIM-000D", "discard edit");
+            Tap(last.X + last.Width / 2, last.Y + last.Height / 2);
+            model.Draft = "   ";
+            Key("SaveKey");
+            Check(model.EditorOpen && model.Warning.Length > 0, "empty serial");
+            model.Draft = model.A.Serial;
+            Key("SaveKey");
+            Check(model.EditorOpen && model.Warning.Length > 0, "duplicate serial");
+            model.Draft = "SN-004";
+            Key("SaveKey");
+            Check(!model.EditorOpen && model.D.Serial == "SN-004", "save serial");
+            Check(!session.Window.VirtualKeyboard.State.IsVisible, "keyboard dismissed");
+
+            foreach (bool fault in new[] { false, true })
+            {
+                if (fault) Key("ModeKey");
+                Key("StartKey");
+                WaitForCompletion();
+                Save(fault ? "fault" : "complete");
+                var batch = model.LastBatch ?? throw new Exception(model.Message);
+                Console.WriteLine($"{width} x {height} / {model.Message}");
+                Key("ReviewKey");
+                Check(model.DetailsOpen && model.HasTrace && model.DetailTitle.Contains(model.D.Serial), "review D");
+                var scope = console.Find<WaveformView>("Scope");
+                Check(scope.EffectiveViewport.X.Maximum >= 25.49, "initial waveform extent");
+                Check(scope.GetChannelRange("voltage").Maximum > batch.Traces["D"].Samples.Max(), "peak margin");
+                scope.Zoom(2);
+                Key("FitKey");
+                Check(scope.EffectiveViewport.X.Maximum >= 25.49, "fit waveform");
+                Save("wave");
+                Key("CKey");
+                Check(model.HasTrace != fault, "C waveform");
+                if (fault) Check(model.Wave.Series.Count == 0 && model.C.Reading == "—", "no stale C data");
+                Key("AKey");
+                var trace = batch.Traces["A"];
+                Check(model.HasTrace && Math.Abs(Math.Sqrt(trace.Samples.Average(x => x*x)) -
+                    batch.Results.Single(r => r.StationId == "A").Outputs["rms"].Number) < 1e-9, "RMS source");
+                Key("ReturnKey");
+                Check(!model.DetailsOpen, "back");
+                Check(batch.Results.Count == 4 && batch.Results.All(r => r.Simulation &&
+                    r.CampaignId == batch.Id && r.Purpose == TestRunPurpose.Simulation), "simulation identity");
+                Check(batch.Results.Count(r => r.Verdict == TestVerdict.Pass) == (fault ? 2 : 3), "pass count");
+                Check(model.D.Status == "超限" && model.D.Reading != "—", "out of limit");
+                Check(model.C.Status == (fault ? "异常" : "合格"), "C status");
+                Check(batch.Results.Single(r => r.StationId == "D").DutId == model.D.Serial, "frozen serial");
+                foreach (var result in batch.Results.Where(r => r.State == TestRunState.Completed))
+                    foreach (string file in new[] { "result.json", "measurements.csv", "report.html" })
+                        Check(result.EvidenceComplete && File.Exists(Path.Combine(batch.Directory, "reports", result.StationId, file)), file);
+            }
+            Key("StartKey");
+            Key("StopKey");
+            WaitForCompletion();
+            Check(!model.CanStop && model.A.Editable && (model.LastBatch is null ||
+                model.LastBatch.Results.Any(r => r.State == TestRunState.Cancelled)), "cancel");
+            console.Dispose();
+        }
+        return 0;
+    }
+    finally
+    {
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+});
+
+static void Check(bool value, string message)
+{
+    if (!value) throw new InvalidOperationException(message);
+}

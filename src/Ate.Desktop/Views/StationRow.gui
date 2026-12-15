@@ -1,0 +1,29 @@
+namespace Ate.Views
+using Ate
+
+component StationRow {
+    viewmodel StationViewModel
+    Border {
+        BackgroundColor: theme.Surface
+        Padding: "16,2"
+        Grid Cells {
+            ColumnSpec: "72,*,114,148,108,108"
+            ColumnSpacing: 10
+            TextBlock { Text: Id; FontSize: 26; VerticalAlignment: Center }
+            Button SerialKey {
+                Grid.Column: 1
+                Text: SerialLabel
+                NormalColor: theme.SoftKey
+                BorderColor: theme.Strip
+                Height: 48
+                VerticalAlignment: Center
+                IsEnabled: Editable
+                on Click: bind(EditCommand)
+            }
+            TextBlock { Grid.Column: 2; Text: Meter; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+            TextBlock { Grid.Column: 3; Text: Reading; FontSize: 26; VerticalAlignment: Center }
+            TextBlock { Grid.Column: 4; Text: Elapsed; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+            TextBlock { Grid.Column: 5; Text: Status; FontSize: 21; Foreground: Ink; VerticalAlignment: Center }
+        }
+    }
+}

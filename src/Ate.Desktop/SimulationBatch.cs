@@ -1,0 +1,84 @@
+using SimpleSharp.TestEngine;
+using SimpleSharp.TestEngine.ScpiSimulation;
+
+namespace Ate;
+
+public sealed record StationInput(string Id, string Serial);
+public sealed record Trace(Guid Source, double[] Samples, double Period);
+public sealed record BatchResult(Guid Id, string Directory, IReadOnlyList<TestRunResult> Results,
+    IReadOnlyDictionary<string, Trace> Traces);
+
+public static class SimulationBatch
+{
+    // The operator display and the engine override share the exact same value.
+    public const double MaximumRms = 2.5;
+    public const string ProgramId = "scpi-voltage";
+
+    public static async Task<BatchResult> RunAsync(string storage, IReadOnlyList<StationInput> inputs,
+        bool disconnect, CancellationToken token, Action<TestRunResult> onCompleted)
+    {
+        if (!inputs.Select(input => input.Id).SequenceEqual(new[] { "A", "B", "C", "D" }) ||
+            inputs.Any(input => string.IsNullOrWhiteSpace(input.Serial) || input.Serial.Length > 48 ||
+                input.Serial != input.Serial.Trim() || input.Serial.Any(char.IsControl)) ||
+            inputs.Select(input => input.Serial).Distinct(StringComparer.OrdinalIgnoreCase).Count() != inputs.Count)
+            throw new ArgumentException("请检查工位及序列号。");
+        token.ThrowIfCancellationRequested();
+        var id = Guid.NewGuid();
+        var root = Path.Combine(storage, id.ToString("N"));
+        await using var workspace = new ScpiSimulationWorkspace(root,
+            disconnect ? ScpiSimulationFault.Disconnect : ScpiSimulationFault.None);
+        if (workspace.Plan.Definition.Id != ProgramId || workspace.Plan.Definition.Version != 1)
+            throw new InvalidDataException("仿真程序版本已更改，请核对工位配置。");
+        await workspace.ConnectAsync(token);
+        var runs = new List<TestRun>();
+        var parameters = new Dictionary<string, TestValue> { ["maximumRms"] = TestValue.Numeric(MaximumRms, "V") };
+        try
+        {
+            foreach (var input in inputs)
+            {
+                var options = new TestRunOptions(CampaignId: id, Purpose: TestRunPurpose.Simulation,
+                    Report: workspace.Configuration.ReportTemplates[0],
+                    ReportDirectory: Path.Combine(root, "reports", input.Id), ReportRequired: true);
+                runs.Add(workspace.Host.Submit(input.Id, input.Serial, workspace.Plan, parameters, token, options));
+            }
+            var results = await Task.WhenAll(runs.Select(async run =>
+            {
+                var result = await run.Completion;
+                if (!result.Simulation && result.State == TestRunState.Completed)
+                    throw new InvalidDataException("缺少仿真设备身份。");
+                onCompleted(result);
+                return result;
+            }));
+            if (workspace.Rack.SharedOverlap || !workspace.Rack.AllDutsOff)
+                throw new InvalidDataException("仿真资源检查失败，请复核本批记录。");
+            var traces = new Dictionary<string, Trace>();
+            foreach (var result in results)
+            {
+                var raw = result.Steps.Select(s => s.Outputs.GetValueOrDefault("raw"))
+                    .FirstOrDefault(v => v?.Kind == TestValueKind.Artifact);
+                if (raw is null) continue;
+                Guid source = Guid.Parse(raw.Text!);
+                using var reader = workspace.Data.OpenArtifact(source);
+                var descriptor = reader.Artifact.Descriptor;
+                var meta = descriptor.Metadata;
+                if (descriptor.StationRunId != result.StationRunId || descriptor.Kind != TestDataKind.RawDevice ||
+                    descriptor.Source != "ScpiFloat64LE/v1" || meta is null || meta["unit"].Text != "V" ||
+                    meta["samplePeriod"].Unit != "s" || meta["samplePeriod"].Number <= 0 ||
+                    meta["sampleCount"].Number != ScpiSimulationWorkspace.Waveform.Samples ||
+                    reader.Stream.Length != meta["sampleCount"].Number * sizeof(double))
+                    throw new InvalidDataException("波形来源或格式与仿真程序不一致。");
+                using var binary = new BinaryReader(reader.Stream);
+                var values = new double[ScpiSimulationWorkspace.Waveform.Samples];
+                for (int i = 0; i < values.Length; i++) values[i] = binary.ReadDouble();
+                traces.Add(result.StationId, new(source, values, meta["samplePeriod"].Number));
+            }
+            return new(id, root, results, traces);
+        }
+        catch
+        {
+            foreach (var run in runs) run.Cancel();
+            await Task.WhenAll(runs.Select(run => run.Completion));
+            throw;
+        }
+    }
+}

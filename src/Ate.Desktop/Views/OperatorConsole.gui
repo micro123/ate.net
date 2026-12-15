@@ -1,0 +1,123 @@
+namespace Ate.Views
+using Ate
+using SimpleSharp.Gui.Charts
+
+component OperatorConsole {
+    viewmodel ConsoleViewModel
+    Border {
+        BackgroundColor: theme.WindowBackground
+        Grid {
+            RowSpec: "56,*"
+            Border {
+                BackgroundColor: theme.ConsoleBar
+                Padding: "20,0"
+                Grid {
+                    ColumnSpec: "145,*,auto,88"; ColumnSpacing: 16
+                    TextBlock { Text: "ATE.NET"; Foreground: theme.Cyan; FontSize: 23; VerticalAlignment: Center }
+                    TextBlock { Grid.Column: 1; Text: "运行监控"; Foreground: theme.OnAccent; FontSize: 19; VerticalAlignment: Center }
+                    Button ExitKey { Grid.Column: 3; Text: "退出"; Height: 44; VerticalAlignment: Center; IsEnabled: !Busy; on Click: bind(ExitCommand) }
+                    TextBlock { Grid.Column: 2; Text: "仅仿真    /    TCP · SCPI"; Foreground: theme.Cyan; VerticalAlignment: Center }
+                }
+            }
+            Grid Monitor {
+                Grid.Row: 1
+                Visible: !EditorOpen && !DetailsOpen
+                RowSpec: "56,*,48,80"
+                Margin: "16,0"
+                Grid {
+                    ColumnSpec: "*,auto"
+                    Margin: "4,0"
+                    TextBlock { Text: ProgramTitle; FontSize: 19; VerticalAlignment: Center }
+                    TextBlock { Grid.Column: 1; Text: Limit; VerticalAlignment: Center }
+                }
+                Border {
+                    Grid.Row: 1
+                    BackgroundColor: theme.Strip
+                    BorderColor: theme.Strip
+                    BorderThickness: 1
+                    Grid {
+                        RowSpec: "42,*,*,*,*"
+                        RowSpacing: 1
+                        Grid TableHeader {
+                            ColumnSpec: "72,*,114,148,108,108"
+                            Margin: "16,0"
+                            ColumnSpacing: 10
+                            TextBlock { Text: "工位"; VerticalAlignment: Center }
+                            TextBlock { Grid.Column: 1; Text: "产品序列号"; VerticalAlignment: Center; HorizontalAlignment: Center }
+                            TextBlock { Grid.Column: 2; Text: "仪表"; VerticalAlignment: Center }
+                            TextBlock { Grid.Column: 3; Text: "RMS  /  V"; VerticalAlignment: Center }
+                            TextBlock { Grid.Column: 4; Text: "用时"; VerticalAlignment: Center }
+                            TextBlock { Grid.Column: 5; Text: "状态"; VerticalAlignment: Center }
+                        }
+                        view StationRow RowA { Grid.Row: 1; ViewModel: A }
+                        view StationRow RowB { Grid.Row: 2; ViewModel: B }
+                        view StationRow RowC { Grid.Row: 3; ViewModel: C }
+                        view StationRow RowD { Grid.Row: 4; ViewModel: D }
+                    }
+                }
+                Grid {
+                    Grid.Row: 2
+                    ColumnSpec: "*,auto"
+                    Margin: "4,0"
+                    TextBlock { Text: Message; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+                    TextBlock { Grid.Column: 1; Text: Progress; VerticalAlignment: Center }
+                }
+                Grid {
+                    Grid.Row: 3
+                    ColumnSpec: "166,144,*,144,186"
+                    ColumnSpacing: 12
+                    Margin: "0,6,0,16"
+                    Button ModeKey { Text: Mode; IsEnabled: !Busy; on Click: bind(SwitchModeCommand) }
+                    Button ReviewKey { Grid.Column: 1; Text: "结果复核"; IsEnabled: HasBatch; on Click: bind(ReviewCommand) }
+                    Button StopKey { Grid.Column: 3; Text: "取消测试"; IsEnabled: CanStop; on Click: bind(StopCommand) }
+                    Button StartKey { Grid.Column: 4; use PrimaryKey; Text: "开始测试"; IsEnabled: !Busy; on Click: bind(StartCommand) }
+                }
+            }
+            Grid {
+                Grid.Row: 1
+                Visible: DetailsOpen
+                Margin: "16,0"
+                RowSpec: "54,*,50,76"
+                Grid {
+                    ColumnSpec: "*,120"
+                    TextBlock { Text: DetailTitle; FontSize: 20; VerticalAlignment: Center }
+                    Button FitKey { Grid.Column: 1; Text: "全波形"; Height: 44; VerticalAlignment: Center; IsEnabled: HasTrace; on Click: bind(FitCommand) }
+                }
+                WaveformView Scope { Grid.Row: 1; Data: Wave; Visible: HasTrace; ActiveSeriesId: "voltage" }
+                TextBlock { Grid.Row: 1; Visible: !HasTrace; Text: "本次运行没有可显示的电压波形"; FontSize: 20; HorizontalAlignment: Center; VerticalAlignment: Center }
+                TextBlock { Grid.Row: 2; Text: DetailInfo; VerticalAlignment: Center }
+                Grid ReviewKeys {
+                    Grid.Row: 3
+                    ColumnSpec: "96,96,96,96,*,160,160"
+                    ColumnSpacing: 12
+                    Margin: "0,4,0,16"
+                    Button AKey { Text: "工位 A"; on Click: bind(ViewACommand) }
+                    Button BKey { Grid.Column: 1; Text: "工位 B"; on Click: bind(ViewBCommand) }
+                    Button CKey { Grid.Column: 2; Text: "工位 C"; on Click: bind(ViewCCommand) }
+                    Button DKey { Grid.Column: 3; Text: "工位 D"; on Click: bind(ViewDCommand) }
+                    Button ReportsKey { Grid.Column: 5; Text: "报告目录"; IsEnabled: HasReport; on Click: bind(ReportsCommand) }
+                    Button ReturnKey { Grid.Column: 6; use PrimaryKey; Text: "返回监控"; on Click: bind(BackCommand) }
+                }
+            }
+            Border {
+                Grid.Row: 1
+                Visible: EditorOpen
+                BackgroundColor: theme.Surface
+                Padding: "24,12"
+                Grid {
+                    RowSpec: "42,58,48,*"
+                    TextBlock { Text: EditorLabel; FontSize: 20; VerticalAlignment: Center }
+                    Grid {
+                        Grid.Row: 1
+                        ColumnSpec: "*,120,140"
+                        ColumnSpacing: 12
+                        TextBox SerialInput { Text: bind(Draft, mode: TwoWay) }
+                        Button BackKey { Grid.Column: 1; Text: "取消"; on Click: bind(DismissCommand) }
+                        Button SaveKey { Grid.Column: 2; use PrimaryKey; Text: "确认"; on Click: bind(AcceptCommand) }
+                    }
+                    TextBlock { HorizontalAlignment: End; Text: Warning; Foreground: theme.ErrorForeground; VerticalAlignment: Center }
+                }
+            }
+        }
+    }
+}

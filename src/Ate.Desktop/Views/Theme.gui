@@ -1,0 +1,51 @@
+namespace Ate.Views
+
+theme ConsoleTheme : Default {
+    FontSize: 17
+    WindowBackground: Color.FromRgb(0xE8EDF1)
+    Surface: Color.FromRgb(0xFFFFFF)
+    InputBackground: Color.FromRgb(0xFFFFFF)
+    PopupBackground: Color.FromRgb(0xBCCBD7)
+    Foreground: Color.FromRgb(0x152B3E)
+    MutedForeground: Color.FromRgb(0x486076)
+    Border: Color.FromRgb(0x8EA3B4)
+    Accent: Color.FromRgb(0x075FAB)
+    AccentHover: Color.FromRgb(0x075599)
+    AccentPressed: Color.FromRgb(0x06477F)
+    OnAccent: Color.FromRgb(0xFFFFFF)
+    DisabledForeground: Color.FromRgb(0x5B7182)
+    DisabledOnAccent: Color.FromRgb(0x43566A)
+    FocusRing: Color.FromRgb(0x1B74C2)
+    Caret: Color.FromRgb(0x153245)
+    SelectionBackground: Color.FromRgb(0xBDDEFB)
+    SelectionForeground: Color.FromRgb(0x0D263C)
+    ErrorForeground: Color.FromRgb(0xB42339)
+    Color ConsoleBar: Color.FromRgb(0x132D42)
+    Color Strip: Color.FromRgb(0xD6E1E9)
+    Color Cyan: Color.FromRgb(0x74E4DD)
+    Color SoftKey: Color.FromRgb(0xEAF3FA)
+
+    default style for Border {
+        Padding: 0
+        CornerRadius: 0
+    }
+
+    default style for Button {
+        HorizontalAlignment: Alignment.Stretch
+        VerticalAlignment: Alignment.Stretch
+        NormalColor: theme.Surface
+        Foreground: theme.Foreground
+        BorderColor: theme.Border
+        HoverColor: theme.SoftKey
+        PressedColor: theme.Strip
+        CornerRadius: 5
+    }
+
+    style PrimaryKey for Button {
+        NormalColor: theme.Accent
+        Foreground: theme.OnAccent
+        HoverColor: theme.AccentHover
+        PressedColor: theme.AccentPressed
+        BorderColor: theme.Accent
+    }
+}

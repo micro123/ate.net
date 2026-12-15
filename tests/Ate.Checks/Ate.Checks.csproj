@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ate.Desktop/Ate.Desktop.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/SimpleSharp.Gui.Automation.csproj" />
+    <Compile Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/Remote/PngImage.cs" Link="PngImage.cs" />
+  </ItemGroup>
+  <Import Project="$(SimpleSharpRoot)/Directory.Build.targets" />
+</Project>

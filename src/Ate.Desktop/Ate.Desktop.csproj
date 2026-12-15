@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Ate</RootNamespace>
+    <SimpleSharpBaseTheme>Ate.Views.ConsoleTheme</SimpleSharpBaseTheme>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Charts/SimpleSharp.Gui.Charts.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui/SimpleSharp.Gui.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Analysis/SimpleSharp.TestEngine.Analysis.csproj" />
+    <!-- Simulation fixture only. Do not link the sample entry point or GUI. -->
+    <Compile Include="$(SimpleSharpRoot)/samples/SimpleSharp.TestEngine.ScpiHost/ScpiLoopbackRack.cs;$(SimpleSharpRoot)/samples/SimpleSharp.TestEngine.ScpiHost/ScpiSimulationWorkspace.cs" Link="Simulation/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Import Project="$(SimpleSharpRoot)/tools/SimpleSharp.Gui.DslCompiler/SimpleSharp.Gui.Dsl.targets" />
+  <Import Project="$(SimpleSharpRoot)/Directory.Build.targets" />
+</Project>

@@ -1,0 +1,220 @@
+using System.Diagnostics;
+using SimpleSharp.Gui.Core;
+using SimpleSharp.Gui.Charts;
+using SimpleSharp.Gui.Mvvm;
+using SimpleSharp.TestEngine;
+
+namespace Ate;
+
+public sealed partial class ConsoleViewModel : ObservableObject
+{
+    private readonly string _storage;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly StationViewModel[] _stations;
+    private StationViewModel? _editing;
+    private CancellationTokenSource? _cancel;
+    public Task Pending { get; private set; } = Task.CompletedTask;
+    public BatchResult? LastBatch { get; private set; }
+    public StationViewModel A => _stations[0];
+    public StationViewModel B => _stations[1];
+    public StationViewModel C => _stations[2];
+    public StationViewModel D => _stations[3];
+    public string ProgramTitle => $"波形有效值    /    {SimulationBatch.ProgramId}    v1";
+    public string Limit => $"RMS 上限    {SimulationBatch.MaximumRms:F3} V";
+    public event Action<bool>? EditorChanged;
+
+    public event Action? CloseRequested;
+    public event Action? FitRequested;
+    [Command] private void Fit() { if (HasTrace) FitRequested?.Invoke(); }
+    [Observable] private bool _detailsOpen;
+    [Observable] private bool _hasBatch;
+    [Observable] private string _detailTitle = "";
+    [Observable] private string _detailInfo = "";
+    [Observable] private bool _hasTrace;
+    [Observable] private ChartData _wave = new([]);
+    [Observable] private bool _busy;
+    [Observable] private bool _canStop;
+    [Observable] private bool _hasReport;
+    [Observable] private bool _editorOpen;
+    [Observable] private string _editorLabel = "";
+    [Observable] private string _draft = "";
+    [Observable] private string _warning = "";
+    [Observable] private string _message = "点按序列号可修改，或直接使用模拟编号开始测试。";
+    [Observable] private string _mode = "正常仿真";
+    [Observable] private string _progress = "等待启动";
+
+    public ConsoleViewModel(string storage, IUiDispatcher dispatcher)
+    {
+        _storage = storage;
+        _dispatcher = dispatcher;
+        _stations = new[] { "A", "B", "C", "D" }.Select(id => new StationViewModel(this, id)).ToArray();
+    }
+
+    public void Edit(StationViewModel station)
+    {
+        if (Busy || EditorOpen) return;
+        _editing = station;
+        EditorLabel = $"工位 {station.Id}    /    产品序列号";
+        Draft = station.Serial;
+        Warning = "";
+        EditorOpen = true;
+        EditorChanged?.Invoke(true);
+    }
+
+    [Command]
+    private void Accept()
+    {
+        if (_editing is null) return;
+        string serial = Draft.Trim();
+        if (serial.Length is 0 or > 48 || serial.Any(char.IsControl))
+        { Warning = "请输入 1 至 48 个可打印字符。"; return; }
+        if (_stations.Any(s => s != _editing && string.Equals(s.Serial, serial, StringComparison.OrdinalIgnoreCase)))
+        { Warning = "本批次已有相同序列号，请重新输入。"; return; }
+        if (_editing.Serial != serial)
+        {
+            _editing.Serial = serial;
+            ResetBatch();
+        }
+        Dismiss();
+    }
+
+    [Command]
+    private void Dismiss()
+    {
+        EditorChanged?.Invoke(false);
+        EditorOpen = false;
+        _editing = null;
+    }
+
+    private bool _disconnect;
+    [Command]
+    private void SwitchMode()
+    {
+        if (Busy || EditorOpen) return;
+        _disconnect = !_disconnect;
+        Mode = _disconnect ? "C 站断线仿真" : "正常仿真";
+        ResetBatch();
+    }
+
+    private void ResetBatch()
+    {
+        foreach (var station in _stations) station.Reset(false);
+        LastBatch = null;
+        Wave = new([]);
+        HasBatch = false;
+        HasReport = false;
+        Progress = "等待启动";
+        Message = _disconnect ? "下次测试将模拟 C 工位通信中断。" : "四个工位已就绪。";
+    }
+
+    [Command]
+    private void Start()
+    {
+        if (Busy || EditorOpen) return;
+        var inputs = _stations.Select(s => new StationInput(s.Id, s.Serial)).ToArray();
+        ResetBatch();
+        Busy = CanStop = true;
+        Progress = "0 / 4";
+        Message = "正在连接本机仿真仪器并执行测试…";
+        foreach (var station in _stations) station.Reset(true);
+        _cancel = new();
+        Pending = RunAsync(inputs, _disconnect, _cancel.Token);
+    }
+
+    private async Task RunAsync(StationInput[] inputs, bool disconnect, CancellationToken token)
+    {
+        int done = 0;
+        void Complete(TestRunResult result) => _dispatcher.TryPost(() =>
+        {
+            _stations.Single(s => s.Id == result.StationId).Show(result);
+            Progress = $"{++done} / 4";
+        });
+        BatchResult? batch = null;
+        string? error = null;
+        try
+        {
+            batch = await Task.Run(() => SimulationBatch.RunAsync(_storage, inputs, disconnect, token, Complete)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { error = "本次测试已取消。"; }
+        catch (Exception ex) { error = "测试未完成，需复核。 " + ex.Message; }
+        _dispatcher.TryPost(() =>
+        {
+            foreach (var station in _stations)
+            {
+                station.Editable = true;
+                if (station.Status == "执行中") station.Status = token.IsCancellationRequested ? "已取消" : "未完成";
+            }
+            LastBatch = batch;
+            if (batch != null)
+            {
+                foreach (var result in batch.Results) _stations.Single(s => s.Id == result.StationId).Show(result);
+                HasBatch = true;
+                HasReport = Directory.Exists(Path.Combine(batch.Directory, "reports"));
+                Message = string.Join("      ", _stations.GroupBy(s => s.Status).Select(g => $"{g.Key}  {g.Count()}"));
+                Progress = "本批结束";
+            }
+            else
+            {
+                Message = error!;
+                Progress = token.IsCancellationRequested ? "已取消" : "未完成";
+            }
+            Busy = CanStop = false;
+            _cancel?.Dispose();
+            _cancel = null;
+        });
+    }
+
+    [Command]
+    public void Stop()
+    {
+        if (!CanStop) return;
+        CanStop = false;
+        Message = "已请求取消，等待所有工位退出并完成清理…";
+        _cancel?.Cancel();
+    }
+
+    [Command]
+    private void Review()
+    {
+        if (LastBatch is not { } batch) return;
+        var focus = batch.Results.FirstOrDefault(r => r.Verdict == TestVerdict.Fail)
+            ?? batch.Results.FirstOrDefault(r => r.State != TestRunState.Completed || !r.EvidenceComplete)
+            ?? batch.Results[0];
+        Select(_stations.Single(station => station.Id == focus.StationId));
+    }
+    [Command] private void ViewA() => Select(A);
+    [Command] private void ViewB() => Select(B);
+    [Command] private void ViewC() => Select(C);
+    [Command] private void ViewD() => Select(D);
+    [Command] private void Back() => DetailsOpen = false;
+    [Command] private void Exit() { if (!Busy) CloseRequested?.Invoke(); }
+
+    private void Select(StationViewModel station)
+    {
+        if (LastBatch is not { } batch) return;
+        var run = batch.Results.Single(r => r.StationId == station.Id);
+        DetailTitle = $"工位 {station.Id}    /    {station.Status}    /    {run.DutId}";
+        HasTrace = batch.Traces.TryGetValue(station.Id, out var trace);
+        if (trace != null)
+        {
+            Wave = new([new ChartSeries("voltage", "电压", new SampledData(trace.Samples,
+                step: trace.Period * 1000), "V")], "ms", new(new(trace.Source, 1), 1));
+            DetailInfo = $"RMS    {station.Reading} V       {Limit}       {trace.Samples.Length} 点      采样间隔 {trace.Period * 1e6:G4} μs";
+        }
+        else
+        {
+            Wave = new([]);
+            DetailInfo = $"执行状态    {run.State}      判定    {run.Verdict}      未取得波形";
+        }
+        DetailsOpen = true;
+        Fit();
+    }
+
+    [Command]
+    private void Reports()
+    {
+        if (LastBatch is null || !HasReport) return;
+        try { Process.Start(new ProcessStartInfo(Path.Combine(LastBatch.Directory, "reports")) { UseShellExecute = true }); }
+        catch (Exception ex) { Message = "无法打开报告目录。 " + ex.Message; }
+    }
+}
