@@ -1,0 +1,47 @@
+using Ate;
+using Ate.Runner;
+using Ate.Scripts;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Platform;
+using SimpleSharp.TestEngine;
+
+if (args is ["--script-worker"]) return ScriptWorker.Serve();
+var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "Ate.Net", "Runner", "Simulation");
+if (args is ["--run", var package, var folder, var a, var b, var c, var d])
+{
+    try
+    {
+        var plan = RunPackage.Open(package);
+        var batch = await plan.RunAsync(Path.GetFullPath(folder), [new("A", a), new("B", b), new("C", c), new("D", d)], default);
+        Console.WriteLine(batch.Directory);
+        if (batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
+            r.Verdict is not (TestVerdict.Pass or TestVerdict.Fail))) return 3;
+        return batch.Results.Any(r => r.Verdict == TestVerdict.Fail) ? 1 : 0;
+    }
+    catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
+}
+if (args.Length > 1 || args.FirstOrDefault()?.StartsWith("--") == true) return 2;
+return DesktopThread.Run(() =>
+{
+    using var app = new Application(BackendKind.Auto) { Theme = RunnerTheme.Value };
+    using var platform = PlatformContext.Attach(app, new() { Identity = new("net.ate.runner") });
+    using var window = platform.CreateWindow("ATE.NET Runner   |   仿真操作台", 1080, 680);
+    var model = new RunnerModel(app.Dispatcher, storage);
+    var view = new RunnerWindow(model);
+    window.Mount(view);
+    model.SelectPackage = () =>
+    {
+        var result = platform.Files.OpenFile(window, new()
+        {
+            Title = "打开可信的本地运行包", Filters = [new("ATE.NET 运行包", "*.atepkg")]
+        });
+        if (result.Outcome == FileDialogOutcome.Cancelled) return null;
+        if (!result.Succeeded) throw new IOException("文件选择失败，" + result.Outcome);
+        return result.Paths.Single();
+    };
+    if (args.Length == 1) model.Load(args[0]);
+    try { app.Run(window); }
+    finally { model.Stop(); model.Pending.GetAwaiter().GetResult(); }
+    return 0;
+});

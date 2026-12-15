@@ -6,7 +6,7 @@ internal static class ScriptChecks
 {
     public static async Task RunAsync(string storage)
     {
-        var project = ScriptProject.Example();
+        var project = Templates.Example();
         var folder = Path.Combine(storage, "project");
         project.Create(folder);
         var original = ScriptProject.Read(folder);
@@ -25,7 +25,7 @@ internal static class ScriptChecks
                 Math.Abs(result.Steps[^1].Outputs["value"].Number - (a ? 4.98 : -1.6)) > 1e-9)
                 throw new Exception("Incorrect scripted branch or device");
         }
-        var release = ScriptRelease.Publish(storage, "LoadSweep", 0, project, default);
+        var release = Publisher.Publish(storage, "LoadSweep", 0, project, default);
         var ids = new[] { "A", "B", "C", "D" }.Select(id => new StationInput(id, "JS-" + id)).ToArray();
         var batch = await ScriptBench.BatchAsync(storage, release, ids, default, _ => { });
         if (batch.Results.Count(r => r.Verdict == TestVerdict.Pass && r.Steps.Count == 6) != 3 ||
@@ -43,7 +43,7 @@ internal static class ScriptChecks
         catch (InvalidDataException) { }
         var changed = new ScriptProject("function exchange() { return 9; }", "function evaluate(i, v) { return v * 2; }",
             "function* flow() { yield test('double','read',0,'times2','V',18,18); }");
-        ScriptRelease.Publish(storage, "LoadSweep", 1, changed, default);
+        Publisher.Publish(storage, "LoadSweep", 1, changed, default);
         try { await ScriptBench.BatchAsync(storage, release, ids, default, _ => { }); throw new Exception("Stale release accepted"); }
         catch (InvalidOperationException) { }
         var file = Path.Combine(storage, "published", "LoadSweep", "00000002.json");

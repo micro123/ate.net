@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Ate</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ate.Checks" />
+    <InternalsVisibleTo Include="Ate.Studio" />
+    <InternalsVisibleTo Include="Ate.Runner" />
+    <PackageReference Include="Jint" Version="4.10.1" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine/SimpleSharp.TestEngine.csproj" />
+  </ItemGroup>
+</Project>

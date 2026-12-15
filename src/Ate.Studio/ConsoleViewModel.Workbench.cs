@@ -5,8 +5,15 @@ using SimpleSharp.Gui.Mvvm;
 
 namespace Ate;
 
+public sealed record ProjectEntry(int Id, string Title, ProjectEntry[] Children);
+
 public sealed partial class ConsoleViewModel
 {
+    public ProjectEntry[] Entries { get; } =
+    [
+        new(10, "测试程序", [new(1, "driver.js", []), new(2, "items.js", []), new(3, "flow.js", [])]),
+        new(20, "虚拟实验室", [new(4, "lab.json", [])])
+    ];
     private readonly List<(ScriptProject Source, int Index)> _undo = [];
     private bool _loadingSource;
     private int _historyVersion, _stepIndex, _libraryIndex;
@@ -27,9 +34,46 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _productAction = "";
     [Observable] private bool _hasScriptVersion;
     [Observable] private string _versionLabel = "";
-    public event Action<int>? LocateSource;
+    [Observable] private int _activeFile;
+    [Observable] private string _projectInfo = "";
+    [Observable] private string _documentInfo = "";
+    [Observable] private string _labInfo = "";
+    internal event Action<string>? DockRequested;
+    internal event Action? DocumentsChanged;
+    internal string LayoutPath => Path.Combine(_storage, "studio-dock.json");
+    internal string DocumentSource(int index) => _scripts?.Source(index) ?? "";
+    internal void OpenDocument(int index) => EditScript(index);
+    internal void SelectDocument(int index)
+    {
+        if (index != _scriptIndex && !SequenceOpen) EditScript(index);
+    }
 
-    private void RememberWorkspace()
+    [Command] private void ResetLayout() => DockRequested?.Invoke("reset");
+    [Command] private void SaveLayout() => DockRequested?.Invoke("save");
+    [Command] private void ShowExplorer() => DockRequested?.Invoke("explorer");
+    [Command] private void ShowOutput() => DockRequested?.Invoke("output");
+    [Command] private void ShowDebug() => DockRequested?.Invoke("debug");
+    [Command] private void ShowLab() => DockRequested?.Invoke("lab");
+    [Command] private void ShowVersions() => DockRequested?.Invoke("versions");
+
+    public event Action<int>? LocateSource;
+    public Func<string, string?>? ChoosePackagePath { get; set; }
+
+    [Command] private void ExportPackage() => StudioAction(() =>
+    {
+        if (SelectedFolder() != _scriptFolder || ScriptDirty || _scriptVersion < 1)
+            throw new InvalidOperationException("请打开目标工程，保存并发布后再导出。");
+        var name = Path.GetFileName(_scriptFolder);
+        var published = ScriptRelease.At(_storage, name, _scriptVersion);
+        if (published.Source != _scripts || ScriptRelease.Latest(_storage, name) != published)
+            throw new InvalidOperationException("当前工程与最新发布版不同，请先发布或重新打开。");
+        var path = ChoosePackagePath?.Invoke($"{name}-v{_scriptVersion}.atepkg");
+        if (path == null) return;
+        ScriptOutput = Publisher.Export(_storage, name, _scriptVersion, path);
+        ScriptStatus = $"已导出 {name} v{_scriptVersion}，可在 ATE.NET Runner 中打开。";
+    });
+
+    internal void RememberWorkspace()
     {
         if (_scripts == null || Busy || !StudioOpen) return;
         try
@@ -76,7 +120,7 @@ public sealed partial class ConsoleViewModel
     }
     [Command] private void EmptyProject() => LoadScripts(true, ScriptProject.Empty());
     [Command] private void LabTab() => EditScript(3);
-    [Command] private void NewLab() => LoadScripts(true, ScriptProject.Laboratory(LabPlan.Demo()));
+    [Command] private void NewLab() => LoadScripts(true, Templates.Laboratory(Templates.Demo()));
     [Command] private void Differences()
     {
         if (_scripts == null || _savedScripts == null || Busy) return;
@@ -228,7 +272,7 @@ public sealed partial class ConsoleViewModel
     [Command] private void InstallLab() => StudioAction(() =>
     {
         if (_scripts != ScriptProject.Empty()) throw new InvalidDataException("仅空白工程可以直接安装示例库。");
-        SetLabProject(ScriptProject.Laboratory(LabPlan.Demo() with { Sequence = [] }));
+        SetLabProject(Templates.Laboratory(Templates.Demo() with { Sequence = [] }));
     });
     private void SetLabProject(ScriptProject project)
     {

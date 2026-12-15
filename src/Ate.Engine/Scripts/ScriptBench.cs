@@ -27,7 +27,7 @@ public static class ScriptBench
     public static Task<BatchResult> BatchAsync(string storage, ScriptRelease release, StationInput[] inputs,
         CancellationToken token, Action<TestRunResult> completed)
     {
-        SimulationBatch.Validate(inputs);
+        RunData.Validate(inputs);
         if (ScriptRelease.Latest(storage, release.Name) != release)
             throw new InvalidOperationException("脚本发布版本已变化，请重新选择。");
         return ExecuteAsync(storage, release.Source, inputs, release, token, completed, release.Name);
@@ -71,7 +71,7 @@ public static class ScriptBench
             }));
             var traces = new Dictionary<string, Trace>();
             foreach (var result in results)
-                if (SimulationBatch.ReadTrace(data, result) is { } trace) traces.Add(result.StationId, trace);
+                if (RunData.ReadTrace(data, result) is { } trace) traces.Add(result.StationId, trace);
             return new(batch, folder, results, traces);
         }
         finally { foreach (var seq in sequences.Values) seq.Dispose(); }

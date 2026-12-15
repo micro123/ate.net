@@ -20,20 +20,6 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
     };
     public string Text() => JsonSerializer.Serialize(this, Format);
     public static LabPlan Blank => new("DUT", 5, 0.03, "", [], [], []);
-    public static LabPlan Demo(string rack = "Rack1") => new("DC5", 5, 0.03, "D",
-        [new("load", "load", "I1", "Load-{station}", "A"),
-         new("meter", "measure", "OUT", rack + "-DMM", "V"),
-         new("scope", "sample", "OUT", rack + "-Scope-{station}", "V"),
-         new("fixture", "contact", "READY", "Jig-{station}", "count")],
-        [new("加载", "load", "set", "identity", "A", 0, 3),
-         new("输出电压", "meter", "read", "identity", "V", 0, 0),
-         new("纹波", "scope", "capture", "span", "V", 16, 512),
-         new("工装就位", "fixture", "check", "identity", "count", 0, 0)],
-        [new("加载", 1, 1, 1, "setup"), new("输出电压", 0, 4.95, 5.05),
-         new("纹波", 128, 0, 0.1), new("加载", 0, 0, 0, "cleanup")],
-        [new("DC5", 5, 0.03, new() { ["输出电压"] = new(4.95, 5.05), ["纹波"] = new(0, 0.1) }),
-         new("DC12", 12, 0.04, new() { ["输出电压"] = new(11.90, 12.10), ["纹波"] = new(0, 0.12) })]);
-
     // Presets are copied into the editable sequence. Published limits always come from the actual steps.
     public LabPlan ApplyProduct(string name)
     {

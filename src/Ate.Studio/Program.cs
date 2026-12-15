@@ -5,18 +5,45 @@ using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Charts;
 using SimpleSharp.Gui.Core;
 using SimpleSharp.Gui.Dsl;
+using SimpleSharp.Gui.Platform;
+using SimpleSharp.Gui.Rendering;
 
 if (args is ["--script-worker"]) return Ate.Scripts.ScriptWorker.Serve();
 
 return DesktopThread.Run(() =>
 {
     using var app = new Application(BackendKind.Auto) { Theme = ConsoleTheme.Value };
+    bool legacy = args.Contains("--console") || args.Contains("--operator") || args.Any(a => a.StartsWith("--project="));
+    if (!legacy) app.Theme = ConsoleBindings.StudioTheme();
+    using var platform = PlatformContext.Attach(app, new() { Identity = new("net.ate.studio") });
     bool fullscreen = args.Contains("--fullscreen");
     var size = ConsoleBindings.LaunchSize(app);
-    using var window = new GuiWindow(app, "ATE.NET  |  四工位操作台", size.Width, size.Height,
+    using var window = new GuiWindow(app, legacy ? "ATE.NET  |  四工位操作台" : "ATE.NET Studio  |  测试工程开发", size.Width, size.Height,
         fullscreen ? WindowTarget.Fullscreen : WindowTarget.Window);
     var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ate.Net", "Simulation");
     var model = new ConsoleViewModel(storage, app.Dispatcher, engineer: !args.Contains("--operator"));
+    if (!legacy)
+    {
+        var shell = new StudioShell(model);
+        window.Mount(shell);
+        using var docking = new StudioDock(shell, window);
+        model.ChoosePackagePath = name =>
+        {
+            var result = platform.Files.SaveFile(window, new()
+            {
+                Title = "导出到新文件", DefaultName = name, DefaultExtension = "atepkg",
+                Filters = [new("ATE.NET 运行包", "*.atepkg")]
+            });
+            if (result.Outcome == FileDialogOutcome.Cancelled) return null;
+            if (!result.Succeeded) throw new IOException("选择导出位置失败，" + result.Outcome);
+            return result.Paths.Single();
+        };
+        model.OpenStudio(laboratory: args.Contains("--lab"));
+        docking.Restore();
+        try { app.Run(window); }
+        finally { model.RememberWorkspace(); model.ShutdownAsync().GetAwaiter().GetResult(); }
+        return 0;
+    }
     var console = new OperatorConsole(model);
     window.Mount(console);
     using var bindings = ConsoleBindings.Attach(window, console);
@@ -49,6 +76,36 @@ public static class ConsoleBindings
         return (Math.Max(800, w), Math.Max(480, h));
     }
 
+    public static Theme StudioTheme()
+    {
+        var theme = new ThemeBuilder(ConsoleTheme.Value);
+        theme.Define(Theme.Keys.FontSize, _ => 14f);
+        return theme.Build();
+    }
+
+    public static void AttachSource(GuiWindow window, ConsoleViewModel model, TextBox source)
+    {
+        model.LocateSource += line => SelectSourceLine(window, source, line);
+    }
+
+    public static void SelectSourceLine(GuiWindow window, TextBox source, int line)
+    {
+        window.Application.Dispatcher.TryPost(() =>
+        {
+            if (line < 1) return;
+            string text = source.Text;
+            int start = 0;
+            for (int i = 1; i < line; i++)
+            {
+                int pos = text.IndexOf('\n', start);
+                if (pos < 0) return;
+                start = pos + 1;
+            }
+            int end = text.IndexOf('\n', start);
+            source.Select(start, (end < 0 ? text.Length : end) - start);
+        });
+    }
+
     public static IDisposable Attach(GuiWindow window, OperatorConsole console)
     {
         var scope = console.Find<WaveformView>("Scope");
@@ -73,20 +130,7 @@ public static class ConsoleBindings
         };
         console.ViewModel.HideKeyboard += () => window.VirtualKeyboard.Hide();
         var source = console.Find<ComponentHost>("StudioView").MountedComponent!.Find<TextBox>("Source");
-        console.ViewModel.LocateSource += line => window.Application.Dispatcher.TryPost(() =>
-        {
-            if (line < 1) return;
-            string text = source.Text;
-            int start = 0;
-            for (int i = 1; i < line; i++)
-            {
-                int pos = text.IndexOf('\n', start);
-                if (pos < 0) return;
-                start = pos + 1;
-            }
-            int end = text.IndexOf('\n', start);
-            source.Select(start, (end < 0 ? text.Length : end) - start);
-        });
+        AttachSource(window, console.ViewModel, source);
         var scanner = console.Find<ComponentHost>("Continuous").MountedComponent!.Find<TextBox>("Scanner");
         scanner.KeyDown += (_, key) =>
         {

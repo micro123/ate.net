@@ -1,0 +1,90 @@
+namespace Ate.Runner
+
+component RunnerWindow {
+    viewmodel RunnerModel
+    Grid {
+        RowSpec: "60,92,*,52,88"
+        Border {
+            BackgroundColor: theme.ConsoleBar
+            Padding: "24,0"
+            Grid {
+                ColumnSpec: "*,auto"
+                TextBlock { Text: "ATE.NET   /   Runner"; FontSize: 23; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                TextBlock { Grid.Column: 1; Text: "仅仿真     ·     4 工位"; Foreground: theme.Cyan; VerticalAlignment: Center }
+            }
+        }
+        Grid {
+            Grid.Row: 1
+            Margin: "24,12"
+            ColumnSpec: "*,172"
+            RowSpec: "*,*"
+            TextBlock { Text: Title; FontSize: 22; VerticalAlignment: Center }
+            TextBlock { Grid.Row: 1; Text: Info; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+            Button BrowseKey { Grid.Column: 1; Grid.RowSpan: 2; Text: "打开运行包"; IsEnabled: !Running; on Click: bind(BrowseCommand) }
+        }
+        Grid {
+            Grid.Row: 2
+            Margin: "24,0"
+            ColumnSpacing: 18
+            ColumnSpec: "3*,2*"
+            Grid {
+                RowSpec: "34,*,*,*,*"
+                RowSpacing: 14
+                TextBlock { Text: "工位        产品序列号"; Foreground: theme.MutedForeground }
+                Grid {
+                    Grid.Row: 1
+                    ColumnSpec: "64,*,125"
+                    ColumnSpacing: 12
+                    TextBlock { Text: "A"; Foreground: theme.Accent; FontSize: 26; HorizontalAlignment: Center; VerticalAlignment: Center }
+                    TextBox InputA { Grid.Column: 1; Text: bind(SerialA, mode: TwoWay); IsEnabled: Loaded && !Running && !Finished }
+                    TextBlock { Grid.Column: 2; Text: StateA; VerticalAlignment: Center }
+                }
+                Grid {
+                    Grid.Row: 2
+                    ColumnSpec: "64,*,125"
+                    ColumnSpacing: 12
+                    TextBlock { Text: "B"; Foreground: theme.Accent; FontSize: 26; HorizontalAlignment: Center; VerticalAlignment: Center }
+                    TextBox InputB { Grid.Column: 1; Text: bind(SerialB, mode: TwoWay); IsEnabled: Loaded && !Running && !Finished }
+                    TextBlock { Grid.Column: 2; Text: StateB; VerticalAlignment: Center }
+                }
+                Grid {
+                    Grid.Row: 3
+                    ColumnSpec: "64,*,125"
+                    ColumnSpacing: 12
+                    TextBlock { Text: "C"; Foreground: theme.Accent; FontSize: 26; HorizontalAlignment: Center; VerticalAlignment: Center }
+                    TextBox InputC { Grid.Column: 1; Text: bind(SerialC, mode: TwoWay); IsEnabled: Loaded && !Running && !Finished }
+                    TextBlock { Grid.Column: 2; Text: StateC; VerticalAlignment: Center }
+                }
+                Grid {
+                    Grid.Row: 4
+                    ColumnSpec: "64,*,125"
+                    ColumnSpacing: 12
+                    TextBlock { Text: "D"; Foreground: theme.Accent; FontSize: 26; HorizontalAlignment: Center; VerticalAlignment: Center }
+                    TextBox InputD { Grid.Column: 1; Text: bind(SerialD, mode: TwoWay); IsEnabled: Loaded && !Running && !Finished }
+                    TextBlock { Grid.Column: 2; Text: StateD; VerticalAlignment: Center }
+                }
+            }
+            Border {
+                Grid.Column: 1
+                BackgroundColor: theme.Surface
+                Padding: 16
+                Grid {
+                    RowSpec: "36,*"
+                    TextBlock { Text: "工程与测量明细"; Foreground: theme.Accent }
+                    ScrollViewer { Grid.Row: 1; TextBlock { Text: Details; Wrap: true; FontSize: 15 } }
+                }
+            }
+        }
+        TextBlock { Grid.Row: 3; Margin: "24,0"; Text: Status; Wrap: true; VerticalAlignment: Center }
+        Grid {
+            Grid.Row: 4
+            Margin: "24,0,24,20"
+            ColumnSpec: "180,*,180,260"
+            ColumnSpacing: 16
+            Button ReportKey { Text: "报告目录"; IsEnabled: CanReport; on Click: bind(ReportsCommand) }
+            Button StopKey { Grid.Column: 2; Text: "取消运行"; IsEnabled: Running; on Click: bind(StopCommand) }
+            Button NextKey { Grid.Column: 3; use PrimaryKey; Text: "下一批"; Visible: Finished; IsEnabled: !Running; on Click: bind(NextBatchCommand) }
+            Button StartKey { Grid.Column: 3; Visible: !Finished; use PrimaryKey; Text: "启动四工位"; IsEnabled: Loaded && !Running && !Finished; on Click: bind(StartCommand) }
+        }
+    }
+}

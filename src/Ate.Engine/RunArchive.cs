@@ -61,7 +61,7 @@ public sealed class RunArchive(string storage)
         try { Scripts.ScriptBench.VerifySource(Path.Combine(storage, key.Batch.ToString("N")), run); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("脚本快照"); }
         Trace? trace = null;
-        try { trace = SimulationBatch.ReadTrace(data, run); }
+        try { trace = RunData.ReadTrace(data, run); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("原始波形"); }
         bool verified = new TestReportService(data).Jobs(key.Run).Any(TestReports.VerifyDelivery);
         string evidence = problems.Count > 0 ? "缺失或损坏  " + string.Join("、", problems.Distinct())

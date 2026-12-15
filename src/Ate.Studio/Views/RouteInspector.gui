@@ -1,0 +1,31 @@
+namespace Ate.Views
+using Ate
+
+component RouteInspector {
+    viewmodel ConsoleViewModel
+    ScrollViewer {
+        Grid {
+            RowSpec: "32,auto,36,auto,auto,auto"
+            ColumnSpec: "52,*"
+            RowSpacing: 5
+            IsEnabled: !Busy
+            Button NextKey { Grid.ColumnSpan: 2; Text: RouteTitle; on Click: bind(NextRouteCommand) }
+            PropertyGrid Properties {
+                Grid.Row: 1
+                Grid.ColumnSpan: 2
+                Source: RouteProperties
+            }
+            Grid {
+                Grid.Row: 2
+                Grid.ColumnSpan: 2
+                ColumnSpec: "*,*"
+                ColumnSpacing: 5
+                Button CloseKey { Text: "关闭"; on Click: bind(CloseRouteCommand) }
+                Button ApplyKey { Grid.Column: 1; use PrimaryKey; Text: "应用接线"; on Click: bind(ApplyRouteCommand) }
+            }
+            TextBlock { Grid.Row: 3; Grid.ColumnSpan: 2; Text: RouteResource; Foreground: theme.Accent; Wrap: true }
+            TextBlock { Grid.Row: 4; Grid.ColumnSpan: 2; Text: RouteConsumers; Wrap: true }
+            TextBlock { Grid.Row: 5; Grid.ColumnSpan: 2; Text: "点顶部角色切换设备。资源名中可用 {station} 区分工位。"; Foreground: theme.MutedForeground; Wrap: true }
+        }
+    }
+}

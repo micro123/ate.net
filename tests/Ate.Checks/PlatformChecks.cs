@@ -11,7 +11,7 @@ internal static class PlatformChecks
 
     public static async Task RunAsync(string storage)
     {
-        var project = ScriptProject.Laboratory(LabPlan.Demo());
+        var project = Templates.Laboratory(Templates.Demo());
         var points = new List<ScriptPause>();
         var point = new DebugPoint("driver.js", 5, (pause, _) =>
         {
@@ -51,7 +51,7 @@ internal static class PlatformChecks
             try { worker.Ask(new("advance"), default); throw new Exception("worker exit undetected"); }
             catch (InvalidDataException e) { Require(e.Message.Contains("脚本进程"), e.Message); }
         }
-        var config = LabPlan.Demo();
+        var config = Templates.Demo();
         var fault = project with { Lab = (config with { UnseatedStation = "B" }).Text() };
         var blocked = await ScriptBench.RunAsync(storage, fault, "B", "FIXTURE");
         Require(blocked.Result.State == TestRunState.Error &&
@@ -75,14 +75,14 @@ internal static class PlatformChecks
         var archive = new RunArchive(storage);
         foreach (int volts in new[] {5,12})
         {
-            var lab = LabPlan.Demo(rack: "Rack" + volts).ApplyProduct("DC" + volts);
+            var lab = Templates.Demo(rack: "Rack" + volts).ApplyProduct("DC" + volts);
             var name = lab.Product;
             string folder = Path.Combine(storage, "projects", name);
             ScriptProject.Empty().Create(folder);
-            var source = ScriptProject.Laboratory(lab);
+            var source = Templates.Laboratory(lab);
             source.Save(folder, ScriptProject.Empty());
             Require(ScriptProject.Read(folder) == source, "workspace");
-            var release = ScriptRelease.Publish(storage, name, 0, source, default);
+            var release = Publisher.Publish(storage, name, 0, source, default);
             var first = new List<TestRunResult>();
             await using (var line = new ScriptLine(storage, release, true))
             {
@@ -107,11 +107,11 @@ internal static class PlatformChecks
             var edited = source with { Lab = (lab with { FaultStation = "" }).Text() };
             await using (var line = new ScriptLine(storage, release, true))
             {
-                ScriptRelease.Publish(storage, name, 1, edited, default);
+                Publisher.Publish(storage, name, 1, edited, default);
                 try { _ = line.Start("A", "STALE", false); throw new Exception("stale version admitted"); }
                 catch (InvalidOperationException) { }
             }
-            var restored = ScriptRelease.Publish(storage, name, 2, ScriptRelease.At(storage, name, 1).Source, default);
+            var restored = Publisher.Publish(storage, name, 2, ScriptRelease.At(storage, name, 1).Source, default);
             Require(restored.Version == 3 && restored.Digest == release.Digest, "rollback");
             var rows = (await archive.SearchAsync(name + "-")).Rows;
             Require(rows.Length == 9 && QualitySummary.From(rows) is { Passed: 7, Failed: 2, Review: 0, First: 8 }, "quality");

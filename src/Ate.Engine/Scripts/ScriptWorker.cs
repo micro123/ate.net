@@ -26,7 +26,14 @@ internal sealed class ScriptWorker : IDisposable
         token.ThrowIfCancellationRequested();
         _debug = debug;
         _token = token;
-        var path = Path.Combine(AppContext.BaseDirectory, "Ate.Desktop.exe");
+        // The installed executable hosts its own workers. Checks exercise the Studio application host.
+        string host = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name switch
+        {
+            "Ate.Runner" => "Ate.Runner.exe",
+            "Ate.Studio" or "Ate.Checks" => "Ate.Studio.exe",
+            _ => throw new InvalidOperationException("未知脚本宿主。")
+        };
+        var path = Path.Combine(AppContext.BaseDirectory, host);
         _process = Process.Start(new ProcessStartInfo(path)
         {
             ArgumentList = { "--script-worker" }, UseShellExecute = false, CreateNoWindow = true,

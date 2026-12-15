@@ -3,12 +3,6 @@ using SimpleSharp.TestEngine;
 namespace Ate;
 
 public sealed record MeasurementLimit(string Id, decimal Low, decimal High);
-public sealed record MeasurementResult(string Id, string Unit, double Value, double Low, double High, TestVerdict Verdict);
-public sealed record VerdictRow(TestVerdict Verdict, string Label, string Reading, string Rule)
-{
-    public string Status => Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "待复核" };
-}
-
 public sealed record Metric(string Id, string Label, string Unit, decimal Low, decimal High, bool Load = false)
 {
     public MeasurementLimit Default => new(Id, Low, High);

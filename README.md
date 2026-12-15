@@ -1,24 +1,51 @@
 # ATE.NET
 
-基于 SimpleSharp 的原生桌面测试软件。当前版本提供四工位操作台、TCP/SCPI 仿真和 JavaScript 模拟设备工程。无需连接设备。界面、报告、波形和自动化场景均使用仿真数据，不能据此放行真实产品。
+基于 SimpleSharp 的 Windows 桌面自动测试软件。**Studio** 开发测试工程、设备驱动和测试项，**Runner** 装载发布包、执行测试并生成报告。两款程序分别部署，共享无界面的执行内核。当前只接入模拟设备，不能据此放行真实产品。
 
-[产品设计与开发计划](docs/roadmap.md) · [目标及逐项评审](docs/goal.md) · [主界面](src/Ate.Desktop/Views/OperatorConsole.gui) · [仿真执行](src/Ate.Desktop/SimulationBatch.cs) · [自动化验收](tests/Ate.Checks/Program.cs)
+[双程序目标与验收计划](docs/product-goals.md) · [脚本教程](docs/scripting.md) · [开发计划](docs/roadmap.md) · [评审记录](docs/goal.md) · [Studio 视图](src/Ate.Studio/Views/StudioShell.gui) · [Runner 视图](src/Ate.Runner/Views/RunnerWindow.gui)
 
-## 脚本工程
+## 快速体验
 
-从“工程 → 脚本工程”进入，或用 `Ate.Desktop.exe --studio` 启动。可直接编辑 JavaScript 模拟驱动、测试项与流程。修改后即可试跑，无需编译脚本或重启宿主。示例 LoadSweep 支持单站调试与发布后的四工位运行。仅运行可信的本机模拟脚本。详见 [脚本接口与操作示例](docs/scripting.md)。
+1. 启动 `Ate.Studio.exe --lab`，首次会创建 VirtualLab。切换到 driver.js，选择右侧断点行 5，点“调试”。点“继续”可以在卸载时再次暂停。在“台架与测试项”点“编辑设备接线”修改设备角色对应的驱动、通道与资源，点“应用接线”写入草稿。退出前请保存。
+2. 在 Studio 点“保存 → 发布 → 导出运行包”，选择新的 `.atepkg` 文件。文件含冻结的脚本源码和台架。导出不覆盖现有文件。旧工程仍可从同一工程目录打开。
+3. 仅将 Runner 发布目录和运行包交给操作端。启动 `Ate.Runner.exe` 后点“打开运行包”，或将文件路径作为启动参数传入。装载不会运行脚本。输入四个不同的序列号后点“启动四工位”。VirtualLab 默认 A 至 C 合格，D 电压和纹波超限。可打开报告目录，再点“下一批”。
+4. Runner 使用独立的用户数据目录 `<local-app-data>/Ate.Net/Runner/Simulation`。Studio 的工程与调试记录仍在 `<local-app-data>/Ate.Net/Simulation`。将占位符替换为当前用户的本地应用数据目录。
 
-从多仪器示例开始可执行 `Ate.Desktop.exe --lab`。首次创建 VirtualLab，后续打开已保存的同名工程。点“序列”可检查电子负载、电压表、示波器、工装和测试项绑定，切换 DC5 与 DC12 规格。驱动第 5 行可用于断点练习。工程从空白搭建、调试、发布与回退见 [多仪器实操](docs/scripting.md#从空白工程搭建两种产品)。
+运行包是带格式版本、工程版本和 SHA-256 校验的 UTF-8 JSON。校验可发现意外损坏，不提供发布者身份认证或保密。请只运行可信来源的包，脚本子进程具有当前用户的权限。
 
-## 运行
+## 构建与部署
 
 使用支持 net10.0 的 .NET SDK 和 .NET 10 运行时。开发期默认与 GuiNet 源码仓库并列，可用 MSBuild 属性或环境变量 `SimpleSharpRoot` 指向 SimpleSharp 仓库根。首个验证基线为 GuiNet 的 `d45a4b77`。先按该仓库说明准备匹配的 Windows Release 原生库和依赖，默认取自其 `build/windows/Release`，可设置 `SimpleSharpNativeDir`。操作台与验收程序共用本项目的 `build/managed` 输出布局。
 
-在本仓库根执行以下命令。第一条启动窗口版，第二条适用于全屏触控机。
+在本仓库根执行以下命令。
 
 ```powershell
-dotnet run --project src/Ate.Desktop -c Release
-dotnet run --project src/Ate.Desktop -c Release -- --fullscreen
+dotnet build Ate.slnx -c Release
+dotnet publish src/Ate.Studio -c Release --no-build
+dotnet publish src/Ate.Runner -c Release --no-build
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --products --published --win32 --sample
+```
+
+两个独立输出目录分别是 `build/managed/publish/Ate.Studio/release` 和 `build/managed/publish/Ate.Runner/release`。请分发对应程序的完整运行文件，包括原生 DLL、依赖、运行时配置和许可证。部署机需要匹配的 .NET 10 x64 运行时，无需 SDK、Node.js、工程源码目录或另一款程序。运行包中包含执行所需的 JavaScript。验证命令可在 `build/validation/VirtualLab-v1.atepkg` 留下示例包。
+
+Runner 还支持显式命令行执行。将示例中的相对路径替换为运行包和输出目录。退出码 0 表示全部合格，1 表示测试完成但有超限，2 表示参数、装载或执行异常，3 表示返回记录未完成或需复核。
+
+```powershell
+./Ate.Runner.exe --run ./VirtualLab-v1.atepkg ./results SN01 SN02 SN03 SN04
+$LASTEXITCODE
+```
+
+## Studio 工作区
+
+拖动文档与工具窗口可拆分、浮动和重新停靠。点图钉切换自动隐藏。用“视图”找回关闭的工具窗口，或保存、重置布局。退出时会保存布局。工程树可打开四种固定文档。脚本草稿需单独保存。
+
+## 兼容操作台
+
+以下为已有 TCP/SCPI 模拟操作台及历史查看功能。开发端通过 `Ate.Studio.exe --console` 进入。旧版 `--operator` 和 `--project=工程名` 也继续可用。独立部署请使用 Runner。
+
+```powershell
+dotnet run --project src/Ate.Studio -c Release -- --console
+dotnet run --project src/Ate.Studio -c Release -- --console --fullscreen
 ```
 
 窗口版按当前桌面缩放请求 1920×1080 物理像素的客户区，工作区不足时预留窗口边框。全屏模式跟随显示器。可用宽度达到 1260、高度达到 700 逻辑单位时，工位表右侧在运行前显示生效程序和通道，运行后可以点按 A 至 D 查看波形和逐项判定。复核页同时显示波形、规格、耗时和诊断。较小窗口点“逐项判定”与“查看波形”切换。
@@ -74,6 +101,7 @@ dotnet run --project src/Ate.Desktop -c Release -- --fullscreen
 ```powershell
 dotnet build Ate.slnx -c Release
 dotnet run --project tests/Ate.Checks -c Release --no-build
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --products
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --platform
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical

@@ -21,17 +21,7 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
 
     public string Digest() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)));
 
-    public static ScriptProject Empty() => new("", "", "", LabPlan.Blank.Text());
-    public static ScriptProject Laboratory(LabPlan plan) =>
-        new(Resource("devices.js"), Resource("library.js"), Resource("recipe.js"), plan.Text());
-    private static string Resource(string name)
-        {
-            using var stream = typeof(ScriptProject).Assembly.GetManifestResourceStream("Ate.Example." + name)!;
-            using var reader = new StreamReader(stream);
-            return reader.ReadToEnd();
-        }
-    public static ScriptProject Example() => new(Resource(Names[0]), Resource(Names[1]), Resource(Names[2]));
-
+    internal static ScriptProject Empty() => new("", "", "", LabPlan.Blank.Text());
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public void CheckSize()
     {

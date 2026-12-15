@@ -62,14 +62,15 @@ public sealed partial class ConsoleViewModel
 
     public void OpenStudio(bool laboratory = false)
     {
-        if (!CatalogAvailable || !Engineer || Busy || StudioOpen || !(AtHome || EngineeringOpen)) return;
+        if (!Engineer || Busy || StudioOpen || !(AtHome || EngineeringOpen)) return;
+        if (!CatalogAvailable) { ScriptStatus = "旧操作台目录损坏，仍可编辑和导出脚本工程。"; }
         HideKeyboard?.Invoke();
         StudioOpen = true;
         if (_scripts != null) return;
         if (laboratory)
         {
             ProjectName = "VirtualLab";
-            LoadScripts(!Directory.Exists(SelectedFolder()), ScriptProject.Laboratory(LabPlan.Demo()));
+            LoadScripts(!Directory.Exists(SelectedFolder()), Templates.Laboratory(Templates.Demo()));
             BreakLine = "5";
             EditScript(0);
         }
@@ -100,17 +101,18 @@ public sealed partial class ConsoleViewModel
         {
             if (ScriptDirty) throw new IOException("请先保存当前更改，或点“还原”恢复已载入版本。");
             string folder = SelectedFolder();
-            if (create) (template ?? ScriptProject.Example()).Create(folder);
+            if (create) (template ?? Templates.Example()).Create(folder);
             var source = ScriptProject.Read(folder);
             _scriptVersion = ScriptRelease.Latest(_storage, Path.GetFileName(folder))?.Version ?? 0;
             _scriptFolder = folder;
+            Routing = false;
             _undo.Clear();
             _historyVersion = _scriptVersion;
             VersionLabel = _historyVersion == 0 ? "未发布" : $"选择 v{_historyVersion}";
             _savedScripts = _scripts = source;
             EditScript(2);
             ScriptOutput = source.Lab != null
-                ? "点“序列”编辑步骤与产品规格。空白工程可先安装示例库。点“台架”配置设备、接线和故障。"
+                ? "可在序列中编辑步骤与产品规格，在 lab.json 配置设备、接线和故障。空白工程可先安装示例库。"
                 : "选中工位后点“运行仿真”。示例按负载阶梯测量电压，D 站会触发偏差复核。";
             ScriptStatus = "已载入    " + Path.GetFileName(folder) + "    ·    仅运行可信的本地模拟脚本";
         }
@@ -125,7 +127,7 @@ public sealed partial class ConsoleViewModel
     {
         if (_scripts == null || (Busy && !ScriptPaused)) return;
         HideKeyboard?.Invoke();
-        _scriptIndex = index;
+        ActiveFile = _scriptIndex = index;
         _loadingSource = true;
         try { ScriptSource = _scripts.Source(index); }
         finally { _loadingSource = false; }
@@ -140,19 +142,24 @@ public sealed partial class ConsoleViewModel
             _ => "yield test(名称, 指令, 参数, 测试项, 单位, 下限, 上限)    返回 value、pass 和 raw。"
         };
         UpdateScriptTitle();
+        DockRequested?.Invoke(ScriptProject.Names[index]);
     }
 
     private void UpdateScriptTitle()
     {
         if (_scripts == null) return;
+        DocumentsChanged?.Invoke();
         HasScriptVersion = _scriptVersion > 0;
         ScriptDirty = _savedScripts != _scripts;
+        ProjectInfo = Path.GetFileName(_scriptFolder);
+        DocumentInfo = $"{ScriptProject.Names[_scriptIndex]}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";
+        LabInfo = "单仪表模拟台架";
         ProjectTree = "工程    " + Path.GetFileName(_scriptFolder) + "\n  ├  driver.js\n  ├  items.js\n  ├  flow.js";
         if (_scripts.Lab != null)
         {
             ProjectTree += "\n  └  lab.json\n\n";
-            try { ProjectTree += CurrentLab().Tree(); }
-            catch (Exception e) { ProjectTree += e.Message; }
+            try { LabInfo = CurrentLab().Tree(); ProjectTree += LabInfo; }
+            catch (Exception e) { LabInfo = e.Message; ProjectTree += LabInfo; }
         }
         string version = _scriptVersion == 0 ? "未发布" : $"已发布 v{_scriptVersion}";
         ScriptTitle = $"{Path.GetFileName(_scriptFolder)}   {version}    /    {ScriptProject.Names[_scriptIndex]}{(ScriptDirty ? "    ·    未保存" : "")}";
@@ -247,7 +254,7 @@ public sealed partial class ConsoleViewModel
             {
                 if (publish)
                 {
-                    published = ScriptRelease.Publish(_storage, name, _scriptVersion, source, token);
+                    published = Publisher.Publish(_storage, name, _scriptVersion, source, token);
                     status = $"已发布 {name} v{published.Version}";
                     output = $"已发布    {name} v{published.Version}    {published.Digest[..12]}\n\n点“启用已发布”进入四工位仿真。";
                 }

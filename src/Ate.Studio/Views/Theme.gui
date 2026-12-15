@@ -41,6 +41,13 @@ theme ConsoleTheme : Default {
         CornerRadius: 5
     }
 
+    style WorkKey for Button {
+        NormalColor: theme.WindowBackground
+        HoverColor: theme.SelectionBackground
+        BorderColor: theme.WindowBackground
+        CornerRadius: 0
+    }
+
     style PrimaryKey for Button {
         NormalColor: theme.Accent
         Foreground: null

@@ -1,0 +1,266 @@
+namespace Ate.Views
+using Ate
+
+component StudioShell {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "36,50,*,28"
+        Grid {
+            ColumnSpec: "138,*,auto"
+            Border {
+                BackgroundColor: theme.ConsoleBar
+                TextBlock { Text: "ATE.NET Studio"; Foreground: theme.OnAccent; HorizontalAlignment: Center; VerticalAlignment: Center }
+            }
+            MenuBar {
+                Grid.Column: 1
+                IsEnabled: !SequenceOpen
+                MenuButton {
+                    Text: "文件"
+                    MenuItem { Text: "新建三文件示例"; IsEnabled: !Busy; on Click: bind(NewScriptsCommand) }
+                    MenuItem { Text: "新建空白工程"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
+                    MenuItem { Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
+                    MenuItem { Text: "打开工程"; IsEnabled: !Busy; on Click: bind(OpenScriptsCommand) }
+                    MenuItem { Text: "打开工程目录"; on Click: bind(ProjectFolderCommand) }
+                    MenuItem { IsSeparator: true }
+                    MenuItem { Text: "保存全部"; Shortcut: "Ctrl+S"; IsEnabled: !Busy; on Click: bind(SaveScriptsCommand) }
+                }
+                MenuButton {
+                    Text: "编辑"
+                    MenuItem { Text: "撤销上一步"; on Click: bind(UndoChangeCommand) }
+                    MenuItem { Text: "对照磁盘版本"; on Click: bind(DifferencesCommand) }
+                    MenuItem { Text: "还原全部文件"; on Click: bind(RevertScriptsCommand) }
+                }
+                MenuButton {
+                    Text: "视图"
+                    MenuItem { Text: "测试序列与规格"; on Click: bind(OpenSequenceCommand) }
+                    MenuItem { Text: "台架配置"; on Click: bind(LabTabCommand) }
+                    MenuItem { IsSeparator: true }
+                    MenuItem { Text: "解决方案资源管理器"; on Click: bind(ShowExplorerCommand) }
+                    MenuItem { Text: "调试"; on Click: bind(ShowDebugCommand) }
+                    MenuItem { Text: "台架与测试项"; on Click: bind(ShowLabCommand) }
+                    MenuItem { Text: "输出"; on Click: bind(ShowOutputCommand) }
+                    MenuItem { Text: "历史版本"; on Click: bind(ShowVersionsCommand) }
+                    MenuItem { IsSeparator: true }
+                    MenuItem { Text: "保存窗口布局"; on Click: bind(SaveLayoutCommand) }
+                    MenuItem { Text: "重置窗口布局"; on Click: bind(ResetLayoutCommand) }
+                }
+                MenuButton {
+                    Text: "调试"
+                    MenuItem { Text: "运行仿真"; Shortcut: "Ctrl+F5"; IsEnabled: !Busy; on Click: bind(RunScriptsCommand) }
+                    MenuItem { Text: "启动调试"; Shortcut: "F5"; IsEnabled: !Busy; on Click: bind(DebugScriptCommand) }
+                    MenuItem { Text: "单步"; Shortcut: "F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
+                    MenuItem { Text: "继续"; IsEnabled: ScriptPaused; on Click: bind(ResumeScriptCommand) }
+                    MenuItem { Text: "停止"; Shortcut: "Shift+F5"; IsEnabled: CanStop; on Click: bind(StopCommand) }
+                }
+                MenuButton {
+                    Text: "发布"
+                    MenuItem { Text: "发布当前工程"; IsEnabled: !Busy && !ScriptDirty; on Click: bind(PublishScriptsCommand) }
+                    MenuItem { Text: "导出运行包…"; IsEnabled: HasScriptVersion && !Busy && !ScriptDirty; on Click: bind(ExportPackageCommand) }
+                }
+            }
+            TextBlock { Grid.Column: 2; Text: ScriptTitle; VerticalAlignment: Center; Margin: "12,0" }
+        }
+        Toolbar MainTools {
+            Grid.Row: 1
+            IsEnabled: !SequenceOpen
+            Spacing: 4
+            BackgroundColor: theme.WindowBackground
+            BorderColor: theme.Strip
+            Button NewTool { use WorkKey; Width: 44; Text: "新建空白工程"; ToolTipText: "使用左侧工程名新建空白工程"; SymbolIcon { Symbol: Add; IconSize: 18 } IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
+            Button SaveKey { use WorkKey; Width: 44; Text: "保存"; ToolTipText: "保存全部  Ctrl+S"; SymbolIcon { Symbol: Save; IconSize: 18 } IsEnabled: ScriptDirty && !Busy; on Click: bind(SaveScriptsCommand) }
+            Button UndoKey { use WorkKey; Width: 44; Text: "撤销"; ToolTipText: "撤销上一步"; SymbolIcon { Symbol: Back; IconSize: 18 } IsEnabled: !Busy; on Click: bind(UndoChangeCommand) }
+            Button DiffKey { Width: 52; use WorkKey; Text: "差异"; IsEnabled: !Busy; on Click: bind(DifferencesCommand) }
+            Separator { Orientation: Vertical; Margin: "5,10" }
+            Button CheckKey { Width: 52; use WorkKey; Text: "检查"; IsEnabled: !Busy; on Click: bind(CheckScriptsCommand) }
+            Button TargetKey { Width: 68; Text: ScriptTarget; IsEnabled: !Busy; on Click: bind(NextTargetCommand) }
+            Button RunKey { Width: 76; use WorkKey; Text: "▶  仿真"; ToolTipText: "运行仿真  Ctrl+F5"; Foreground: Color.FromRgb(0x087342); IsEnabled: !Busy; on Click: bind(RunScriptsCommand) }
+            Button StepKey { Width: 52; use WorkKey; Text: "单步"; ToolTipText: "单步  F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
+            Button GoKey { Width: 52; use WorkKey; Text: "继续"; IsEnabled: ScriptPaused; on Click: bind(ResumeScriptCommand) }
+            Button StopKey { Width: 52; use WorkKey; Text: "停止"; ToolTipText: "停止  Shift+F5"; IsEnabled: CanStop; on Click: bind(StopCommand) }
+            Separator { Orientation: Vertical; Margin: "5,10" }
+            Button PublishKey { Width: 52; use WorkKey; Text: "发布"; IsEnabled: !Busy && !ScriptDirty; on Click: bind(PublishScriptsCommand) }
+            Button ExportKey { Width: 104; use PrimaryKey; Text: "导出运行包"; IsEnabled: HasScriptVersion && !Busy && !ScriptDirty; on Click: bind(ExportPackageCommand) }
+        }
+        DockLayout Workspace {
+            Grid.Row: 2
+            Visible: !SequenceOpen
+            [layout] DockSplitLayout {
+                SplitId: "explorer-width"
+                Orientation: Horizontal
+                Ratio: 0.18
+                [first] DockGroupLayout { GroupId: "project"; Items: ["explorer"] }
+                [second] DockSplitLayout {
+                    SplitId: "editor-width"
+                    Orientation: Horizontal
+                    Ratio: 0.70
+                    [first] DockSplitLayout {
+                        SplitId: "editor-height"
+                        Orientation: Vertical
+                        Ratio: 0.67
+                        [first] DockGroupLayout {
+                            GroupId: "documents"
+                            Items: ["driver.js", "items.js", "flow.js", "lab.json"]
+                            ActiveItemId: "driver.js"
+                        }
+                        [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output"] }
+                    }
+                    [second] DockSplitLayout {
+                        SplitId: "tools-height"
+                        Orientation: Vertical
+                        Ratio: 0.32
+                        [first] DockGroupLayout { GroupId: "debugger"; Items: ["debug", "versions"] }
+                        [second] DockGroupLayout { GroupId: "bench"; Items: ["lab"] }
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "explorer"
+                Title: "解决方案资源管理器"
+                IsEnabled: !SequenceOpen
+                Border {
+                    BackgroundColor: theme.Surface
+                    Padding: 8
+                    Grid {
+                        RowSpec: "26,32,32,32,32,*,34,32"
+                        RowSpacing: 4
+                        TextBlock { Text: "工程名"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                        TextBox Project { Grid.Row: 1; Text: bind(ProjectName, mode: TwoWay); IsEnabled: !Busy }
+                        Grid {
+                            Grid.Row: 2
+                            ColumnSpec: "*,*"
+                            ColumnSpacing: 4
+                            Button OpenKey { Text: "打开"; IsEnabled: !Busy; on Click: bind(OpenScriptsCommand) }
+                            Button NewKey { Grid.Column: 1; Text: "新建空白"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
+                        }
+                        Button LabNewKey { Grid.Row: 3; Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
+                        TextBlock { Grid.Row: 4; Text: ProjectInfo; Foreground: theme.Accent; VerticalAlignment: Center }
+                        TreeView<int> Explorer {
+                            Grid.Row: 5
+                            ItemHeight: 32
+                            IsEnabled: !Busy
+                            repeat entry: ProjectEntry in Entries key entry.Id children entry.Children {
+                                TextBlock { Text: Title; VerticalAlignment: Center }
+                            }
+                        }
+                        Button TreeKey { Grid.Row: 6; Text: "序列与产品规格"; IsEnabled: !Busy; on Click: bind(OpenSequenceCommand) }
+                        Button FolderKey { Grid.Row: 7; use WorkKey; Text: "打开工程目录"; IsEnabled: !Busy; on Click: bind(ProjectFolderCommand) }
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "driver.js"
+                Title: "driver.js"
+                Kind: Document
+                CanAutoHide: false
+                IsEnabled: !SequenceOpen
+                TextBox Source0 { AcceptsReturn: true; Padding: "14,9"; IsReadOnly: Busy }
+            }
+            DockItem {
+                ItemId: "items.js"
+                Title: "items.js"
+                Kind: Document
+                CanAutoHide: false
+                IsEnabled: !SequenceOpen
+                TextBox Source1 { AcceptsReturn: true; Padding: "14,9"; IsReadOnly: Busy }
+            }
+            DockItem {
+                ItemId: "flow.js"
+                Title: "flow.js"
+                Kind: Document
+                CanAutoHide: false
+                IsEnabled: !SequenceOpen
+                TextBox Source2 { AcceptsReturn: true; Padding: "14,9"; IsReadOnly: Busy }
+            }
+            DockItem {
+                ItemId: "lab.json"
+                Title: "lab.json"
+                Kind: Document
+                CanAutoHide: false
+                IsEnabled: !SequenceOpen
+                TextBox Source3 { AcceptsReturn: true; Padding: "14,9"; IsReadOnly: Busy }
+            }
+            DockItem {
+                ItemId: "output"
+                Title: "输出"
+                IsEnabled: !SequenceOpen
+                Border {
+                    BackgroundColor: theme.Surface
+                    Padding: "12,4"
+                    Grid {
+                        RowSpec: "28,*"
+                        ColumnSpec: "*,92"
+                        TextBlock { Text: DocumentInfo; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                        Button LocateKey { Grid.Column: 1; use WorkKey; Text: "定位源码"; on Click: bind(LocateErrorCommand) }
+                        ScrollViewer { Grid.Row: 1; Grid.ColumnSpan: 2; TextBlock { Text: ScriptOutput; Wrap: true; VerticalAlignment: Start } }
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "debug"
+                Title: "调试"
+                IsEnabled: !SequenceOpen
+                Border {
+                    BackgroundColor: theme.Surface
+                    Padding: 8
+                    Grid {
+                        RowSpec: "34,*"
+                        RowSpacing: 8
+                        Grid {
+                            ColumnSpec: "54,*,90"
+                            ColumnSpacing: 4
+                            TextBlock { Text: "断点行"; VerticalAlignment: Center }
+                            TextBox BreakAt { Grid.Column: 1; Text: bind(BreakLine, mode: TwoWay); IsEnabled: !Busy }
+                            Button DebugKey { Grid.Column: 2; Text: "调试  F5"; IsEnabled: !Busy; on Click: bind(DebugScriptCommand) }
+                        }
+                        ScrollViewer { Grid.Row: 1; TextBlock { Text: ScriptHelp; Wrap: true; VerticalAlignment: Start } }
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "versions"
+                Title: "历史版本"
+                IsEnabled: !SequenceOpen
+                Border {
+                    BackgroundColor: theme.Surface
+                    Padding: 8
+                    Grid {
+                        RowSpec: "34,*"
+                        ColumnSpec: "*,*"
+                        ColumnSpacing: 5
+                        Button Versions { Text: VersionLabel; IsEnabled: HasScriptVersion && !Busy; on Click: bind(PreviousReleaseCommand) }
+                        Button Restore { Grid.Column: 1; Text: "载入草稿"; IsEnabled: HasScriptVersion && !Busy; on Click: bind(RestoreReleaseCommand) }
+                        TextBlock { Grid.Row: 1; Grid.ColumnSpan: 2; Wrap: true; Text: "轮换选择已发布版本。载入后可对照差异，保存并重新发布。"; Foreground: theme.MutedForeground }
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "lab"
+                Title: "台架与测试项"
+                IsEnabled: !SequenceOpen
+                Border {
+                    BackgroundColor: theme.Surface
+                    Padding: 8
+                    Grid {
+                        RowSpec: "30,*"
+                        RowSpacing: 5
+                        Button RouteKey { Text: "编辑设备接线"; IsEnabled: !Busy && !Routing; on Click: bind(InspectRouteCommand) }
+                        ScrollViewer { Grid.Row: 1; Visible: !Routing; TextBlock { Text: LabInfo; Wrap: true; VerticalAlignment: Start } }
+                        view RouteInspector Inspector { Grid.Row: 1; Visible: Routing }
+                    }
+                }
+            }
+        }
+        view SequenceEditor RecipeView { Grid.Row: 2; Margin: 10; Visible: SequenceOpen }
+        Border {
+            Grid.Row: 3
+            BackgroundColor: theme.Accent
+            Padding: "12,0"
+            StatusBar StudioStatus {
+                Padding: "0,3"
+                TextBlock { Text: "仅仿真    /    JavaScript"; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                Separator { Orientation: Vertical }
+                TextBlock { Text: ScriptStatus; Foreground: theme.OnAccent; VerticalAlignment: Center; Wrap: false }
+            }
+        }
+    }
+}

@@ -11,7 +11,7 @@ public sealed record ScriptRelease(string Name, int Version, ScriptProject Sourc
         return name;
     }
 
-    private static string Folder(string storage, string name) => Path.Combine(storage, "published", ValidName(name));
+    internal static string Folder(string storage, string name) => Path.Combine(storage, "published", ValidName(name));
     public static ScriptRelease? Latest(string storage, string name)
     {
         string folder = Folder(storage, name);
@@ -33,25 +33,4 @@ public sealed record ScriptRelease(string Name, int Version, ScriptProject Sourc
         return release;
     }
 
-    public static ScriptRelease Publish(string storage, string name, int expectedVersion, ScriptProject source, CancellationToken token)
-    {
-        string folder = Folder(storage, name);
-        Directory.CreateDirectory(folder);
-        using var lease = File.Open(Path.Combine(folder, ".publish"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        if ((Latest(storage, name)?.Version ?? 0) != expectedVersion)
-            throw new InvalidOperationException("已有新版本，请重新打开工程。");
-        Parallel.ForEach(new[] { "A", "B", "C", "D" }, new ParallelOptions { CancellationToken = token },
-            station => ScriptBench.Check(source, station, "SIM-" + station, token));
-        var release = new ScriptRelease(name, expectedVersion + 1, source, source.Digest());
-        string file = Path.Combine(folder, $"{release.Version:D8}.json");
-        string temp = file + ".tmp";
-        try
-        {
-            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(release));
-            token.ThrowIfCancellationRequested();
-            File.Move(temp, file);
-        }
-        finally { File.Delete(temp); }
-        return release;
-    }
 }
