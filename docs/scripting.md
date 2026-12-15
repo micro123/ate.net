@@ -214,3 +214,21 @@ Runner 装载后核对版本和摘要。触屏编辑可用三行字母数字键�
 ```
 
 Ok 仅表示当前命令被处理。start 返回后查看 Running，必要时发 `{"Action":"cancel"}`。wait 阻塞至本批退出，等待期间不读下一条命令。若需保留取消能力先轮询 status。Finished 代表本批已结束，超限、异常、取消也可为 true。结果见 States、Status 和 LastDirectory 内的记录。跨批重号会在启动任务中被拒绝，wait 返回 Ok 为 false，未生成批次。NeedsCheck、Prompt 与 ReceiptPending 指示确认或复核步骤。会话 exit 或输入关闭时会停止尚未退出的工位并等待清理。
+
+## 仿真插件
+
+插件是工程内的 JavaScript 模块和静态资源。它与引用它的入口脚本共用该工位的解释器、SDK 和资源限制。入口权限控制允许在哪些解释器加载插件。脚本在用户权限进程中执行，权限声明无法隔离不可信代码。只使用已核对来源和内容的文件。没有真实设备、系统命令、动态库或联网安装接口。
+
+1. 把 [示例清单](../tests/Ate.Checks/Fixtures/Plugins/gain/plugin.json)、index.js、range.json 放在同一目录。示例的上游 scale 插件使用[单文件 v1 输入](../tests/Ate.Checks/Fixtures/Plugins/scale-v1.json)。下面的命令从仓库根执行，目标文件需尚不存在。
+2. Studio 按 Ctrl+Alt+E，先检查 scale，核对迁移提示、源码和摘要，选择“测试项”再“授权并应用”。随后安装 gain，也只勾选“测试项”。在 items.js 写入 `const gain = require('plugin:gain');`，在算法中使用 `gain(raw)`。示例会将原值乘以 6。检查依赖、保存全部、检查并发布。独立 Runner 只需 .atepkg。
+3. 升级时改清单 Version 后重新打包，重新检查并授权。安装失败保持草稿不变。改授权或移除前，先清除有冲突的调用或依赖。可点击“上一个”“下一个”检查工程内插件，查看“差异”或撤销。已发布的版本通过“视图 → 历史版本 → 选择版本 → 载入草稿”，再保存并追加发布来回退，不覆盖历史。
+
+```powershell
+Copy-Item tests/Ate.Checks/Fixtures/Plugins/scale-v1.json build/validation/scale.ateplugin
+$studio = "./build/managed/publish/Ate.Studio/release/Ate.Studio.exe"
+& $studio --pack-plugin tests/Ate.Checks/Fixtures/Plugins/gain build/validation/gain.ateplugin
+```
+
+plugin.json 使用区分大小写的字段。Id 以小写英文字母起始，其余可用小写字母、数字和短横线，最多 32 个字符。Version 使用无前导零的三段数字，每段 1 至 5 位。Entry 是清单中一个 JS 文件。Roles 为 driver、items、flow 中的一个或多个，逗号分隔。Requires 留空或用逗号分隔多个 id@版本，精确匹配。Files 列出 1 至 12 个相对文件名。普通路径在插件目录内解析，跨插件只可 require 已声明依赖的公开入口。依赖方的全部授权需被上游覆盖。
+
+旧包 ATE.NET/Plugin/1 校验后将 Source 映射到 index.js，Role 映射到单一入口，无附加依赖。迁移仅在内存完成，原文件不变。新格式 ATE.NET/Plugin/2 单包不超过 160 KiB。工程内 ate.plugins.lock 最多 12 个插件、48 个文件和 256 KiB，随草稿保存、版本冻结和历史快照一同移动。摘要依据 .NET 的 System.Text.Json 默认序列化，对声明顺序中的 Format 和 Plugin 计算 SHA-256，不含 Checksum。未安装插件的工程保持原有摘要格式。

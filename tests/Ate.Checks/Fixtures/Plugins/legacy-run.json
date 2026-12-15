@@ -1,0 +1,14 @@
+{
+  "Format": "ATE.NET/Simulation/1",
+  "Release": {
+    "Name": "Legacy",
+    "Version": 1,
+    "Source": {
+      "Driver": "function exchange(){return 2;}",
+      "Items": "function evaluate(_,raw){return raw;}",
+      "Flow": "function* flow(){yield test('test','get',0,'id','V',2,2);}"
+    },
+    "Digest": "1441812BAF51FBDAEF1ADEE4EBE80D0BF01CD287A14BABD2C02B2A79D57F7B7F"
+  },
+  "Checksum": "5B619723DA2832279B4B098E21460F9C96573AB423EA4417649A0419F2FF8608"
+}

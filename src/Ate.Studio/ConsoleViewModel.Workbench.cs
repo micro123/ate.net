@@ -143,6 +143,11 @@ public sealed partial class ConsoleViewModel
     {
         if (_scripts == null || _savedScripts == null || Busy) return;
         var lines = new List<string>();
+        if (!Equals(_scripts.Plugins, _savedScripts.Plugins))
+        {
+            lines.AddRange((_savedScripts.Plugins?.Entries ?? []).Select(e => "− " + e.Label()));
+            lines.AddRange((_scripts.Plugins?.Entries ?? []).Select(e => "+ " + e.Label()));
+        }
         for (int i = 0; i < Math.Max(_savedScripts.FileCount, FileCount); i++)
         {
             var name = i < FileCount ? FileName(i) : _savedScripts.FileName(i);

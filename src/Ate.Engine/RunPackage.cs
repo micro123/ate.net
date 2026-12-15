@@ -10,7 +10,7 @@ public sealed class RunPackage
 {
     internal const string Format = "ATE.NET/Simulation/1";
     internal sealed record Envelope(string Format, ScriptRelease Release, string Checksum);
-    private static readonly JsonSerializerOptions Strict = new()
+    internal static readonly JsonSerializerOptions Strict = new()
     {
         RespectRequiredConstructorParameters = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false, MaxDepth = 12
@@ -41,7 +41,7 @@ public sealed class RunPackage
         ScriptRelease.ValidName(r.Name);
         r.Source.CheckSize();
         var plan = r.Source.Lab == null ? null : LabPlan.Parse(r.Source.Lab);
-        if (r.Source.Extras != null) _ = new ModuleGraph(r.Source);
+        _ = new ModuleGraph(r.Source);
         return new(r, plan?.Operator);
     }
 

@@ -84,7 +84,7 @@ public sealed partial class ConsoleViewModel
         DependencyInfo = "";
         var graph = new ModuleGraph(_scripts!);
         var lines = new List<string>();
-        foreach (var name in FileNames.Where(IsScript))
+        foreach (var name in graph.Files.Where(IsScript))
         {
             var edges = graph.Dependencies(name);
             lines.Add(name);

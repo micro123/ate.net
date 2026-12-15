@@ -28,6 +28,11 @@ if (args is ["--run", var package, var folder, var a, var b, var c, var d])
     }
     catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
 }
+if (args.Length >= 2 && args[0] == "--data-root" && !string.IsNullOrWhiteSpace(args[1]))
+{
+    storage = Path.GetFullPath(args[1]);
+    args = args[2..];
+}
 if (args.Length > 1 || args.FirstOrDefault()?.StartsWith("--") == true) return 2;
 return DesktopThread.Run(() =>
 {

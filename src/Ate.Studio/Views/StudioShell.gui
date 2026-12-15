@@ -21,6 +21,7 @@ component StudioShell {
                     MenuItem { Text: "新建异步 SDK 工程"; Shortcut: "Ctrl+Alt+N"; IsEnabled: !Busy; on Click: bind(NewSdkCommand) }
                     MenuItem { Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
                     MenuItem { Text: "打开工程"; IsEnabled: !Busy; on Click: bind(OpenScriptsCommand) }
+                    MenuItem { Text: "仿真插件"; Shortcut: "Ctrl+Alt+E"; IsEnabled: !Busy; on Click: bind(ShowPluginsCommand) }
                     MenuItem { Text: "模块与资源"; Shortcut: "Ctrl+Shift+N"; IsEnabled: !Busy; on Click: bind(ShowModulesCommand) }
                     MenuItem { Text: "打开工程目录"; IsEnabled: !Busy; on Click: bind(ProjectFolderCommand) }
                     MenuItem { IsSeparator: true }
@@ -141,7 +142,7 @@ component StudioShell {
                         Ratio: 0.67
                         [first] DockGroupLayout {
                             GroupId: "documents"
-                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@variables", "@instruments", "@network", "@specifications", "@review", "@operator"]
+                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@variables", "@instruments", "@network", "@specifications", "@review", "@operator", "@plugins"]
                             ActiveItemId: "driver.js"
                         }
                         [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "toolbox", "points"] }
@@ -257,6 +258,19 @@ component StudioShell {
                     HorizontalScrollBarVisibility: Auto
                     Grid OperatorArea {
                         view OperatorDesigner OperatorView {}
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "@plugins"
+                Title: "仿真插件"
+                Kind: Document
+                CanAutoHide: false
+                IsEnabled: !SequenceOpen
+                ScrollViewer PluginViewport {
+                    HorizontalScrollBarVisibility: Auto
+                    Grid PluginArea {
+                        view PluginDesigner PluginView {}
                     }
                 }
             }

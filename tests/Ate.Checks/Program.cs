@@ -15,6 +15,8 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--deployment")) { DeploymentChecks.Run(root, args); return 0; }
+        if (args.Contains("--plugins")) { PluginChecks.Run(root, output, args); return 0; }
         if (args.Contains("--operator")) { OperatorChecks.Run(root, output, args); return 0; }
         if (args.Contains("--reports")) { ReportChecks.Run(root, output, args); return 0; }
         if (args.Contains("--quality")) { QualityChecks.Run(root, output, args); return 0; }

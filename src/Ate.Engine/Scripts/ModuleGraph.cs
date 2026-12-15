@@ -12,18 +12,56 @@ internal sealed class ModuleGraph
     private readonly ScriptProject _project;
     private readonly Dictionary<string,List<Import>> _edges = new(StringComparer.Ordinal);
     private readonly List<string> _visiting = [];
+    private readonly Dictionary<string,string> _sources = new(StringComparer.Ordinal);
 
     public ModuleGraph(ScriptProject project)
     {
         _project = project;
         project.CheckSize();
         for (int i = 0; i < project.FileCount; i++)
-            if (i != 3) Visit(project.FileName(i));
+            if (i != 3) _sources.Add(project.FileName(i), project.Source(i));
+        foreach (var item in project.Plugins?.Entries ?? [])
+            foreach (var file in item.Plugin.Files.Files) _sources.Add(item.PathFor(file.Path), file.Text);
+        foreach (string path in _sources.Keys) Visit(path);
+        if (project.Plugins != null)
+            foreach (string root in ScriptProject.Names.Take(3))
+                CheckScope(root, Path.GetFileNameWithoutExtension(root), new());
     }
 
     public IReadOnlyList<Import> Dependencies(string path) => _edges[path];
 
-    private static string Resolve(string from, string specifier)
+    public IEnumerable<string> Files => _sources.Keys;
+
+    private void CheckScope(string path, string role, HashSet<string> visited)
+    {
+        if (!visited.Add(path)) return;
+        foreach (var link in _edges[path])
+        {
+            if (PluginLock.Owner(link.Resolved) is string owner &&
+                !_project.Plugins!.Get(owner).Grant.Split(',').Contains(role))
+                throw new InvalidDataException($"{path}:{link.Line} 插件 {owner} 未授权 {role} 入口。");
+            CheckScope(link.Resolved, role, visited);
+        }
+    }
+
+    private string Resolve(string from, string specifier)
+    {
+        string? owner = PluginLock.Owner(from);
+        if (specifier.StartsWith("plugin:", StringComparison.Ordinal))
+        {
+            var id = specifier[7..];
+            if (!PluginManifest.ValidId(id)) throw new InvalidDataException("只能导入插件公开入口 " + specifier);
+            if (owner != null && !_project.Plugins!.Get(owner).Plugin.Requirements().ContainsKey(id))
+                throw new InvalidDataException($"插件 {owner} 未声明依赖 {id}。");
+            var plugin = _project.Plugins?.Get(id) ?? throw new InvalidDataException($"缺少依赖插件 {id}。");
+            return plugin.PathFor(plugin.Plugin.Entry);
+        }
+        if (owner == null) return Relative(from, specifier);
+        string local = Relative(from[(from.IndexOf('/') + 1)..], specifier);
+        return _project.Plugins!.Get(owner).PathFor(local);
+    }
+
+    private static string Relative(string from, string specifier)
     {
         var parts = specifier.StartsWith("./", StringComparison.Ordinal) || specifier.StartsWith("../", StringComparison.Ordinal)
             ? from.Split('/').SkipLast(1).ToList() : [];
@@ -46,7 +84,7 @@ internal sealed class ModuleGraph
         if (_visiting.Contains(path))
             throw new InvalidDataException("循环依赖 " + string.Join(" → ", _visiting.Append(path)));
         _visiting.Add(path);
-        string text = _project.Source(_project.Find(path));
+        string text = _sources[path];
         var imports = new List<Import>();
         if (path.EndsWith(".js", StringComparison.Ordinal))
         {
@@ -61,8 +99,10 @@ internal sealed class ModuleGraph
                         int line = call.Location.Start.Line;
                         if (call.Arguments.Count != 1 || call.Arguments[0] is not StringLiteral { Value: string name })
                             throw new InvalidDataException($"{path}:{line}  require 需要一个固定文件名。");
-                        string resolved = Resolve(path, name);
-                        if (_project.Find(resolved) < 4)
+                        string resolved;
+                        try { resolved = Resolve(path, name); }
+                        catch (InvalidDataException error) { throw new InvalidDataException($"{path}:{line}  {error.Message}", error); }
+                        if (!_sources.ContainsKey(resolved))
                             throw new InvalidDataException($"{path}:{line}  缺少依赖 {resolved}");
                         imports.Add(new(name, resolved, line));
                         Visit(resolved);
@@ -104,7 +144,7 @@ internal sealed class ModuleGraph
                 map[link.Name] = link.Resolved;
                 if (!loaded.Add(link.Resolved)) continue;
                 string dependency = link.Resolved;
-                string code = _project.Source(_project.Find(dependency));
+                string code = _sources[dependency];
                 string target = "__ateModules[" + Quote(dependency) + "]";
                 string body = Path.GetExtension(dependency) switch
                 {

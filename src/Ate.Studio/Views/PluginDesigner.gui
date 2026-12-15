@@ -1,0 +1,52 @@
+namespace Ate.Views
+using Ate
+
+component PluginDesigner {
+    viewmodel ConsoleViewModel
+    Grid {
+        Margin: 8
+        ColumnSpec: "198,*"
+        ColumnSpacing: 12
+        IsEnabled: !Busy
+        Grid {
+            RowSpec: "38,*,36,38"
+            RowSpacing: 6
+            Button InspectKey { Text: "检查本地插件…"; on Click: bind(InspectPluginCommand) }
+            Border {
+                Grid.Row: 1
+                Padding: 8
+                BackgroundColor: theme.Surface
+                ScrollViewer {
+                    HorizontalScrollBarVisibility: Auto
+                    TextBlock { Text: PluginList }
+                }
+            }
+            Grid {
+                Grid.Row: 2
+                ColumnSpec: "*,*"
+                ColumnSpacing: 4
+                IsEnabled: HasPlugins
+                Button PrevKey { Text: "上一个"; on Click: bind(PreviousPluginCommand) }
+                Button NextKey { Grid.Column: 1; Text: "下一个"; on Click: bind(NextPluginCommand) }
+            }
+            Button RemoveKey { Grid.Row: 3; Text: "从工程移除"; IsEnabled: CanRemovePlugin; on Click: bind(RemovePluginCommand) }
+        }
+        Grid {
+            Grid.Column: 1
+            RowSpec: "38,*,38,38"
+            RowSpacing: 6
+            TextBlock { Text: PluginDescription; Wrap: true; VerticalAlignment: Center; Foreground: theme.Accent }
+            TextBox Contents { Grid.Row: 1; Text: PluginCode; AcceptsReturn: true; IsReadOnly: true }
+            TextBlock { Grid.Row: 2; Text: "仅仿真  ·  入口权限限制加载范围。只授权可信源码，摘要无法证明来源。"; Wrap: true; VerticalAlignment: Center }
+            Grid {
+                Grid.Row: 3
+                ColumnSpec: "*,*,*,128"
+                ColumnSpacing: 5
+                Button DriverGrant { Text: GrantDriver; IsEnabled: OffersDriver; on Click: bind(PermitDriverCommand) }
+                Button ItemsGrant { Grid.Column: 1; Text: GrantItems; IsEnabled: OffersItems; on Click: bind(PermitItemsCommand) }
+                Button FlowGrant { Grid.Column: 2; Text: GrantFlow; IsEnabled: OffersFlow; on Click: bind(PermitFlowCommand) }
+                Button InstallKey { Grid.Column: 3; use PrimaryKey; Text: "授权并应用"; IsEnabled: CanInstallPlugin; on Click: bind(InstallPluginCommand) }
+            }
+        }
+    }
+}

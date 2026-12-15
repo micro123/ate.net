@@ -8,7 +8,9 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? Lab = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    ProjectFiles? Extras = null)
+    ProjectFiles? Extras = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    PluginLock? Plugins = null)
 {
     public static readonly IReadOnlyList<string> Names = Array.AsReadOnly(["driver.js", "items.js", "flow.js", "lab.json"]);
     [System.Text.Json.Serialization.JsonIgnore]
@@ -87,8 +89,10 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
                 throw new InvalidDataException("附加文件清单无效。");
             extra = new(paths.Select(name => new ProjectFile(ProjectFiles.ValidateName(name), Load(name))).ToArray());
         }
+        string lockPath = LocalPath(folder, PluginLock.FileName);
         var project = new ScriptProject(Load(Names[0]), Load(Names[1]), Load(Names[2]),
-            File.Exists(LocalPath(folder, Names[3])) ? Load(Names[3]) : null, extra);
+            File.Exists(LocalPath(folder, Names[3])) ? Load(Names[3]) : null, extra,
+            File.Exists(lockPath) ? PluginLock.Read(lockPath) : null);
         project.CheckSize();
         return project;
     }
@@ -98,6 +102,7 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
         var result = new Dictionary<string,string>(StringComparer.Ordinal);
         for (int i = 0; i < FileCount; i++)
             if (i != 3 || Lab != null) result.Add(FileName(i), Source(i));
+        if (Plugins != null) result.Add(PluginLock.FileName, JsonSerializer.Serialize(Plugins));
         if (Extras != null)
             result.Add(ProjectFiles.Manifest, JsonSerializer.Serialize(Extras.Files.Select(f => f.Path).ToArray()));
         return result;
@@ -108,7 +113,7 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
         CheckSize();
         Directory.CreateDirectory(folder);
         var files = DiskFiles();
-        if (files.Keys.Concat(Names).Append(ProjectFiles.Manifest).Any(name => File.Exists(LocalPath(folder, name))))
+        if (files.Keys.Concat(Names).Append(ProjectFiles.Manifest).Append(PluginLock.FileName).Any(name => File.Exists(LocalPath(folder, name))))
             throw new IOException("脚本工程已有文件，未覆盖。");
         foreach (var (name, text) in files)
         {

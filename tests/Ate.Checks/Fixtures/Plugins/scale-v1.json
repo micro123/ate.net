@@ -1,0 +1,8 @@
+{
+  "Format": "ATE.NET/Plugin/1",
+  "Id": "scale",
+  "Version": "1.0.0",
+  "Role": "items",
+  "Source": "module.exports = function(x){return x * 2;};",
+  "Checksum": "C81E0DC9F002766AE6F9B7299F8E9899CDB5AC41BEA1D587C792A088A7DBC171"
+}

@@ -20,7 +20,7 @@ internal sealed partial class StudioDock : IDisposable
     private readonly RecipeTable _recipe;
     private readonly NodeGraph _diagram;
     private readonly WaveformView _reviewPlot;
-    private readonly IDisposable _portSelection, _reviewSize, _operatorSize;
+    private readonly IDisposable _portSelection, _reviewSize, _operatorSize, _pluginSize;
     private DockItem[] _documents;
     private string? _lastLayout, _designerTab;
     private bool _confirming;
@@ -36,6 +36,7 @@ internal sealed partial class StudioDock : IDisposable
         _window = window;
         _reviewPlot = shell.Find<ComponentHost>("ReviewView").MountedComponent!.Find<WaveformView>("Plot");
         _model.FitSignal += FitReview;
+        _pluginSize = FitDesigner(shell.Find<ScrollViewer>("PluginViewport"), shell.Find<Grid>("PluginArea"), 690, 340);
         _operatorSize = FitDesigner(shell.Find<ScrollViewer>("OperatorViewport"), shell.Find<Grid>("OperatorArea"), 692, 346);
         _reviewSize = FitDesigner(shell.Find<ScrollViewer>("ReviewViewport"), shell.Find<Grid>("ReviewArea"), 712, 358);
         _diagram = shell.Find<ComponentHost>("NetworkView").MountedComponent!.Find<NodeGraph>("Diagram");
@@ -232,6 +233,11 @@ internal sealed partial class StudioDock : IDisposable
         try
         {
             SyncExtraFiles();
+            if (_workspace.FindItem("@plugins") is { } plugins)
+            {
+                string caption = "仿真插件" + (_model.PluginsDirty ? " *" : "");
+                if (plugins.Title != caption) plugins.Title = caption;
+            }
             DisplayBreakpoint();
             _tree.SelectedKey = _model.ActiveFile + 1;
             for (int i = 0; i < _editors.Length; i++)
@@ -318,6 +324,7 @@ internal sealed partial class StudioDock : IDisposable
             return;
         }
         _confirming = true;
+        var plugins = _model.CurrentPlugins;
         var snapshot = Enumerable.Range(0, _documents.Length).Select(_model.DocumentSource).ToArray();
         _window.Application.Dispatcher.TryPost(() =>
         {
@@ -325,6 +332,7 @@ internal sealed partial class StudioDock : IDisposable
             try
             {
                 string names = string.Join("、", _documents.Where((_, i) => _model.DocumentDirty(i)).Select(d => d.ItemId));
+                if (_model.PluginsDirty) names += (names == "" ? "" : "、") + PluginLock.FileName;
                 ClosePrompt = new ContentDialog
                 {
                     Title = document == null ? "退出 Studio 前保存工程？" : $"关闭 {document} 前保存工程？",
@@ -337,7 +345,7 @@ internal sealed partial class StudioDock : IDisposable
                     ClosePrompt = null;
                     _confirming = false;
                     if (_disposed || _window.IsClosed || !done.IsCompletedSuccessfully || done.Result != ContentDialogResult.Primary) return;
-                    if (snapshot.Where((text, i) => text != _model.DocumentSource(i)).Any())
+                    if (!Equals(plugins, _model.CurrentPlugins) || snapshot.Where((text, i) => text != _model.DocumentSource(i)).Any())
                     {
                         _model.ScriptStatus = "确认期间内容有变化，请重新检查并保存。";
                         return;
@@ -433,6 +441,7 @@ internal sealed partial class StudioDock : IDisposable
         _recipe.Dispose();
         _model.FitSignal -= FitReview;
         _reviewSize.Dispose();
+        _pluginSize.Dispose();
         _operatorSize.Dispose();
         _model.FitNetwork -= _diagram.FitOnNextLayout;
         _portSelection.Dispose();

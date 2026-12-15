@@ -10,6 +10,7 @@ public sealed class RunnerBindings : IDisposable
     private readonly RunnerWindow _view;
     private readonly RunnerModel _model;
     private readonly IDisposable _resize;
+    private readonly TextBox[] _inputs;
     private bool? _compact;
 
     public RunnerBindings(GuiWindow window, RunnerWindow view)
@@ -20,7 +21,8 @@ public sealed class RunnerBindings : IDisposable
         _model.LayoutChanged += Apply;
         _model.PropertyChanged += UpdateVerdict;
         _model.EditingDone += Dismiss;
-        foreach (char station in "ABCD") view.Find<TextBox>("Input" + station).KeyDown += Next;
+        _inputs = "ABCD".Select(station => view.Find<TextBox>("Input" + station)).ToArray();
+        foreach (var input in _inputs) input.KeyDown += Next;
         window.VirtualKeyboard.BindLayout(SerialKeyboard());
         window.VirtualKeyboard.ConfigureOnEdit(window, VirtualKeyboardActivation.OnTouchEdit,
             options: new(Presentation: VirtualKeyboardPresentation.Overlay) { AllowWithHardwareKeyboard = true });
@@ -117,7 +119,8 @@ public sealed class RunnerBindings : IDisposable
         _model.LayoutChanged -= Apply;
         _model.PropertyChanged -= UpdateVerdict;
         _model.EditingDone -= Dismiss;
-        foreach (char station in "ABCD") _view.Find<TextBox>("Input" + station).KeyDown -= Next;
+        // The window owns the mounted component and may have already disposed its name scope.
+        foreach (var input in _inputs) input.KeyDown -= Next;
         if (!_window.IsClosed) _window.VirtualKeyboard.ConfigureOnEdit(_window, false);
     }
 }

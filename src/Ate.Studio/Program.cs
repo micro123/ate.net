@@ -10,6 +10,27 @@ using SimpleSharp.Gui.Rendering;
 
 if (args is ["--script-worker"]) return Ate.Scripts.ScriptWorker.Serve();
 
+if (args is ["--pack-plugin", var folder, var destination])
+{
+    try { Ate.Scripts.PluginCatalog.Pack(folder, destination); return 0; }
+    catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
+}
+if (args.Contains("--pack-plugin")) return 2;
+
+var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ate.Net", "Simulation");
+if (args.Length >= 2 && args[0] == "--data-root" && !string.IsNullOrWhiteSpace(args[1]))
+{
+    storage = Path.GetFullPath(args[1]);
+    args = args[2..];
+}
+string? runnerData = null;
+if (args.Length >= 2 && args[0] == "--runner-data" && !string.IsNullOrWhiteSpace(args[1]))
+{
+    runnerData = Path.GetFullPath(args[1]);
+    args = args[2..];
+}
+if (args.Contains("--data-root") || args.Contains("--runner-data")) return 2;
+
 return DesktopThread.Run(() =>
 {
     using var app = new Application(BackendKind.Auto) { Theme = ConsoleTheme.Value };
@@ -20,24 +41,25 @@ return DesktopThread.Run(() =>
     var size = ConsoleBindings.LaunchSize(app);
     using var window = new GuiWindow(app, legacy ? "ATE.NET  |  四工位操作台" : "ATE.NET Studio  |  测试工程开发", size.Width, size.Height,
         fullscreen ? WindowTarget.Fullscreen : WindowTarget.Window);
-    var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ate.Net", "Simulation");
     var model = new ConsoleViewModel(storage, app.Dispatcher, engineer: !args.Contains("--operator"));
+    if (runnerData != null) model.RunnerStorage = runnerData;
     if (!legacy)
     {
         var shell = new StudioShell(model);
         window.Mount(shell);
         using var docking = new StudioDock(shell, window);
-        model.ChooseImportPath = () =>
+        string? PickSource(string title, string label, string patterns)
         {
             var result = platform.Files.OpenFile(window, new()
             {
-                Title = "导入公共模块或资源到草稿",
-                Filters = [new("模块和资源", "*.js;*.json;*.csv;*.txt")]
+                Title = title, Filters = [new(label, patterns)]
             });
             if (result.Outcome == FileDialogOutcome.Cancelled) return null;
             if (!result.Succeeded) throw new IOException("导入文件选择失败，" + result.Outcome);
             return result.Paths.Single();
-        };
+        }
+        model.ChooseImportPath = () => PickSource("导入公共模块或资源到草稿", "模块和资源", "*.js;*.json;*.csv;*.txt");
+        model.ChoosePluginPath = () => PickSource("检查仿真插件", "ATE.NET 插件", "*.ateplugin");
         string? SaveAs(string name, string extension, string label)
         {
             var result = platform.Files.SaveFile(window, new()

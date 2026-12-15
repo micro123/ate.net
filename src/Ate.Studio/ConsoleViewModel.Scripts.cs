@@ -127,6 +127,7 @@ public sealed partial class ConsoleViewModel
             _fileLines.Clear();
             _fileLines["flow.js"] = "3";
             _savedScripts = _scripts = source;
+            RefreshPlugins(true);
             EditScript(2);
             ScriptOutput = source.Lab != null
                 ? "可在序列中编辑步骤与产品规格，在 lab.json 配置设备、接线和故障。空白工程可先安装示例库。"
@@ -177,6 +178,7 @@ public sealed partial class ConsoleViewModel
         UpdateInstruments();
         RefreshNetwork();
         ResetOperator();
+        RefreshPlugins();
         DocumentsChanged?.Invoke();
         ProjectInfo = Path.GetFileName(_scriptFolder);
         DocumentInfo = $"{FileName(_scriptIndex)}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";

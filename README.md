@@ -28,6 +28,22 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --products --publ
 
 两个独立输出目录分别是 `build/managed/publish/Ate.Studio/release` 和 `build/managed/publish/Ate.Runner/release`。请分发对应程序的完整运行文件，包括原生 DLL、依赖、运行时配置和许可证。部署机需要匹配的 .NET 10 x64 运行时，无需 SDK、Node.js、工程源码目录或另一款程序。运行包中包含执行所需的 JavaScript。验证命令可在 `build/validation/VirtualLab-v1.atepkg` 留下示例包。
 
+在 Studio 按 Ctrl+Alt+E 检查并授权[本地仿真插件](docs/scripting.md#仿真插件)。运行包包含插件和依赖的冻结版本。要另选工作区，可按顺序指定 `Ate.Studio.exe --data-root <studio-data> --runner-data <runner-data>` 和 `Ate.Runner.exe --data-root <runner-data> [运行包]`。尖括号替换为相互独立的数据目录，中括号表示可选。Studio 的第二个选项指定历史页中 Runner 的查询目录，不会重新启动测试。未指定的选项使用相应的默认目录。
+
+### 独立分发和回退
+
+发布后可用 Python 3.10 或更新版本执行下列命令。仅打包和可选的版本切换工具需要 Python。直接在两台机器各解压一款软件时只需对应运行时。默认压缩包位于 `build/managed/publish/`，内有 `ate-release.json`，列出依赖、运行时、默认数据位置、文件长度和 SHA-256。只分发核对过来源的压缩包。不要把用户数据放入安装目录。
+
+~~~powershell
+python3 tools/deploy.py pack --version (git rev-parse --short HEAD)
+python3 tools/deploy.py install build/managed/publish/Ate.Studio-win-x64.zip ./build/validation/studio-home
+python3 tools/deploy.py install build/managed/publish/Ate.Runner-win-x64.zip ./build/validation/runner-home
+$runner = python3 tools/deploy.py locate ./build/validation/runner-home
+& $runner
+~~~
+
+首次安装使用空目录，后续安装同一产品时复用该目录。工具在切换前校验全部文件并更新 active.json。使用 locate 给出的可执行文件启动，在下次启动时生效。安装另一版本后可用 `python3 tools/deploy.py rollback ./build/validation/runner-home` 切回上一版，再次 locate。Studio 用其自己的目录。该流程不改变运行包、已启动的进程和用户数据。回退应用前应保留匹配的工程和运行包，旧应用不保证支持新增字段。
+
 Runner 还支持显式命令行执行。将示例中的相对路径替换为运行包和输出目录。退出码 0 表示全部合格，1 表示测试完成但有超限，2 表示参数、装载或执行异常，3 表示返回记录未完成或需复核。
 
 ```powershell
@@ -121,6 +137,8 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --signals --publi
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --quality --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --reports --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --operator --published --win32 --capture
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --plugins --published --win32 --capture
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --deployment --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measurements
