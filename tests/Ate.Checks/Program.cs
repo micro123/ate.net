@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--network")) { NetworkChecks.Run(root, output, args); return 0; }
         if (args.Contains("--instruments")) { InstrumentChecks.Run(root, output, args); return 0; }
         if (args.Contains("--sdk")) { SdkChecks.Run(root, args).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--variables")) { VariableChecks.Run(root, output, args); return 0; }

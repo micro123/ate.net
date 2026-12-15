@@ -58,7 +58,9 @@ public sealed partial class ConsoleViewModel
         else if (index < 0 || index >= routes.Count) throw new InvalidDataException("请选择仪器。");
         else if (operation == "remove") routes.RemoveAt(index);
         else routes[index] = route;
-        ApplyLabDraft(lab with { Routes = routes.ToArray() }, "已更新虚拟仪器配置，连接或检查时验证驱动入口。");
+        var graph = lab.Network?.ChangeRoute(operation == "add" ? null : lab.Routes[index],
+            operation == "remove" ? null : route);
+        ApplyLabDraft(lab with { Routes = routes.ToArray(), Network = graph }, "已更新虚拟仪器配置，连接或检查时验证驱动入口。");
         InstrumentId = Math.Min(index + 1, routes.Count);
         ConfiguringInstrument = false;
     });

@@ -112,6 +112,7 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --sequence --win3
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --variables --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --sdk --published --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --instruments --win32
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --network --published --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measurements

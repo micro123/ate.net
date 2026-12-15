@@ -41,6 +41,7 @@ component StudioShell {
                 MenuButton {
                     Text: "视图"
                     MenuItem { Text: "测试序列与规格"; IsEnabled: !Busy; on Click: bind(OpenSequenceCommand) }
+                    MenuItem { Text: "虚拟实验室"; Shortcut: "Ctrl+Alt+L"; on Click: bind(ShowNetworkCommand) }
                     MenuItem { Text: "虚拟仪器管理"; Shortcut: "Ctrl+Alt+I"; on Click: bind(ShowInstrumentsCommand) }
                     MenuItem { Text: "变量与表达式"; Shortcut: "Ctrl+Alt+V"; IsEnabled: !Busy; on Click: bind(ShowVariablesCommand) }
                     MenuItem { Text: "台架配置"; IsEnabled: !Busy; on Click: bind(LabTabCommand) }
@@ -132,7 +133,7 @@ component StudioShell {
                         Ratio: 0.67
                         [first] DockGroupLayout {
                             GroupId: "documents"
-                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@variables", "@instruments"]
+                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@variables", "@instruments", "@network"]
                             ActiveItemId: "driver.js"
                         }
                         [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "toolbox"] }
@@ -229,6 +230,14 @@ component StudioShell {
                     HorizontalScrollBarVisibility: Auto
                     ScriptEditor Source3 { IsReadOnly: Busy }
                 }
+            }
+            DockItem {
+                ItemId: "@network"
+                Title: "接线图"
+                Kind: Document
+                CanAutoHide: false
+                IsEnabled: !SequenceOpen
+                view NetworkDesigner NetworkView {}
             }
             DockItem {
                 ItemId: "@instruments"

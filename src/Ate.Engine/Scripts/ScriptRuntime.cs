@@ -124,6 +124,7 @@ internal sealed class ScriptRuntime : IDisposable
     private readonly JsModule _flow, _items, _driver;
     private readonly string _station;
     private readonly LabPlan? _lab;
+    private readonly SignalModel? _signals;
     private double[]? _samples;
     private double _period;
     private bool _async;
@@ -134,6 +135,7 @@ internal sealed class ScriptRuntime : IDisposable
         _station = init.Station!;
         var modules = new ModuleGraph(project);
         _lab = project.Lab == null ? null : LabPlan.Parse(project.Lab);
+        if (_lab?.Network != null) _signals = new(_lab.Network, _lab.Routes, _station);
         var frame = _lab?.SdkVersion != null || _lab?.Variables != null || _lab?.Sequence.Any(x => x.Bindings != null) == true
             ? new VariableFrame(_lab!, _station, init.Serial!) : null;
         string? sdk = _lab?.SdkVersion == null ? null : ScriptSdk.Configuration(init, frame!);
@@ -204,7 +206,9 @@ internal sealed class ScriptRuntime : IDisposable
         var root = response.RootElement;
         _samples = root.TryGetProperty("samples", out var samples) ? samples.Deserialize<double[]>() : null;
         _period = _samples != null ? root.GetProperty("period").GetDouble() : 0;
-        return new(Value: root.GetProperty("value").GetDouble(), Samples: includeSamples ? _samples : null, Period: _period);
+        double raw = root.GetProperty("value").GetDouble();
+        if (_signals != null) raw = _signals.Exchange(parts[0], raw, _samples);
+        return new(Value: raw, Samples: includeSamples ? _samples : null, Period: _period);
     }
     public WorkerReply Evaluate(ScriptRequest request, double raw) =>
         new(Value: _items.Number(_lab?.SdkVersion == null ? "convert" : "__ateCalculate",

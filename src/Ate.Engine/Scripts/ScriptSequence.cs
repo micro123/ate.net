@@ -71,7 +71,7 @@ internal sealed class ScriptSequence : IDisposable
             [new("label", TestValueKind.Text), new("command", TestValueKind.Text), new("argument", TestValueKind.Number),
              new("item", TestValueKind.Text), new("raw", TestValueKind.Number), new("value", TestValueKind.Number),
              new("unit", TestValueKind.Text), new("low", TestValueKind.Number), new("high", TestValueKind.Number),
-             new("resource", TestValueKind.Text), new("channel", TestValueKind.Text),
+             new("resource", TestValueKind.Text), new("channel", TestValueKind.Text), new("signal", TestValueKind.Text, Required: false),
              new("waitMs", TestValueKind.Number, Unit: "ms"), new("wave", TestValueKind.Artifact, Required: false),
              new("recipeNumber", TestValueKind.Number), new("done", TestValueKind.Boolean)], () => new Step(sequences),
             RequiredDeviceCapabilities: new Dictionary<string, string> { ["bench"] = "exchange" }));
@@ -128,6 +128,7 @@ internal sealed class ScriptSequence : IDisposable
                 throw new TestStepException("Timeout", $"{request.Command} 操作超时 {request.TimeoutMs} ms。");
             }
         }
+        if (Lab?.Network != null) values["signal"] = TestValue.String(Lab.Network.Cables.Single(c => c.Role == route.Role).Net);
         values["channel"] = TestValue.String(route.Channel);
         values["resource"] = TestValue.String(resource);
         var computed = Worker.Ask(new("evaluate", Request: request, Raw: raw), token);

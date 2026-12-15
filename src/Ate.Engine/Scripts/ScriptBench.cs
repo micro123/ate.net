@@ -113,7 +113,9 @@ public static class ScriptBench
                 yield return $"{++index:00}   {(step.Verdict == TestVerdict.Pass ? "合格" : "超限")}   {label.Text}   " +
                     $"{v["value"].Number:G7} {v["unit"].Text}    [{v["low"].Number:G}, {v["high"].Number:G}]" +
                     (v.TryGetValue("resource", out var resource)
-                        ? $"\n      {resource.Text} / {v["channel"].Text}    等待 {v["waitMs"].Number:F2} ms" : "");
+                        ? $"\n      {resource.Text} / {v["channel"].Text}" +
+                          (v.TryGetValue("signal", out var signal) ? $" → {signal.Text}" : "") +
+                          $"    等待 {v["waitMs"].Number:F2} ms" : "");
             else yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";
         }
         foreach (string error in run.Errors) yield return error;

@@ -1,0 +1,90 @@
+namespace Ate.Views
+using Ate
+using SimpleSharp.Gui.Charts
+
+component NetworkDesigner {
+    viewmodel ConsoleViewModel
+    Grid {
+        Grid {
+            Visible: !EditingSignal
+            RowSpec: "42,*,40,30"
+            RowSpacing: 4
+            Grid {
+                Margin: "6,0"
+                ColumnSpec: "*,94,98,98"
+                ColumnSpacing: 6
+                TextBlock { Text: "虚拟实验室    /    拖动端口接线"; VerticalAlignment: Center }
+                Button FitKey { Grid.Column: 1; Text: "适配"; on Click: bind(FitDiagramCommand) }
+                Button ResetKey { Grid.Column: 2; Text: "恢复直连"; IsEnabled: !Busy && !ManualConnected; on Click: bind(RemoveNetworkCommand) }
+                Button DevicesKey { Grid.Column: 3; Text: "仪器管理"; on Click: bind(ShowInstrumentsCommand) }
+            }
+            NodeGraph Diagram {
+                Grid.Row: 1
+                Data: Signals
+                IsEnabled: !Busy && !ManualConnected
+            }
+            Grid {
+                Grid.Row: 2
+                ColumnSpec: "*,*,94,112"
+                Margin: "6,0"
+                ColumnSpacing: 6
+                IsEnabled: !Busy && !ManualConnected
+                Button SocketKey { Text: Socket; ToolTipText: "选择下一个仪器"; on Click: bind(NextSocketCommand) }
+                Button PortKey { Grid.Column: 1; Text: NetTitle; ToolTipText: "选择下一个端口"; on Click: bind(NextPortCommand) }
+                Button ConnectKey { Grid.Column: 2; Text: "连接"; use PrimaryKey; on Click: bind(ConnectSelectedPortCommand) }
+                Button EditKey { Grid.Column: 3; Text: "端口参数"; on Click: bind(ConfigureSignalCommand) }
+            }
+            TextBlock { Grid.Row: 3; Margin: "8,0"; Text: SignalInfo; VerticalAlignment: Center }
+        }
+        ScrollViewer {
+            Visible: EditingSignal
+            Grid {
+                RowSpec: "34,36,36,36,36,36,36,40,auto"
+                RowSpacing: 5
+                ColumnSpec: "96,*,96,*"
+                ColumnSpacing: 6
+                Margin: "8,4"
+                IsEnabled: !Busy && !ManualConnected
+                TextBlock { Grid.ColumnSpan: 4; Text: NetTitle; FontSize: 18; VerticalAlignment: Center }
+                TextBlock { Grid.Row: 1; Grid.Column: 0; Text: "网络名"; VerticalAlignment: Center }
+                TextBox NetNameInput { Grid.Row: 1; Grid.Column: 1; Text: bind(NetName, mode: TwoWay) }
+                TextBlock { Grid.Row: 1; Grid.Column: 2; Text: "单位"; VerticalAlignment: Center }
+                TextBox NetUnitInput { Grid.Row: 1; Grid.Column: 3; Text: bind(NetUnit, mode: TwoWay) }
+                TextBlock { Grid.Row: 2; Grid.Column: 0; Text: "来源类型"; VerticalAlignment: Center }
+                Button NetModeKey { Grid.Row: 2; Grid.Column: 1; Text: NetMode; on Click: bind(NextSignalModeCommand) }
+                TextBlock { Grid.Row: 2; Grid.Column: 2; Text: "来源网络"; VerticalAlignment: Center }
+                TextBox NetSourceInput { Grid.Row: 2; Grid.Column: 3; Text: bind(NetSource, mode: TwoWay) }
+                TextBlock { Grid.Row: 3; Grid.Column: 0; Text: "常量值"; VerticalAlignment: Center }
+                TextBox NetValueInput { Grid.Row: 3; Grid.Column: 1; Text: bind(NetValue, mode: TwoWay) }
+                TextBlock { Grid.Row: 3; Grid.Column: 2; Text: "初始值"; VerticalAlignment: Center }
+                TextBox NetInitialInput { Grid.Row: 3; Grid.Column: 3; Text: bind(NetInitial, mode: TwoWay) }
+                TextBlock { Grid.Row: 4; Grid.Column: 0; Text: "增益"; VerticalAlignment: Center }
+                TextBox NetGainInput { Grid.Row: 4; Grid.Column: 1; Text: bind(NetGain, mode: TwoWay) }
+                TextBlock { Grid.Row: 4; Grid.Column: 2; Text: "偏置"; VerticalAlignment: Center }
+                TextBox NetOffsetInput { Grid.Row: 4; Grid.Column: 3; Text: bind(NetOffset, mode: TwoWay) }
+                TextBlock { Grid.Row: 5; Grid.Column: 0; Text: "步长 ms"; VerticalAlignment: Center }
+                TextBox NetTickInput { Grid.Row: 5; Grid.Column: 1; Text: bind(NetTick, mode: TwoWay) }
+                TextBlock { Grid.Row: 5; Grid.Column: 2; Text: "时间常数 ms"; VerticalAlignment: Center }
+                TextBox NetResponseInput { Grid.Row: 5; Grid.Column: 3; Text: bind(NetResponse, mode: TwoWay) }
+                TextBlock { Grid.Row: 6; Grid.Column: 0; Text: "故障"; VerticalAlignment: Center }
+                Button NetFaultKey { Grid.Row: 6; Grid.Column: 1; Text: NetFault; on Click: bind(NextSignalFaultCommand) }
+                TextBlock { Grid.Row: 6; Grid.Column: 2; Text: "故障数值"; VerticalAlignment: Center }
+                TextBox NetFaultValueInput { Grid.Row: 6; Grid.Column: 3; Text: bind(NetFaultValue, mode: TwoWay) }
+                TextBlock { Grid.Row: 7; Text: "故障工位"; VerticalAlignment: Center }
+                TextBox NetStationInput { Grid.Row: 7; Grid.Column: 1; Text: bind(NetStation, mode: TwoWay) }
+                Grid {
+                    Grid.Row: 7
+                    Grid.Column: 2
+                    Grid.ColumnSpan: 2
+                    ColumnSpec: "*,*,*,*"
+                    ColumnSpacing: 4
+                    Button AddKey { Text: "新增"; on Click: bind(AddSignalCommand) }
+                    Button ApplyKey { Grid.Column: 1; Text: "应用"; use PrimaryKey; on Click: bind(ApplySignalCommand) }
+                    Button RemoveKey { Grid.Column: 2; Text: "删除"; on Click: bind(DeleteSignalCommand) }
+                    Button BackKey { Grid.Column: 3; Text: "返回"; on Click: bind(BackToGraphCommand) }
+                }
+                TextBlock { Grid.Row: 8; Grid.ColumnSpan: 4; Wrap: true; Text: "driver 读数    drive 激励    constant 常量    link 同单位网络    ·    故障工位留空表示全部"; Foreground: theme.MutedForeground }
+            }
+        }
+    }
+}

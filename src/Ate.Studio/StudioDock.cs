@@ -3,6 +3,7 @@ using Ate.Scripts;
 using Ate.Views;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Charts;
 using SimpleSharp.Gui.Dsl;
 
 namespace Ate;
@@ -17,6 +18,8 @@ internal sealed partial class StudioDock : IDisposable
     private readonly DockLayout _layout;
     private readonly TreeView<int> _tree;
     private readonly RecipeTable _recipe;
+    private readonly NodeGraph _diagram;
+    private readonly IDisposable _portSelection;
     private DockItem[] _documents;
     private string? _lastLayout, _designerTab;
     private bool _confirming;
@@ -30,6 +33,16 @@ internal sealed partial class StudioDock : IDisposable
         _model = shell.ViewModel;
         _recipe = new(_model, shell.Find<ComponentHost>("RecipeView").MountedComponent!.Find<TreeDataGrid<int>>("RecipeGrid"));
         _window = window;
+        _diagram = shell.Find<ComponentHost>("NetworkView").MountedComponent!.Find<NodeGraph>("Diagram");
+        _diagram.ValidateConnection = _model.ValidateWire;
+        _diagram.ConnectionRequested += (_, connection) => _model.ConnectPort(connection);
+        _diagram.ConnectionRejected += (_, reason) => _model.ScriptStatus = reason;
+        _diagram.MoveRequested += (_, move) => _model.MoveNodes(move.Data,
+            new Dictionary<string, Point> { [move.NodeId] = move.Position });
+        _diagram.MoveBatchRequested += (_, move) => _model.MoveNodes(move.Data, move.Positions);
+        _model.FitNetwork += _diagram.FitOnNextLayout;
+        _diagram.FitOnNextLayout();
+        _portSelection = _diagram.Observe(NodeGraph.SelectedPortProperty, change => _model.SelectTerminal(change.NewValue));
         _layout = shell.Find<DockLayout>("Workspace");
         _workspace = _layout.Workspace;
         _visible = ActiveDocuments(_workspace.Snapshot);
@@ -386,6 +399,8 @@ internal sealed partial class StudioDock : IDisposable
     {
         _disposed = true;
         _recipe.Dispose();
+        _model.FitNetwork -= _diagram.FitOnNextLayout;
+        _portSelection.Dispose();
         _window.Closing -= Closing;
         _workspace.Changed -= Changed;
         _tree.SelectionChanged -= SelectFile;

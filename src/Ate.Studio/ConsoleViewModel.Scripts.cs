@@ -163,6 +163,7 @@ public sealed partial class ConsoleViewModel
         UpdateTools();
         RefreshVariables();
         UpdateInstruments();
+        RefreshNetwork();
         DocumentsChanged?.Invoke();
         ProjectInfo = Path.GetFileName(_scriptFolder);
         DocumentInfo = $"{FileName(_scriptIndex)}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";

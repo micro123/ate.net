@@ -13,7 +13,8 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
     Route[] Routes, LibraryItem[] Library, RecipeStep[] Sequence,
     ProductSpec[]? Products = null, string UnseatedStation = "",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VariableDefinition[]? Variables = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SdkVersion = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SdkVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SignalNetwork? Network = null)
 {
     public static readonly JsonSerializerOptions Format = new()
     {
@@ -47,12 +48,13 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
         catch (JsonException e) { throw new InvalidDataException($"lab.json 第 {e.LineNumber + 1} 行  {e.Message}", e); }
     }
 
+    internal static bool Name(string? s) => !string.IsNullOrWhiteSpace(s) && s.Length <= 32 &&
+        s.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');
+    internal static bool Unit(string? unit) => unit is "A" or "V" or "mA" or "mV" or "W" or "mW" or "Hz" or "Ohm" or "%" or "count";
+
     public void Validate()
     {
-        static bool Name(string? s) => !string.IsNullOrWhiteSpace(s) && s.Length <= 32 &&
-            s.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');
         static bool Group(string? path) => path?.Split('/') is { Length: <= 4 } parts && parts.All(Name);
-        static bool Unit(string? unit) => unit is "A" or "V" or "mA" or "mV" or "W" or "mW" or "Hz" or "Ohm" or "%" or "count";
         static bool Model(double v, double r) => double.IsFinite(v) && v is > 0 and <= 1000 &&
             double.IsFinite(r) && r is >= 0 and <= 1000;
         if (SdkVersion is not (null or ScriptSdk.Version))
@@ -86,6 +88,7 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
                 s.Argument < i.Min || s.Argument > i.Max || !double.IsFinite(s.Low) || !double.IsFinite(s.High) || s.Low > s.High)
                 throw new InvalidDataException("lab.json 序列引用、参数或规格错误。");
         }
+        Network?.Validate(Routes);
         if (Variables != null || Sequence.Any(s => s.Bindings != null))
             foreach (var station in new[] { "A", "B", "C", "D" }) _ = new VariableFrame(this, station, "PREVIEW-" + station);
     }
