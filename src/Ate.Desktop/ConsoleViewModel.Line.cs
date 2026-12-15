@@ -149,8 +149,22 @@ public sealed partial class ConsoleViewModel
             _line!.Retire(station);
             _lineTasks.Remove(station);
             LineStatus = detail;
+            if (!_line.Rotation.IsCompletedSuccessfully && _lineTasks.Count == 0)
+            {
+                LineReady = false;
+                LineStatus = "正在保留审计记录并切换仿真存储区…";
+                Pending = ObserveRotation(_line.Rotation);
+            }
             RefreshLine();
         });
+    }
+
+    private async Task ObserveRotation(Task rotation)
+    {
+        string status = "已切换仿真存储区，可继续换件。";
+        try { await rotation.ConfigureAwait(false); }
+        catch (Exception error) { status = "存储切换失败，请结束会话。 " + error.Message; }
+        _dispatcher.TryPost(() => { LineReady = true; LineStatus = status; RefreshLine(); });
     }
 
     [Command] private void CancelSlot()

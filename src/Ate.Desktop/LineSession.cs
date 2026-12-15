@@ -7,9 +7,15 @@ namespace Ate;
 // The console serializes admission on its dispatcher. Only the engine owns hardware resources.
 public sealed class LineSession : IAsyncDisposable
 {
-    private readonly ScpiSimulationWorkspace _workspace;
-    private readonly CompiledTestPlan _plan;
-    private readonly string _directory;
+    private ScpiSimulationWorkspace _workspace;
+    private readonly Release _release;
+    private int _accepted;
+    private const int SegmentRuns = 64;
+    private bool _failed;
+    private bool _closed;
+    public Task Rotation { get; private set; } = Task.CompletedTask;
+    private CompiledTestPlan _plan;
+    private string _directory;
     private readonly bool _engineer;
     private readonly Guid _campaign = Guid.NewGuid();
     private readonly Dictionary<string, TestRun> _running = [];
@@ -18,6 +24,7 @@ public sealed class LineSession : IAsyncDisposable
 
     private LineSession(ScpiSimulationWorkspace workspace, string directory, Release release, bool engineer)
     {
+        _release = release;
         _workspace = workspace;
         _directory = directory;
         _engineer = engineer;
@@ -41,7 +48,7 @@ public sealed class LineSession : IAsyncDisposable
 
     private void Log(string action, string? station = null, string? serial = null, Guid? run = null)
     {
-        var entry = new { Utc = DateTimeOffset.UtcNow, Role = _engineer ? "Engineer" : "Operator",
+        var entry = new { Session = _campaign, Utc = DateTimeOffset.UtcNow, Role = _engineer ? "Engineer" : "Operator",
             Action = action, Station = station, Serial = serial, Run = run, Plan = _plan.ContentId };
         lock (_journal)
             File.AppendAllText(Path.Combine(_directory, "actions.jsonl"), JsonSerializer.Serialize(entry) + "\n");
@@ -49,6 +56,8 @@ public sealed class LineSession : IAsyncDisposable
 
     private void Validate(string station, string serial, bool retest)
     {
+        if (_failed || _closed) throw new InvalidOperationException("存储切换失败，请结束会话后检查。");
+        if (_accepted >= SegmentRuns || !Rotation.IsCompleted) throw new InvalidOperationException("等待当前工位退场后切换存储区。");
         if (station is not ("A" or "B" or "C" or "D") || _running.ContainsKey(station))
             throw new InvalidOperationException("工位不可用。");
         if (serial.Length is 0 or > 48 || serial.Any(char.IsControl) || serial.Trim() != serial)
@@ -67,6 +76,7 @@ public sealed class LineSession : IAsyncDisposable
         var ticket = _workspace.Host.Submit(station, serial, _plan, options: new(CampaignId: _campaign,
             Purpose: TestRunPurpose.Simulation, RetestGroupId: group, Report: _workspace.Configuration.ReportTemplates[0],
             ReportDirectory: Path.Combine(_directory, "reports", Guid.NewGuid().ToString("N")), ReportRequired: true));
+        _accepted++;
         _running.Add(station, ticket);
         _admitted[serial] = (station, group);
         return ObserveAsync(ticket, false);
@@ -79,6 +89,7 @@ public sealed class LineSession : IAsyncDisposable
         if (string.Equals(c, d, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("协调组序列号重复。");
         Log("Coordinate", "C+D");
         var cohort = _workspace.Host.SubmitCohort([new("C", c, _plan), new("D", d, _plan)], TimeSpan.FromSeconds(15));
+        _accepted += cohort.Runs.Count;
         foreach (var run in cohort.Runs)
         {
             _admitted[run.DutId] = (run.StationId, null);
@@ -104,7 +115,32 @@ public sealed class LineSession : IAsyncDisposable
 
     public void Retire(string station)
     {
-        if (_running.TryGetValue(station, out var run) && run.Completion.IsCompleted) _running.Remove(station);
+        if (!_running.TryGetValue(station, out var run) || !run.Completion.IsCompleted) return;
+        _running.Remove(station);
+        if (_running.Count == 0 && _accepted >= SegmentRuns)
+            Rotation = Task.Run(RotateAsync);
+    }
+
+    private async Task RotateAsync()
+    {
+        try
+        {
+            if (!_workspace.Rack.AllDutsOff || _workspace.Rack.SharedOverlap)
+                throw new InvalidOperationException("禁止切换存在未决操作的仿真工作区。");
+            Log("Seal");
+            await _workspace.DisposeAsync().ConfigureAwait(false);
+            _closed = true;
+            string root = Path.GetDirectoryName(_directory)!;
+            _directory = Path.Combine(root, Guid.NewGuid().ToString("N"));
+            _workspace = new ScpiSimulationWorkspace(_directory);
+            _closed = false;
+            _workspace.Rack.RequireThreeMeters = false;
+            _plan = ProgramCatalog.Prepare(_workspace, _release);
+            await _workspace.ConnectAsync().ConfigureAwait(false);
+            Log("Resume");
+            _accepted = 0;
+        }
+        catch { _failed = true; throw; }
     }
 
     public void Cancel(string station)
@@ -116,6 +152,9 @@ public sealed class LineSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        try { await Rotation.ConfigureAwait(false); }
+        catch when (_failed) { /* The caller has the failed rotation task. Still release the failed segment. */ }
+        if (_closed) return;
         foreach (var ticket in _running.Values) ticket.Cancel();
         await _workspace.DisposeAsync().ConfigureAwait(false);
         Log("Close");

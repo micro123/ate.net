@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (!args.Contains("--only-cycles"))
         foreach (var (width, height) in new[] { (800, 480), (1024, 600), (1280, 720) })
         {
             ConsoleViewModel model = null!;
