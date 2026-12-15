@@ -1,0 +1,70 @@
+using SimpleSharp.TestEngine;
+
+namespace Ate;
+
+public sealed record RunKey(Guid Batch, Guid Run);
+public sealed record RunSummary(RunKey Key, string Serial, string Station, DateTimeOffset Start, TestRunPurpose Purpose,
+    TestRunState State, TestVerdict Verdict, bool Complete, Guid? RetestGroup);
+public sealed record RunIndex(RunSummary[] Rows, int Unavailable);
+public sealed record ArchivedRun(TestRunResult Run, Trace? Trace, string Evidence, string[] Events, bool ReportVerified);
+
+public sealed class RunArchive(string storage)
+{
+    private string Data(Guid batch) => Path.Combine(storage, batch.ToString("N"), "data");
+
+    private TestDataStore Open(Guid batch)
+    {
+        string path = Data(batch);
+        if (!File.Exists(Path.Combine(path, "store.id"))) throw new IOException("找不到批次记录。");
+        return new TestDataStore(path);
+    }
+
+    public async Task<RunIndex> SearchAsync(string filter, DateTimeOffset? from = null, DateTimeOffset? until = null)
+    {
+        var rows = new List<RunSummary>();
+        int unavailable = 0;
+        if (!Directory.Exists(storage)) return new([], 0);
+        foreach (string directory in Directory.EnumerateDirectories(storage))
+        {
+            if (!Guid.TryParseExact(Path.GetFileName(directory), "N", out var batch)) continue;
+            try
+            {
+                await using var data = Open(batch);
+                foreach (Guid id in TestHistory.RunIds(data))
+                {
+                    var run = TestHistory.Open(data, id);
+                    var key = new RunKey(batch, id);
+                    if (run.StartedAt < from || run.StartedAt >= until) continue;
+                    string haystack = $"{run.DutId} {batch:N} {batch:D} {run.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm} {run.StationId}";
+                    if (!haystack.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                    rows.Add(new(key, run.DutId, run.StationId, run.StartedAt, run.Purpose, run.State, run.Verdict,
+                        run.EvidenceComplete, run.RetestGroupId));
+                }
+            }
+            catch (Exception error) when (error is not OutOfMemoryException) { unavailable++; }
+        }
+        return new(rows.OrderByDescending(row => row.Start).ThenBy(row => row.Key.Run).ToArray(), unavailable);
+    }
+
+    public async Task<ArchivedRun> ReadAsync(RunKey key)
+    {
+        await using var data = Open(key.Batch);
+        if (!TestHistory.RunIds(data).Contains(key.Run)) throw new InvalidDataException("记录已移除。");
+        var run = TestHistory.Open(data, key.Run);
+        var files = data.Manifest(key.Run).Artifacts;
+        var problems = new List<string>();
+        foreach (var file in files)
+        {
+            try { using var checkedFile = data.OpenArtifact(file.ArtifactId); }
+            catch (Exception error) when (error is not OutOfMemoryException) { problems.Add(file.Descriptor.Name); }
+        }
+        Trace? trace = null;
+        try { trace = SimulationBatch.ReadTrace(data, run); }
+        catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("原始波形"); }
+        bool verified = new TestReportService(data).Jobs(key.Run).Any(TestReports.VerifyDelivery);
+        string evidence = problems.Count > 0 ? "缺失或损坏  " + string.Join("、", problems.Distinct())
+            : $"附件 {files.Count} 件    证据{(run.EvidenceComplete ? "完整" : "待复核")}";
+        var events = data.ReadEvents(key.Run).Select(e => $"{e.Utc.ToLocalTime():HH:mm:ss.fff}   {e.Kind}   {e.Message}").ToArray();
+        return new(run, trace, evidence, events, verified);
+    }
+}

@@ -39,6 +39,15 @@ public static class ConsoleBindings
             double pad = range.Span * .1;
             scope.SetChannelRange("voltage", new(range.Minimum - pad, range.Maximum + pad));
         });
+        console.ViewModel.ArchiveChanged += () =>
+        {
+            window.VirtualKeyboard.Hide();
+            window.Application.Dispatcher.TryPost(() =>
+            {
+                if (console.ViewModel.HistoryOpen && console.ViewModel.ArchiveTrace)
+                    console.Find<ComponentHost>("Archive").MountedComponent?.Find<WaveformView>("HistoryScope").Fit();
+            });
+        };
         var input = console.Find<TextBox>("SerialInput");
         var options = new VirtualKeyboardOptions(Presentation: VirtualKeyboardPresentation.Overlay)
             { AllowWithHardwareKeyboard = true };

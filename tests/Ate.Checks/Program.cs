@@ -115,6 +115,44 @@ return DesktopThread.Run(() =>
                     foreach (string file in new[] { "result.json", "measurements.csv", "report.html" })
                         Check(result.EvidenceComplete && File.Exists(Path.Combine(batch.Directory, "reports", result.StationId, file)), file);
             }
+            Key("HistoryKey");
+            void WaitHistory()
+            {
+                var clock = Stopwatch.StartNew();
+                while (model.HistoryLoading && clock.Elapsed < TimeSpan.FromSeconds(20)) session.Pump(4);
+                session.WaitForIdle();
+                Check(!model.HistoryLoading && model.HistoryOpen, "history opened");
+            }
+            WaitHistory();
+            var panel = console.Find<ComponentHost>("Archive").MountedComponent!;
+            void ArchiveKey(string name)
+            {
+                var rect = panel.Find<Button>(name).WindowBounds;
+                Tap(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+                WaitHistory();
+            }
+            model.Filter = model.D.Serial;
+            ArchiveKey("SearchKey");
+            Check(model.ArchiveTrace && model.HistoryText.Contains("2.5") && model.HistoryText.Contains("报告已核验"), model.HistoryText);
+            string previous = model.HistoryText;
+            Save("history");
+            ArchiveKey("OlderKey");
+            Check(model.HistoryText != previous, "same SN across campaigns");
+            ArchiveKey("LogKey");
+            Check(model.LogMode && model.HistoryText.Length > 0, "journal");
+            var back = panel.Find<Button>("CloseKey").WindowBounds;
+            Tap(back.X + 30, back.Y + 20);
+            Check(!model.HistoryOpen, "leave history");
+            var archive = new RunArchive(root);
+            var lastBatch = model.LastBatch!;
+            var records = archive.SearchAsync(lastBatch.Id.ToString("N")).GetAwaiter().GetResult().Rows;
+            Check(records.Length == 4 && archive.SearchAsync("", DateTimeOffset.UtcNow.AddDays(1)).Result.Rows.Length == 0, "batch and date");
+            var c = archive.ReadAsync(records.Single(row => row.Station == "C").Key).Result;
+            Check(c.Trace == null && c.Run.State == TestRunState.Error, "historical disconnect");
+            var dKey = records.Single(row => row.Station == "D").Key;
+            File.Delete(Path.Combine(lastBatch.Directory, "data", "content", lastBatch.Traces["D"].Source.ToString("N") + ".bin"));
+            var damaged = archive.ReadAsync(dKey).Result;
+            Check(damaged.Trace == null && damaged.Evidence.Contains("缺失") && damaged.Run.Verdict == TestVerdict.Fail, "missing historic attachment");
             Key("StartKey");
             Key("StopKey");
             WaitForCompletion();

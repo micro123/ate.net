@@ -1,0 +1,49 @@
+namespace Ate.Views
+using Ate
+using SimpleSharp.Gui.Charts
+
+component HistoryPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        Margin: "16,12"
+        RowSpec: "48,44,*,52"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "auto,*,104,144"
+            ColumnSpacing: 10
+            TextBlock { Text: "序列号 / 批次 / 日期"; VerticalAlignment: Center }
+            TextBox Query { Grid.Column: 1; Text: bind(Filter, mode: TwoWay) }
+            Button SearchKey { Grid.Column: 2; Text: "查询"; IsEnabled: !HistoryLoading; on Click: bind(SearchCommand) }
+            Button CloseKey { Grid.Column: 3; Text: "返回监控"; IsEnabled: !HistoryLoading; on Click: bind(LeaveHistoryCommand) }
+        }
+        TextBlock { Grid.Row: 1; Text: HistoryHeader; VerticalAlignment: Center }
+        Grid {
+            Grid.Row: 2
+            ColumnSpec: "*,*"
+            ColumnSpacing: 10
+            Border {
+                BackgroundColor: theme.Surface
+                Grid.ColumnSpan: 2
+                Visible: !ArchiveTrace
+                Padding: 10
+                ScrollViewer { TextBlock { Text: HistoryText; Wrap: true } }
+            }
+            Border {
+                BackgroundColor: theme.Surface
+                Visible: ArchiveTrace
+                Padding: 10
+                ScrollViewer { TextBlock { Text: HistoryText; Wrap: true } }
+            }
+            WaveformView HistoryScope { Grid.Column: 1; Visible: ArchiveTrace; Data: ArchiveWave; ActiveSeriesId: "voltage" }
+        }
+        Grid {
+            Grid.Row: 3
+            ColumnSpec: "*,140,112,112"
+            ColumnSpacing: 12
+            TextBlock { Text: HistoryPosition; VerticalAlignment: Center }
+            Button LogKey { Grid.Column: 1; Text: "步骤 / 日志"; IsEnabled: !HistoryLoading; on Click: bind(ToggleLogCommand) }
+            Button NewerKey { Grid.Column: 2; Text: "上一条"; IsEnabled: !HistoryLoading; on Click: bind(NewerCommand) }
+            Button OlderKey { Grid.Column: 3; Text: "下一条"; IsEnabled: !HistoryLoading; on Click: bind(OlderCommand) }
+        }
+    }
+}

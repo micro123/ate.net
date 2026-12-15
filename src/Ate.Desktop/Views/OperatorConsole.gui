@@ -12,16 +12,18 @@ component OperatorConsole {
                 BackgroundColor: theme.ConsoleBar
                 Padding: "20,0"
                 Grid {
-                    ColumnSpec: "145,*,auto,88"; ColumnSpacing: 16
+                    ColumnSpec: "120,*,auto,90,90,80"; ColumnSpacing: 10
                     TextBlock { Text: "ATE.NET"; Foreground: theme.Cyan; FontSize: 23; VerticalAlignment: Center }
-                    TextBlock { Grid.Column: 1; Text: "运行监控"; Foreground: theme.OnAccent; FontSize: 19; VerticalAlignment: Center }
-                    Button ExitKey { Grid.Column: 3; Text: "退出"; Height: 44; VerticalAlignment: Center; IsEnabled: !Busy; on Click: bind(ExitCommand) }
+                    TextBlock { Grid.Column: 1; Text: PageTitle; Foreground: theme.OnAccent; FontSize: 19; VerticalAlignment: Center }
+                    Button HistoryKey { Grid.Column: 3; Text: "历史"; Height: 44; VerticalAlignment: Center; IsEnabled: AtHome; on Click: bind(HistoryCommand) }
+                    Button ExitKey { Grid.Column: 5; Text: "退出"; Height: 44; VerticalAlignment: Center; IsEnabled: !Busy; on Click: bind(ExitCommand) }
                     TextBlock { Grid.Column: 2; Text: "仅仿真    /    TCP · SCPI"; Foreground: theme.Cyan; VerticalAlignment: Center }
                 }
             }
+            view HistoryPanel Archive { Grid.Row: 1; Visible: HistoryOpen }
             Grid Monitor {
                 Grid.Row: 1
-                Visible: !EditorOpen && !DetailsOpen
+                Visible: HomeVisible
                 RowSpec: "56,*,48,80"
                 Margin: "16,0"
                 Grid {

@@ -46,6 +46,15 @@ public sealed partial class ConsoleViewModel : ObservableObject
     public ConsoleViewModel(string storage, IUiDispatcher dispatcher)
     {
         _storage = storage;
+        PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen))
+            {
+                OnPropertyChanged(nameof(HomeVisible));
+                OnPropertyChanged(nameof(AtHome));
+                OnPropertyChanged(nameof(PageTitle));
+            }
+        };
         _dispatcher = dispatcher;
         _stations = new[] { "A", "B", "C", "D" }.Select(id => new StationViewModel(this, id)).ToArray();
     }
@@ -197,8 +206,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
         HasTrace = batch.Traces.TryGetValue(station.Id, out var trace);
         if (trace != null)
         {
-            Wave = new([new ChartSeries("voltage", "电压", new SampledData(trace.Samples,
-                step: trace.Period * 1000), "V")], "ms", new(new(trace.Source, 1), 1));
+            Wave = Chart(trace);
             DetailInfo = $"RMS    {station.Reading} V       {Limit}       {trace.Samples.Length} 点      采样间隔 {trace.Period * 1e6:G4} μs";
         }
         else

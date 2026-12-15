@@ -54,23 +54,7 @@ public static class SimulationBatch
             var traces = new Dictionary<string, Trace>();
             foreach (var result in results)
             {
-                var raw = result.Steps.Select(s => s.Outputs.GetValueOrDefault("raw"))
-                    .FirstOrDefault(v => v?.Kind == TestValueKind.Artifact);
-                if (raw is null) continue;
-                Guid source = Guid.Parse(raw.Text!);
-                using var reader = workspace.Data.OpenArtifact(source);
-                var descriptor = reader.Artifact.Descriptor;
-                var meta = descriptor.Metadata;
-                if (descriptor.StationRunId != result.StationRunId || descriptor.Kind != TestDataKind.RawDevice ||
-                    descriptor.Source != "ScpiFloat64LE/v1" || meta is null || meta["unit"].Text != "V" ||
-                    meta["samplePeriod"].Unit != "s" || meta["samplePeriod"].Number <= 0 ||
-                    meta["sampleCount"].Number != ScpiSimulationWorkspace.Waveform.Samples ||
-                    reader.Stream.Length != meta["sampleCount"].Number * sizeof(double))
-                    throw new InvalidDataException("波形来源或格式与仿真程序不一致。");
-                using var binary = new BinaryReader(reader.Stream);
-                var values = new double[ScpiSimulationWorkspace.Waveform.Samples];
-                for (int i = 0; i < values.Length; i++) values[i] = binary.ReadDouble();
-                traces.Add(result.StationId, new(source, values, meta["samplePeriod"].Number));
+                if (ReadTrace(workspace.Data, result) is { } trace) traces.Add(result.StationId, trace);
             }
             return new(id, root, results, traces);
         }
@@ -80,5 +64,26 @@ public static class SimulationBatch
             await Task.WhenAll(runs.Select(run => run.Completion));
             throw;
         }
+    }
+
+    internal static Trace? ReadTrace(TestDataStore data, TestRunResult result)
+    {
+        var raw = result.Steps.Select(s => s.Outputs.GetValueOrDefault("raw"))
+            .FirstOrDefault(v => v?.Kind == TestValueKind.Artifact);
+        if (raw is null) return null;
+        Guid source = Guid.Parse(raw.Text!);
+        using var reader = data.OpenArtifact(source);
+        var descriptor = reader.Artifact.Descriptor;
+        var meta = descriptor.Metadata;
+        if (descriptor.StationRunId != result.StationRunId || descriptor.Kind != TestDataKind.RawDevice ||
+            descriptor.Source != "ScpiFloat64LE/v1" || meta is null || meta["unit"].Text != "V" ||
+            meta["samplePeriod"].Unit != "s" || meta["samplePeriod"].Number <= 0 ||
+            meta["sampleCount"].Number != ScpiSimulationWorkspace.Waveform.Samples ||
+            reader.Stream.Length != meta["sampleCount"].Number * sizeof(double))
+            throw new InvalidDataException("波形来源或格式与仿真程序不一致。");
+        using var binary = new BinaryReader(reader.Stream);
+        var values = new double[ScpiSimulationWorkspace.Waveform.Samples];
+        for (int i = 0; i < values.Length; i++) values[i] = binary.ReadDouble();
+        return new(source, values, meta["samplePeriod"].Number);
     }
 }
