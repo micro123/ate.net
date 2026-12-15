@@ -72,6 +72,8 @@ public sealed partial class ConsoleViewModel : ObservableObject
         }
         PropertyChanged += (_, change) =>
         {
+            if (change.PropertyName is nameof(ReportTitle) or nameof(ReportSize) or nameof(ReportDigits)) BuildPreview();
+            if (change.PropertyName == nameof(ReportRow)) SelectReportRow();
             if (change.PropertyName == nameof(SpecItemId)) SelectSpecItem();
             if (change.PropertyName == nameof(VariableId)) SelectVariable();
             if (change.PropertyName == nameof(BindingId)) SelectBinding();
@@ -91,6 +93,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
             }
         };
         _dispatcher = dispatcher;
+        RefreshBindings(0);
         _stations = new[] { "A", "B", "C", "D" }.Select(id => new StationViewModel(this, id)).ToArray();
         if (!CatalogAvailable)
             foreach (var station in _stations) { station.Editable = false; station.Status = "禁用"; }

@@ -117,6 +117,7 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --debugger --win3
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --specifications --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --signals --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --quality --published --win32 --capture
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --reports --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measurements

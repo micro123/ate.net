@@ -1,0 +1,103 @@
+namespace Ate.Views
+using Ate
+
+component ReportPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        IsEnabled: !ReviewBusy
+        RowSpec: "36,*,28"
+        RowSpacing: 5
+        Grid {
+            ColumnSpec: "34,*,34,50,34,50,84,84"
+            ColumnSpacing: 4
+            TextBlock { Text: "标题"; VerticalAlignment: Center }
+            TextBox TitleInput { Grid.Column: 1; Text: bind(ReportTitle, mode: TwoWay) }
+            TextBlock { Grid.Column: 2; Text: "每页"; VerticalAlignment: Center }
+            TextBox SizeInput { Grid.Column: 3; Text: bind(ReportSize, mode: TwoWay); ToolTipText: "每页显示 1 至 16 项" }
+            TextBlock { Grid.Column: 4; Text: "小数"; VerticalAlignment: Center }
+            TextBox DigitsInput { Grid.Column: 5; Text: bind(ReportDigits, mode: TwoWay); ToolTipText: "0 至 9 位，留空显示原值" }
+            Button OpenKey { Grid.Column: 6; Text: "载入模板"; on Click: bind(OpenTemplateCommand) }
+            Button SaveKey { Grid.Column: 7; Text: "另存模板"; on Click: bind(SaveTemplateCommand) }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "176,*"
+            ColumnSpacing: 8
+            Grid {
+                RowSpec: "*,36"
+                RowSpacing: 5
+                DataGrid<int> Fields {
+                    ItemHeight: 30
+                    AlternatingRowBackground: theme.Surface
+                    ColumnDefinitions: [
+                        new DataGridColumn("field", "页眉绑定", 96),
+                        new DataGridColumn("status", "状态", 58),
+                    ]
+                    SelectedKey: bind(ReportSelection, mode: TwoWay)
+                    repeat field: ReportBinding in ReportBindings key field.Id {
+                        DataGridRow {
+                            TextBlock { Text: Title; VerticalAlignment: Center }
+                            TextBlock { Text: State; VerticalAlignment: Center }
+                        }
+                    }
+                }
+                Grid {
+                    Grid.Row: 1
+                    ColumnSpec: "*,54,54"
+                    ColumnSpacing: 3
+                    Button ToggleKey { Text: "显隐"; on Click: bind(ToggleReportFieldCommand) }
+                    Button UpKey { Grid.Column: 1; Text: "上移"; on Click: bind(MoveReportUpCommand) }
+                    Button DownKey { Grid.Column: 2; Text: "下移"; on Click: bind(MoveReportDownCommand) }
+                }
+            }
+            Grid {
+                Grid.Column: 1
+                RowSpec: "28,54,*,36"
+                RowSpacing: 4
+                Border {
+                    BackgroundColor: theme.ConsoleBar
+                    TextBlock { Margin: "8,0"; Text: ReportHeading; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                }
+                ScrollViewer { Grid.Row: 1; TextBlock { Text: ReportDetails; Wrap: true } }
+                DataGrid<int> Results {
+                    Grid.Row: 2
+                    ItemHeight: 32
+                    AlternatingRowBackground: theme.Surface
+                    ColumnDefinitions: [
+                        new DataGridColumn("name", "测试项", 138),
+                        new DataGridColumn("value", "测量值", 98),
+                        new DataGridColumn("unit", "单位", 58),
+                        new DataGridColumn("limits", "限值", 122),
+                        new DataGridColumn("result", "判定", 70),
+                    ]
+                    SelectedKey: bind(ReportRow, mode: TwoWay)
+                    repeat item: ReportLine in ReportLines key item.Id {
+                        DataGridRow {
+                            TextBlock { Text: Name; VerticalAlignment: Center }
+                            TextBlock { Text: Value; VerticalAlignment: Center }
+                            TextBlock { Text: Unit; VerticalAlignment: Center }
+                            TextBlock { Text: Limits; VerticalAlignment: Center }
+                            TextBlock { Text: Verdict; VerticalAlignment: Center }
+                        }
+                    }
+                }
+                Grid {
+                    Grid.Row: 3
+                    ColumnSpec: "70,96,70,*,116"
+                    ColumnSpacing: 4
+                    Button PrevKey { Text: "上一页"; on Click: bind(PreviousReportPageCommand) }
+                    TextBlock { Grid.Column: 1; Text: ReportNumber; HorizontalAlignment: Center; VerticalAlignment: Center }
+                    Button NextKey { Grid.Column: 2; Text: "下一页"; on Click: bind(NextReportPageCommand) }
+                    Button ExportKey { Grid.Column: 4; Text: "导出 HTML"; use PrimaryKey; on Click: bind(ExportReportCommand) }
+                }
+            }
+        }
+        Grid {
+            Grid.Row: 2
+            ColumnSpec: "*,182"
+            ColumnSpacing: 8
+            ScrollViewer { TextBlock { Text: ReportMessage; Wrap: true; Foreground: theme.Accent } }
+            Button ReferenceKey { Grid.Column: 1; Text: "运行与快照标识"; ToolTipText: "在下方显示运行标识和快照摘要"; on Click: bind(ShowReportReferenceCommand) }
+        }
+    }
+}

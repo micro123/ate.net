@@ -97,6 +97,10 @@ component ReviewPanel {
                 Header: "质量分析"
                 view QualityPanel QualityView {}
             }
+            TabItem {
+                Header: "报告设计"
+                view ReportPanel ReportView {}
+            }
         }
     }
 }

@@ -41,7 +41,7 @@ component StudioShell {
                 MenuButton {
                     Text: "视图"
                     MenuItem { Text: "测试序列与规格"; IsEnabled: !Busy; on Click: bind(OpenSequenceCommand) }
-                    MenuItem { Text: "历史与信号分析"; Shortcut: "Ctrl+Alt+R"; on Click: bind(ShowReviewCommand) }
+                    MenuItem { Text: "历史、分析与报告"; Shortcut: "Ctrl+Alt+R"; on Click: bind(ShowReviewCommand) }
                     MenuItem { Text: "测试项与产品矩阵"; Shortcut: "Ctrl+Alt+P"; IsEnabled: !Busy; on Click: bind(ShowSpecificationsCommand) }
                     MenuItem { Text: "虚拟实验室"; Shortcut: "Ctrl+Alt+L"; on Click: bind(ShowNetworkCommand) }
                     MenuItem { Text: "虚拟仪器管理"; Shortcut: "Ctrl+Alt+I"; on Click: bind(ShowInstrumentsCommand) }
@@ -252,7 +252,12 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                view ReviewPanel ReviewView {}
+                ScrollViewer ReviewViewport {
+                    HorizontalScrollBarVisibility: Auto
+                    Grid ReviewArea {
+                        view ReviewPanel ReviewView {}
+                    }
+                }
             }
             DockItem {
                 ItemId: "@specifications"

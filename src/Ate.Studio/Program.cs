@@ -38,15 +38,28 @@ return DesktopThread.Run(() =>
             if (!result.Succeeded) throw new IOException("导入文件选择失败，" + result.Outcome);
             return result.Paths.Single();
         };
-        model.ChoosePackagePath = name =>
+        string? SaveAs(string name, string extension, string label)
         {
             var result = platform.Files.SaveFile(window, new()
             {
-                Title = "导出到新文件", DefaultName = name, DefaultExtension = "atepkg",
-                Filters = [new("ATE.NET 运行包", "*.atepkg")]
+                Title = "导出到新文件", DefaultName = name, DefaultExtension = extension,
+                Filters = [new(label, "*." + extension)]
             });
             if (result.Outcome == FileDialogOutcome.Cancelled) return null;
             if (!result.Succeeded) throw new IOException("选择导出位置失败，" + result.Outcome);
+            return result.Paths.Single();
+        }
+        model.ChoosePackagePath = name => SaveAs(name, "atepkg", "ATE.NET 运行包");
+        model.ChooseReportPath = name => SaveAs(name, "html", "仿真报告");
+        model.ChooseTemplatePath = save =>
+        {
+            if (save) return SaveAs("simulation.atereport", "atereport", "ATE.NET 报告模板");
+            var result = platform.Files.OpenFile(window, new()
+            {
+                Title = "载入报告模板", Filters = [new("ATE.NET 报告模板", "*.atereport")]
+            });
+            if (result.Outcome == FileDialogOutcome.Cancelled) return null;
+            if (!result.Succeeded) throw new IOException("选择报告模板失败，" + result.Outcome);
             return result.Paths.Single();
         };
         model.OpenStudio(laboratory: args.Contains("--lab"));

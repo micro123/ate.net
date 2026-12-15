@@ -20,7 +20,7 @@ internal sealed partial class StudioDock : IDisposable
     private readonly RecipeTable _recipe;
     private readonly NodeGraph _diagram;
     private readonly WaveformView _reviewPlot;
-    private readonly IDisposable _portSelection;
+    private readonly IDisposable _portSelection, _reviewSize;
     private DockItem[] _documents;
     private string? _lastLayout, _designerTab;
     private bool _confirming;
@@ -36,6 +36,7 @@ internal sealed partial class StudioDock : IDisposable
         _window = window;
         _reviewPlot = shell.Find<ComponentHost>("ReviewView").MountedComponent!.Find<WaveformView>("Plot");
         _model.FitSignal += FitReview;
+        _reviewSize = FitDesigner(shell.Find<ScrollViewer>("ReviewViewport"), shell.Find<Grid>("ReviewArea"), 712, 358);
         _diagram = shell.Find<ComponentHost>("NetworkView").MountedComponent!.Find<NodeGraph>("Diagram");
         _diagram.ValidateConnection = _model.ValidateWire;
         _diagram.ConnectionRequested += (_, connection) => _model.ConnectPort(connection);
@@ -75,6 +76,19 @@ internal sealed partial class StudioDock : IDisposable
         _workspace.Changed += Changed;
         _window.Closing += Closing;
         Refresh();
+    }
+
+    // The dock can be split below the working area needed by the two-column tools.
+    // Give the grids finite constraints so scrolling the designer never expands all data rows.
+    private static IDisposable FitDesigner(ScrollViewer viewport, Grid area, float width, float height)
+    {
+        void Resize()
+        {
+            area.Width = Math.Max(width, viewport.Bounds.Width);
+            area.Height = Math.Max(height, viewport.Bounds.Height);
+        }
+        Resize();
+        return viewport.Observe(Control.BoundsProperty, _ => Resize());
     }
 
     private void FitReview() => _window.Application.Dispatcher.TryPost(() =>
@@ -417,6 +431,7 @@ internal sealed partial class StudioDock : IDisposable
         _disposed = true;
         _recipe.Dispose();
         _model.FitSignal -= FitReview;
+        _reviewSize.Dispose();
         _model.FitNetwork -= _diagram.FitOnNextLayout;
         _portSelection.Dispose();
         _window.Closing -= Closing;
