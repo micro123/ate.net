@@ -21,6 +21,7 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _outputMin = "";
     [Observable] private string _outputMax = "";
     [Observable] private string _specInfo = "";
+    [Observable] private bool _editingProduct;
     [Observable] private string _matrixTitle = "";
     [Observable] private string _matrixProduct = "";
     [Observable] private string _matrixNominal = "";
@@ -173,6 +174,8 @@ public sealed partial class ConsoleViewModel
         BuildMatrix(lab);
     });
 
+    [Command] private void EditProduct() => EditingProduct = !EditingProduct;
+
     [Command] private void StoreProduct() => StudioAction(() =>
     {
         var lab = CurrentLab();
@@ -185,6 +188,7 @@ public sealed partial class ConsoleViewModel
         var updated = lab with { Products = products.ToArray() };
         ApplyLabDraft(updated, $"已保存产品预设 {next.Product}，套用后再执行。");
         _productIndex = index;
+        EditingProduct = false;
         BuildMatrix(updated);
     });
 

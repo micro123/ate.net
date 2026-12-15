@@ -6,7 +6,11 @@ public sealed record RunKey(Guid Batch, Guid Run);
 public sealed record RunSummary(RunKey Key, string Serial, string Station, DateTimeOffset Start, TestRunPurpose Purpose,
     TestRunState State, TestVerdict Verdict, bool Complete, bool Simulation, Guid? RetestGroup);
 public sealed record RunIndex(RunSummary[] Rows, int Unavailable);
-public sealed record ArchivedRun(TestRunResult Run, Trace? Trace, string Evidence, string[] Events, bool ReportVerified);
+public sealed record ArchivedRun(TestRunResult Run, Trace? Trace, string Evidence, string[] Events, bool ReportVerified)
+{
+    public Trace[] Traces { get; init; } = [];
+    public bool IntegrityVerified { get; init; }
+}
 
 public sealed class RunArchive(string storage)
 {
@@ -60,13 +64,16 @@ public sealed class RunArchive(string storage)
         }
         try { Scripts.ScriptBench.VerifySource(Path.Combine(storage, key.Batch.ToString("N")), run); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("脚本快照"); }
-        Trace? trace = null;
-        try { trace = RunData.ReadTrace(data, run); }
+        Trace[] traces = [];
+        try { traces = RunData.ReadTraces(data, run).ToArray(); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("原始波形"); }
         bool verified = new TestReportService(data).Jobs(key.Run).Any(TestReports.VerifyDelivery);
         string evidence = problems.Count > 0 ? "缺失或损坏  " + string.Join("、", problems.Distinct())
             : $"附件 {files.Count} 件    证据{(run.EvidenceComplete ? "完整" : "待复核")}";
         var events = data.ReadEvents(key.Run).Select(e => $"{e.Utc.ToLocalTime():HH:mm:ss.fff}   {e.Kind}   {e.Message}").ToArray();
-        return new(run, trace, evidence, events, verified);
+        return new(run, traces.FirstOrDefault(), evidence, events, verified)
+        {
+            Traces = traces, IntegrityVerified = problems.Count == 0 && run.EvidenceComplete
+        };
     }
 }

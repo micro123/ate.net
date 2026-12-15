@@ -27,6 +27,16 @@ internal sealed class StudioFixture : IDisposable
             return Shell.Root;
         }, width, height, backend: args.Contains("--win32") ? BackendKind.Win32 : BackendKind.Offscreen,
             initialize: app => app.Theme = ConsoleBindings.StudioTheme());
+        if (width == 1920 && height == 1080 && args.Contains("--win32"))
+        {
+            var window = Session.Window;
+            if (!window.TryGetScreenGeometry(out var screen) ||
+                !window.TrySetScreenBounds(new(screen.WorkArea.X + 40, screen.WorkArea.Y + 64, width, height)))
+                throw new InvalidOperationException("Could not set 1080p physical frame.");
+            Session.WaitForIdle();
+            if (window.PixelSize is not { Width: 1920, Height: 1080 }) throw new Exception($"Pixel geometry {window.PixelSize}");
+            Console.WriteLine($"Studio physical frame {window.PixelSize} at {window.Scale}x");
+        }
         _dock = new(Shell, Session.Window);
         Model.OpenStudio(lab);
         Session.WaitForIdle();

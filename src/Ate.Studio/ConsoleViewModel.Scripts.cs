@@ -111,6 +111,7 @@ public sealed partial class ConsoleViewModel
             _scriptFolder = folder;
             _specSource = null;
             MatrixDraft = "";
+            EditingProduct = false;
             _productIndex = 0;
             MatrixId = SpecItemId = 0;
             Routing = ConfiguringInstrument = false;

@@ -8,10 +8,10 @@ const ate = Object.freeze({
     }
 });
 
-function __ateCalculate(name, raw, argument, json, period) {
+function __ateCalculate(name, raw, argument, json, period, clock, firstSample) {
     const samples = JSON.parse(json);
     if (__ateItems.has(name)) {
-        const waveform = samples ? Object.freeze({ samples: Object.freeze(samples), period }) : null;
+        const waveform = samples ? Object.freeze({ samples: Object.freeze(samples), period, ...(clock ? { clock, firstSample } : {}) }) : null;
         return __ateItems.get(name)(Object.freeze({ raw, argument, waveform }));
     }
     if (name === "identity") return raw;

@@ -25,11 +25,11 @@ const __ateQueue = (() => {
         if (!pending) throw new Error("Flow awaits an unsupported operation");
         return JSON.stringify(pending.request);
     }
-    function complete(value, pass, raw, json, period) {
+    function complete(value, pass, raw, json, period, clock, firstSample) {
         const { request, resolve } = pending;
         pending = null;
         const samples = JSON.parse(json);
-        const waveform = samples ? Object.freeze({ samples: Object.freeze(samples), period }) : null;
+        const waveform = samples ? Object.freeze({ samples: Object.freeze(samples), period, ...(clock ? { clock, firstSample } : {}) }) : null;
         resolve(Object.freeze({
             value, pass, raw, waveform, label: request.Label, unit: request.Unit,
             low: request.Low, high: request.High, verdict: pass ? "Pass" : "Fail"

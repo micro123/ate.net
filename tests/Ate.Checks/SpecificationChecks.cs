@@ -71,8 +71,10 @@ internal static class SpecificationChecks
             var catalog = panel.Find<DataGrid<int>>("Catalog");
             void Select(DataGrid<int> grid, int index, int expected)
             {
+                grid.ScrollIntoView(index);
+                ui.Session.WaitForIdle();
                 var area = grid.WindowBounds;
-                ui.Session.ClickAt(area.X + 55, area.Y + 50 + index * 32);
+                ui.Session.ClickAt(area.X + 55, area.Y + grid.HeaderHeight + (index + 0.5) * grid.ItemHeight - grid.VerticalOffset);
                 ui.Session.WaitForIdle();
                 Require(grid.SelectedKey == expected, $"{grid.SelectedKey} != {expected}");
             }
@@ -97,6 +99,7 @@ internal static class SpecificationChecks
             Require(LabPlan.Parse(model.DocumentSource(3)).Library[1].ResultRange == voltage.ResultRange, model.ScriptStatus);
             panel.Find<TabControl>("Tabs").SelectedIndex = 1;
             ui.Session.WaitForIdle();
+            Click("EditProductKey");
             Fill("ProductInput", "Scan");
             Fill("NominalInput", "8");
             Fill("ResistanceInput", "0.05");

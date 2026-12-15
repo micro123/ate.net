@@ -92,14 +92,15 @@ component SpecificationsPanel {
             TabItem {
                 Header: "产品矩阵"
                 Grid {
-                    RowSpec: "36,*,34,24,74,36"
+                    RowSpec: "36,*,auto,24,56,36"
                     RowSpacing: 4
                     Grid {
-                        ColumnSpec: "*,100,108"
+                        ColumnSpec: "*,94,100,108"
                         ColumnSpacing: 6
                         TextBlock { Text: MatrixTitle; VerticalAlignment: Center; Foreground: theme.Accent }
-                        Button NextKey { Grid.Column: 1; Text: "下一产品"; on Click: bind(RotateProductCommand) }
-                        Button ActivateKey { Grid.Column: 2; use PrimaryKey; Text: "套用产品"; on Click: bind(ActivateProductCommand) }
+                        Button EditProductKey { Grid.Column: 1; Text: "产品参数"; on Click: bind(EditProductCommand) }
+                        Button NextKey { Grid.Column: 2; Text: "下一产品"; on Click: bind(RotateProductCommand) }
+                        Button ActivateKey { Grid.Column: 3; use PrimaryKey; Text: "套用产品"; on Click: bind(ActivateProductCommand) }
                     }
                     DataGrid<int> Matrix {
                         Grid.Row: 1
@@ -109,9 +110,9 @@ component SpecificationsPanel {
                         ColumnDefinitions: [
                             new DataGridColumn("item", "测试项", 116),
                             new DataGridColumn("unit", "单位", 56),
-                            new DataGridColumn("active", "选中产品", 205),
-                            new DataGridColumn("next", "对照产品", 205),
-                            new DataGridColumn("more", "对照产品", 205),
+                            new DataGridColumn("active", "选中产品", 176),
+                            new DataGridColumn("next", "对照产品", 176),
+                            new DataGridColumn("more", "对照产品", 176),
                         ]
                         SelectedKey: bind(MatrixId, mode: TwoWay)
                         repeat item: MatrixRow in MatrixRows key item.Id {
@@ -126,6 +127,8 @@ component SpecificationsPanel {
                     }
                     Grid {
                         Grid.Row: 2
+                        Visible: EditingProduct
+                        Height: 34
                         ColumnSpec: "36,*,46,*,46,*,108"
                         ColumnSpacing: 5
                         TextBlock { Text: "产品"; VerticalAlignment: Center }

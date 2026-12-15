@@ -10,6 +10,7 @@ internal sealed partial class StudioDock
     private Flyout? _completion;
     private void UpdateBreakpoint(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ConsoleViewModel.ReviewTab)) FitReview();
         if (e.PropertyName is nameof(ConsoleViewModel.Busy) or nameof(ConsoleViewModel.SequenceOpen))
             for (int i = 4; i < _editors.Length; i++)
             {

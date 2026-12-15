@@ -1,0 +1,98 @@
+namespace Ate.Views
+using Ate
+using SimpleSharp.Gui.Charts
+
+component ReviewPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "auto,*,auto"
+        Margin: "8,0"
+        RowSpacing: 4
+        Grid {
+            Height: 38
+            Visible: ReviewSearchVisible
+            ColumnSpec: "96,*,100,100"
+            ColumnSpacing: 6
+            IsEnabled: !ReviewBusy
+            Button SourceKey { Text: ReviewSource; ToolTipText: "切换 Studio / Runner 本机仿真记录"; on Click: bind(SwitchReviewCommand) }
+            TextBox FilterInput { Grid.Column: 1; Text: bind(ReviewFilter, mode: TwoWay); ToolTipText: "项目、版本、时间、序列号或批次" }
+            Button QueryKey { Grid.Column: 2; Text: "查询记录"; on Click: bind(QueryRunsCommand) }
+            Button ReadKey { Grid.Column: 3; use PrimaryKey; Text: "载入选中"; on Click: bind(LoadReviewCommand) }
+        }
+        TabControl Tabs {
+            Grid.Row: 1
+            ContentPadding: "0,4,0,0"
+            HeaderHeight: 34
+            SelectedIndex: bind(ReviewTab, mode: TwoWay)
+            TabItem {
+                Header: "历史记录"
+                Grid {
+                    RowSpec: "*,34,92"
+                    RowSpacing: 5
+                    DataGrid<int> Records {
+                        ItemHeight: 32
+                        FrozenColumnCount: 1
+                        AlternatingRowBackground: theme.Surface
+                        IsEnabled: !ReviewBusy
+                        ColumnDefinitions: [
+                            new DataGridColumn("serial", "序列号", 180),
+                            new DataGridColumn("station", "工位", 60),
+                            new DataGridColumn("time", "开始时间", 185),
+                            new DataGridColumn("purpose", "用途", 112),
+                            new DataGridColumn("state", "状态", 110),
+                            new DataGridColumn("result", "判定", 130),
+                        ]
+                        SelectedKey: bind(ReviewId, mode: TwoWay)
+                        repeat item: ReviewRow in ReviewRows key item.Id {
+                            DataGridRow {
+                                TextBlock { Text: Serial; VerticalAlignment: Center }
+                                TextBlock { Text: Station; VerticalAlignment: Center }
+                                TextBlock { Text: Time; VerticalAlignment: Center }
+                                TextBlock { Text: Purpose; VerticalAlignment: Center }
+                                TextBlock { Text: State; VerticalAlignment: Center }
+                                TextBlock { Text: Verdict; VerticalAlignment: Center }
+                            }
+                        }
+                    }
+                    Grid {
+                        Grid.Row: 1
+                        ColumnSpec: "*,108"
+                        TextBlock { Text: ReviewIdentity; VerticalAlignment: Center; Foreground: theme.Accent }
+                        Button SignalsKey { Grid.Column: 1; Text: "分析波形"; on Click: bind(ViewSignalsCommand) }
+                    }
+                    ScrollViewer { Grid.Row: 2; TextBlock { Text: ReviewDetails; Wrap: true } }
+                }
+            }
+            TabItem {
+                Header: "信号分析"
+                Grid {
+                    RowSpec: "24,34,*,34,24,auto"
+                    RowSpacing: 4
+                    TextBlock { Text: ReviewIdentity; Foreground: theme.Accent; VerticalAlignment: Center }
+                    Grid {
+                        Grid.Row: 1
+                        ColumnSpec: "*,*,94,64"
+                        ColumnSpacing: 5
+                        Button PrimaryKey { Text: SignalPrimary; Foreground: Color.FromRgb(0x0969BD); ToolTipText: "切换主通道"; on Click: bind(NextSignalCommand) }
+                        Button ReferenceKey { Grid.Column: 1; Text: SignalSecondary; Foreground: Color.FromRgb(0xB74D00); ToolTipText: "切换对照通道或关闭"; on Click: bind(NextReferenceCommand) }
+                        Button ModeKey { Grid.Column: 2; Text: SignalMode; on Click: bind(ToggleSpectrumCommand) }
+                        Button FitKey { Grid.Column: 3; Text: "适配"; on Click: bind(FitAnalysisCommand) }
+                    }
+                    WaveformView Plot { Grid.Row: 2; Data: SignalChart; ActiveSeriesId: "A" }
+                    Grid {
+                        Grid.Row: 3
+                        ColumnSpec: "104,*,108,106"
+                        ColumnSpacing: 5
+                        TextBlock { Text: "移动平均点数"; VerticalAlignment: Center }
+                        TextBox AverageInput { Grid.Column: 1; Text: bind(FilterSamples, mode: TwoWay); ToolTipText: "1 表示不滤波，最多 128 点" }
+                        Button WindowKey { Grid.Column: 2; Text: SignalWindow; on Click: bind(RotateWindowCommand) }
+                        Button AnalyzeKey { Grid.Column: 3; use PrimaryKey; Text: "重新分析"; on Click: bind(AnalyzeSignalCommand) }
+                    }
+                    TextBlock { Grid.Row: 4; Text: SpectrumInfo; VerticalAlignment: Center; Foreground: theme.Accent }
+                    TextBlock { Grid.Row: 5; Text: SignalMetrics; Wrap: true; VerticalAlignment: Center }
+                }
+            }
+        }
+        TextBlock { Grid.Row: 2; Height: 28; Visible: ReviewSearchVisible; Text: ReviewSummary; VerticalAlignment: Center }
+    }
+}

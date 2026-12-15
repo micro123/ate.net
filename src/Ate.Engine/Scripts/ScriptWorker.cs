@@ -8,7 +8,7 @@ internal sealed record WorkerInput(string Action, ScriptProject? Project = null,
     string? Serial = null, DebugPlan? Debug = null, ScriptRequest? Request = null, double Value = 0,
     bool Pass = false, double Raw = 0);
 internal sealed record WorkerReply(string? Next = null, double Value = 0, double[]? Samples = null,
-    double Period = 0, string? Error = null, ScriptPause? Pause = null);
+    double Period = 0, string? Error = null, ScriptPause? Pause = null, string? Clock = null, int FirstSample = 0);
 
 // One child process owns all JS state for one simulated station run. Only the parent owns TestEngine.
 internal sealed class ScriptWorker : IDisposable

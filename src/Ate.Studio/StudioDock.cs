@@ -19,6 +19,7 @@ internal sealed partial class StudioDock : IDisposable
     private readonly TreeView<int> _tree;
     private readonly RecipeTable _recipe;
     private readonly NodeGraph _diagram;
+    private readonly WaveformView _reviewPlot;
     private readonly IDisposable _portSelection;
     private DockItem[] _documents;
     private string? _lastLayout, _designerTab;
@@ -33,6 +34,8 @@ internal sealed partial class StudioDock : IDisposable
         _model = shell.ViewModel;
         _recipe = new(_model, shell.Find<ComponentHost>("RecipeView").MountedComponent!.Find<TreeDataGrid<int>>("RecipeGrid"));
         _window = window;
+        _reviewPlot = shell.Find<ComponentHost>("ReviewView").MountedComponent!.Find<WaveformView>("Plot");
+        _model.FitSignal += FitReview;
         _diagram = shell.Find<ComponentHost>("NetworkView").MountedComponent!.Find<NodeGraph>("Diagram");
         _diagram.ValidateConnection = _model.ValidateWire;
         _diagram.ConnectionRequested += (_, connection) => _model.ConnectPort(connection);
@@ -73,6 +76,20 @@ internal sealed partial class StudioDock : IDisposable
         _window.Closing += Closing;
         Refresh();
     }
+
+    private void FitReview() => _window.Application.Dispatcher.TryPost(() =>
+    {
+        if (_disposed || !_reviewPlot.IsEffectivelyVisible || _model.SignalChart.Series.Count == 0) return;
+        _reviewPlot.Fit();
+        foreach (var group in _model.SignalChart.Series.GroupBy(s => s.Unit))
+        {
+            var ranges = group.Select(series => _reviewPlot.GetChannelRange(series.Id)).ToArray();
+            double minimum = ranges.Min(r => r.Minimum), maximum = ranges.Max(r => r.Maximum);
+            double margin = (maximum - minimum) * 0.08;
+            if (!double.IsFinite(margin) || !double.IsFinite(minimum - margin) || !double.IsFinite(maximum + margin)) continue;
+            foreach (var series in group) _reviewPlot.SetChannelRange(series.Id, new(minimum - margin, maximum + margin));
+        }
+    });
 
     private void Message(string text) => _model.ScriptStatus = text;
 
@@ -399,6 +416,7 @@ internal sealed partial class StudioDock : IDisposable
     {
         _disposed = true;
         _recipe.Dispose();
+        _model.FitSignal -= FitReview;
         _model.FitNetwork -= _diagram.FitOnNextLayout;
         _portSelection.Dispose();
         _window.Closing -= Closing;

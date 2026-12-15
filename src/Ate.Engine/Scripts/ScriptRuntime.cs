@@ -111,6 +111,8 @@ internal sealed class ScriptRuntime : IDisposable
     private readonly SignalModel? _signals;
     private double[]? _samples;
     private double _period;
+    private string? _clock;
+    private int _firstSample;
     private bool _async;
 
     public ScriptRuntime(WorkerInput init)
@@ -180,7 +182,7 @@ internal sealed class ScriptRuntime : IDisposable
             _debugger?.ResumeGenerator();
             return _flow.Call("advance", value, pass, raw).AsString();
         }
-        _flow.Call("__ateComplete", value, pass, raw, JsonSerializer.Serialize(_samples), _period);
+        _flow.Call("__ateComplete", value, pass, raw, JsonSerializer.Serialize(_samples), _period, _clock ?? "", _firstSample);
         return _flow.Call("__ateTake").AsString();
     }
 
@@ -195,14 +197,19 @@ internal sealed class ScriptRuntime : IDisposable
         var root = response.RootElement;
         _samples = root.TryGetProperty("samples", out var samples) ? samples.Deserialize<double[]>() : null;
         _period = _samples != null ? root.GetProperty("period").GetDouble() : 0;
+        _clock = root.TryGetProperty("clock", out var clock) ? clock.GetString() : null;
+        _firstSample = root.TryGetProperty("firstSample", out var first) ? first.GetInt32() : 0;
+        if (_clock != null && (_samples == null || !LabPlan.Name(_clock)) ||
+            _firstSample < 0 || _firstSample > 0 && _clock == null)
+            throw new InvalidDataException("driver.js 采样时钟或起点无效。");
         double raw = root.GetProperty("value").GetDouble();
         if (_signals != null) raw = _signals.Exchange(parts[0], raw, _samples);
-        return new(Value: raw, Samples: includeSamples ? _samples : null, Period: _period);
+        return new(Value: raw, Samples: includeSamples ? _samples : null, Period: _period, Clock: _clock, FirstSample: _firstSample);
     }
     public WorkerReply Evaluate(ScriptRequest request, double raw) =>
         new(Value: _items.Number(_lab?.SdkVersion == null ? "convert" : "__ateCalculate",
-                request.Item, raw, request.Argument, JsonSerializer.Serialize(_samples), _period),
-            Samples: _samples, Period: _period);
+                request.Item, raw, request.Argument, JsonSerializer.Serialize(_samples), _period, _clock ?? "", _firstSample),
+            Samples: _samples, Period: _period, Clock: _clock, FirstSample: _firstSample);
 
     public void Dispose() { _driver.Dispose(); _flow.Dispose(); _items.Dispose(); }
 }

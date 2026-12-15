@@ -133,7 +133,7 @@ internal sealed class ScriptSequence : IDisposable
         values["resource"] = TestValue.String(resource);
         var computed = Worker.Ask(new("evaluate", Request: request, Raw: raw), token);
         if (computed.Samples is { } samples)
-            values["wave"] = await ScriptWave.WriteAsync(context, samples, computed.Period, route, token);
+            values["wave"] = await ScriptWave.WriteAsync(context, samples, computed.Period, route, computed.Clock, computed.FirstSample, token);
         double value = computed.Value;
         bool pass = value >= request.Low && value <= request.High;
         // A broken next yield must not erase the measurement we just took.
