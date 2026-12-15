@@ -48,6 +48,7 @@ public static class ConsoleBindings
                     console.Find<ComponentHost>("Archive").MountedComponent?.Find<WaveformView>("HistoryScope").Fit();
             });
         };
+        console.ViewModel.HideKeyboard += () => window.VirtualKeyboard.Hide();
         var input = console.Find<TextBox>("SerialInput");
         var options = new VirtualKeyboardOptions(Presentation: VirtualKeyboardPresentation.Overlay)
             { AllowWithHardwareKeyboard = true };

@@ -10,11 +10,7 @@ public sealed record BatchResult(Guid Id, string Directory, IReadOnlyList<TestRu
 
 public static class SimulationBatch
 {
-    // The operator display and the engine override share the exact same value.
-    public const double MaximumRms = 2.5;
-    public const string ProgramId = "scpi-voltage";
-
-    public static async Task<BatchResult> RunAsync(string storage, IReadOnlyList<StationInput> inputs,
+    public static async Task<BatchResult> RunAsync(string storage, IReadOnlyList<StationInput> inputs, Release release,
         bool disconnect, CancellationToken token, Action<TestRunResult> onCompleted)
     {
         if (!inputs.Select(input => input.Id).SequenceEqual(new[] { "A", "B", "C", "D" }) ||
@@ -27,11 +23,9 @@ public static class SimulationBatch
         var root = Path.Combine(storage, id.ToString("N"));
         await using var workspace = new ScpiSimulationWorkspace(root,
             disconnect ? ScpiSimulationFault.Disconnect : ScpiSimulationFault.None);
-        if (workspace.Plan.Definition.Id != ProgramId || workspace.Plan.Definition.Version != 1)
-            throw new InvalidDataException("仿真程序版本已更改，请核对工位配置。");
+        var plan = ProgramCatalog.Prepare(workspace, release);
         await workspace.ConnectAsync(token);
         var runs = new List<TestRun>();
-        var parameters = new Dictionary<string, TestValue> { ["maximumRms"] = TestValue.Numeric(MaximumRms, "V") };
         try
         {
             foreach (var input in inputs)
@@ -39,7 +33,7 @@ public static class SimulationBatch
                 var options = new TestRunOptions(CampaignId: id, Purpose: TestRunPurpose.Simulation,
                     Report: workspace.Configuration.ReportTemplates[0],
                     ReportDirectory: Path.Combine(root, "reports", input.Id), ReportRequired: true);
-                runs.Add(workspace.Host.Submit(input.Id, input.Serial, workspace.Plan, parameters, token, options));
+                runs.Add(workspace.Host.Submit(input.Id, input.Serial, plan, null, token, options));
             }
             var results = await Task.WhenAll(runs.Select(async run =>
             {

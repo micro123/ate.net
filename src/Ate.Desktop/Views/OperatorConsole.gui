@@ -16,10 +16,12 @@ component OperatorConsole {
                     TextBlock { Text: "ATE.NET"; Foreground: theme.Cyan; FontSize: 23; VerticalAlignment: Center }
                     TextBlock { Grid.Column: 1; Text: PageTitle; Foreground: theme.OnAccent; FontSize: 19; VerticalAlignment: Center }
                     Button HistoryKey { Grid.Column: 3; Text: "历史"; Height: 44; VerticalAlignment: Center; IsEnabled: AtHome; on Click: bind(HistoryCommand) }
+                    Button EngineeringKey { Grid.Column: 4; Text: "工程"; Height: 44; VerticalAlignment: Center; IsEnabled: AtHome; on Click: bind(EngineeringCommand) }
                     Button ExitKey { Grid.Column: 5; Text: "退出"; Height: 44; VerticalAlignment: Center; IsEnabled: !Busy; on Click: bind(ExitCommand) }
                     TextBlock { Grid.Column: 2; Text: "仅仿真    /    TCP · SCPI"; Foreground: theme.Cyan; VerticalAlignment: Center }
                 }
             }
+            view EngineeringPanel Programs { Grid.Row: 1; Margin: "16,10"; Visible: EngineeringOpen }
             view HistoryPanel Archive { Grid.Row: 1; Visible: HistoryOpen }
             Grid Monitor {
                 Grid.Row: 1

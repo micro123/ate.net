@@ -1,0 +1,53 @@
+namespace Ate.Views
+using Ate
+
+component EngineeringPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "54,*,42,56"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "90,90,*,130,128"
+            ColumnSpacing: 10
+            Button StdKey { Text: "STD"; on Click: bind(StdCommand) }
+            Button PlusKey { Grid.Column: 1; Text: "PLUS"; on Click: bind(PlusCommand) }
+            TextBlock { Grid.Column: 2; Text: EngineeringTitle; VerticalAlignment: Center }
+            Button PreviousKey { Grid.Column: 3; Text: "载入上一版"; on Click: bind(PreviousCommand) }
+            Button CloseKey { Grid.Column: 4; Text: "返回监控"; on Click: bind(LeaveEngineeringCommand) }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "*,*"
+            ColumnSpacing: 12
+            Border {
+                Padding: 12
+                BackgroundColor: theme.Surface
+                Grid {
+                    RowSpec: "48,48,*"
+                    RowSpacing: 8
+                    Grid {
+                        ColumnSpec: "136,*"
+                        TextBlock { Text: "RMS 上限 / V"; VerticalAlignment: Center }
+                        TextBox LimitInput { Grid.Column: 1; Text: bind(DraftLimit, mode: TwoWay) }
+                    }
+                    CheckBox ReadbackKey { Grid.Row: 1; Text: "采集前增加电压读回"; IsChecked: bind(Readback, mode: TwoWay) }
+                    TextBlock { Grid.Row: 2; Text: ChangeSummary; Wrap: true; Foreground: theme.MutedForeground }
+                }
+            }
+            Border {
+                Grid.Column: 1
+                BackgroundColor: theme.Surface
+                Padding: 12
+                ScrollViewer { TextBlock { Text: Flow; Wrap: true } }
+            }
+        }
+        TextBlock { Grid.Row: 2; Text: EngineeringStatus; VerticalAlignment: Center }
+        Grid {
+            Grid.Row: 3
+            ColumnSpec: "*,168,184"
+            ColumnSpacing: 12
+            Button ActivateKey { Grid.Column: 1; Text: "启用已发布版"; on Click: bind(ActivateCommand) }
+            Button PublishKey { Grid.Column: 2; use PrimaryKey; Text: "发布并启用草稿"; on Click: bind(PublishCommand) }
+        }
+    }
+}

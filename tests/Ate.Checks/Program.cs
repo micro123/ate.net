@@ -158,6 +158,46 @@ return DesktopThread.Run(() =>
             WaitForCompletion();
             Check(!model.CanStop && model.A.Editable && (model.LastBatch is null ||
                 model.LastBatch.Results.Any(r => r.State == TestRunState.Cancelled)), "cancel");
+            Key("ModeKey");
+            Key("EngineeringKey");
+            Check(model.EngineeringOpen, "engineering");
+            var editor = console.Find<ComponentHost>("Programs").MountedComponent!;
+            void InPanel(DslComponent page, string name)
+            {
+                var rect = page.Find<Button>(name).WindowBounds;
+                Tap(rect.X + rect.Width/2, rect.Y + rect.Height/2);
+            }
+            InPanel(editor, "PlusKey");
+            model.DraftLimit = "0";
+            InPanel(editor, "PublishKey");
+            Check(model.EngineeringStatus.Contains("0.001"), "limit validation");
+            model.DraftLimit = "1.8";
+            InPanel(editor, "ActivateKey");
+            Check(model.Limit.Contains("3.000"), "ignore unapproved draft");
+            Save("program");
+            InPanel(editor, "CloseKey");
+            Key("StartKey");
+            WaitForCompletion();
+            var plus = model.LastBatch ?? throw new Exception(model.Message);
+            Check(plus.Results.All(r => r.Verdict == TestVerdict.Pass &&
+                r.Steps.Any(s => s.Invocation.StepPath.EndsWith("/readback"))), "second model");
+            Key("EngineeringKey");
+            model.DraftLimit = "1.8";
+            InPanel(editor, "PublishKey");
+            Check(model.Limit.Contains("1.800"), model.EngineeringStatus);
+            InPanel(editor, "CloseKey");
+            Key("StartKey");
+            WaitForCompletion();
+            Check(model.LastBatch?.Results.All(r => r.Verdict == TestVerdict.Fail) == true, "new release " + model.Message);
+            var old = archive.ReadAsync(new(plus.Id, plus.Results[0].StationRunId)).Result.Run;
+            Check(old.Verdict == TestVerdict.Pass && old.Inputs["maximumRms"].Number == 3, "frozen limit");
+            Key("EngineeringKey");
+            InPanel(editor, "PreviousKey");
+            InPanel(editor, "PublishKey");
+            Check(model.Limit.Contains("3.000"), "restore as new release");
+            InPanel(editor, "StdKey");
+            InPanel(editor, "ActivateKey");
+            InPanel(editor, "CloseKey");
             console.Dispose();
         }
         return 0;

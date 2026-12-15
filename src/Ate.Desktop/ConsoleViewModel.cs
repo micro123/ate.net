@@ -19,8 +19,6 @@ public sealed partial class ConsoleViewModel : ObservableObject
     public StationViewModel B => _stations[1];
     public StationViewModel C => _stations[2];
     public StationViewModel D => _stations[3];
-    public string ProgramTitle => $"波形有效值    /    {SimulationBatch.ProgramId}    v1";
-    public string Limit => $"RMS 上限    {SimulationBatch.MaximumRms:F3} V";
     public event Action<bool>? EditorChanged;
 
     public event Action? CloseRequested;
@@ -46,8 +44,11 @@ public sealed partial class ConsoleViewModel : ObservableObject
     public ConsoleViewModel(string storage, IUiDispatcher dispatcher)
     {
         _storage = storage;
+        _catalog = new(storage);
+        _catalogState = _catalog.Read();
         PropertyChanged += (_, change) =>
         {
+            if (change.PropertyName is nameof(DraftLimit) or nameof(Readback)) DescribeChange();
             if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen))
             {
                 OnPropertyChanged(nameof(HomeVisible));
@@ -142,7 +143,7 @@ public sealed partial class ConsoleViewModel : ObservableObject
         string? error = null;
         try
         {
-            batch = await Task.Run(() => SimulationBatch.RunAsync(_storage, inputs, disconnect, token, Complete)).ConfigureAwait(false);
+            batch = await Task.Run(() => SimulationBatch.RunAsync(_storage, inputs, _catalogState.Active, disconnect, token, Complete)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { error = "本次测试已取消。"; }
         catch (Exception ex) { error = "测试未完成，需复核。 " + ex.Message; }
