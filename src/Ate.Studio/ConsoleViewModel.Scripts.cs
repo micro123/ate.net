@@ -103,7 +103,9 @@ public sealed partial class ConsoleViewModel
             string folder = SelectedFolder();
             if (create) (template ?? Templates.Example()).Create(folder);
             var source = ScriptProject.Read(folder);
-            _scriptVersion = ScriptRelease.Latest(_storage, Path.GetFileName(folder))?.Version ?? 0;
+            var latest = ScriptRelease.Latest(_storage, Path.GetFileName(folder));
+            _scriptVersion = latest?.Version ?? 0;
+            _publishedSource = latest?.Source;
             _scriptFolder = folder;
             Routing = false;
             _undo.Clear();
@@ -148,9 +150,10 @@ public sealed partial class ConsoleViewModel
     private void UpdateScriptTitle()
     {
         if (_scripts == null) return;
-        DocumentsChanged?.Invoke();
         HasScriptVersion = _scriptVersion > 0;
         ScriptDirty = _savedScripts != _scripts;
+        UpdateTools();
+        DocumentsChanged?.Invoke();
         ProjectInfo = Path.GetFileName(_scriptFolder);
         DocumentInfo = $"{ScriptProject.Names[_scriptIndex]}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";
         LabInfo = "单仪表模拟台架";
@@ -256,7 +259,7 @@ public sealed partial class ConsoleViewModel
                 {
                     published = Publisher.Publish(_storage, name, _scriptVersion, source, token);
                     status = $"已发布 {name} v{published.Version}";
-                    output = $"已发布    {name} v{published.Version}    {published.Digest[..12]}\n\n点“启用已发布”进入四工位仿真。";
+                    output = $"已发布    {name} v{published.Version}    {published.Digest[..12]}\n\n请在 Studio 导出运行包并在 Runner 中打开。";
                 }
                 else if (run)
                 {
@@ -281,6 +284,7 @@ public sealed partial class ConsoleViewModel
             {
                 if (published != null)
                 {
+                    _publishedSource = published.Source;
                     _historyVersion = _scriptVersion = published.Version;
                     VersionLabel = _historyVersion == 0 ? "未发布" : $"选择 v{_historyVersion}";
                     UpdateScriptTitle();

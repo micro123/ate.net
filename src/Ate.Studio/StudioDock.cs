@@ -14,6 +14,10 @@ internal sealed class StudioDock : IDisposable
     private readonly DockWorkspace _workspace;
     private readonly TextBox[] _editors;
     private readonly TreeView<int> _tree;
+    private readonly DockItem[] _documents;
+    private string? _lastLayout;
+    private bool _confirming;
+    internal ContentDialog? ClosePrompt { get; private set; }
     private readonly List<IDisposable> _subscriptions = [];
     private HashSet<string> _visible;
     private bool _syncing, _changing, _disposed;
@@ -25,8 +29,10 @@ internal sealed class StudioDock : IDisposable
         _workspace = shell.Find<DockLayout>("Workspace").Workspace;
         _visible = ActiveDocuments(_workspace.Snapshot);
         _editors = Enumerable.Range(0, ScriptProject.Names.Count).Select(i => shell.Find<TextBox>("Source" + i)).ToArray();
+        _documents = ScriptProject.Names.Select(id => _workspace.FindItem(id)!).ToArray();
         for (int i = 0; i < _editors.Length; i++)
         {
+            _documents[i].CloseRequested += ApproveDocument;
             int index = i;
             var editor = _editors[i];
             editor.GotFocus += Focused;
@@ -46,6 +52,11 @@ internal sealed class StudioDock : IDisposable
         _tree = shell.Find<TreeView<int>>("Explorer");
         foreach (var root in _model.Entries) _tree.SetExpanded(root.Id, true);
         _tree.SelectionChanged += SelectFile;
+        _tree.ItemActivated += SelectFile;
+        _model.InsertRequested += Insert;
+        _model.FocusRequested += FocusDocument;
+        _model.ExpandRequested += ToggleTree;
+        _model.CloseDocumentRequested += CloseActive;
         _model.DocumentsChanged += Refresh;
         _model.DockRequested += Request;
         _model.LocateSource += Locate;
@@ -58,6 +69,25 @@ internal sealed class StudioDock : IDisposable
     {
         if (!_syncing && !_changing && !_model.Busy && _tree.SelectedKey is >= 1 and <= 4)
             _model.OpenDocument(_tree.SelectedKey - 1);
+    }
+
+    private void ToggleTree()
+    {
+        bool expand = _model.Entries.Any(root => !_tree.IsExpanded(root.Id));
+        foreach (var root in _model.Entries) _tree.SetExpanded(root.Id, expand);
+    }
+
+    private void FocusDocument()
+    {
+        var editor = _editors[_model.ActiveFile];
+        editor.Context?.TryFocus(editor);
+    }
+
+    private void Insert(string text)
+    {
+        var editor = _editors[_model.ActiveFile];
+        if (editor.InsertText(text)) FocusDocument();
+        else _model.ScriptStatus = "请打开目标文件再插入代码。";
     }
 
     private void Focused(object? sender, FocusEventArgs e)
@@ -75,7 +105,17 @@ internal sealed class StudioDock : IDisposable
         {
             _tree.SelectedKey = _model.ActiveFile + 1;
             for (int i = 0; i < _editors.Length; i++)
-                if (_editors[i].Text != _model.DocumentSource(i)) _editors[i].Text = _model.DocumentSource(i);
+            {
+                var item = _documents[i];
+                string title = item.ItemId + (_model.DocumentDirty(i) ? " *" : "");
+                if (item.Title != title)
+                {
+                    item.Title = title;
+                    item.InvalidateCloseApproval();
+                }
+                var source = _model.DocumentSource(i);
+                if (_editors[i].Text != source) _editors[i].Text = source;
+            }
         }
         finally { _syncing = false; }
     }
@@ -98,12 +138,86 @@ internal sealed class StudioDock : IDisposable
         var active = ActiveDocuments(snapshot);
         var selected = active.Except(_visible).FirstOrDefault();
         _visible = active;
-        if (_changing || _disposed) return;
+        if (_disposed) return;
+        _window.Application.Dispatcher.TryPost(CacheLayout);
+        if (_changing) return;
         if (selected == null && !active.Contains(ScriptProject.Names[_model.ActiveFile])) selected = active.FirstOrDefault();
         if (selected != null) _model.SelectDocument(Array.IndexOf(ScriptProject.Names.ToArray(), selected));
     }
 
-    private void Closing(object? sender, CancelEventArgs args) => Save(false);
+    private void CacheLayout()
+    {
+        if (!_disposed && !_workspace.IsDisposed && _workspace.TrySaveLayout(out var json).Succeeded) _lastLayout = json;
+    }
+
+    private void CloseActive() => _ = _workspace.HideAsync(_documents[_model.ActiveFile].ItemId);
+
+    private ValueTask<CloseDecision> ApproveDocument(DockCloseRequest request)
+    {
+        bool exit = request.Reason == DockCloseReason.Exit;
+        if (exit ? _model.ScriptDirty : _model.DocumentDirty(Array.IndexOf(_documents, request.Item)))
+        {
+            ConfirmSave(exit ? null : request.Item.ItemId);
+            return ValueTask.FromResult(CloseDecision.Cancel("未保存的修改"));
+        }
+        return ValueTask.FromResult(CloseDecision.Allow());
+    }
+
+    private void Closing(object? sender, CancelEventArgs args)
+    {
+        if (args.Cancel) return;
+        if (_model.ScriptDirty)
+        {
+            args.Cancel = true;
+            ConfirmSave(null);
+            return;
+        }
+        Save(false);
+    }
+
+    // The window coordinator blocks modal UI during a close transaction.
+    // Reject this attempt first, then retry only after an explicit successful save.
+    private void ConfirmSave(string? document)
+    {
+        if (_confirming || _disposed) return;
+        if (_model.Busy)
+        {
+            _model.ScriptStatus = "请先结束本次运行，再保存并关闭。";
+            return;
+        }
+        _confirming = true;
+        var snapshot = Enumerable.Range(0, _documents.Length).Select(_model.DocumentSource).ToArray();
+        _window.Application.Dispatcher.TryPost(() =>
+        {
+            if (_disposed || _window.IsClosed) return;
+            try
+            {
+                string names = string.Join("、", _documents.Where((_, i) => _model.DocumentDirty(i)).Select(d => d.ItemId));
+                ClosePrompt = new ContentDialog
+                {
+                    Title = document == null ? "退出 Studio 前保存工程？" : $"关闭 {document} 前保存工程？",
+                    Content = new TextBlock { Text = $"{names} 有未保存的修改。保存全部后继续，或取消并返回编辑器。要放弃修改，可在编辑菜单还原文件。", Wrap = true },
+                    PrimaryButtonText = "保存全部并关闭", SecondaryButtonText = "取消", PreferredSize = new(460, 208)
+                };
+                var task = ClosePrompt.ShowOverlayAsync(_window);
+                _ = task.ContinueWith(done => _window.Application.Dispatcher.TryPost(() =>
+                {
+                    ClosePrompt = null;
+                    _confirming = false;
+                    if (_disposed || _window.IsClosed || !done.IsCompletedSuccessfully || done.Result != ContentDialogResult.Primary) return;
+                    if (snapshot.Where((text, i) => text != _model.DocumentSource(i)).Any())
+                    {
+                        _model.ScriptStatus = "确认期间内容有变化，请重新检查并保存。";
+                        return;
+                    }
+                    if (!_model.SaveForClose()) return;
+                    if (document == null) _window.RequestClose();
+                    else _ = _workspace.HideAsync(document);
+                }), TaskScheduler.Default);
+            }
+            catch (Exception e) { _confirming = false; ClosePrompt = null; _model.ScriptStatus = "已取消关闭    " + e.Message; }
+        });
+    }
 
     internal void Save(bool notify)
     {
@@ -111,7 +225,8 @@ internal sealed class StudioDock : IDisposable
         try
         {
             var result = _workspace.TrySaveLayout(out var json);
-            if (!result.Succeeded || json == null) throw new InvalidOperationException(result.Detail ?? result.Outcome.ToString());
+            if (!notify && result.Outcome == DockOutcome.Busy) json = _lastLayout;
+            if (json == null) throw new InvalidOperationException(result.Detail ?? result.Outcome.ToString());
             string path = _model.LayoutPath;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -136,19 +251,40 @@ internal sealed class StudioDock : IDisposable
         {
             if (id is "restore" or "reset")
             {
-                if (id == "restore" && new FileInfo(_model.LayoutPath).Length > 262144)
-                    throw new InvalidDataException("布局文件过大。");
-                var result = id == "reset" ? await _workspace.ResetAsync() :
-                    await _workspace.RestoreLayoutAsync(File.ReadAllText(_model.LayoutPath));
+                DockRestoreResult result;
+                string? warning = null;
+                if (id == "reset") result = await _workspace.ResetAsync();
+                else
+                {
+                    try
+                    {
+                        if (new FileInfo(_model.LayoutPath).Length > 262144) throw new InvalidDataException("布局文件过大。");
+                        result = await _workspace.RestoreLayoutAsync(File.ReadAllText(_model.LayoutPath), DockRestoreMode.AvailableItems);
+                        if (!result.Succeeded && result.Outcome != DockRestoreOutcome.Cancelled)
+                            throw new InvalidDataException(result.Outcome.ToString());
+                    }
+                    catch (Exception e)
+                    {
+                        warning = "布局无法读取，已恢复默认布局。 " + e.Message;
+                        result = await _workspace.ResetAsync();
+                    }
+                }
                 if (!result.Succeeded) throw new InvalidDataException(result.Outcome.ToString());
                 if (_disposed || _workspace.IsDisposed) return;
                 if (id == "reset") Save(false);
                 var active = ScriptProject.Names[_model.ActiveFile];
                 if (!_visible.Contains(active) && _visible.FirstOrDefault() is { } selected)
                     _model.SelectDocument(Array.IndexOf(ScriptProject.Names.ToArray(), selected));
+                if (warning != null) _model.ScriptStatus = warning;
                 return;
             }
-            var show = _workspace.Show(id);
+            string group = id switch
+            {
+                "output" or "toolbox" => "diagnostics", "properties" or "lab" => "bench",
+                "versions" or "debug" => "debugger", "explorer" => "project", _ => "documents"
+            };
+            var show = _workspace.Snapshot.ClosedItemIds.Contains(id) ? _workspace.Show(id, new("main", group)) : _workspace.Show(id);
+            if (show.Outcome == DockOutcome.InvalidTarget) show = _workspace.Show(id);
             if (!show.Succeeded) throw new InvalidOperationException(show.Detail ?? show.Outcome.ToString());
             var activate = _workspace.Activate(id);
             if (!activate.Succeeded) throw new InvalidOperationException(activate.Detail ?? activate.Outcome.ToString());
@@ -163,6 +299,12 @@ internal sealed class StudioDock : IDisposable
         _window.Closing -= Closing;
         _workspace.Changed -= Changed;
         _tree.SelectionChanged -= SelectFile;
+        _tree.ItemActivated -= SelectFile;
+        foreach (var item in _documents) item.CloseRequested -= ApproveDocument;
+        _model.InsertRequested -= Insert;
+        _model.FocusRequested -= FocusDocument;
+        _model.ExpandRequested -= ToggleTree;
+        _model.CloseDocumentRequested -= CloseActive;
         _model.DocumentsChanged -= Refresh;
         _model.DockRequested -= Request;
         _model.LocateSource -= Locate;

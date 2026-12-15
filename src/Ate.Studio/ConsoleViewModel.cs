@@ -73,6 +73,8 @@ public sealed partial class ConsoleViewModel : ObservableObject
         PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(ScriptSource)) UpdateScript();
+            if (change.PropertyName is nameof(Busy) or nameof(ProjectName) or nameof(StudioOpen) or nameof(SequenceOpen))
+                UpdateCommands();
             if (change.PropertyName is nameof(DraftLimit) or nameof(Readback)) DescribeChange();
             if (change.PropertyName is nameof(HistoryOpen) or nameof(EditorOpen) or nameof(DetailsOpen) or nameof(Busy) or nameof(EngineeringOpen) or nameof(LineOpen) or nameof(DebugOpen) or nameof(LimitsOpen) or nameof(StudioOpen))
             {

@@ -20,24 +20,27 @@ component StudioShell {
                     MenuItem { Text: "新建空白工程"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
                     MenuItem { Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
                     MenuItem { Text: "打开工程"; IsEnabled: !Busy; on Click: bind(OpenScriptsCommand) }
-                    MenuItem { Text: "打开工程目录"; on Click: bind(ProjectFolderCommand) }
+                    MenuItem { Text: "打开工程目录"; IsEnabled: !Busy; on Click: bind(ProjectFolderCommand) }
                     MenuItem { IsSeparator: true }
-                    MenuItem { Text: "保存全部"; Shortcut: "Ctrl+S"; IsEnabled: !Busy; on Click: bind(SaveScriptsCommand) }
+                    MenuItem { Text: "关闭当前文档"; Shortcut: "Ctrl+W"; IsEnabled: !Busy; on Click: bind(CloseDocumentCommand) }
+                    MenuItem SaveMenu { Text: "保存全部"; Shortcut: "Ctrl+S"; IsEnabled: CanSaveScript; on Click: bind(SaveScriptsCommand) }
                 }
                 MenuButton {
                     Text: "编辑"
-                    MenuItem { Text: "撤销上一步"; on Click: bind(UndoChangeCommand) }
-                    MenuItem { Text: "对照磁盘版本"; on Click: bind(DifferencesCommand) }
-                    MenuItem { Text: "还原全部文件"; on Click: bind(RevertScriptsCommand) }
+                    MenuItem UndoMenu { Text: "撤销上一步"; IsEnabled: CanUndoScript; on Click: bind(UndoChangeCommand) }
+                    MenuItem { Text: "对照磁盘版本"; IsEnabled: !Busy; on Click: bind(DifferencesCommand) }
+                    MenuItem { Text: "还原全部文件"; IsEnabled: ScriptDirty && !Busy; on Click: bind(RevertScriptsCommand) }
                 }
                 MenuButton {
                     Text: "视图"
-                    MenuItem { Text: "测试序列与规格"; on Click: bind(OpenSequenceCommand) }
-                    MenuItem { Text: "台架配置"; on Click: bind(LabTabCommand) }
+                    MenuItem { Text: "测试序列与规格"; IsEnabled: !Busy; on Click: bind(OpenSequenceCommand) }
+                    MenuItem { Text: "台架配置"; IsEnabled: !Busy; on Click: bind(LabTabCommand) }
                     MenuItem { IsSeparator: true }
                     MenuItem { Text: "解决方案资源管理器"; on Click: bind(ShowExplorerCommand) }
                     MenuItem { Text: "调试"; on Click: bind(ShowDebugCommand) }
                     MenuItem { Text: "台架与测试项"; on Click: bind(ShowLabCommand) }
+                    MenuItem { Text: "工具箱"; Shortcut: "Ctrl+Alt+X"; on Click: bind(ShowToolboxCommand) }
+                    MenuItem { Text: "属性"; Shortcut: "F4"; on Click: bind(ShowPropertiesCommand) }
                     MenuItem { Text: "输出"; on Click: bind(ShowOutputCommand) }
                     MenuItem { Text: "历史版本"; on Click: bind(ShowVersionsCommand) }
                     MenuItem { IsSeparator: true }
@@ -46,16 +49,16 @@ component StudioShell {
                 }
                 MenuButton {
                     Text: "调试"
-                    MenuItem { Text: "运行仿真"; Shortcut: "Ctrl+F5"; IsEnabled: !Busy; on Click: bind(RunScriptsCommand) }
-                    MenuItem { Text: "启动调试"; Shortcut: "F5"; IsEnabled: !Busy; on Click: bind(DebugScriptCommand) }
+                    MenuItem { Text: "运行仿真"; Shortcut: "Ctrl+F5"; IsEnabled: CanRunScript; on Click: bind(RunScriptsCommand) }
+                    MenuItem { Text: "启动调试"; Shortcut: "F5"; IsEnabled: CanDebugScript; on Click: bind(DebugScriptCommand) }
                     MenuItem { Text: "单步"; Shortcut: "F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
                     MenuItem { Text: "继续"; IsEnabled: ScriptPaused; on Click: bind(ResumeScriptCommand) }
                     MenuItem { Text: "停止"; Shortcut: "Shift+F5"; IsEnabled: CanStop; on Click: bind(StopCommand) }
                 }
                 MenuButton {
                     Text: "发布"
-                    MenuItem { Text: "发布当前工程"; IsEnabled: !Busy && !ScriptDirty; on Click: bind(PublishScriptsCommand) }
-                    MenuItem { Text: "导出运行包…"; IsEnabled: HasScriptVersion && !Busy && !ScriptDirty; on Click: bind(ExportPackageCommand) }
+                    MenuItem { Text: "发布当前工程"; IsEnabled: CanPublishScript; on Click: bind(PublishScriptsCommand) }
+                    MenuItem { Text: "导出运行包…"; IsEnabled: CanExportScript; on Click: bind(ExportPackageCommand) }
                 }
             }
             TextBlock { Grid.Column: 2; Text: ScriptTitle; VerticalAlignment: Center; Margin: "12,0" }
@@ -67,19 +70,19 @@ component StudioShell {
             BackgroundColor: theme.WindowBackground
             BorderColor: theme.Strip
             Button NewTool { use WorkKey; Width: 44; Text: "新建空白工程"; ToolTipText: "使用左侧工程名新建空白工程"; SymbolIcon { Symbol: Add; IconSize: 18 } IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
-            Button SaveKey { use WorkKey; Width: 44; Text: "保存"; ToolTipText: "保存全部  Ctrl+S"; SymbolIcon { Symbol: Save; IconSize: 18 } IsEnabled: ScriptDirty && !Busy; on Click: bind(SaveScriptsCommand) }
-            Button UndoKey { use WorkKey; Width: 44; Text: "撤销"; ToolTipText: "撤销上一步"; SymbolIcon { Symbol: Back; IconSize: 18 } IsEnabled: !Busy; on Click: bind(UndoChangeCommand) }
+            Button SaveKey { use WorkKey; Width: 44; Text: "保存"; ToolTipText: "保存全部  Ctrl+S"; SymbolIcon { Symbol: Save; IconSize: 18 } IsEnabled: CanSaveScript; on Click: bind(SaveScriptsCommand) }
+            Button UndoKey { use WorkKey; Width: 44; Text: "撤销"; ToolTipText: "撤销上一步"; SymbolIcon { Symbol: Back; IconSize: 18 } IsEnabled: CanUndoScript; on Click: bind(UndoChangeCommand) }
             Button DiffKey { Width: 52; use WorkKey; Text: "差异"; IsEnabled: !Busy; on Click: bind(DifferencesCommand) }
             Separator { Orientation: Vertical; Margin: "5,10" }
-            Button CheckKey { Width: 52; use WorkKey; Text: "检查"; IsEnabled: !Busy; on Click: bind(CheckScriptsCommand) }
+            Button CheckKey { Width: 52; use WorkKey; Text: "检查"; IsEnabled: CanRunScript; on Click: bind(CheckScriptsCommand) }
             Button TargetKey { Width: 68; Text: ScriptTarget; IsEnabled: !Busy; on Click: bind(NextTargetCommand) }
-            Button RunKey { Width: 76; use WorkKey; Text: "▶  仿真"; ToolTipText: "运行仿真  Ctrl+F5"; Foreground: Color.FromRgb(0x087342); IsEnabled: !Busy; on Click: bind(RunScriptsCommand) }
+            Button RunKey { Width: 76; use WorkKey; Text: "▶  仿真"; ToolTipText: "运行仿真  Ctrl+F5"; Foreground: Color.FromRgb(0x087342); IsEnabled: CanRunScript; on Click: bind(RunScriptsCommand) }
             Button StepKey { Width: 52; use WorkKey; Text: "单步"; ToolTipText: "单步  F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
             Button GoKey { Width: 52; use WorkKey; Text: "继续"; IsEnabled: ScriptPaused; on Click: bind(ResumeScriptCommand) }
             Button StopKey { Width: 52; use WorkKey; Text: "停止"; ToolTipText: "停止  Shift+F5"; IsEnabled: CanStop; on Click: bind(StopCommand) }
             Separator { Orientation: Vertical; Margin: "5,10" }
-            Button PublishKey { Width: 52; use WorkKey; Text: "发布"; IsEnabled: !Busy && !ScriptDirty; on Click: bind(PublishScriptsCommand) }
-            Button ExportKey { Width: 104; use PrimaryKey; Text: "导出运行包"; IsEnabled: HasScriptVersion && !Busy && !ScriptDirty; on Click: bind(ExportPackageCommand) }
+            Button PublishKey { Width: 52; use WorkKey; Text: "发布"; IsEnabled: CanPublishScript; on Click: bind(PublishScriptsCommand) }
+            Button ExportKey { Width: 104; use PrimaryKey; Text: "导出运行包"; IsEnabled: CanExportScript; on Click: bind(ExportPackageCommand) }
         }
         DockLayout Workspace {
             Grid.Row: 2
@@ -102,14 +105,14 @@ component StudioShell {
                             Items: ["driver.js", "items.js", "flow.js", "lab.json"]
                             ActiveItemId: "driver.js"
                         }
-                        [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output"] }
+                        [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "toolbox"] }
                     }
                     [second] DockSplitLayout {
                         SplitId: "tools-height"
                         Orientation: Vertical
                         Ratio: 0.32
                         [first] DockGroupLayout { GroupId: "debugger"; Items: ["debug", "versions"] }
-                        [second] DockGroupLayout { GroupId: "bench"; Items: ["lab"] }
+                        [second] DockGroupLayout { GroupId: "bench"; Items: ["lab", "properties"] }
                     }
                 }
             }
@@ -133,7 +136,13 @@ component StudioShell {
                             Button NewKey { Grid.Column: 1; Text: "新建空白"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
                         }
                         Button LabNewKey { Grid.Row: 3; Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
-                        TextBlock { Grid.Row: 4; Text: ProjectInfo; Foreground: theme.Accent; VerticalAlignment: Center }
+                        Grid {
+                            Grid.Row: 4
+                            ColumnSpec: "*,50,50"
+                            TextBlock { Text: ProjectInfo; Foreground: theme.Accent; VerticalAlignment: Center }
+                            Button ExpandKey { Grid.Column: 1; use WorkKey; Text: "收展"; ToolTipText: "折叠或展开工程树"; on Click: bind(ExpandProjectCommand) }
+                            Button FocusKey { Grid.Column: 2; use WorkKey; Text: "定位"; ToolTipText: "重新打开并定位当前文件"; IsEnabled: !Busy; on Click: bind(OpenActiveFileCommand) }
+                        }
                         TreeView<int> Explorer {
                             Grid.Row: 5
                             ItemHeight: 32
@@ -180,6 +189,45 @@ component StudioShell {
                 TextBox Source3 { AcceptsReturn: true; Padding: "14,9"; IsReadOnly: Busy }
             }
             DockItem {
+                ItemId: "properties"
+                Title: "属性"
+                IsEnabled: !SequenceOpen
+                Border {
+                    Padding: 8
+                    BackgroundColor: theme.Surface
+                    ScrollViewer {
+                        Panel {
+                            Spacing: 6
+                            TextBlock { Text: DocumentName; Foreground: theme.Accent }
+                            PropertyGrid FileGrid { Source: FileProperties; IsReadOnly: !CanDebugScript }
+                            TextBlock { Text: ScriptHelp; Wrap: true; Foreground: theme.MutedForeground }
+                        }
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "toolbox"
+                Title: "工具箱"
+                IsEnabled: !SequenceOpen
+                Border {
+                    Padding: "12,8"
+                    BackgroundColor: theme.Surface
+                    ScrollViewer {
+                        Panel {
+                            Spacing: 6
+                            TextBlock { Text: DocumentKind; Foreground: theme.Accent }
+                            Grid {
+                                ColumnSpec: "*,*"
+                                ColumnSpacing: 8
+                                Button PrimaryToolKey { Text: PrimaryTool; Height: 34; IsEnabled: !Busy; on Click: bind(UsePrimaryToolCommand) }
+                                Button SecondaryToolKey { Grid.Column: 1; Text: SecondaryTool; Height: 34; IsEnabled: !Busy; on Click: bind(UseSecondaryToolCommand) }
+                            }
+                            TextBlock { Text: ToolHint; Wrap: true; Foreground: theme.MutedForeground }
+                        }
+                    }
+                }
+            }
+            DockItem {
                 ItemId: "output"
                 Title: "输出"
                 IsEnabled: !SequenceOpen
@@ -210,7 +258,7 @@ component StudioShell {
                             ColumnSpacing: 4
                             TextBlock { Text: "断点行"; VerticalAlignment: Center }
                             TextBox BreakAt { Grid.Column: 1; Text: bind(BreakLine, mode: TwoWay); IsEnabled: !Busy }
-                            Button DebugKey { Grid.Column: 2; Text: "调试  F5"; IsEnabled: !Busy; on Click: bind(DebugScriptCommand) }
+                            Button DebugKey { Grid.Column: 2; Text: "调试  F5"; IsEnabled: CanDebugScript; on Click: bind(DebugScriptCommand) }
                         }
                         ScrollViewer { Grid.Row: 1; TextBlock { Text: ScriptHelp; Wrap: true; VerticalAlignment: Start } }
                     }
