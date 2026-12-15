@@ -1,0 +1,48 @@
+namespace Ate.Views
+using Ate
+
+component ScriptDebugPanel {
+    viewmodel ConsoleViewModel
+    Grid {
+        Margin: "6,4"
+        RowSpec: "34,34,*"
+        RowSpacing: 4
+        Grid {
+            ColumnSpec: "46,54,46,*,88,62"
+            ColumnSpacing: 5
+            TextBlock { Text: "行号"; VerticalAlignment: Center }
+            TextBox PointLine { Grid.Column: 1; Text: bind(BreakLine, mode: TwoWay); IsEnabled: CanDebugScript }
+            TextBlock { Grid.Column: 2; Text: "条件"; VerticalAlignment: Center }
+            TextBox Condition { Grid.Column: 3; Text: bind(PointCondition, mode: TwoWay); IsEnabled: CanDebugScript; ToolTipText: "在当前文件设置，留空始终暂停" }
+            Button SetPoint { Grid.Column: 4; Text: "设定断点"; IsEnabled: CanDebugScript; on Click: bind(ApplyPointCommand) }
+            Button Locate { Grid.Column: 5; Text: "定位"; on Click: bind(LocateBreakpointCommand) }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "46,*,88,62"
+            ColumnSpacing: 5
+            IsEnabled: !Busy
+            TextBlock { Text: "监视"; VerticalAlignment: Center }
+            TextBox WatchInput { Grid.Column: 1; Text: bind(WatchExpression, mode: TwoWay); ToolTipText: "局部变量、对象属性或表达式，如 dut.current * 2" }
+            Button AddWatch { Grid.Column: 2; Text: "添加监视"; on Click: bind(AddWatchCommand) }
+            Button Delete { Grid.Column: 3; Text: "删除"; on Click: bind(DeleteDebugRowCommand) }
+        }
+        DataGrid<int> Points {
+            Grid.Row: 2
+            ItemHeight: 30
+            ColumnDefinitions: [
+                new DataGridColumn("source", "文件与行号", 180),
+                new DataGridColumn("condition", "条件或监视表达式", 225),
+                new DataGridColumn("value", "暂停值", 260),
+            ]
+            SelectedKey: bind(DebugRowId, mode: TwoWay)
+            repeat item: DebugRow in DebugRows key item.Id {
+                DataGridRow {
+                    TextBlock { Text: Kind; VerticalAlignment: Center }
+                    TextBlock { Text: Expression; VerticalAlignment: Center }
+                    TextBlock { Text: Value; VerticalAlignment: Center }
+                }
+            }
+        }
+    }
+}

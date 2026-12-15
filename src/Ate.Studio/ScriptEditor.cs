@@ -15,7 +15,7 @@ public sealed class ScriptEditor : TextBox
     private float _scale;
     private SourceSpan[] _spans = [];
     private const float Gutter = 66;
-    private int _breakpoint;
+    private int[] _markers = [];
     private bool _json;
     private bool _revealPending;
     private ScrollViewer? View => Parent as ScrollViewer;
@@ -23,10 +23,13 @@ public sealed class ScriptEditor : TextBox
     internal event Action? CompletionRequested;
     internal event Action<string>? EditorMessage;
     internal int ActiveLine => (LayoutText()?.LineIndexFor(CaretIndex) ?? 0) + 1;
-    internal int Breakpoint
+    internal int Breakpoint { get; private set; }
+    internal void ShowBreakpoints(int active, int[] markers)
     {
-        get => _breakpoint;
-        set { if (_breakpoint != value) { _breakpoint = value; InvalidateVisual(); } }
+        if (active == Breakpoint && markers.SequenceEqual(_markers)) return;
+        Breakpoint = active;
+        _markers = markers;
+        InvalidateVisual();
     }
     internal bool Json
     {
@@ -201,7 +204,7 @@ public sealed class ScriptEditor : TextBox
             if (i == active && IsFocused)
                 draw.FillRect(new(x + 1, top, Gutter - 2, line.Height), Color.FromRgb(0xDCECFB));
             draw.DrawText(number, new(x + Gutter - 9 - number.Width, top), Color.FromRgb(0x58738D));
-            if (Breakpoint == i + 1 && !Json)
+            if (!Json && _markers.Contains(i + 1))
                 draw.FillRoundedRect(new(x + 6, top + (line.Height - 11) / 2, 11, 11), 6, Color.FromRgb(0xC12A3A));
             if (line.Text.Length == 0 || PreeditText.Length != 0) continue;
             using var clip = draw.Clip(new(x + Gutter, top, Math.Max(0, view.ViewportWidth - Gutter), line.Height));

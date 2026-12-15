@@ -60,8 +60,11 @@ component StudioShell {
                 MenuButton {
                     Text: "调试"
                     MenuItem { Text: "运行仿真"; Shortcut: "Ctrl+F5"; IsEnabled: CanRunScript; on Click: bind(RunScriptsCommand) }
-                    MenuItem { Text: "启动调试"; Shortcut: "F5"; IsEnabled: CanDebugScript; on Click: bind(DebugScriptCommand) }
-                    MenuItem { Text: "单步"; Shortcut: "F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
+                    MenuItem { Text: "断点与监视"; Shortcut: "Ctrl+Alt+B"; on Click: bind(ShowBreakpointsCommand) }
+                    MenuItem { Text: "启动或继续调试"; Shortcut: "F5"; IsEnabled: CanDebugScript || ScriptPaused; on Click: bind(DebugScriptCommand) }
+                    MenuItem { Text: "步过"; Shortcut: "F10"; IsEnabled: ScriptPaused; on Click: bind(StepOverCommand) }
+                    MenuItem { Text: "跳出"; Shortcut: "Shift+F11"; IsEnabled: ScriptPaused; on Click: bind(StepOutCommand) }
+                    MenuItem { Text: "步入"; Shortcut: "F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
                     MenuItem { Text: "继续"; IsEnabled: ScriptPaused; on Click: bind(ResumeScriptCommand) }
                     MenuItem { Text: "停止"; Shortcut: "Shift+F5"; IsEnabled: CanStop; on Click: bind(StopCommand) }
                 }
@@ -87,7 +90,9 @@ component StudioShell {
             Button CheckKey { Width: 52; use WorkKey; Text: "检查"; IsEnabled: CanRunScript; on Click: bind(CheckScriptsCommand) }
             Button TargetKey { Width: 68; Text: ScriptTarget; IsEnabled: !Busy; on Click: bind(NextTargetCommand) }
             Button RunKey { Width: 76; use WorkKey; Text: "▶  仿真"; ToolTipText: "运行仿真  Ctrl+F5"; Foreground: Color.FromRgb(0x087342); IsEnabled: CanRunScript; on Click: bind(RunScriptsCommand) }
-            Button StepKey { Width: 52; use WorkKey; Text: "单步"; ToolTipText: "单步  F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
+            Button StepKey { Width: 52; use WorkKey; Text: "步入"; ToolTipText: "步入  F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
+            Button OverKey { Width: 52; use WorkKey; Text: "步过"; ToolTipText: "步过  F10"; IsEnabled: ScriptPaused; on Click: bind(StepOverCommand) }
+            Button OutKey { Width: 52; use WorkKey; Text: "跳出"; ToolTipText: "跳出  Shift+F11"; IsEnabled: ScriptPaused; on Click: bind(StepOutCommand) }
             Button GoKey { Width: 52; use WorkKey; Text: "继续"; IsEnabled: ScriptPaused; on Click: bind(ResumeScriptCommand) }
             Button StopKey { Width: 52; use WorkKey; Text: "停止"; ToolTipText: "停止  Shift+F5"; IsEnabled: CanStop; on Click: bind(StopCommand) }
             Separator { Orientation: Vertical; Margin: "5,10" }
@@ -136,7 +141,7 @@ component StudioShell {
                             Items: ["driver.js", "items.js", "flow.js", "lab.json", "@variables", "@instruments", "@network"]
                             ActiveItemId: "driver.js"
                         }
-                        [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "toolbox"] }
+                        [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "toolbox", "points"] }
                     }
                     [second] DockSplitLayout {
                         SplitId: "tools-height"
@@ -336,6 +341,12 @@ component StudioShell {
                 }
             }
             DockItem {
+                ItemId: "points"
+                Title: "断点与监视"
+                IsEnabled: !SequenceOpen
+                view ScriptDebugPanel DebugTable {}
+            }
+            DockItem {
                 ItemId: "debug"
                 Title: "调试"
                 IsEnabled: !SequenceOpen
@@ -352,7 +363,14 @@ component StudioShell {
                             TextBox BreakAt { Grid.Column: 1; Text: bind(BreakLine, mode: TwoWay); IsEnabled: !Busy }
                             Button DebugKey { Grid.Column: 2; Text: "调试  F5"; IsEnabled: CanDebugScript; on Click: bind(DebugScriptCommand) }
                         }
-                        ScrollViewer { Grid.Row: 1; TextBlock { Text: ScriptHelp; Wrap: true; VerticalAlignment: Start } }
+                        ScrollViewer {
+                            Grid.Row: 1
+                            Panel {
+                                Spacing: 5
+                                Button DebugTableKey { Text: DebugSummary; Height: 32; ToolTipText: "管理断点与监视  Ctrl+Alt+B"; on Click: bind(ShowBreakpointsCommand) }
+                                TextBlock { Text: ScriptHelp; Wrap: true; VerticalAlignment: Start }
+                            }
+                        }
                     }
                 }
             }

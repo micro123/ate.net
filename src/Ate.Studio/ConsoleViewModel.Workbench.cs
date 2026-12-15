@@ -12,10 +12,10 @@ public sealed partial class ConsoleViewModel
     private readonly List<(ScriptProject Source, int Index)> _undo = [];
     private bool _loadingSource;
     private int _historyVersion, _stepIndex, _libraryIndex;
-    private TaskCompletionSource<bool>? _pauseCommand;
+    private TaskCompletionSource<DebugAction>? _pauseCommand;
     private string WorkspaceFile => Path.Combine(_storage, "studio.json");
     private sealed record WorkspaceState(string Project, int Document, string BreakLine,
-        Dictionary<string, string>? FileLines = null);
+        Dictionary<string, string>? FileLines = null, DebugPlan? Debug = null);
     private readonly Dictionary<string, string> _fileLines = new(StringComparer.Ordinal);
 
     private void RememberLine()
@@ -84,7 +84,7 @@ public sealed partial class ConsoleViewModel
         try
         {
             File.WriteAllText(WorkspaceFile, JsonSerializer.Serialize(new WorkspaceState(
-                Path.GetFileName(_scriptFolder), _scriptIndex, BreakLine, _fileLines)));
+                Path.GetFileName(_scriptFolder), _scriptIndex, BreakLine, _fileLines, new([.. _breakpoints], [.. _watches]))));
         }
         catch (IOException e) { ScriptStatus = e.Message; }
     }
@@ -105,6 +105,14 @@ public sealed partial class ConsoleViewModel
                 foreach (var (file, line) in saved.FileLines)
                     if (FileNames.Contains(file)) _fileLines[file] = line ?? "";
             _fileLines[FileName(saved.Document)] = saved.BreakLine ?? "";
+            if (saved.Debug is { Points: { Length: <= 64 } points, Watches: { Length: <= 16 } watches })
+            {
+                foreach (var p in points)
+                    if (p is { Condition.Length: <= 256, Line: > 0 } && FileNames.Contains(p.File) &&
+                        IsScript(p.File) && !_breakpoints.Any(b => b.File == p.File && b.Line == p.Line)) _breakpoints.Add(p);
+                _watches.AddRange(watches.Where(w => w is { Length: > 0 and <= 256 }).Distinct());
+                RefreshDebugger();
+            }
             EditScript(saved.Document);
             return true;
         }
@@ -180,32 +188,6 @@ public sealed partial class ConsoleViewModel
             else ScriptStatus = "行号无效。";
         }
         else if (int.TryParse(BreakLine, out int line)) LocateSource?.Invoke(line);
-    }
-
-    [Command] private void DebugScript() => ExecuteScripts(true, debug: true);
-    [Command] private void StepScript() => ContinueScript(true);
-    [Command] private void ResumeScript() => ContinueScript(false);
-    private void ContinueScript(bool step)
-    {
-        ScriptPaused = false;
-        ScriptStatus = "调试中…";
-        _pauseCommand?.TrySetResult(step);
-    }
-    private Task<bool> PauseScript(ScriptPause pause, CancellationToken token)
-    {
-        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _dispatcher.TryPost(() =>
-        {
-            if (token.IsCancellationRequested) { gate.TrySetCanceled(); return; }
-            _pauseCommand = gate;
-            ScriptPaused = true;
-            EditScript(FileIndex(pause.File));
-            ScriptStatus = $"已暂停    {pause.File}  L{pause.Line}";
-            ScriptOutput = $"调用栈    {pause.Stack}\n\n变量\n{pause.Variables}";
-            ScriptHelp = $"第 {pause.Line} 行    ▶    " + ScriptSource.Split('\n')[pause.Line-1].Trim();
-            LocateSource?.Invoke(pause.Line);
-        });
-        return gate.Task;
     }
 
     private void StudioAction(Action action)

@@ -104,6 +104,7 @@ internal static class EditorChecks
         var bounds = scroll.WindowBounds;
         session.ClickAt(bounds.X + 10, bounds.Y + 20);
         Check(editor.Breakpoint > 960 && editor.ActiveLine == editor.Breakpoint, "scrolled gutter");
+        session.PressKey(Key.F9); // Remove the temporary point before shrinking the file.
         click("UndoKey");
         editor.GoTo(0, 0);
         project.BreakLine = "5";

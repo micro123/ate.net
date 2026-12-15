@@ -16,22 +16,17 @@ internal sealed partial class StudioDock
                 _editors[i].IsReadOnly = _model.Busy;
                 _documents[i].IsEnabled = !_model.SequenceOpen;
             }
-        if (e.PropertyName is nameof(ConsoleViewModel.BreakLine) or nameof(ConsoleViewModel.ActiveFile))
+        if (e.PropertyName is nameof(ConsoleViewModel.BreakLine) or nameof(ConsoleViewModel.ActiveFile) or nameof(ConsoleViewModel.DebugRows))
             DisplayBreakpoint();
     }
 
     private void DisplayBreakpoint()
     {
-        for (int i = 0; i < _editors.Length; i++) _editors[i].Breakpoint = _model.BreakpointAt(i);
+        for (int i = 0; i < Math.Min(_editors.Length, _model.FileCount); i++)
+            _editors[i].ShowBreakpoints(_model.BreakpointAt(i), _model.Markers(i));
     }
 
-    private void ToggleLine(int line)
-    {
-        if (!_model.CanDebugScript) return;
-        _model.BreakLine = _model.BreakLine == line.ToString() ? "" : line.ToString();
-        _model.ScriptStatus = _model.BreakLine.Length == 0 ? "已清除断点。" : $"{_model.DocumentName}    断点 L{line}";
-        _model.RememberWorkspace();
-    }
+    private void ToggleLine(int line) => _model.ToggleLine(line);
 
     private void SelectRange(int start, int length)
     {

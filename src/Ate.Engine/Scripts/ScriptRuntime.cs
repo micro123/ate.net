@@ -9,17 +9,16 @@ namespace Ate.Scripts;
 // Each module gets a separate interpreter for one run. Only primitives cross the boundary.
 internal sealed class JsModule : IDisposable
 {
-    private static bool _stepping; // One debug session per worker.
     private readonly Engine _engine;
     private readonly string _file;
 
-    public JsModule(string file, string source, string entry, WorkerInput init, ModuleGraph modules, string? sdk)
+    public JsModule(string file, string source, string entry, ScriptDebugger? debugger, ModuleGraph modules, string? sdk)
     {
         _file = file;
         _engine = new Engine(options =>
         {
             options.Strict().LimitRecursion(48).MaxStatements(25000).LimitMemory(8_000_000);
-            if (init.File == null) options.TimeoutInterval(TimeSpan.FromSeconds(1));
+            if (debugger == null) options.TimeoutInterval(TimeSpan.FromSeconds(1));
             else options.DebugMode().InitialStepMode(StepMode.Into);
             options.Constraints.MaxArraySize = 65536;
             options.Constraints.RegexTimeout = TimeSpan.FromMilliseconds(100);
@@ -27,23 +26,7 @@ internal sealed class JsModule : IDisposable
         });
         try
         {
-            if (init.File != null)
-            {
-                int lastLine = 0;
-                int lines = init.Project!.Source(Array.IndexOf(ScriptProject.Names.ToArray(), file)).Split('\n').Length;
-                _engine.Debugger.Step += (_, info) =>
-                {
-                    var line = info.Location.Start.Line;
-                    var path = info.Location.SourceFile ?? "";
-                    if ((path == file && line <= lines || init.Project.Find(path) >= 4) && line > 0)
-                    {
-                        if (_stepping || (init.File == path && line == init.Line && lastLine != line))
-                            _stepping = ScriptWorker.Pause(info, path, line);
-                        lastLine = line;
-                    }
-                    return StepMode.Into;
-                };
-            }
+            if (debugger != null) _engine.Debugger.Step += (_, info) => debugger.Visit(_engine, info);
             if (sdk != null) ScriptSdk.Install(_engine, file, sdk);
             modules.Install(_engine, file);
             _engine.Execute(source, file);
@@ -122,6 +105,7 @@ internal sealed class ScriptRuntime : IDisposable
         """;
 
     private readonly JsModule _flow, _items, _driver;
+    private readonly ScriptDebugger? _debugger;
     private readonly string _station;
     private readonly LabPlan? _lab;
     private readonly SignalModel? _signals;
@@ -134,6 +118,7 @@ internal sealed class ScriptRuntime : IDisposable
         var project = init.Project!;
         _station = init.Station!;
         var modules = new ModuleGraph(project);
+        var debugger = _debugger = init.Debug == null ? null : new ScriptDebugger(project, init.Debug);
         _lab = project.Lab == null ? null : LabPlan.Parse(project.Lab);
         if (_lab?.Network != null) _signals = new(_lab.Network, _lab.Routes, _station);
         var frame = _lab?.SdkVersion != null || _lab?.Variables != null || _lab?.Sequence.Any(x => x.Bindings != null) == true
@@ -164,13 +149,13 @@ internal sealed class ScriptRuntime : IDisposable
                     return JSON.stringify(reply);
                 }
                 """ + $"\nconst dut = {{nominal:{JsonSerializer.Serialize(_lab?.Nominal)}, resistance:{JsonSerializer.Serialize(_lab?.Resistance)}, current:0, seated:{JsonSerializer.Serialize(_lab?.UnseatedStation != _station)}, fault:{JsonSerializer.Serialize(_lab?.FaultStation == _station)}}};",
-                _lab == null ? "exchange" : "", init, modules, sdk);
+                _lab == null ? "exchange" : "", debugger, modules, sdk);
             foreach (var route in _lab?.Routes ?? [])
                 if (!_driver.Call("hasDriver", route.Driver).AsBoolean())
                     throw new InvalidDataException("driver.js 未找到驱动函数 " + route.Driver);
             _items = new("items.js", project.Items + variables + "\nfunction convert(i,v,a,s){return evaluate(i,v,a,JSON.parse(s));}",
-                _lab?.SdkVersion == null ? "evaluate" : "__ateCalculate", init, modules, sdk);
-            _flow = new("flow.js", project.Flow + variables + Bridge + "\nconst lab = " + config + ";", "flow", init, modules, sdk);
+                _lab?.SdkVersion == null ? "evaluate" : "__ateCalculate", debugger, modules, sdk);
+            _flow = new("flow.js", project.Flow + variables + Bridge + "\nconst lab = " + config + ";", "flow", debugger, modules, sdk);
         }
         catch
         {
@@ -190,7 +175,11 @@ internal sealed class ScriptRuntime : IDisposable
 
     public string Advance(double value, bool pass, double raw)
     {
-        if (!_async) return _flow.Call("advance", value, pass, raw).AsString();
+        if (!_async)
+        {
+            _debugger?.ResumeGenerator();
+            return _flow.Call("advance", value, pass, raw).AsString();
+        }
         _flow.Call("__ateComplete", value, pass, raw, JsonSerializer.Serialize(_samples), _period);
         return _flow.Call("__ateTake").AsString();
     }

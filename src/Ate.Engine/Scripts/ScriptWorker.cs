@@ -1,15 +1,11 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using Jint;
-using Jint.Runtime.Debugger;
 
 namespace Ate.Scripts;
 
-public sealed record ScriptPause(string File, int Line, string Variables, string Stack);
-public sealed record DebugPoint(string File, int Line, Func<ScriptPause, CancellationToken, Task<bool>> OnPause);
 internal sealed record WorkerInput(string Action, ScriptProject? Project = null, string? Station = null,
-    string? Serial = null, string? File = null, int Line = 0, ScriptRequest? Request = null, double Value = 0,
+    string? Serial = null, DebugPlan? Debug = null, ScriptRequest? Request = null, double Value = 0,
     bool Pass = false, double Raw = 0);
 internal sealed record WorkerReply(string? Next = null, double Value = 0, double[]? Samples = null,
     double Period = 0, string? Error = null, ScriptPause? Pause = null);
@@ -41,7 +37,7 @@ internal sealed class ScriptWorker : IDisposable
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
             RedirectStandardInput = true, RedirectStandardOutput = true
         }) ?? throw new IOException("无法启动脚本进程。");
-        try { First = Ask(new(manual ? "manual" : "init", project, station, serial, debug?.File, debug?.Line ?? 0), token); }
+        try { First = Ask(new(manual ? "manual" : "init", project, station, serial, debug?.Plan), token); }
         catch { Dispose(); throw; }
     }
     public WorkerReply First { get; }
@@ -61,8 +57,8 @@ internal sealed class ScriptWorker : IDisposable
                 if (reply.Error != null) throw new InvalidDataException(reply.Error);
                 if (reply.Pause == null) return reply;
                 if (_debug == null) throw new IOException("未请求断点。");
-                bool step = _debug.OnPause(reply.Pause, token).WaitAsync(TimeSpan.FromMinutes(3), token).GetAwaiter().GetResult();
-                _process.StandardInput.WriteLine(step ? "step" : "resume");
+                var step = _debug.OnPause(reply.Pause, token).WaitAsync(TimeSpan.FromMinutes(3), token).GetAwaiter().GetResult();
+                _process.StandardInput.WriteLine(step.ToString());
             }
         }
         catch (Exception ex)
@@ -122,23 +118,10 @@ internal sealed class ScriptWorker : IDisposable
 
     private static void Send(WorkerReply response) => Console.WriteLine(JsonSerializer.Serialize(response));
 
-    internal static bool Pause(DebugInformation info, string file, int line)
+    internal static DebugAction Pause(ScriptPause pause)
     {
-        var variables = new List<string>();
-        foreach (var scope in info.CurrentScopeChain.Where(s => s.ScopeType != DebugScopeType.Global))
-        foreach (var name in scope.BindingNames.Take(24))
-        {
-            try
-            {
-                var v = scope.GetBindingValue(name);
-                if (v == null || v.IsObject()) continue;
-                var text = v.ToString();
-                variables.Add($"{name} = {text[..Math.Min(text.Length, 120)]}");
-            }
-            catch (Exception) { /* Uninitialized lexical bindings are not readable. */ }
-        }
-        string stack = string.Join(" → ", info.CallStack.Take(12).Select(f => f.FunctionName));
-        Send(new(Pause: new(file, line, string.Join("\n", variables), stack)));
-        return Console.ReadLine() switch { "step" => true, "resume" => false, _ => throw new IOException("调试已断开。") };
+        Send(new(Pause: pause));
+        if (Enum.TryParse<DebugAction>(Console.ReadLine(), out var action) && Enum.IsDefined(action)) return action;
+        throw new IOException("调试已断开。");
     }
 }

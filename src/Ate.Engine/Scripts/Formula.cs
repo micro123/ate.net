@@ -5,7 +5,7 @@ namespace Ate.Scripts;
 
 // Type checking covers both sides of short-circuit operators. An inactive branch
 // is still parsed, but never performs a division or concatenation at run time.
-internal sealed class Formula(string source, Func<string, object> lookup)
+internal sealed class Formula(string source, Func<string, object> lookup, bool propertyPaths = false)
 {
     private int _offset;
 
@@ -118,6 +118,16 @@ internal sealed class Formula(string source, Func<string, object> lookup)
         }
         while (_offset < source.Length && (char.IsLetterOrDigit(source[_offset]) || source[_offset] == '_')) ++_offset;
         string name = source[start.._offset];
+        if (propertyPaths && Identifier(name))
+        {
+            while (_offset < source.Length && source[_offset] == '.')
+            {
+                int segment = ++_offset;
+                while (_offset < source.Length && (char.IsLetterOrDigit(source[_offset]) || source[_offset] == '_')) ++_offset;
+                if (segment == _offset) throw Error("缺少属性名");
+            }
+            return lookup(source[start.._offset]);
+        }
         return name switch
         {
             "true" => true, "false" => false,

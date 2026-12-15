@@ -113,6 +113,11 @@ public sealed partial class ConsoleViewModel
             _undo.Clear();
             _historyVersion = _scriptVersion;
             VersionLabel = _historyVersion == 0 ? "未发布" : $"选择 v{_historyVersion}";
+            DebugRowId = 0;
+            PointCondition = WatchExpression = "";
+            _breakpoints.Clear();
+            _watches.Clear();
+            RefreshDebugger();
             _fileLines.Clear();
             _fileLines["flow.js"] = "3";
             _savedScripts = _scripts = source;
@@ -245,9 +250,19 @@ public sealed partial class ConsoleViewModel
         DebugPoint? point = null;
         if (debug)
         {
-            if (!IsScript(FileName(_scriptIndex)) || !int.TryParse(BreakLine, out int line) || line < 1 ||
-                line > ScriptSource.Split('\n').Length) { ScriptStatus = "请在 JS 文件中指定断点行。"; return; }
-            point = new(FileName(_scriptIndex), line, PauseScript);
+            if (!IsScript(FileName(_scriptIndex))) { ScriptStatus = "请先选择 JS 文件。"; return; }
+            var points = _breakpoints.ToArray();
+            if (points.Length == 0 && int.TryParse(BreakLine, out int line)) points = [new(FileName(_scriptIndex), line)];
+            if (points.Length == 0) { ScriptStatus = "请用 F9 设置断点，或输入断点行。"; return; }
+            foreach (var p in points)
+            {
+                int index = _scripts.Find(p.File);
+                if (index >= 0 && p.Line > 0 && p.Line <= _scripts.Source(index).Count(c => c == '\n') + 1) continue;
+                ScriptStatus = $"{p.File}:{p.Line}  断点超出文件范围。请在断点与监视中删除。";
+                return;
+            }
+            point = new(new(points, [.. _watches]), PauseScript);
+            RefreshDebugger();
         }
         RememberWorkspace();
         try
@@ -315,6 +330,7 @@ public sealed partial class ConsoleViewModel
                 }
                 ScriptPaused = false;
                 _pauseCommand = null;
+                if (debug) RefreshDebugger();
                 ScriptStatus = status;
                 ScriptOutput = output;
                 Busy = CanStop = false;

@@ -380,7 +380,7 @@ internal sealed partial class StudioDock : IDisposable
             }
             string group = id switch
             {
-                "output" or "toolbox" => "diagnostics", "properties" or "lab" => "bench",
+                "output" or "toolbox" or "points" => "diagnostics", "properties" or "lab" => "bench",
                 "modules" => "bench", "versions" or "debug" => "debugger", "explorer" => "project", _ => "documents"
             };
             var show = _workspace.Snapshot.ClosedItemIds.Contains(id) ? _workspace.Show(id, new("main", group)) : _workspace.Show(id);
