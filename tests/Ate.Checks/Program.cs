@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--modules")) { ModuleChecks.Run(root, args.Contains("--published")); return 0; }
         if (args.Contains("--products")) { ProductChecks.Run(root, output, args); return 0; }
         if (args.Contains("--platform")) { PlatformChecks.RunAsync(root).GetAwaiter().GetResult(); return 0; }
         if (!args.Contains("--only-cycles") && !args.Contains("--only-measurements"))

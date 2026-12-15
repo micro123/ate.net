@@ -12,9 +12,10 @@ internal sealed partial class StudioDock : IDisposable
     private readonly ConsoleViewModel _model;
     private readonly GuiWindow _window;
     private readonly DockWorkspace _workspace;
-    private readonly ScriptEditor[] _editors;
+    private ScriptEditor[] _editors;
+    private readonly DockLayout _layout;
     private readonly TreeView<int> _tree;
-    private readonly DockItem[] _documents;
+    private DockItem[] _documents;
     private string? _lastLayout;
     private bool _confirming;
     internal ContentDialog? ClosePrompt { get; private set; }
@@ -26,35 +27,12 @@ internal sealed partial class StudioDock : IDisposable
     {
         _model = shell.ViewModel;
         _window = window;
-        _workspace = shell.Find<DockLayout>("Workspace").Workspace;
+        _layout = shell.Find<DockLayout>("Workspace");
+        _workspace = _layout.Workspace;
         _visible = ActiveDocuments(_workspace.Snapshot);
         _editors = Enumerable.Range(0, ScriptProject.Names.Count).Select(i => shell.Find<ScriptEditor>("Source" + i)).ToArray();
         _documents = ScriptProject.Names.Select(id => _workspace.FindItem(id)!).ToArray();
-        for (int i = 0; i < _editors.Length; i++)
-        {
-            _documents[i].CloseRequested += ApproveDocument;
-            int index = i;
-            var editor = _editors[i];
-            editor.Json = index == 3;
-            editor.Foreground = Color.Transparent;
-            editor.Padding = new Thickness(76, 8, 14, 12);
-            editor.BreakpointRequested += ToggleLine;
-            editor.CompletionRequested += Complete;
-            editor.EditorMessage += text => _model.ScriptStatus = text;
-            editor.GotFocus += Focused;
-            _subscriptions.Add(editor.Observe(TextBox.TextProperty, _ =>
-            {
-                if (_syncing || _model.Busy || _model.SequenceOpen) return;
-                _syncing = true;
-                try
-                {
-                    _model.SelectDocument(index);
-                    _model.ScriptSource = editor.Text;
-                }
-                finally { _syncing = false; }
-                Refresh();
-            }));
-        }
+        for (int i = 0; i < _editors.Length; i++) BindDocument(i);
         _finder = shell.Find<TextBox>("Query");
         _replacement = shell.Find<TextBox>("ReplaceText");
         _finder.KeyDown += SearchKey;
@@ -79,9 +57,85 @@ internal sealed partial class StudioDock : IDisposable
         Refresh();
     }
 
+    private void Message(string text) => _model.ScriptStatus = text;
+
+    private void BindDocument(int index)
+    {
+        _documents[index].CloseRequested += ApproveDocument;
+        var editor = _editors[index];
+        editor.Json = !ConsoleViewModel.IsScript(_documents[index].ItemId);
+        editor.Foreground = Color.Transparent;
+        editor.Padding = new Thickness(76, 8, 14, 12);
+        editor.BreakpointRequested += ToggleLine;
+        editor.CompletionRequested += Complete;
+        editor.EditorMessage += Message;
+        editor.GotFocus += Focused;
+        _subscriptions.Add(editor.Observe(TextBox.TextProperty, _ =>
+        {
+            if (_syncing || _model.Busy || _model.SequenceOpen) return;
+            _syncing = true;
+            try
+            {
+                _model.SelectDocument(index);
+                _model.ScriptSource = editor.Text;
+            }
+            finally { _syncing = false; }
+            Refresh();
+        }));
+    }
+
+    private void UnbindDocument(int index)
+    {
+        _subscriptions[index].Dispose();
+        _documents[index].CloseRequested -= ApproveDocument;
+        var editor = _editors[index];
+        editor.EditorMessage -= Message;
+        editor.GotFocus -= Focused;
+        editor.BreakpointRequested -= ToggleLine;
+        editor.CompletionRequested -= Complete;
+    }
+
+    private void SyncExtraFiles()
+    {
+        if (_model.FileNames.SequenceEqual(_documents.Select(item => item.ItemId))) return;
+        // Keep existing editors (including their native selections) for an unchanged prefix.
+        int keep = 4;
+        while (keep < _model.FileCount && keep < _documents.Length && _documents[keep].ItemId == _model.FileNames[keep]) keep++;
+        for (int i = _documents.Length - 1; i >= keep; i--)
+        {
+            UnbindDocument(i);
+            _subscriptions.RemoveAt(i);
+            var removed = _workspace.RemoveAsync(_documents[i].ItemId).GetAwaiter().GetResult();
+            if (!removed.Succeeded) throw new InvalidOperationException(removed.Outcome.ToString());
+        }
+        Array.Resize(ref _documents, _model.FileCount);
+        Array.Resize(ref _editors, _model.FileCount);
+        for (int i = keep; i < _model.FileCount; i++)
+        {
+            string name = _model.FileNames[i];
+            var editor = _editors[i] = new ScriptEditor();
+            var tab = _documents[i] = new DockItem
+            {
+                ItemId = name, Title = name, Kind = DockItemKind.Document, CanAutoHide = false,
+                Content = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = editor }
+            };
+            _layout.Add(tab);
+            if (!_workspace.HideAsync(name).GetAwaiter().GetResult().Succeeded) throw new InvalidOperationException("无法加入工程文档。");
+            BindDocument(i);
+        }
+        _visible = ActiveDocuments(_workspace.Snapshot);
+        void Expand(ProjectEntry entry)
+        {
+            if (entry.Children.Length == 0) return;
+            _tree.SetExpanded(entry.Id, true);
+            foreach (var child in entry.Children) Expand(child);
+        }
+        foreach (var root in _model.Entries) Expand(root);
+    }
+
     private void SelectFile(object? sender, EventArgs e)
     {
-        if (!_syncing && !_changing && !_model.Busy && _tree.SelectedKey is >= 1 and <= 4)
+        if (!_syncing && !_changing && !_model.Busy && _tree.SelectedKey >= 1 && _tree.SelectedKey <= _model.FileCount)
             _model.OpenDocument(_tree.SelectedKey - 1);
     }
 
@@ -124,6 +178,7 @@ internal sealed partial class StudioDock : IDisposable
         _syncing = true;
         try
         {
+            SyncExtraFiles();
             DisplayBreakpoint();
             _tree.SelectedKey = _model.ActiveFile + 1;
             for (int i = 0; i < _editors.Length; i++)
@@ -142,13 +197,13 @@ internal sealed partial class StudioDock : IDisposable
         finally { _syncing = false; }
     }
 
-    private static HashSet<string> ActiveDocuments(DockSnapshot snapshot)
+    private HashSet<string> ActiveDocuments(DockSnapshot snapshot)
     {
         var active = new HashSet<string>();
         void Visit(DockNode? node)
         {
             if (node is DockSplit split) { Visit(split.First); Visit(split.Second); }
-            if (node is DockGroup group && ScriptProject.Names.Contains(group.ActiveItemId)) active.Add(group.ActiveItemId);
+            if (node is DockGroup group && _model.FileNames.Contains(group.ActiveItemId)) active.Add(group.ActiveItemId);
         }
         Visit(snapshot.MainRoot);
         foreach (var floating in snapshot.FloatingWindows) Visit(floating.Root);
@@ -160,11 +215,11 @@ internal sealed partial class StudioDock : IDisposable
         var active = ActiveDocuments(snapshot);
         var selected = active.Except(_visible).FirstOrDefault();
         _visible = active;
-        if (_disposed) return;
+        if (_disposed || _syncing) return;
         _window.Application.Dispatcher.TryPost(CacheLayout);
         if (_changing) return;
-        if (selected == null && !active.Contains(ScriptProject.Names[_model.ActiveFile])) selected = active.FirstOrDefault();
-        if (selected != null) _model.SelectDocument(Array.IndexOf(ScriptProject.Names.ToArray(), selected));
+        if (selected == null && !active.Contains(_model.FileNames[_model.ActiveFile])) selected = active.FirstOrDefault();
+        if (selected != null) _model.SelectDocument(_model.FileIndex(selected));
     }
 
     private void CacheLayout()
@@ -294,16 +349,16 @@ internal sealed partial class StudioDock : IDisposable
                 if (!result.Succeeded) throw new InvalidDataException(result.Outcome.ToString());
                 if (_disposed || _workspace.IsDisposed) return;
                 if (id == "reset") Save(false);
-                var active = ScriptProject.Names[_model.ActiveFile];
+                var active = _model.FileNames[_model.ActiveFile];
                 if (!_visible.Contains(active) && _visible.FirstOrDefault() is { } selected)
-                    _model.SelectDocument(Array.IndexOf(ScriptProject.Names.ToArray(), selected));
+                    _model.SelectDocument(_model.FileIndex(selected));
                 if (warning != null) _model.ScriptStatus = warning;
                 return;
             }
             string group = id switch
             {
                 "output" or "toolbox" => "diagnostics", "properties" or "lab" => "bench",
-                "versions" or "debug" => "debugger", "explorer" => "project", _ => "documents"
+                "modules" => "bench", "versions" or "debug" => "debugger", "explorer" => "project", _ => "documents"
             };
             var show = _workspace.Snapshot.ClosedItemIds.Contains(id) ? _workspace.Show(id, new("main", group)) : _workspace.Show(id);
             if (show.Outcome == DockOutcome.InvalidTarget) show = _workspace.Show(id);
@@ -322,7 +377,7 @@ internal sealed partial class StudioDock : IDisposable
         _workspace.Changed -= Changed;
         _tree.SelectionChanged -= SelectFile;
         _tree.ItemActivated -= SelectFile;
-        foreach (var item in _documents) item.CloseRequested -= ApproveDocument;
+
         _model.InsertRequested -= Insert;
         _model.FocusRequested -= FocusDocument;
         _model.ExpandRequested -= ToggleTree;
@@ -336,12 +391,6 @@ internal sealed partial class StudioDock : IDisposable
         _model.PropertyChanged -= UpdateBreakpoint;
         _model.EditorRequested -= HandleEditor;
         _model.SelectRange -= SelectRange;
-        foreach (var editor in _editors)
-        {
-            editor.GotFocus -= Focused;
-            editor.BreakpointRequested -= ToggleLine;
-            editor.CompletionRequested -= Complete;
-        }
-        foreach (var subscription in _subscriptions) subscription.Dispose();
+        for (int i = 0; i < _editors.Length; i++) UnbindDocument(i);
     }
 }

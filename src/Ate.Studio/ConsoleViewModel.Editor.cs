@@ -53,10 +53,10 @@ public sealed partial class ConsoleViewModel
             length = 0;
         }
         int offset = start + length;
-        int count = _wholeProject ? ScriptProject.Names.Count : 1;
+        int count = _wholeProject ? FileCount : 1;
         for (int step = 0; step <= count; step++)
         {
-            int index = (_scriptIndex + step) % ScriptProject.Names.Count;
+            int index = (_scriptIndex + step) % FileCount;
             if (index == 3 && _scripts.Lab == null) continue;
             string source = _scripts.Source(index);
             int pos = source.IndexOf(FindText, step == 0 ? offset : 0, StringComparison.Ordinal);
@@ -74,14 +74,14 @@ public sealed partial class ConsoleViewModel
         if (FindText.Length == 0) throw new InvalidDataException("查找文本不能为空。");
         var draft = _scripts!;
         int changes = 0, files = 0;
-        for (int i = 0; i < ScriptProject.Names.Count; i++)
+        for (int i = 0; i < FileCount; i++)
         {
             if ((!_wholeProject && i != _scriptIndex) || (i == 3 && draft.Lab == null)) continue;
             var text = draft.Source(i);
             int matches = text.AsSpan().Count(FindText.AsSpan());
             if (matches == 0 || FindText == Replacement) continue;
             if (text.Length + (long)(Replacement.Length - FindText.Length) * matches > 65536)
-                throw new InvalidDataException($"{ScriptProject.Names[i]} 将超过 64 KiB，已取消全部替换。");
+                throw new InvalidDataException($"{FileName(i)} 将超过 64 KiB，已取消全部替换。");
             draft = draft.WithSource(i, text.Replace(FindText, Replacement, StringComparison.Ordinal));
             files++;
             changes += matches;

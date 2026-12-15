@@ -130,10 +130,10 @@ public sealed partial class ConsoleViewModel
 
     private void EditScript(int index)
     {
-        if (_scripts == null || (Busy && !ScriptPaused)) return;
+        if (_scripts == null || index < 0 || index >= FileCount || (Busy && !ScriptPaused)) return;
         HideKeyboard?.Invoke();
         ActiveFile = _scriptIndex = index;
-        BreakLine = _fileLines.GetValueOrDefault(ScriptProject.Names[index], "");
+        BreakLine = _fileLines.GetValueOrDefault(FileName(index), "");
         _loadingSource = true;
         try { ScriptSource = _scripts.Source(index); }
         finally { _loadingSource = false; }
@@ -145,10 +145,11 @@ public sealed partial class ConsoleViewModel
             0 => "exchange(command, argument, station)    返回模拟读数。模块变量在本次运行中保留。",
             1 => "evaluate(item, raw, argument)    返回用于上下限比较的有限数值。",
             3 => "设备路由、DUT、参数与规格矩阵。流程可用 yield* recipe() 执行可视化序列。",
+            >= 4 => "通过 require 引用工程文件。模块使用 module.exports，JSON 载入为对象，文本按 UTF-8 读取。",
             _ => "yield test(名称, 指令, 参数, 测试项, 单位, 下限, 上限)    返回 value、pass 和 raw。"
         };
         UpdateScriptTitle();
-        DockRequested?.Invoke(ScriptProject.Names[index]);
+        DockRequested?.Invoke(FileName(index));
     }
 
     private void UpdateScriptTitle()
@@ -156,10 +157,11 @@ public sealed partial class ConsoleViewModel
         if (_scripts == null) return;
         HasScriptVersion = _scriptVersion > 0;
         ScriptDirty = _savedScripts != _scripts;
+        RefreshFileNames();
         UpdateTools();
         DocumentsChanged?.Invoke();
         ProjectInfo = Path.GetFileName(_scriptFolder);
-        DocumentInfo = $"{ScriptProject.Names[_scriptIndex]}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";
+        DocumentInfo = $"{FileName(_scriptIndex)}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";
         LabInfo = "单仪表模拟台架";
         ProjectTree = "工程    " + Path.GetFileName(_scriptFolder) + "\n  ├  driver.js\n  ├  items.js\n  ├  flow.js";
         if (_scripts.Lab != null)
@@ -169,7 +171,7 @@ public sealed partial class ConsoleViewModel
             catch (Exception e) { LabInfo = e.Message; ProjectTree += LabInfo; }
         }
         string version = _scriptVersion == 0 ? "未发布" : $"已发布 v{_scriptVersion}";
-        ScriptTitle = $"{Path.GetFileName(_scriptFolder)}   {version}    /    {ScriptProject.Names[_scriptIndex]}{(ScriptDirty ? "    ·    未保存" : "")}";
+        ScriptTitle = $"{Path.GetFileName(_scriptFolder)}   {version}    /    {FileName(_scriptIndex)}{(ScriptDirty ? "    ·    未保存" : "")}";
     }
 
     private void UpdateScript()
@@ -186,7 +188,7 @@ public sealed partial class ConsoleViewModel
         if (_savedScripts == null || Busy) return;
         PushUndo();
         _scripts = _savedScripts;
-        EditScript(_scriptIndex);
+        EditScript(Math.Min(_scriptIndex, FileCount - 1));
         ScriptStatus = "工程文件均已恢复至上次载入或保存状态。";
     }
 
@@ -234,9 +236,9 @@ public sealed partial class ConsoleViewModel
         DebugPoint? point = null;
         if (debug)
         {
-            if (_scriptIndex == 3 || !int.TryParse(BreakLine, out int line) || line < 1 ||
+            if (!IsScript(FileName(_scriptIndex)) || !int.TryParse(BreakLine, out int line) || line < 1 ||
                 line > ScriptSource.Split('\n').Length) { ScriptStatus = "请在 JS 文件中指定断点行。"; return; }
-            point = new(ScriptProject.Names[_scriptIndex], line, PauseScript);
+            point = new(FileName(_scriptIndex), line, PauseScript);
         }
         RememberWorkspace();
         try

@@ -24,7 +24,7 @@ public sealed class RunPackage
     public static RunPackage Open(string path)
     {
         using var stream = File.OpenRead(path);
-        if (stream.Length is < 1 or > 2_000_000) throw new InvalidDataException("运行包大小无效。");
+        if (stream.Length is < 1 or > 5_000_000) throw new InvalidDataException("运行包大小无效。");
         var file = JsonSerializer.Deserialize<Envelope>(stream, Strict);
         if (file?.Format != Format) throw new InvalidDataException("运行包格式或版本不受支持。");
         var r = file.Release;
@@ -34,6 +34,7 @@ public sealed class RunPackage
         ScriptRelease.ValidName(r.Name);
         r.Source.CheckSize();
         if (r.Source.Lab != null) LabPlan.Parse(r.Source.Lab);
+        if (r.Source.Extras != null) _ = new ModuleGraph(r.Source);
         return new(r);
     }
 

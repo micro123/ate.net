@@ -9,11 +9,6 @@ public sealed record ProjectEntry(int Id, string Title, ProjectEntry[] Children)
 
 public sealed partial class ConsoleViewModel
 {
-    public ProjectEntry[] Entries { get; } =
-    [
-        new(10, "测试程序", [new(1, "driver.js", []), new(2, "items.js", []), new(3, "flow.js", [])]),
-        new(20, "虚拟实验室", [new(4, "lab.json", [])])
-    ];
     private readonly List<(ScriptProject Source, int Index)> _undo = [];
     private bool _loadingSource;
     private int _historyVersion, _stepIndex, _libraryIndex;
@@ -25,11 +20,11 @@ public sealed partial class ConsoleViewModel
 
     private void RememberLine()
     {
-        if (_scripts != null && _scriptIndex != 3) _fileLines[ScriptProject.Names[_scriptIndex]] = BreakLine;
+        if (_scripts != null && _scriptIndex < FileCount && _scriptIndex != 3) _fileLines[FileName(_scriptIndex)] = BreakLine;
     }
 
-    internal int BreakpointAt(int index) => index != 3 &&
-        int.TryParse(_fileLines.GetValueOrDefault(ScriptProject.Names[index]), out int line) ? line : 0;
+    internal int BreakpointAt(int index) => index < FileCount && index != 3 &&
+        int.TryParse(_fileLines.GetValueOrDefault(FileName(index)), out int line) ? line : 0;
     [Observable] private bool _sequenceOpen;
     [Observable] private bool _scriptPaused;
     [Observable] private string _breakLine = "3";
@@ -100,15 +95,16 @@ public sealed partial class ConsoleViewModel
         try
         {
             var saved = JsonSerializer.Deserialize<WorkspaceState>(File.ReadAllText(WorkspaceFile))!;
-            if (saved == null || saved.Document is < 0 or > 3 ||
+            if (saved == null || saved.Document < 0 ||
                 !Directory.Exists(Path.Combine(ScriptRoot, ScriptRelease.ValidName(saved.Project)))) return false;
             ProjectName = saved.Project;
             LoadScripts(false);
             if (_scripts == null) return false;
+            if (saved.Document >= FileCount) return true;
             if (saved.FileLines != null)
                 foreach (var (file, line) in saved.FileLines)
-                    if (ScriptProject.Names.Contains(file)) _fileLines[file] = line ?? "";
-            _fileLines[ScriptProject.Names[saved.Document]] = saved.BreakLine ?? "";
+                    if (FileNames.Contains(file)) _fileLines[file] = line ?? "";
+            _fileLines[FileName(saved.Document)] = saved.BreakLine ?? "";
             EditScript(saved.Document);
             return true;
         }
@@ -128,7 +124,7 @@ public sealed partial class ConsoleViewModel
         var old = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
         _scripts = old.Source;
-        EditScript(old.Index);
+        EditScript(Math.Min(_scripts.FileCount - 1, old.Index));
         ScriptStatus = "已撤销一步。";
     }
     [Command] private void EmptyProject() => LoadScripts(true, ScriptProject.Empty());
@@ -138,13 +134,14 @@ public sealed partial class ConsoleViewModel
     {
         if (_scripts == null || _savedScripts == null || Busy) return;
         var lines = new List<string>();
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < Math.Max(_savedScripts.FileCount, FileCount); i++)
         {
-            var a = _savedScripts.Source(i).Split('\n');
-            var b = _scripts.Source(i).Split('\n');
+            var name = i < FileCount ? FileName(i) : _savedScripts.FileName(i);
+            var a = (_savedScripts.Find(name) is int previous && previous >= 0 ? _savedScripts.Source(previous) : "").Split('\n');
+            var b = (_scripts.Find(name) is int current && current >= 0 ? _scripts.Source(current) : "").Split('\n');
             for (int n = 0; n < Math.Max(a.Length,b.Length) && lines.Count < 80; n++)
                 if (a.ElementAtOrDefault(n) != b.ElementAtOrDefault(n))
-                    lines.Add($"{ScriptProject.Names[i]}  L{n+1}\n− {a.ElementAtOrDefault(n)}\n+ {b.ElementAtOrDefault(n)}");
+                    lines.Add($"{name}  L{n+1}\n− {a.ElementAtOrDefault(n)}\n+ {b.ElementAtOrDefault(n)}");
         }
         ScriptOutput = lines.Count == 0 ? "与磁盘载入版本一致。" : string.Join("\n\n", lines);
         ScriptStatus = "与上次保存或打开时逐行对照，最多 80 行。";
@@ -174,10 +171,10 @@ public sealed partial class ConsoleViewModel
 
     [Command] private void LocateError()
     {
-        var match = Regex.Match(ScriptOutput, @"(driver\.js|flow\.js|items\.js|lab\.json)(?:[:(]| 第 )(\d+)");
+        var match = Regex.Match(ScriptOutput, "(" + string.Join("|", FileNames.OrderByDescending(x => x.Length).Select(Regex.Escape)) + @")(?:[:(]| 第 )(\d+)");
         if (match.Success)
         {
-            EditScript(Array.IndexOf(ScriptProject.Names.ToArray(), match.Groups[1].Value));
+            EditScript(FileIndex(match.Groups[1].Value));
             if (int.TryParse(match.Groups[2].Value, out int row)) LocateSource?.Invoke(row);
             else ScriptStatus = "行号无效。";
         }
@@ -201,7 +198,7 @@ public sealed partial class ConsoleViewModel
             if (token.IsCancellationRequested) { gate.TrySetCanceled(); return; }
             _pauseCommand = gate;
             ScriptPaused = true;
-            EditScript(Array.IndexOf(ScriptProject.Names.ToArray(), pause.File));
+            EditScript(FileIndex(pause.File));
             ScriptStatus = $"已暂停    {pause.File}  L{pause.Line}";
             ScriptOutput = $"调用栈    {pause.Stack}\n\n变量\n{pause.Variables}";
             ScriptHelp = $"第 {pause.Line} 行    ▶    " + ScriptSource.Split('\n')[pause.Line-1].Trim();

@@ -10,6 +10,12 @@ internal sealed partial class StudioDock
     private Flyout? _completion;
     private void UpdateBreakpoint(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(ConsoleViewModel.Busy) or nameof(ConsoleViewModel.SequenceOpen))
+            for (int i = 4; i < _editors.Length; i++)
+            {
+                _editors[i].IsReadOnly = _model.Busy;
+                _documents[i].IsEnabled = !_model.SequenceOpen;
+            }
         if (e.PropertyName is nameof(ConsoleViewModel.BreakLine) or nameof(ConsoleViewModel.ActiveFile))
             DisplayBreakpoint();
     }

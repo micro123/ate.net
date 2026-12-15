@@ -37,7 +37,7 @@ $LASTEXITCODE
 
 ## Studio 工作区
 
-拖动文档与工具窗口可拆分、浮动和重新停靠。点图钉切换自动隐藏。用“视图”找回关闭的工具窗口，或保存、重置布局。退出时会保存布局。工程树可打开四种固定文档。Ctrl+Alt+X 打开随当前文件变化的工具箱，F4 查看文件属性。Ctrl+S 保存全部，Ctrl+W 关闭当前文档。未保存时可以取消关闭，外部编辑导致保存冲突时保留内存中的草稿。
+拖动文档与工具窗口可拆分、浮动和重新停靠。点图钉切换自动隐藏。用“视图”找回关闭的工具窗口，或保存、重置布局。退出时会保存布局。工程树可打开入口、模块和资源，按 Ctrl+Shift+N [管理模块](docs/scripting.md#公共模块和工程资源)。Ctrl+Alt+X 打开随当前文件变化的工具箱，F4 查看文件属性。Ctrl+S 保存全部，Ctrl+W 关闭当前文档。未保存时可以取消关闭，外部编辑导致保存冲突时保留内存中的草稿。
 
 Ctrl+F 查找、Ctrl+H 替换、F3 继续查找。可切换当前文件和整个工程，区分大小写，按字面匹配。跨文件全部替换可用工具栏撤销。Ctrl+Space 补全，点击行号或按 F9 切换断点，点“定位源码”定位检查结果。
 
@@ -105,6 +105,7 @@ dotnet build Ate.slnx -c Release
 dotnet run --project tests/Ate.Checks -c Release --no-build
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --products
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --platform
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --modules --published
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measurements

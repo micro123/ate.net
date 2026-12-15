@@ -43,7 +43,8 @@ public sealed partial class ConsoleViewModel
     ], this);
 
     internal bool DocumentDirty(int index) => _scripts != null && _savedScripts != null &&
-        (index == 3 ? _scripts.Lab != _savedScripts.Lab : _scripts.Source(index) != _savedScripts.Source(index));
+        index >= 0 && index < FileCount && (index == 3 ? _scripts.Lab != _savedScripts.Lab :
+            _savedScripts.Find(FileName(index)) is var saved && (saved < 0 || _scripts.Source(index) != _savedScripts.Source(saved)));
 
     internal bool SaveForClose()
     {
@@ -58,7 +59,7 @@ public sealed partial class ConsoleViewModel
         CanUndoScript = ready && _undo.Count > 0;
         CanSaveScript = same && ScriptDirty;
         CanRunScript = same;
-        CanDebugScript = same && _scriptIndex != 3;
+        CanDebugScript = same && IsScript(FileName(_scriptIndex));
         CanPublishScript = same && !ScriptDirty;
         CanExportScript = CanPublishScript && HasScriptVersion && _publishedSource == _scripts;
     }
@@ -67,8 +68,8 @@ public sealed partial class ConsoleViewModel
 
     private void UpdateTools()
     {
-        DocumentName = ScriptProject.Names[_scriptIndex];
-        DocumentKind = DocumentKinds[_scriptIndex];
+        DocumentName = FileName(_scriptIndex);
+        DocumentKind = _scriptIndex < 4 ? DocumentKinds[_scriptIndex] : IsScript(DocumentName) ? "公共模块" : "工程资源";
         DocumentState = DocumentDirty(_scriptIndex) ? "已修改" : "已保存";
         DocumentBytes = $"{Encoding.UTF8.GetByteCount(ScriptSource)} B";
         (PrimaryTool, SecondaryTool, ToolHint) = _scriptIndex switch
@@ -76,6 +77,7 @@ public sealed partial class ConsoleViewModel
             0 => ("插入驱动函数", "插入通道校验", "在当前选区插入设备调用示例。请按台架角色修改函数名和通道。"),
             1 => ("插入平均值算法", "插入峰峰值算法", "在当前选区插入波形计算函数。在 evaluate 中调用后才会参与判定。"),
             2 => ("插入测试请求", "插入子流程", "在 flow 生成器内部插入步骤，运行前请核对驱动命令和限值。"),
+            >= 4 => ("检查依赖", "添加文件", "在工程模块中管理和检查此文件的引用。"),
             _ => ("设备接线", "序列与产品规格", "编辑台架的设备角色、测试步骤或限值。更改会写入 lab.json 草稿。")
         };
         UpdateCommands();
@@ -91,6 +93,12 @@ public sealed partial class ConsoleViewModel
 
     private void UseTool(bool secondary) => StudioAction(() =>
     {
+        if (_scriptIndex >= 4)
+        {
+            ShowModules();
+            if (!secondary) ShowDependencies();
+            return;
+        }
         if (_scriptIndex == 3)
         {
             if (secondary) OpenSequence();

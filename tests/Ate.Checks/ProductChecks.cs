@@ -95,9 +95,10 @@ internal static class ProductChecks
             project.OpenStudio(laboratory: true);
             session.WaitForIdle();
             var workspace = shell.Find<DockLayout>("Workspace").Workspace;
-            Check(workspace.Items.Count == 11 && shell.Find<Toolbar>("MainTools").Commands.Count > 8, "dock layout");
+            Check(workspace.Items.Count == 12 && shell.Find<Toolbar>("MainTools").Commands.Count > 8, "dock layout");
             var driver = shell.Find<TextBox>("Source0");
             var before = driver.Text;
+            ModuleChecks.Studio(session, shell, name => Click(session, shell, name), name => Capture(session, name));
             EditorChecks.Run(session, shell, name => Click(session, shell, name), name => Capture(session, name));
             driver.Text = before + "// unsaved";
             Check(project.ScriptDirty && project.ScriptSource == driver.Text, "editor draft");
@@ -161,9 +162,9 @@ internal static class ProductChecks
             Check(project.ScriptStatus.Contains("默认布局") && driver.Text == before, project.ScriptStatus);
             var tree = shell.Find<TreeView<int>>("Explorer");
             Click(session, shell, "ExpandKey");
-            Check(!tree.IsExpanded(10), "collapse");
+            Check(!tree.IsExpanded(100), "collapse");
             Click(session, shell, "ExpandKey");
-            Check(tree.IsExpanded(10), "expand");
+            Check(tree.IsExpanded(100), "expand");
             var watch = Stopwatch.StartNew();
             for (int i = 0; i < 100; i++) tree.SelectedKey = i % 4 + 1;
             Check(watch.Elapsed.TotalSeconds < 5 && driver.Text == before, "document switching");

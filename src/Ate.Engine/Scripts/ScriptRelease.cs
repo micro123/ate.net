@@ -25,7 +25,7 @@ public sealed record ScriptRelease(string Name, int Version, ScriptProject Sourc
     {
         if (version < 1) throw new InvalidDataException("无效版本。");
         var file = Path.Combine(Folder(storage, name), $"{version:D8}.json");
-        if (new FileInfo(file).Length > 2_000_000) throw new InvalidDataException("发布文件过大。");
+        if (new FileInfo(file).Length > 5_000_000) throw new InvalidDataException("发布文件过大。");
         var release = JsonSerializer.Deserialize<ScriptRelease>(File.ReadAllBytes(file));
         if (release?.Source == null || release.Version != version || Path.GetFileName(file) != $"{release.Version:D8}.json" ||
             release.Name != name || release.Digest != release.Source.Digest()) throw new InvalidDataException("脚本版本或源码摘要不一致。");

@@ -27,6 +27,17 @@ return DesktopThread.Run(() =>
         var shell = new StudioShell(model);
         window.Mount(shell);
         using var docking = new StudioDock(shell, window);
+        model.ChooseImportPath = () =>
+        {
+            var result = platform.Files.OpenFile(window, new()
+            {
+                Title = "导入公共模块或资源到草稿",
+                Filters = [new("模块和资源", "*.js;*.json;*.csv;*.txt")]
+            });
+            if (result.Outcome == FileDialogOutcome.Cancelled) return null;
+            if (!result.Succeeded) throw new IOException("导入文件选择失败，" + result.Outcome);
+            return result.Paths.Single();
+        };
         model.ChoosePackagePath = name =>
         {
             var result = platform.Files.SaveFile(window, new()

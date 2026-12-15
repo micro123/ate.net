@@ -13,7 +13,7 @@ internal sealed class JsModule : IDisposable
     private readonly Engine _engine;
     private readonly string _file;
 
-    public JsModule(string file, string source, string entry, WorkerInput init)
+    public JsModule(string file, string source, string entry, WorkerInput init, ModuleGraph modules)
     {
         _file = file;
         _engine = new Engine(options =>
@@ -34,18 +34,17 @@ internal sealed class JsModule : IDisposable
                 _engine.Debugger.Step += (_, info) =>
                 {
                     var line = info.Location.Start.Line;
-                    if (info.Location.SourceFile == file && line > 0 && line <= lines)
+                    var path = info.Location.SourceFile ?? "";
+                    if ((path == file && line <= lines || init.Project.Find(path) >= 4) && line > 0)
                     {
-                        if (_stepping || (init.File == file && line == init.Line && lastLine != line))
-                            _stepping = ScriptWorker.Pause(info, file, line);
+                        if (_stepping || (init.File == path && line == init.Line && lastLine != line))
+                            _stepping = ScriptWorker.Pause(info, path, line);
                         lastLine = line;
                     }
                     return StepMode.Into;
                 };
             }
-            // Parse user code separately so bridge lines never shift a syntax diagnostic.
-            int index = Array.IndexOf(ScriptProject.Names.ToArray(), file);
-            if (index >= 0) new Acornima.Parser().ParseScript(init.Project!.Source(index), file, strict: true);
+            modules.Install(_engine, file);
             _engine.Execute(source, file);
             if (entry != "" && !_engine.Evaluate($"typeof {entry} === 'function'").AsBoolean())
                 throw new InvalidDataException($"缺少函数 {entry}。");
@@ -124,6 +123,7 @@ internal sealed class ScriptRuntime : IDisposable
     {
         var project = init.Project!;
         _station = init.Station!;
+        var modules = new ModuleGraph(project);
         _lab = project.Lab == null ? null : LabPlan.Parse(project.Lab);
         string config = JsonSerializer.Serialize(_lab);
         _driver = new("driver.js", project.Driver + """
@@ -143,12 +143,12 @@ internal sealed class ScriptRuntime : IDisposable
                 return JSON.stringify(reply);
             }
             """ + $"\nconst dut = {{nominal:{JsonSerializer.Serialize(_lab?.Nominal)}, resistance:{JsonSerializer.Serialize(_lab?.Resistance)}, current:0, seated:{JsonSerializer.Serialize(_lab?.UnseatedStation != _station)}, fault:{JsonSerializer.Serialize(_lab?.FaultStation == _station)}}};",
-            _lab == null ? "exchange" : "", init);
+            _lab == null ? "exchange" : "", init, modules);
         foreach (var route in _lab?.Routes ?? [])
             if (!_driver.Call("hasDriver", route.Driver).AsBoolean())
                 throw new InvalidDataException("driver.js 未找到驱动函数 " + route.Driver);
-        _items = new("items.js", project.Items + "\nfunction convert(i,v,a,s){return evaluate(i,v,a,JSON.parse(s));}", "evaluate", init);
-        _flow = new("flow.js", project.Flow + Bridge + "\nconst lab = " + config + ";", "flow", init);
+        _items = new("items.js", project.Items + "\nfunction convert(i,v,a,s){return evaluate(i,v,a,JSON.parse(s));}", "evaluate", init, modules);
+        _flow = new("flow.js", project.Flow + Bridge + "\nconst lab = " + config + ";", "flow", init, modules);
     }
 
     public string Begin(string station, string serial) => _flow.Call("begin", station, serial).AsString();
