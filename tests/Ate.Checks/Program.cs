@@ -136,6 +136,10 @@ return DesktopThread.Run(() =>
             Check(model.ArchiveTrace && model.HistoryText.Contains("2.5") && model.HistoryText.Contains("报告已核验"), model.HistoryText);
             string previous = model.HistoryText;
             Save("history");
+            ArchiveKey("StatsKey");
+            Check(model.HistoryText.Contains("首测通过"), "filtered statistics");
+            ArchiveKey("DeliveryKey");
+            Check(model.HistoryHeader.StartsWith("本地交付已核验"), model.HistoryHeader);
             ArchiveKey("OlderKey");
             Check(model.HistoryText != previous, "same SN across campaigns");
             ArchiveKey("LogKey");
@@ -147,12 +151,24 @@ return DesktopThread.Run(() =>
             var lastBatch = model.LastBatch!;
             var records = archive.SearchAsync(lastBatch.Id.ToString("N")).GetAwaiter().GetResult().Rows;
             Check(records.Length == 4 && archive.SearchAsync("", DateTimeOffset.UtcNow.AddDays(1)).Result.Rows.Length == 0, "batch and date");
+            var delivery = new LocalDelivery(root);
+            var aKey = records.Single(row => row.Station == "A").Key;
+            var prepared = delivery.PrepareAsync(aKey).GetAwaiter().GetResult();
+            string receiver = Path.Combine(lastBatch.Directory, "..", "delivery", aKey.Batch.ToString("N"), aKey.Run.ToString("N"));
+            Check(!File.Exists(Path.Combine(receiver, "received.json")), "interruption before receipt");
+            var retry = new LocalDelivery(root).DeliverAsync(aKey).GetAwaiter().GetResult();
+            Check(prepared == retry && retry == delivery.DeliverAsync(aKey).Result, "reopen idempotent delivery");
+            File.AppendAllText(Path.Combine(receiver, "result.json"), "changed");
+            try { delivery.Confirm(retry); throw new Exception("accepted changed payload"); }
+            catch (InvalidDataException) { }
             var c = archive.ReadAsync(records.Single(row => row.Station == "C").Key).Result;
             Check(c.Trace == null && c.Run.State == TestRunState.Error, "historical disconnect");
             var dKey = records.Single(row => row.Station == "D").Key;
             File.Delete(Path.Combine(lastBatch.Directory, "data", "content", lastBatch.Traces["D"].Source.ToString("N") + ".bin"));
             var damaged = archive.ReadAsync(dKey).Result;
             Check(damaged.Trace == null && damaged.Evidence.Contains("缺失") && damaged.Run.Verdict == TestVerdict.Fail, "missing historic attachment");
+            try { delivery.DeliverAsync(dKey).GetAwaiter().GetResult(); throw new Exception("delivered missing evidence"); }
+            catch (InvalidDataException) { }
             Key("StartKey");
             Key("StopKey");
             WaitForCompletion();
@@ -286,12 +302,16 @@ return DesktopThread.Run(() =>
                 var repeated = archive.SearchAsync("L-002").Result.Rows;
                 Check(repeated.Length == 2 && repeated[0].RetestGroup != null &&
                     repeated[0].RetestGroup == repeated[1].RetestGroup, "explicit group");
+                var totals = QualitySummary.From(archive.SearchAsync("L-00").Result.Rows);
+                Check(totals.Total == 6 && totals.First == 5 && totals.FirstPassed == 4 && totals.Failed == 1, totals.ToString());
                 var pair = archive.SearchAsync("L-00").Result.Rows.Where(r => r.Station is "C" or "D").ToArray();
                 Check(pair.Length == 2 && pair.Select(r => archive.ReadAsync(r.Key).Result.Run.CampaignId)
                     .Distinct().Single() is not null, "shared coordinated identity");
             }
             console.Dispose();
         }
+        if (args.FirstOrDefault(a => a.StartsWith("--cycles=")) is { } option)
+            Endurance.RunAsync(root, int.Parse(option[9..])).GetAwaiter().GetResult();
         return 0;
     }
     finally

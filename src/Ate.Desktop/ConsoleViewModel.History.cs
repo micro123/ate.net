@@ -97,6 +97,8 @@ public sealed partial class ConsoleViewModel
         {
             $"批次  {key.Batch:N}",
             $"结束  {r.FinishedAt.ToLocalTime():HH:mm:ss.fff}    {r.Purpose}    {r.PlanId} v{r.PlanVersion}",
+            $"运行  {key.Run:N}",
+            $"复测组  {r.RetestGroupId?.ToString("N") ?? "—"}",
             $"{entry.Evidence}    报告{(entry.ReportVerified ? "已核验" : "未核验")}"
         };
         if (r.Inputs.TryGetValue("maximumRms", out var limit) && limit.Kind == TestValueKind.Number)
