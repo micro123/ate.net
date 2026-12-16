@@ -320,6 +320,18 @@ internal static partial class VisualChecks
             Key("Undo");
             Check(desk.Project.Blocks.Length == 8, "undo graph drop");
         }
+        var overview = ((Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!).Children.OfType<Border>().Single(b => b.Child is GraphOverview);
+        var oldState = Graph().CaptureViewState();
+        var beforeDigest = desk.Project.Digest();
+        var target = Center(overview, .25f);
+        ui.ClickAt(target.X, target.Y);
+        ui.WaitForIdle();
+        var state = Graph().CaptureViewState();
+        Check(state.RootCamera!.Value.Center.Y < oldState.RootCamera!.Value.Center.Y &&
+            state.RootCamera.Value.Zoom == oldState.RootCamera.Value.Zoom && state.SelectedNodeId == oldState.SelectedNodeId &&
+            desk.Project.Digest() == beforeDigest, "minimap panning");
+        Graph().Fit();
+        ui.WaitForIdle();
         DropTool(false);
         var box = Tool("框选节点");
         desk.Shell.Find<ScrollViewer>("Tools").BringIntoView(box);

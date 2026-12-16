@@ -247,10 +247,14 @@ public sealed partial class VisualDesk
 
     private void Flow(Panel tools, ScrollViewer board, Panel props)
     {
+        Border? overview = null;
+        if (Page is "流程图" or "数据流" && Project.Blocks.Length != 0)
+            tools.Add(overview = new Border { Height = 94 });
         var palette = Toolbox(tools);
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.Content = Page switch { "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board), _ => SequenceTable() };
+        if (overview != null) overview.Child = new GraphOverview((SimpleSharp.Gui.Charts.NodeGraph)board.Content);
         if (Page != "积木") EnableToolDrops(palette, board.Content);
         if (Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node) Properties(props, node);
     }
