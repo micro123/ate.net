@@ -78,7 +78,7 @@ public sealed partial class VisualDesk
         Name.Text = project.Name;
         _path = path;
         _saved = Project.Digest();
-        _undo.Clear(); _redo.Clear();
+        _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
         Log = "选择左侧节点加入流程，在右侧配置参数。示例可载入负载扫描。";
@@ -118,6 +118,7 @@ public sealed partial class VisualDesk
         if (!source.TryPop(out var snapshot)) return;
         target.Push(Project);
         Project = snapshot with { Name = Project.Name };
+        if (!Project.Blocks.Any(b => b.Id == Selected)) Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Refresh();
     }
 
@@ -168,6 +169,8 @@ public sealed partial class VisualDesk
     };
     internal void Refresh()
     {
+        _treeBinding?.Dispose();
+        _treeBinding = null;
         var tabs = new Panel { Padding = new(6), Spacing = 2 };
         foreach (string page in Pages)
             tabs.Add(Row(page == Page ? "▸   " + page : "     " + page, () => Guard(() => { Page = page; Refresh(); }), page == Page));
@@ -196,6 +199,7 @@ public sealed partial class VisualDesk
             tools.Add(Row("+  " + Label(kind), () => Guard(() => Add(kind))));
         }
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.Content = SequenceTable();
         if (Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node) Properties(props, node);
     }

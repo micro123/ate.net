@@ -19,46 +19,84 @@ public sealed partial class VisualDesk
         _ => (b.Input == "" ? N(b.Value) : "变量") + " " + b.Unit
     };
 
-    private Panel SequenceTable()
+    private IDisposable? _treeBinding;
+    private readonly HashSet<string> _collapsed = [];
+
+    private Control SequenceTable()
     {
-        var list = new Panel();
-        var nodes = Project.Blocks.ToDictionary(x => x.Id);
+        if (Project.Blocks.Length == 0)
+            return new TextBlock { Text = "从节点工具箱添加第一步，或在工具栏载入示例。", Margin = new(18), VerticalAlignment = Alignment.Start };
+
+        var nodes = Project.Blocks.ToDictionary(b => b.Id);
+        var children = Project.Blocks.ToLookup(b => b.Parent);
+        var numbers = Project.Blocks.Select((b, i) => (b.Id, Number: (i + 1).ToString("D2"))).ToDictionary(x => x.Id, x => x.Number);
         var depth = new Dictionary<string, int> { [""] = -1 };
-        Grid Line(int indent, params string[] cells)
+        foreach (var b in Project.Blocks) depth[b.Id] = depth[b.Parent] + 1;
+        float first = Math.Max(196, 148 + depth.Values.Max() * 18);
+        DataGridColumn[] Columns(float width)
         {
-            var row = new Grid { ColumnSpec = "52,2.4*,1.6*,2*,1.3*", Height = 40 };
-            for (int i = 0; i < cells.Length; i++)
+            float extra = Math.Max(0, width - first - 394);
+            return [
+                new("step", "测试步骤", first + extra * .36f),
+                new("source", "输入来源", 124 + extra * .23f),
+                new("params", "参数 / 规格", 162 + extra * .26f),
+                new("output", "输出变量", 108 + extra * .15f)];
+        }
+        var tree = new TreeDataGrid<string>
+        {
+            ItemHeight = 36, FrozenColumnCount = 1,
+            AlternatingRowBackground = Color.FromRgb(0xF5F8FB),
+            ColumnDefinitions = Columns(0)
+        };
+        tree.Observe(Control.BoundsProperty, change =>
+        {
+            if (change.NewValue.Width != change.OldValue.Width)
+                tree.ColumnDefinitions = Columns(change.NewValue.Width);
+        });
+        void Display(DataGridRow row, Block b)
+        {
+            void Cell(int i, string value)
             {
-                var text = new TextBlock
-                {
-                    Text = cells[i], Wrap = false, ScrollOnOverflow = true,
-                    VerticalContentAlignment = Alignment.Center,
-                    Foreground = Color.FromRgb(i == 1 ? 0x152B3Eu : 0x445F78u),
-                    Margin = new(12 + (i == 1 ? indent : 0), 0, 6, 0)
-                };
-                Grid.SetColumn(text, i);
-                row.Add(text);
+                var cell = (TextBlock)row.Children[i];
+                cell.Text = value;
+                cell.ToolTipText = value;
             }
-            return row;
+            Cell(0, numbers[b.Id] + "   " + b.Title);
+            Cell(1, nodes.GetValueOrDefault(b.Input)?.Title ?? "—");
+            Cell(2, Summary(b));
+            Cell(3, b.Id);
         }
-        list.Add(new Border { Padding = new(1,0,1,0), Child = Line(0, "序号", "测试步骤", "输入来源", "参数 / 规格", "输出变量"),
-            BackgroundColor = Color.FromRgb(0xEAF0F6) });
-        int index = 0;
-        foreach (var b in Project.Blocks)
+        _treeBinding = tree.Connect(children[""], b => b.Id, b => children[b.Id], b =>
         {
-            depth[b.Id] = depth[b.Parent] + 1;
-            bool active = b.Id == Selected;
-            var button = Row("", () => Guard(() => Select(b.Id)), active);
-            button.Padding = Thickness.Zero;
-            button.Height = 40;
-            button.HorizontalContentAlignment = Alignment.Stretch;
-            button.Content = Line(Math.Min(depth[b.Id], 4) * 14, (++index).ToString("D2"),
-                b.Title, nodes.GetValueOrDefault(b.Input)?.Title ?? "—", Summary(b), b.Id);
-            if (!active && index % 2 == 0) button.NormalColor = button.BorderColor = Color.FromRgb(0xF5F8FB);
-            list.Add(button);
-        }
-        if (index == 0)
-            list.Add(new TextBlock { Text = "从节点工具箱添加第一步，或在工具栏载入示例。", Margin = new(18) });
-        return list;
+            var row = new DataGridRow();
+            for (int i = 0; i < 4; i++)
+                row.Add(new TextBlock { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center });
+            Display(row, b);
+            return row;
+        }, Display);
+        foreach (var b in Project.Blocks)
+            if (children.Contains(b.Id) && !_collapsed.Contains(b.Id)) tree.SetExpanded(b.Id, true);
+        if (nodes.ContainsKey(Selected)) tree.SelectedKey = Selected;
+        tree.ExpansionChanged += (_, _) =>
+        {
+            foreach (var b in Project.Blocks.Where(b => children.Contains(b.Id)))
+            {
+                if (tree.IsExpanded(b.Id)) _collapsed.Remove(b.Id);
+                else _collapsed.Add(b.Id);
+            }
+        };
+        tree.SelectionChanged += (_, _) =>
+        {
+            if (tree.SelectedKey is { } key && nodes.TryGetValue(key, out var b)) Inspect(b);
+        };
+        return tree;
+    }
+
+    private void Inspect(Block b)
+    {
+        Selected = b.Id;
+        var props = new Panel { Spacing = 8, Padding = new(12) };
+        Properties(props, b);
+        Shell.Find<ScrollViewer>("Inspector").Content = props;
     }
 }

@@ -35,12 +35,20 @@ internal static partial class VisualChecks
         Check(desk.Project.Blocks.Length == 0, "blank");
         Key("Open");
         Check(desk.Project.Blocks.Length == 8, desk.Status);
-        var table = (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
-        var row = (Grid)((Button)table.Children[1]).Content!;
-        var header = (Grid)((Border)table.Children[0]).Child!;
-        for (int i = 0; i < 5; i++)
-            Check(Math.Abs(header.Children[i].WindowBounds.X - row.Children[i].WindowBounds.X) < 1, $"column alignment {i} {header.Children[i].WindowBounds} {row.Children[i].WindowBounds}");
-        Click(table.Children[5]);
+        TreeDataGrid<string> Table() => (TreeDataGrid<string>)desk.Shell.Find<ScrollViewer>("Board").Content!;
+        DataGridRow Row(int i) => (DataGridRow)((ContainerControl)Table().GetRealizedItem(i)!).Children[0];
+        var table = Table();
+        Check(table.ItemCount == 8 && table.IsExpanded("fail"), "expanded tree");
+        var arrow = Row(1).WindowBounds;
+        ui.ClickAt(arrow.X + 10, arrow.Y + 16);
+        ui.ClickAt(arrow.X + 10, arrow.Y + 16);
+        ui.WaitForIdle();
+        Check(table.ItemCount == 2 && !table.IsExpanded("amps"), "collapse sweep");
+        ui.ClickAt(arrow.X + 10, arrow.Y + 16);
+        ui.ClickAt(arrow.X + 10, arrow.Y + 16);
+        ui.WaitForIdle();
+        Check(table.ItemCount == 8, "expand sweep");
+        Click(Row(4));
         Check(desk.Selected == "test", "select voltage limits");
         if (args.Contains("--capture"))
         {
@@ -59,18 +67,19 @@ internal static partial class VisualChecks
         {
             ui.Window.RequestResize(width,height);
             ui.WaitForIdle();
-            var rows = (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
-            var heading = (Grid)((Border)rows.Children[0]).Child!;
-            foreach (var button in rows.Children.OfType<Button>())
+            var rows = Table();
+            var first = Row(0).Children;
+            for (int j = 1; j < rows.RealizedCount; j++)
             {
-                var cells = ((Grid)button.Content!).Children;
-                for (int i = 0; i < 5; i++)
+                var row = Row(j);
+                for (int i = 0; i < 4; i++)
                 {
-                    var cell = cells[i].WindowBounds;
-                    var column = heading.Children[i].WindowBounds;
-                    Check((i == 1 ? cell.X >= column.X : Math.Abs(cell.X - column.X) < 1) &&
+                    Check(((TextBlock)row.Children[i]).Text.Length > 0, $"empty row {j} cell {i}");
+                    var cell = row.Children[i].WindowBounds;
+                    var column = first[i].WindowBounds;
+                    Check((i == 0 ? cell.X >= column.X : Math.Abs(cell.X - column.X) < 1) &&
                         Math.Abs(cell.X + cell.Width - column.X - column.Width) < 1 &&
-                        cell.Y >= button.WindowBounds.Y && cell.Y + cell.Height <= button.WindowBounds.Y + button.WindowBounds.Height,
+                        cell.Y >= row.WindowBounds.Y && cell.Bottom <= row.WindowBounds.Bottom,
                         $"cell bounds {width} {i}");
                 }
             }
