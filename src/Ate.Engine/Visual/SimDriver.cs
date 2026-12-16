@@ -112,15 +112,16 @@ public static class SimDriver
     {
         if (string.IsNullOrWhiteSpace(project.Model) || project.Model.Length > 64)
             throw new InvalidDataException("产品型号无效");
-        var resources = new HashSet<(string, string)>();
+        var resources = new Dictionary<(string, string), string>();
         var devices = new Dictionary<string, Instrument>();
         foreach (var d in project.Devices)
         {
             if (d == null || !devices.TryAdd(d.Id, d)) throw new InvalidDataException("仪器标识重复");
             ConvertValue(d, 0);
             CheckPort(d, false);
-            if (string.IsNullOrWhiteSpace(d.Resource) || !resources.Add((d.Resource, d.Channel)))
-                throw new InvalidDataException("资源名缺失或通道重复占用");
+            if (string.IsNullOrWhiteSpace(d.Resource)) throw new InvalidDataException($"{d.Id} 资源名缺失");
+            if (!resources.TryAdd((d.Resource, d.Channel), d.Id))
+                throw new InvalidDataException($"{d.Resource} / {d.Channel} 被 {resources[(d.Resource,d.Channel)]} 和 {d.Id} 重复占用");
         }
         foreach (var b in project.Blocks.Where(b => b.Device != ""))
             if (!devices.TryGetValue(b.Device, out var d) || Role(b.Kind) != d.Kind)

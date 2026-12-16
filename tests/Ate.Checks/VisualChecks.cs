@@ -62,6 +62,15 @@ internal static partial class VisualChecks
         var wired = p with { Devices = [meter], Blocks = [p.Blocks[0] with { Device = "M1" }, p.Blocks[1]] };
         Reject(() => (wired with { Devices = [meter with { Command = "CURR?" }] }).Validate());
         Reject(() => (wired with { Devices = [] }).Validate());
+        try
+        {
+            (wired with { Devices = [meter, meter with { Id = "M2" }] }).Validate();
+            throw new Exception("duplicate channel");
+        }
+        catch (InvalidDataException ex)
+        {
+            Check(ex.Message.Contains("M1") && ex.Message.Contains("M2") && ex.Message.Contains("CH1"), "resource conflict");
+        }
         var csv = meter with { Channel = "CH2", Command = SimDriver.ChannelCommand(meter.Kind),
             Link = new("CRLF", "通道,数值,单位") };
         var exchange = SimDriver.Exchange(csv, 4.75);

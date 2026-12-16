@@ -516,6 +516,12 @@ internal static partial class VisualChecks
         InspectClick("应用配置");
         Check(desk.Project.Devices.Single().Link?.Response == "通道,数值,单位", "persist command " + desk.Status);
         Page("台架");
+        Drag(At("dut", 146, 58), At("device:电压表1", 0, 38));
+        Check(desk.Project.Devices.Single().Port == "" && desk.Status.Contains("LOAD"), "reject wrong port " + desk.Status);
+        Click(Tool("未接线"));
+        Check(Graph().SelectedNodeId == "device:电压表1" && Inspector().Children.OfType<Border>().Select(b => b.Child).OfType<Panel>().Single().Children
+            .OfType<Button>().Any(b => b.Text == "编辑仪器"), "reveal unconnected instrument");
+        Click(Tool("适应窗口"));
         Drag(At("dut", 146, 78), At("device:电压表1", 0, 38));
         Check(desk.Project.Devices.Single().Port == "VOUT", "wire meter " + desk.Status);
         Page("数据流");
