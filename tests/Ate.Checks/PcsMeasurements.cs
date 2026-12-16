@@ -73,6 +73,28 @@ internal static partial class VisualChecks
             Result(Measured("stability",1000,10,200,0)) == TestVerdict.Pass &&
             Result(Measured("stability",1000,10,200,1)) == TestVerdict.Fail, "mechanical evidence");
         var restored = RunPackage.Open(RunPackage.Publish(root,project)).Visual!;
+        var a1 = p with { Category="A1" };
+        var a2 = p with { Category="A2" };
+        Check(Result(Measured("conductedAc",.5,56,46,0,20,0,0,0)) == TestVerdict.Pass &&
+            Result(Measured("conductedAc",5,60,50,0,20,0,0,0)) == TestVerdict.Fail &&
+            Result(Measured("conductedAc",.5,73,60,0,20,0,0,0),a1) == TestVerdict.Pass &&
+            Result(Measured("conductedAc",5,87,75,0,75,0,0,0),a1) == TestVerdict.Fail &&
+            Result(Measured("conductedAc",Math.Sqrt(150),81.49,70,0,75,0,0,0),a1) == TestVerdict.Pass &&
+            Result(Measured("conductedAc",10,120,95,0,80,0,0,0),a1) == TestVerdict.Indeterminate &&
+            Result(Measured("conductedAc",10,120,95,0,80,0,0,1),a1) == TestVerdict.Fail,"power bands and boundary frequencies");
+        Check(Result(Measured("conductedDc",1,92,74,0,20,0),a1) == TestVerdict.Indeterminate &&
+            Result(Measured("conductedDc",5,89,76,0,20,0),a1) == TestVerdict.Pass &&
+            Result(Measured("conductedDc",30,74,64,2,90,0)) == TestVerdict.Pass &&
+            Result(Measured("signalVoltage",.5,87,74,1),a1) == TestVerdict.Pass &&
+            Result(Measured("signalCurrent",.15,40,30.1,1)) == TestVerdict.Fail,"conducted report units");
+        Check(Result(Measured("radiated",230,40,0,1,1.2,1.5,50,0,0)) == TestVerdict.Pass &&
+            Result(Measured("radiated",230,41,0,1,1.2,1.5,50,0,0)) == TestVerdict.Fail &&
+            Result(Measured("radiated",230,40,0,1,1.2,1.501,50,0,0)) == TestVerdict.Indeterminate &&
+            Result(Measured("protectionRadiated",230,40,0,0,2,1),a2) == TestVerdict.Pass &&
+            Result(Measured("protectionConducted",.5,73,60,0),a2) == TestVerdict.Pass &&
+            Result(Measured("immunity",2,2,0,0)) == TestVerdict.Pass &&
+            Result(Measured("immunity",6,3,1,0)) == TestVerdict.Indeterminate &&
+            Result(Measured("protectionImmunity",6,4,1,1),a2) == TestVerdict.Fail,"distance, criterion and subject of test");
         var run = VisualRun.Execute(root,restored,[new("A",p.Session.Serial)],default).GetAwaiter().GetResult();
         var html = File.ReadAllText(Path.Combine(run.Directory,"reports","A","summary.html"));
         Check(run.Results.Single().Verdict == TestVerdict.Fail && html.Contains("&lt;输出&gt;") && html.Contains("ABC&amp;DEF") &&

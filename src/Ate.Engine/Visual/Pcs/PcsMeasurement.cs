@@ -47,7 +47,7 @@ public sealed partial record PcsPlan
 
     internal static readonly IReadOnlyDictionary<string,PcsMeasureSpec> Measures =
         ElectricalMeasures().Concat(WithstandMeasures()).Concat(ThermalMeasures()).Concat(MechanicalMeasures())
-            .ToDictionary(s => s.Code);
+            .Concat(EmissionMeasures()).ToDictionary(s => s.Code);
 
     internal IEnumerable<PcsMeasurement> MeasurementsFor(int item) =>
         (Measurements ?? []).Where(reading => reading.Spec.Item == item);
