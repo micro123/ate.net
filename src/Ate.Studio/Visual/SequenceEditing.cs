@@ -79,7 +79,7 @@ public sealed partial class VisualDesk
         var copies = _copied.Select(b => b with
         {
             Id = names[b.Id], Parent = names.GetValueOrDefault(b.Parent, parent),
-            Input = names.GetValueOrDefault(b.Input, b.Input), X = 0, Y = 0
+            Input = names.GetValueOrDefault(b.Input, b.Input), X = 0, Y = 0, DataPosition = null
         }).ToArray();
         nodes.InsertRange(insert, copies);
         Edit(Project with { Blocks = [..nodes] }, copies[0].Id);

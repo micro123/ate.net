@@ -36,10 +36,12 @@ public sealed partial class VisualDesk
 
     private NodeGraph FlowGraph(Panel tools, bool data = false)
     {
-        tools.Add(Row("自动布局", () => Guard(() => Edit(Project with
+        Block Position(Block b, Point p)
         {
-            Blocks = Project.Blocks.Select(b => b with { X = 0, Y = 0 }).ToArray()
-        }))));
+            int Snap(float v) => (int)Math.Round(v / 8) * 8;
+            return data ? b with { DataPosition = new(Snap(p.X), Snap(p.Y)) }
+                : b with { X = Snap(p.X), Y = Snap(p.Y) };
+        }
         var blocks = Project.Blocks;
         var nodes = new List<NodeGraphNode>();
         var edges = new List<NodeGraphEdge>();
@@ -61,7 +63,9 @@ public sealed partial class VisualDesk
                     ports.Add(new("out", b.Wave ? "波形" : "数值", true));
             }
             int col = i / 3 % 2 == 0 ? i % 3 : 2 - i % 3;
-            var position = b.X == 0 && b.Y == 0 ? new Point(30 + col * 228, 30 + i / 3 * 152) : new Point(b.X, b.Y);
+            var position = new Point(32 + col * 232, 32 + i / 3 * 152);
+            if (data && b.DataPosition is { } at) position = new(at.X, at.Y);
+            if (!data && (b.X != 0 || b.Y != 0)) position = new(b.X, b.Y);
             nodes.Add(new(b.Id, $"{i+1:00}  {b.Title}", position, ports)
             {
                 AccentColor = Color.FromRgb(b.Container ? 0x7453AAu : b.Judge ? 0x087B62u : 0x176BBCu)
@@ -76,11 +80,19 @@ public sealed partial class VisualDesk
             else if (b.Parent != "") edges.Add(new(b.Id, new(b.Parent, "body"), new(b.Id, "in")));
             last[b.Parent] = b.Id;
         }
-        var graph = Diagram(new(nodes, edges), moves => Guard(() => Edit(Project with
+        void Move(IReadOnlyDictionary<string, Point> moves) => Guard(() => Edit(Project with
         {
             Blocks = Project.Blocks.Select(b => moves.TryGetValue(b.Id, out var p)
-                ? b with { X = (int)Math.Round(p.X), Y = (int)Math.Round(p.Y) } : b).ToArray()
-        })));
+                ? Position(b, p) : b).ToArray()
+        }));
+        var diagram = new NodeGraphData(nodes, edges);
+        var graph = Diagram(diagram, Move);
+        void Arrange() => Move(diagram.Arrange().Nodes.ToDictionary(n => n.Id, n => n.Position));
+        graph.ContextMenu = new([
+            new MenuAction("自动布局", Arrange),
+            new MenuAction("适应窗口", graph.Fit)
+        ]);
+        tools.Add(Row("自动布局", Arrange));
         if (blocks.Any(b => b.Id == Selected)) graph.SelectedNodeId = Selected;
         graph.Observe(NodeGraph.SelectedNodeIdProperty, e =>
         {

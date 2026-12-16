@@ -12,10 +12,13 @@ public enum BlockKind
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe
 }
 
+public sealed record DiagramPosition(int X, int Y);
 public sealed record Block(string Id, BlockKind Kind, string Title, string Parent = "", string Input = "",
     double Value = 0, double Low = 0, double High = 0, string Unit = "", string Values = "",
     string Device = "", string Spec = "", string Code = "", int X = 0, int Y = 0)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DiagramPosition? DataPosition { get; init; }
     public bool Container => Kind is BlockKind.Group or BlockKind.Sweep or BlockKind.IfFail or BlockKind.IfPass;
     public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter;
     public bool Judge => Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
