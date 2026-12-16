@@ -85,6 +85,15 @@ internal static partial class VisualChecks
         var html = File.ReadAllText(Path.Combine(report.Directory, "reports", "D", "summary.html"));
         Check(html == HistoryReport.Build(template, key, new RunArchive(root).ReadAsync(key).Result).Html()
             && html.Contains("第 2 / 2 页") && html.Contains("&lt;test&gt;") && html.Contains("4.92"), "report snapshot");
+        Block js = new("js", BlockKind.Script, "扩展", Input: "v", Unit: "V", Code: "input * 2");
+        VisualProject Script(string code) => p with
+        {
+            Blocks = [p.Blocks[0], js with { Code = code }, p.Blocks[1] with { Input = "js", Low = 10, High = 11 }]
+        };
+        var extension = VisualRun.Execute(root, Script(js.Code), [inputs[0]], default).Result.Results.Single();
+        Check(extension.Verdict == TestVerdict.Pass && extension.Steps[1].Outputs["value"].Number == 10.02, "JS extension");
+        var invalid = RunPackage.Open(RunPackage.Publish(root, Script("NaN")));
+        Check(invalid.Visual != null && VisualRun.Execute(root, invalid.Visual, [inputs[0]], default).Result.Results.Single().State == TestRunState.Error, "worker error");
         Workspace(root, args);
         Console.WriteLine("Visual checks passed");
     }

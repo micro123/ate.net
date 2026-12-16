@@ -63,6 +63,7 @@ public static partial class VisualRun
                     value = wave.Max() - wave.Min();
                     break;
                 case BlockKind.Spectrum: value = Signals.PeakFrequency(frame.Waves[b.Input]); break;
+                case BlockKind.Script: value = ScriptWorker.Calculate(b.Code, input, token); break;
                 case BlockKind.Gain: value = input * b.Value; break;
                 case BlockKind.Check:
                 case BlockKind.Note: break;

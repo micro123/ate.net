@@ -34,7 +34,12 @@ public static partial class VisualRun
                     blocks[b.Input].Kind == BlockKind.Sweep && !Inside(b, b.Input)))
                     throw new InvalidDataException($"{b.Title} 引用了不可用的输出");
                 Signals.Check(b, blocks.GetValueOrDefault(b.Input), true);
-                if (b.Kind > BlockKind.Gain) throw new InvalidDataException($"{b.Title} 不支持的操作");
+                if (b.Kind == BlockKind.Script)
+                {
+                    if (b.Input == "" || b.Code.Length is 0 or > 4096 || string.IsNullOrWhiteSpace(b.Unit))
+                        throw new InvalidDataException($"{b.Title} 需要标量输入、表达式和输出单位");
+                    new Acornima.Parser().ParseScript("(" + b.Code + ")", b.Id, strict: true);
+                }
                 if (b.Kind == BlockKind.Sweep)
                 {
                     int start = program.Count;

@@ -174,7 +174,7 @@ public sealed partial class VisualDesk
         BlockKind.Load => "设置负载", BlockKind.Read => "测量电压", BlockKind.Check => "上下限判定",
         BlockKind.ErrorPercent => "偏差复核", BlockKind.Wait => "等待 (ms)", BlockKind.Note => "记录值",
         BlockKind.Retest => "重新测量", BlockKind.Capture => "采集正弦波", BlockKind.Filter => "三点平均",
-        BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", _ => kind.ToString()
+        BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", BlockKind.Script => "JS 表达式", _ => kind.ToString()
     };
     internal void Refresh()
     {
@@ -208,8 +208,9 @@ public sealed partial class VisualDesk
     private void Flow(Panel tools, ScrollViewer board, Panel props)
     {
         var palette = new Dictionary<Button, BlockKind>();
-        foreach (var kind in Enum.GetValues<BlockKind>().Where(k => k <= BlockKind.Gain))
+        foreach (var kind in Enum.GetValues<BlockKind>())
         {
+            if (kind == BlockKind.Script) tools.Add(Section("高级扩展"));
             if (kind == BlockKind.Capture) tools.Add(Section("信号分析"));
             if (kind == BlockKind.Group) tools.Add(Section("流程控制"));
             if (kind == BlockKind.Supply) tools.Add(Section("仪器操作"));
@@ -230,6 +231,7 @@ public sealed partial class VisualDesk
         return new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Capture or BlockKind.Gain => 1, BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, _ => 0 },
             Low: kind == BlockKind.ErrorPercent ? -1 : 4.95, High: kind == BlockKind.ErrorPercent ? 1 : 5.05,
             Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", BlockKind.Spectrum => "Hz", _ => "V" },
+            Code: kind == BlockKind.Script ? "input" : "",
             Values: kind == BlockKind.Sweep ? "0,0.5,1" : "");
     }
     internal void Add(BlockKind kind)
@@ -250,7 +252,8 @@ public sealed partial class VisualDesk
             prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? source.Title + " · " + source.Id : "固定值");
         var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture
             ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "4 Hz 正弦峰值 (V)", BlockKind.Gain => "增益倍数", _ => "参考值" }, N(b.Value)) : null;
-        var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain ? Field(panel, "单位", b.Unit) : null;
+        var code = b.Kind == BlockKind.Script ? Field(panel, "可信 JS 表达式（输入 input）", b.Code) : null;
+        var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script ? Field(panel, "单位", b.Unit) : null;
         string[] specs = ["手动限值", ..Project.Specs.Where(s => s.Model == "" || s.Model == Project.Model).Select(s => s.Name).Distinct()];
         var binding = b.Judge && specs.Length > 1 ? Options(panel, "绑定规格", specs, b.Spec) : null;
         var low = b.Judge && b.Spec == "" ? Field(panel, "下限", N(b.Low)) : null;
@@ -259,6 +262,7 @@ public sealed partial class VisualDesk
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
         var apply = Key("应用参数", () => Guard(() => ReplaceBlock(b with
         {
+            Code = code?.Text ?? b.Code,
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
             Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",
             Title = title.Text, Input = input == null ? b.Input : choices[input.SelectedIndex], Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,

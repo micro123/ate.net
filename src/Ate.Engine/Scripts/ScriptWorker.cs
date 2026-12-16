@@ -1,3 +1,4 @@
+using Jint;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -6,7 +7,7 @@ namespace Ate.Scripts;
 
 internal sealed record WorkerInput(string Action, ScriptProject? Project = null, string? Station = null,
     string? Serial = null, DebugPlan? Debug = null, ScriptRequest? Request = null, double Value = 0,
-    bool Pass = false, double Raw = 0);
+    bool Pass = false, double Raw = 0, string? Expression = null);
 internal sealed record WorkerReply(string? Next = null, double Value = 0, double[]? Samples = null,
     double Period = 0, string? Error = null, ScriptPause? Pause = null, string? Clock = null, int FirstSample = 0);
 
@@ -19,6 +20,15 @@ internal sealed class ScriptWorker : IDisposable
     public bool Debugging => _debug != null;
     public int ProcessId => _process.Id;
     public ScriptWorker(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug, bool manual = false)
+        : this(new WorkerInput(manual ? "manual" : "init", project, station, serial, debug?.Plan), token, debug) { }
+
+    internal static double Calculate(string expression, double input, CancellationToken token)
+    {
+        using var worker = new ScriptWorker(new WorkerInput("scalar", Value: input, Expression: expression), token, null);
+        return worker.First.Value;
+    }
+
+    private ScriptWorker(WorkerInput init, CancellationToken token, DebugPoint? debug)
     {
         token.ThrowIfCancellationRequested();
         _debug = debug;
@@ -37,7 +47,7 @@ internal sealed class ScriptWorker : IDisposable
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
             RedirectStandardInput = true, RedirectStandardOutput = true
         }) ?? throw new IOException("无法启动脚本进程。");
-        try { First = Ask(new(manual ? "manual" : "init", project, station, serial, debug?.Plan), token); }
+        try { First = Ask(init, token); }
         catch { Dispose(); throw; }
     }
     public WorkerReply First { get; }
@@ -93,6 +103,22 @@ internal sealed class ScriptWorker : IDisposable
         try
         {
             var init = JsonSerializer.Deserialize<WorkerInput>(Console.ReadLine()!)!;
+            if (init.Action == "scalar")
+            {
+                using var engine = new Engine(o =>
+                {
+                    o.Strict().LimitRecursion(48).MaxStatements(25000).LimitMemory(8_000_000).TimeoutInterval(TimeSpan.FromSeconds(1));
+                    o.Constraints.MaxArraySize = 65536;
+                    o.Constraints.RegexTimeout = TimeSpan.FromMilliseconds(100);
+                    o.Host.StringCompilationAllowed = false;
+                });
+                engine.SetValue("input", init.Value);
+                var value = engine.Evaluate("(" + init.Expression + ")");
+                if (!value.IsNumber() || !double.IsFinite(value.AsNumber()))
+                    throw new InvalidDataException("JS 表达式必须返回有限数值");
+                Send(new(Value: value.AsNumber()));
+                return 0;
+            }
             using var runtime = new ScriptRuntime(init);
             Send(init.Action == "manual" ? new() : new(Next: runtime.Begin(init.Station!, init.Serial!)));
             while (Console.ReadLine() is { } line)
