@@ -50,6 +50,8 @@ component VisualShell {
             Separator { Orientation: Vertical; Margin: "5,9" }
             Button Target { use WorkKey; Width: 86 }
             Button Run { Text: "▶  仿真"; Width: 90; NormalColor: Color.FromRgb(0x11745C); Foreground: Color.White; HoverColor: Color.FromRgb(0x095A47) }
+            Button Pause { use WorkKey; Text: "暂停"; Width: 52 }
+            Button Step { use WorkKey; Text: "单步"; Width: 52 }
             Button Stop { use WorkKey; Text: "停止"; Width: 56 }
             Button Check { use WorkKey; Text: "检查"; Width: 56 }
             Separator { Orientation: Vertical; Margin: "5,9" }

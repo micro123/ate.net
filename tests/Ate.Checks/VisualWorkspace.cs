@@ -155,5 +155,29 @@ internal static partial class VisualChecks
         Key("Undo");
         Page("测试序列");
         Check(Table().ItemCount == 8, "flow roundtrip");
+        void WaitPause(string id)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!desk.Paused && timer.ElapsedMilliseconds < 5000) { ui.Pump(); Thread.Sleep(1); }
+            Check(desk.Paused && desk.Selected == id, "pause " + id + " " + desk.Status);
+        }
+        Key("Step");
+        WaitPause("supply");
+        Key("Step");
+        WaitPause("amps");
+        Key("Stop");
+        Check(desk.Pending.Wait(10000), "stop paused");
+        ui.WaitForIdle();
+        Check(!desk.Busy && desk.Log.Lines[^1].Level == "停止", "stop debug " + desk.Status);
+        Click(Row(0));
+        var props = (Panel)desk.Shell.Find<ScrollViewer>("Inspector").Content!;
+        Click(props.Children.OfType<Button>().Single(b => b.Text.Contains("设置断点")));
+        Key("Run");
+        WaitPause("supply");
+        Key("Pause");
+        Check(desk.Pending.Wait(10000), "continue");
+        ui.WaitForIdle();
+        Check(!desk.Busy && desk.Log.Lines[^1].Level == "失败", "resume debug");
+
     }
 }

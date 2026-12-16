@@ -39,13 +39,14 @@ public sealed partial class VisualDesk
         _dispatcher = dispatcher;
         Shell = new(this);
         Shell.Find<Border>("Output").Child = Log;
+        DebugControls();
         void Bind(string key, Action action)
         {
             Shell.Find<Button>(key).Click += (_, _) => Guard(action);
             Shell.Find<MenuItem>(key + "Menu").Click += (_, _) => Guard(action);
         }
         Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) => await Shell.Find<DockLayout>("Workspace").Workspace.ResetAsync();
-        Shell.Find<Button>("Target").Click += (_, _) => Guard(() => { Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString(); Transport(); });
+        Shell.Find<Button>("Target").Click += (_, _) => Guard(() => { Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString(); _variables.Clear(); Refresh(); });
         Shell.Find<Button>("Run").Click += (_, _) => Guard(Start);
         Shell.Find<Button>("Stop").Click += (_, _) => Stop();
         Shell.Find<Button>("Check").Click += (_, _) => Guard(() => { VisualRun.Check(Project); Status = "执行计划检查通过"; });
@@ -81,6 +82,7 @@ public sealed partial class VisualDesk
         Name.Text = project.Name;
         _path = path;
         _saved = Project.Digest();
+        _breakpoints.Clear(); _variables.Clear();
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
@@ -112,6 +114,7 @@ public sealed partial class VisualDesk
     internal void Edit(VisualProject next, string? selected = null)
     {
         next.Validate();
+        _variables.Clear();
         _undo.Push(Project); _redo.Clear();
         Project = next;
         Selected = selected ?? Selected;
@@ -120,6 +123,7 @@ public sealed partial class VisualDesk
     private void Restore(Stack<VisualProject> source, Stack<VisualProject> target)
     {
         if (!source.TryPop(out var snapshot)) return;
+        _variables.Clear();
         target.Push(Project);
         Project = snapshot with { Name = Project.Name };
         if (!Project.Blocks.Any(b => b.Id == Selected)) Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
@@ -248,11 +252,15 @@ public sealed partial class VisualDesk
         apply.HoverColor = Color.FromRgb(0x004986);
         apply.Foreground = Color.White;
         panel.Add(apply, Row("删除节点", () => Guard(() => Edit(Project with { Blocks = Project.Blocks.Where(n => n != b).ToArray() }, ""))));
+        DebugProperties(panel, b);
     }
     internal void ReplaceBlock(Block b) => Edit(Project with { Blocks = Project.Blocks.Select(n => n.Id == b.Id ? b : n).ToArray() }, b.Id);
 
     private void Transport()
     {
+        Shell.Find<Button>("Pause").Text = Paused ? "继续" : "暂停";
+        Shell.Find<Button>("Pause").IsEnabled = Busy;
+        Shell.Find<Button>("Step").IsEnabled = !Busy || Paused;
         Shell.Find<Button>("Target").Text = "工位  " + Station;
         Shell.Find<Button>("Run").IsEnabled = !Busy;
         Shell.Find<Button>("Stop").IsEnabled = Busy;
@@ -260,6 +268,7 @@ public sealed partial class VisualDesk
     private void Stop() => _stop?.Cancel();
     internal void Start()
     {
+        _variables.Clear();
         var source = Project;
         var station = Station;
         var token = (_stop = new()).Token;
@@ -286,6 +295,7 @@ public sealed partial class VisualDesk
             catch (Exception e) { level = "错误"; message = e.Message; }
             _dispatcher.TryPost(() =>
             {
+                _pause = false; _gate = null;
                 _stop?.Dispose();
                 _stop = null;
                 Transport();
@@ -299,10 +309,11 @@ public sealed partial class VisualDesk
 
     private Task Observe(NodeEvent e, CancellationToken token)
     {
-        if (e.Before) return Task.CompletedTask;
+        if (e.Before) return Before(e, token);
         _dispatcher.TryPost(() =>
         {
             var b = e.Block;
+            if (!b.Container || b.Kind == BlockKind.Sweep) _variables[b.Id] = e.Value;
             string level = e.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "执行" };
             string value = b.Kind is BlockKind.Group or BlockKind.Break or BlockKind.IfPass or BlockKind.IfFail
                 ? "" : $"    {e.Value:G7} {b.Unit}";
