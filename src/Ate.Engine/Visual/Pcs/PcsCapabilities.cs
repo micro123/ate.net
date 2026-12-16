@@ -5,6 +5,8 @@ namespace Ate.Visual;
 internal sealed record PcsCapability(string Key, string Label, string Unit = "", string Relation = "确认", double Target = 1)
 {
     internal bool Flag => Relation == "确认";
+    internal bool Valid(double value) => double.IsFinite(value) && (!Flag || value is 0 or 1) &&
+        value >= (Key == "minimum" ? -273.15 : 0) && (Key != "channels" || double.IsInteger(value));
     internal bool Matches(double? value) => Relation switch
     {
         "<" => value < Target, ">" => value > Target, "≥" => value >= Target, "≤" => value <= Target,

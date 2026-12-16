@@ -260,6 +260,7 @@ internal static partial class VisualChecks
         Check(desk.Project.Pcs.Instruments.Single().Serial == "M01", "instrument " + desk.Status);
         app.Button("Undo");
         Check(desk.Project.Pcs.Instruments.Length == 0, "undo instrument");
+        CapabilityUi(app,args);
         app.Section("检查证据");
         app.Panel("Board").Children.OfType<TextBox>().First().Text = "校核空载检测";
         app.Panel("Inspector").Children.OfType<ComboBox>().Single().SelectedIndex = 1;

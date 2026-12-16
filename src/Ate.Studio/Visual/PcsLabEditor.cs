@@ -67,13 +67,16 @@ public sealed partial class VisualDesk
     private void PcsInstruments(PcsPlan plan, Panel list, Panel props)
     {
         var current = plan.Instruments.FirstOrDefault(i => ReferenceEquals(i, _pcsInstrument));
+        var capabilities = new Border();
+        Func<Dictionary<string,double>?> read = () => null;
         list.Add(PcsTitle("检测仪器与校准"), Hint($"检测日期    {plan.Session.Date?.ToString("yyyy-MM-dd") ?? "未填写"}    按检测日核对校准有效期。"),
+            capabilities,
             Row("＋  登记仪器", () => Guard(() => { _pcsInstrument = null; ShowPcs("仪器清单"); })));
         const string cols = "1.2*,1.4*,*,1.25*,1.2*,.8*";
         list.Add(PcsBand(SpecLine(cols, ["编号", "类型", "型号", "证书编号", "有效期至", "核对"])));
         foreach (var instrument in plan.Instruments)
         {
-            var issues = instrument.Issues(plan.Session.Date).ToArray();
+            var issues = plan.InstrumentIssues(instrument).ToArray();
             var button = Row(instrument.Serial, () => Guard(() => { _pcsInstrument = instrument; Refresh(); }), instrument == current);
             button.ToolTipText = instrument.Serial;
             list.Add(PcsLine(cols, button, PcsCell(instrument.Role), PcsCell(instrument.Model), PcsCell(instrument.Certificate),
@@ -102,6 +105,7 @@ public sealed partial class VisualDesk
             caption.Text = $"精度 ({PcsInstrument.AccuracyUnit(role)})";
             sensor.Visible = role is "电压传感器" or "电流传感器";
             daq.Visible = role == "数据采集装置";
+            read = CapabilityEditor(plan,role,current,capabilities);
         }
         type.SelectionChanged += (_, _) => Update();
         Update();
@@ -118,7 +122,8 @@ public sealed partial class VisualDesk
             Save(new((string)type.SelectedItem!, model.Text.Trim(), serial.Text.Trim(), certificate.Text.Trim(),
                 ReadDate(begin), ReadDate(end), OptionalNumber(precision),
                 sensor.Visible ? OptionalNumber(response) : null, sensor.Visible ? OptionalNumber(bandwidth) : null,
-                daq.Visible ? OptionalNumber(sample) : null, daq.Visible ? OptionalNumber(error) : null)))));
+                daq.Visible ? OptionalNumber(sample) : null, daq.Visible ? OptionalNumber(error) : null)
+                { Capabilities = read() }))));
         if (current != null) props.Add(Row("移除仪器记录", () => Guard(() => Save(null))));
     }
 }

@@ -1,8 +1,48 @@
 using Ate;
 using Ate.Visual;
+using SimpleSharp.Gui.Controls;
 
 internal static partial class VisualChecks
 {
+    private static void CapabilityUi(PcsWorkspace app,string[] args)
+    {
+        var desk = app.Desk;
+        var role = app.Panel("Inspector").Children.OfType<ComboBox>().Single();
+        role.SelectedIndex = Array.IndexOf(PcsInstrument.Roles,"电网模拟装置");
+        app.Ui.WaitForIdle();
+        Grid[] Fields() => app.Panel("Board").Children.OfType<Border>().Select(b => b.Child).OfType<Panel>()
+            .SelectMany(p => p.Children.OfType<Grid>()).ToArray();
+        var fields = Fields();
+        Check(fields.Length == 13, "grid emulator capability count " + fields.Length);
+        var plan = desk.Project.Pcs!;
+        var values = Qualified(plan,"电网模拟装置");
+        foreach (var (field,grid) in plan.Capabilities("电网模拟装置").Zip(fields))
+        {
+            if (grid.Children[2] is ComboBox box) box.SelectedIndex = 1;
+            else ((TextBox)grid.Children[2]).Text = VisualDesk.N(values[field.Key]);
+        }
+        var response = (TextBox)fields[8].Children[2];
+        response.Text = "20";
+        Check(((TextBlock)fields[8].Children[3]).Text == "待核对","strict response preview");
+        var identity = app.Panel("Inspector").Children.OfType<TextBox>();
+        foreach (var pair in identity.Zip(new[] { "AC-SIM","M02","CAL-02","2025-01-01","2025-12-31" }))
+            pair.First.Text = pair.Second;
+        if (args.Contains("--capture")) app.Capture("pcs-capability");
+        response.Text = "19";
+        app.Choose("Inspector","添加仪器记录");
+        var added = desk.Project.Pcs!.Instruments.Single();
+        Check(added.Capabilities?.Count == 13 && !plan.InstrumentIssues(added).Any(),"save capabilities " + desk.Status);
+        var item = app.Panel("Board").Children.OfType<Grid>().SelectMany(g => g.Children).OfType<Button>().Single(b => b.Text == "M02");
+        app.View("Board").BringIntoView(item);
+        app.Click(item);
+        Check(((TextBox)Fields()[8].Children[2]).Text == "19","reopen capability form");
+        app.Panel("Inspector").Children.OfType<ComboBox>().Single().SelectedIndex = Array.IndexOf(PcsInstrument.Roles,"交流负载");
+        app.Ui.WaitForIdle();
+        Check(Fields().Length == 4 && ((TextBox)Fields()[2].Children[2]).Text == "", "no inherited values across roles");
+        app.Button("Undo");
+        Check(desk.Project.Pcs!.Instruments.Length == 0, "undo capabilities");
+    }
+
     private static Dictionary<string,double> Qualified(PcsPlan p, string role) =>
         p.Capabilities(role).ToDictionary(f => f.Key,f => f.Relation switch
         {

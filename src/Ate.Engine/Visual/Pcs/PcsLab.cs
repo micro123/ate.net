@@ -72,9 +72,7 @@ public sealed record PcsInstrument(string Role, string Model, string Serial, str
         if (Capabilities == null) return;
         var allowed = plan.Capabilities(Role).ToDictionary(f => f.Key);
         foreach (var (key,value) in Capabilities)
-            if (!allowed.TryGetValue(key,out var field) || !double.IsFinite(value) || field.Flag && value is not (0 or 1) ||
-                value < (key == "minimum" ? -273.15 : 0) ||
-                key == "channels" && !double.IsInteger(value))
+            if (!allowed.TryGetValue(key,out var field) || !field.Valid(value))
                 throw new InvalidDataException("仪器能力名称、数值或角色不匹配");
     }
 
