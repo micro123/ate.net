@@ -74,6 +74,17 @@ internal static partial class VisualChecks
             ui.WaitForIdle();
         }
         Click(Row(0));
+        ui.PressKey(SimpleSharp.Gui.Key.F2);
+        ui.CommitText("台架电源");
+        ui.PressKey(SimpleSharp.Gui.Key.Escape);
+        ui.WaitForIdle();
+        Check(desk.Project.Blocks[0].Title == "电源设定", "cancel inline rename");
+        ui.PressKey(SimpleSharp.Gui.Key.F2);
+        ui.CommitText("台架电源");
+        ui.PressKey(SimpleSharp.Gui.Key.Enter);
+        ui.WaitForIdle();
+        Check(desk.Project.Blocks[0].Title == "台架电源" && Input(0).Text == "台架电源", "inline rename " + desk.Status);
+        Key("Undo");
         Type(Input(1), "5.02");
         Check(desk.Shell.Find<TextBlock>("Header").Text.Contains("待应用"), "pending property");
         Click(Row(4));

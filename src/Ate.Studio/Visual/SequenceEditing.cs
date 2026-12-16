@@ -108,8 +108,14 @@ public sealed partial class VisualDesk
 
     private void SequenceCommands(TreeDataGrid<string> tree)
     {
+        void Rename()
+        {
+            if (tree.SelectedIndex >= 0 && tree.GetRealizedItem(tree.SelectedIndex) is ContainerControl item &&
+                item.Children[0] is StepRow row) row.Rename();
+        }
         tree.SelectionMode = SelectionMode.Multiple;
         tree.ContextMenu = new([
+            new MenuAction("重命名    F2", () => Guard(Rename)),
             new MenuAction("复制所选及子步骤    Ctrl+C", () => Guard(CopySteps)),
             new MenuAction("粘贴到同级    Ctrl+V", () => Guard(PasteSteps)),
             new MenuSeparator(),
@@ -123,6 +129,12 @@ public sealed partial class VisualDesk
         tree.KeyDown += (_, e) =>
         {
             if (!e.IsDown || e.Handled) return;
+            if (e.Key == (int)InputKey.F2)
+            {
+                e.Handled = true;
+                Guard(Rename);
+                return;
+            }
             Action? command = ((InputKey)e.Key, (KeyModifiers)e.Modifiers) switch
             {
                 (InputKey.C, KeyModifiers.Ctrl) => CopySteps,
@@ -175,6 +187,45 @@ public sealed partial class VisualDesk
     private sealed class StepRow(VisualDesk desk, TreeDataGrid<string> tree) : DataGridRow
     {
         internal string Id = "";
+        private TextBlock? _label;
+        internal void EndRename()
+        {
+            if (_label == null) return;
+            var editor = Children[0];
+            InsertChild(0, _label);
+            _label = null;
+            RemoveChild(editor);
+        }
+
+        internal void Rename()
+        {
+            if (_label != null || Context == null) return;
+            var block = desk.Project.Blocks.Single(b => b.Id == Id);
+            var editor = new TextBox { Text = block.Title, Padding = new(4, 1) };
+            _label = (TextBlock)Children[0];
+            InsertChild(0, editor);
+            RemoveChild(_label);
+            editor.KeyDown += (_, e) =>
+            {
+                if (!e.IsDown || e.Handled || editor.PreeditText.Length != 0) return;
+                if (e.Key == (int)InputKey.Enter)
+                {
+                    e.Handled = true;
+                    string name = editor.Text.Trim();
+                    if (name.Length is 0 or > 64) { desk.Status = "步骤名应为 1 至 64 个字符"; return; }
+                    EndRename();
+                    if (name != block.Title) desk.Guard(() => desk.ReplaceBlock(block with { Title = name }));
+                }
+                else if (e.Key == (int)InputKey.Escape) { e.Handled = true; EndRename(); }
+                else return;
+                var board = desk.Shell.Find<ScrollViewer>("Board");
+                if (board.Content is TreeDataGrid<string> active) active.Context?.TryFocus(active);
+            };
+            editor.LostFocus += (_, _) => EndRename();
+            if (Context.TryFocus(editor)) editor.Select(0, editor.Text.Length);
+            else EndRename();
+        }
+
         private Point? _start;
         private bool _dragging;
         protected override void OnPointerDown(PointerEventArgs e)

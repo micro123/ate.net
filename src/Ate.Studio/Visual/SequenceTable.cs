@@ -58,6 +58,7 @@ public sealed partial class VisualDesk
         });
         void Display(DataGridRow row, Block b)
         {
+            ((StepRow)row).EndRename();
             ((StepRow)row).Id = b.Id;
             void Cell(int i, string value)
             {
