@@ -66,7 +66,7 @@ public sealed partial class RunnerModel : ObservableObject
     [Observable] private string _stateB = "等待";
     [Observable] private string _stateC = "等待";
     [Observable] private string _stateD = "等待";
-    [Observable] private string _status = "仅装载可信的本地仿真工程。";
+    [Observable] private string _status = "仅装载可信的本地运行包。";
     [Observable] private string _details = "";
 
     [Command] private void Browse()
@@ -97,7 +97,7 @@ public sealed partial class RunnerModel : ObservableObject
             Title = $"{release.Name}    /    v{release.Version}";
             Info = $"{Path.GetFileName(path)}    ·    SHA-256  {release.Digest[..16]}…";
             Details = release.Visual is { } visual
-                ? $"可视化仿真   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
+                ? $"{(visual.Pcs == null ? "可视化仿真" : "记录复算")}   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
                 : release.Release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程";
             Loaded = true;
             if (release.Visual?.Pcs is { } pcs)
@@ -206,7 +206,7 @@ public sealed partial class RunnerModel : ObservableObject
         Running = true;
         CanReport = false;
         StateA = StateB = StateC = StateD = "运行中";
-        SummaryA = SummaryB = SummaryC = SummaryD = "执行仿真序列…";
+        SummaryA = SummaryB = SummaryC = SummaryD = Single ? "复算记录…" : "执行仿真序列…";
         Status = Single ? "正在复算 PCS 记录…" : "正在执行四工位仿真…";
         Details = "";
         _stop = new();

@@ -149,5 +149,12 @@ internal static partial class VisualChecks
         desk.Log.ResetFilters();
         app.Page("报告");
         if (args.Contains("--capture")) app.Capture("pcs-full");
+        string launch = Path.Combine(root,"start.atevis");
+        PcsExamples.Power().Save(launch);
+        var original = File.ReadAllBytes(launch);
+        desk.OpenInitialProject(launch);
+        app.Ui.WaitForIdle();
+        Check(desk.Page == "检测方案" && app.Panel("Board").Children.OfType<TextBlock>().First().Text == "检测准备清单"
+            && desk.Log.Lines.Count == 0 && !desk.Busy && original.SequenceEqual(File.ReadAllBytes(launch)), "open without execution");
     }
 }

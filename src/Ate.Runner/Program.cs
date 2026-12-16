@@ -39,7 +39,7 @@ return DesktopThread.Run(() =>
 {
     using var app = new Application(BackendKind.Auto) { Theme = RunnerTheme.Value };
     using var platform = PlatformContext.Attach(app, new() { Identity = new("net.ate.runner") });
-    using var window = platform.CreateWindow("ATE.NET Runner   |   仿真操作台", 1080, 680);
+    using var window = platform.CreateWindow("ATE.NET Runner   |   测试操作台", 1080, 680);
     var model = new RunnerModel(app.Dispatcher, storage);
     var view = new RunnerWindow(model);
     window.Mount(view);

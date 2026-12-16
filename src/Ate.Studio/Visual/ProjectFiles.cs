@@ -52,6 +52,12 @@ public sealed partial class VisualDesk
         RecentProjects(path);
     }
 
+    internal void OpenInitialProject(string path) => Guard(() =>
+    {
+        OpenProject(path);
+        if (Project.Pcs != null) ShowPcs("准备清单");
+    });
+
     private void SaveAs()
     {
         if (ChooseSavePath?.Invoke(Name.Text.Trim() + ".atevis") is not { } file) return;

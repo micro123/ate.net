@@ -80,6 +80,9 @@ return DesktopThread.Run(() =>
         }
         desk.Scripts = () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ate.Studio.exe" : "Ate.Studio")) { ArgumentList = { "--data-root", storage, "--scripts" } });
         window.Mount(desk.Shell);
+        string[] files = args.Where(arg => arg != "--fullscreen").ToArray();
+        if (files is [var project] && project.EndsWith(".atevis", StringComparison.OrdinalIgnoreCase))
+            desk.OpenInitialProject(project);
         app.Dispatcher.TryPost(() => _ = desk.RestoreWorkspace());
         window.Closing += (_, e) => { if (!e.Cancel) e.Cancel = !desk.CanClose(); };
         app.Run(window);
