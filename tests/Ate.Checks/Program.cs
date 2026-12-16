@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args is ["--visual-upgrade", var folder]) { VisualChecks.Upgrade(root, folder); return 0; }
         if (args.Contains("--visual")) { VisualChecks.Run(root, args); return 0; }
         if (args.Contains("--acceptance")) { ProductAcceptance.Run(root, output, args); return 0; }
         if (args.Contains("--product-trial")) { VirtualProduct.Trial(root); return 0; }
