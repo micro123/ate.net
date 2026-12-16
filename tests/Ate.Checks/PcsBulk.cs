@@ -12,6 +12,17 @@ internal static partial class VisualChecks
         PcsExamples.Complete().Save(path);
         var initial = VisualProject.Read(path).Pcs!;
         Check(initial.Cases.Length == 398, "default B2 case count");
+        Check(initial.Prepare(34) is { Expected:6,Recorded:0,NeedsData:true } &&
+            initial.Prepare(51) is { Expected:0,Verified:0,Checks:3 }, "prepare default project");
+        Check(initial.SuggestedRoles(Enumerable.Range(1,60)).All(PcsInstrument.Roles.Contains) &&
+            initial.SuggestedRoles([34]).Contains("功率分析仪"),"registered role names");
+        Check(!(initial with { Session = new() {PublicGrid=true} }).SuggestedRoles([34]).Contains("电网模拟装置"),
+            "public grid alternative");
+        var partial = initial.SimulateMissing(34);
+        var example = partial.Cases.First(c => c.Item == 34);
+        Check(partial.Prepare(34) is {Recorded:6, NeedsData:false,Sources:["仿真"]} &&
+            (partial with { Cases = [..partial.Cases, example with {Id="extra",Capture=null}] }).Prepare(34)
+            is { Recorded:5,Conflict:1 }, "duplicate and unique recordings");
         var before = CultureInfo.CurrentCulture;
         try
         {
@@ -92,6 +103,24 @@ internal static partial class VisualChecks
         Check(desk.Project.Pcs!.Cases.Count(c => c.Capture?.Source == "文件回放") == 6, "import batch " + desk.Status);
         app.Button("Undo");
         Check(desk.Project == initial,"undo imported batch");
+        app.Section("准备清单");
+        var rows = app.Panel("Board").Children.OfType<Grid>().ToArray();
+        var filter = rows.SelectMany(g => g.Children).OfType<ComboBox>().Single();
+        var query = rows.SelectMany(g => g.Children).OfType<TextBox>().Single();
+        filter.SelectedIndex = 1;
+        query.Text = "效率";
+        app.Ui.WaitForIdle();
+        Check(rows.Where(g => g.Visible).Select(g => g.Children[0]).OfType<Button>().Single().Text.Contains("效率"),
+            "filter missing cases");
+        query.Text = "";
+        filter.SelectedIndex = 5;
+        app.Ui.WaitForIdle();
+        Check(rows.Count(g => g.Visible && g.Children[0] is Button) == 20, "special measurement targets");
+        if (args.Contains("--capture")) app.Capture("pcs-ready");
+        app.Choose("Inspector","登记  功率分析仪");
+        Check(app.Panel("Inspector").Children.OfType<ComboBox>().Single().SelectedItem?.ToString() == "功率分析仪",
+            "prepare equipment link");
+        app.Section("项目清单");
         app.Choose("Tools","仿真所选缺失工况");
         app.Button("Stop");
         Check(desk.Pending.Wait(30000),"cancel simulation");

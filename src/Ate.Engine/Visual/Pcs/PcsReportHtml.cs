@@ -152,6 +152,9 @@ internal sealed partial record PcsReport
 
     private void Meters(StringBuilder b)
     {
+        var suggested = Plan.SuggestedRoles(Chapters.Where(ch => ch.Status != "停用").Select(ch => ch.Item.Number));
+        if (suggested.Length > 0)
+            b.Append($"<p>按项目核对专用设备或等效外部资料　{H(string.Join("、",suggested))}</p>");
         if (Plan.Instruments.Length == 0) return;
         Table(b,"仪器 / 型号","编号 / 证书","校准区间","能力","核对结果");
         foreach (var i in Plan.Instruments)

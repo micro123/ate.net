@@ -98,12 +98,13 @@ public sealed partial class VisualDesk
         }
 
         tools.Add(Section("储能变流器"));
-        string[] pages = ["项目清单", "工况表", "点表映射", "设备采集", "采集记录", "时序曲线", "判据", "试验条件", "仪器清单", "检查证据", "专项读数"];
+        string[] pages = ["项目清单", "工况表", "点表映射", "设备采集", "采集记录", "时序曲线", "判据", "试验条件", "仪器清单", "检查证据", "专项读数", "准备清单"];
         foreach (var pair in pages.Chunk(2))
             tools.Add(PcsLine("*,*", pair.Select(page => Row(page, () => Guard(() => ShowPcs(page)), page == _pcsPage)).ToArray()));
         if (_pcsPage == "项目清单") { PcsSelection(plan, tools, list, props); return; }
         if (_pcsPage == "试验条件") { PcsConditions(plan, list, props); return; }
         if (_pcsPage == "仪器清单") { PcsInstruments(plan, list, props); return; }
+        if (_pcsPage == "准备清单") { PcsPreparationPage(plan, list, props); return; }
         var numbers = Project.Blocks.Where(b => b.Kind == BlockKind.Inspection).Select(b => PcsCatalog.Resolve(b).Number)
             .Concat(plan.Cases.Select(c => c.Item)).Concat((plan.Measurements ?? []).Select(r => r.Spec.Item))
             .Concat(plan.Evidence.Select(e => int.Parse(e.CheckId.AsSpan(1,2)))).Distinct().ToArray();
@@ -165,8 +166,7 @@ public sealed partial class VisualDesk
         var group = Options(tools, "项目分组", groups, _pcsGroup);
         var search = Field(tools, "项目名称或条款", _pcsQuery);
         var summary = Section("");
-        var disabled = Project.DisabledSteps();
-        int[] selectedItems = current.Where(b => !disabled.Contains(b.Id)).Select(b => PcsCatalog.Resolve(b).Number).Distinct().ToArray();
+        int[] selectedItems = Project.EnabledInspections();
         tools.Add(summary, Section($"已启用 {selectedItems.Length} 项"),
             Row("补齐所选标准工况", () => Guard(() =>
                 Edit(Project with { Pcs = selectedItems.Aggregate(plan,(p,n) => p.AddPreset(n)) }))),

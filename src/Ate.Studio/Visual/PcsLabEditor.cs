@@ -7,6 +7,7 @@ namespace Ate;
 public sealed partial class VisualDesk
 {
     private PcsInstrument? _pcsInstrument;
+    private string? _suggestedRole;
 
     private static DateOnly ReadDate(TextBox box) =>
         DateOnly.TryParseExact(box.Text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
@@ -57,7 +58,7 @@ public sealed partial class VisualDesk
                 };
                 Edit(Project with { Pcs = plan with { Session = next } });
             })));
-        var numbers = Project.Blocks.Where(b => b.Kind == BlockKind.Inspection && !b.Disabled).Select(b => PcsCatalog.Resolve(b).Number);
+        var numbers = Project.EnabledInspections();
         var issues = plan.LabIssues(numbers).ToArray();
         props.Add(Section($"记录核对    {issues.Length} 项待补充"), Row("编辑仪器清单", () => Guard(() => ShowPcs("仪器清单"))));
         foreach (string issue in issues) props.Add(Hint(issue));
@@ -84,7 +85,8 @@ public sealed partial class VisualDesk
             foreach (string issue in issues) list.Add(Hint(issue));
         }
         list.Add(Hint("按 §6.1 核对传感器响应及带宽、采集装置采样率及频率误差。外部试验与专用设备的资质需查阅证明文件。"));
-        var type = Options(props, "仪器类型", PcsInstrument.Roles, current?.Role ?? PcsInstrument.Roles[0]);
+        var type = Options(props, "仪器类型", PcsInstrument.Roles, current?.Role ?? _suggestedRole ?? PcsInstrument.Roles[0]);
+        _suggestedRole = null;
         var model = Field(props, "型号", current?.Model ?? "");
         var serial = Field(props, "仪器编号", current?.Serial ?? "");
         var certificate = Field(props, "检定 / 校准证书", current?.Certificate ?? "");
