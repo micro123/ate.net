@@ -11,6 +11,26 @@ public sealed partial class OutputView
     private Row[] _rows = [];
     public IReadOnlyList<string> Keys => _rows.Select(r => r.Key).ToArray();
     private const int PageSize = 256;
+    private (string Id,float Min,float Desired)[] _columns = [];
+
+    // Size from a bounded set of public values before filtering. A filter or sort never changes column widths.
+    private static float DisplayWidth(string text)
+    {
+        float width = 16;
+        foreach (char c in text.AsSpan(0,Math.Min(48,text.Length))) width += c > 127 ? 17 : 10;
+        return Math.Min(width,320);
+    }
+
+    private void FitTable(float width)
+    {
+        if (_columns.Length == 0 || width <= 0) return;
+        float free = Math.Max(0,width-20-_columns.Sum(c => c.Min));
+        float need = _columns.Sum(c => c.Desired-c.Min);
+        float extra = Math.Max(0,free-need)/_columns.Length;
+        float scale = need == 0 ? 0 : Math.Min(1,free/need);
+        foreach (var c in _columns)
+            Table.SetColumnWidth(c.Id,MathF.Floor(c.Min+(c.Desired-c.Min)*scale+extra));
+    }
     private readonly List<int> _alertsFrom = [-1];
 
     private void Connect(IEnumerable<Row> rows, List<DataGridColumn<Row>> columns, string? selected)
@@ -21,6 +41,7 @@ public sealed partial class OutputView
         if (Table.SortColumnId is { } id && !columns.Any(c => c.Id == id && c.CanSort))
             Table.SortBy(null, DataGridSortDirection.None);
         _connection = Table.Connect(_rows, r => r.Key, columns);
+        FitTable(Table.Bounds.Width);
         if (selected != null && _rows.Any(r => r.Key == selected)) Table.SelectedKey = selected;
         else Table.ClearSelection();
         OpenItem.IsEnabled = Selected != null;
@@ -70,7 +91,7 @@ public sealed partial class OutputView
             {
                 var f = type.Field(key);
                 var header = f.Title + (f.Type.Unit is "" or "count" || f.Type.Trace ? "" : $" / {f.Type.Unit}");
-                columns.Add(new(key, header, Math.Max(98, 27 + header.Sum(c => c > 127 ? 14 : 8)),
+                columns.Add(new(key, header, Math.Max(76, 30 + header.Sum(c => c > 127 ? 17 : 9)),
                     r => OutputText.Format(r.Cell.Field(key), f.Type.Unit == "count" ? null : digits, unit:false),
                     (a,b) => Compare(a.Cell.Field(key), b.Cell.Field(key))));
             }
@@ -80,6 +101,9 @@ public sealed partial class OutputView
                 return new Row(key, key, new(rowType,v));
             });
         }
+        var sample = rows.Take(24).ToArray();
+        _columns = columns.Select(c => (c.Id,c.Width,
+            sample.Select(r => DisplayWidth(c.Display(r))).Append(c.Width).Max())).ToArray();
         Search.Visible = type.Kind == OutputKind.Table && data.OnlyKeys == null;
         if (data.OnlyKeys is { } keys) rows = rows.Where(r => keys.Contains(r.Key));
         OpenItem.Visible = true;

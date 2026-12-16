@@ -8,6 +8,9 @@ public sealed partial class VisualDesk
 {
     private bool _showFindings;
     private int _findingsPage;
+    private bool ShowingInspectionResults => Page == "检测方案" && Project.Inspections != null &&
+        _pcsPage == "工况表" && _showFindings;
+
 
     private void RideFields(PcsPlan plan, Panel props)
     {
@@ -106,7 +109,7 @@ public sealed partial class VisualDesk
             if (item.Number is 27 or 28 or 29) RideFields(plan, props);
             list.Add(Hint(preset.Length != 0 ? "点击左侧“补齐标准工况”，再导入采集记录或生成仿真数据。"
                 : "可新增自定义工况，或提供本项检查记录。"));
-            if (PcsPlan.Measures.Values.Any(s => s.Item == item.Number))
+            if (HasMeasurementForms(item.Number))
                 list.Add(Row("录入专项报告读数",() => Guard(() => ShowPcs("专项读数"))));
             if (preset.Length == 0)
                 list.Add(Row("填写检查记录",() => Guard(() => ShowPcs("检查证据"))));
@@ -142,7 +145,28 @@ public sealed partial class VisualDesk
             else list.Add(line);
         }
         list.Add(Row(_showFindings ? "收起复算结果" : "查看复算结果", () => Guard(() => { _showFindings = !_showFindings; Refresh(); })));
-        if (_showFindings)
+        if (_showFindings && Project.Inspections != null)
+        {
+            var chapter = _preview?.Pcs?.Chapters.SingleOrDefault(c => c.Item.Number == item.Number);
+            if (chapter == null || chapter.Rows.Length == 0)
+                list.Add(Hint(_running ? "正在复算" : "暂无本次已核验结果。请启用本项并点击工具栏的“复算”。"));
+            else
+            {
+                list.Add(Section($"已核验    {_preview!.Pcs!.Version}    ·    执行 {chapter.Executions} 次    ·    {chapter.Status}"));
+                list.Add(PcsBand(SpecLine("2*,1.4*,2*,0.8*", ["结果","读数","依据 / 算式","判定"])));
+                HistoryItems(list,chapter.Rows,row =>
+                {
+                    var line = PcsLine("2*,1.4*,2*,0.8*",PcsCell(row.Name),PcsCell($"{row.Value} {row.Unit}"),
+                        PcsCell(row.Limits),PcsCell(row.Verdict,row.Verdict switch
+                        {
+                            "合格" => 0x00694C, "超限" => 0xBA2735, "待复核" => 0x9F5200, _ => 0x516D89
+                        }));
+                    line.ToolTipText = $"{row.Node}    {row.Step}    {row.Raw} {row.Unit}";
+                    return line;
+                });
+            }
+        }
+        else if (_showFindings)
         {
             var results = plan.Evaluate(item, default);
             const string detail = "2*,1.4*,2*,0.8*";

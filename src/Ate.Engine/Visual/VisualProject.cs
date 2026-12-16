@@ -89,6 +89,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InspectionSet? Inspections { get; init; }
 
+    [JsonIgnore] public bool HasInspectionPlan => Inspections != null || Pcs != null;
     [JsonIgnore] public string RequiredSerial => Inspections?.Serial ?? Pcs?.Session.Serial ?? "";
     [JsonIgnore] public OperatorPlan Operation => Inspections?.Library(this).Content.Catalog is { } catalog
         ? Operator.ApplyPolicy(catalog) : Pcs == null ? Operator : Operator.PcsLayout();

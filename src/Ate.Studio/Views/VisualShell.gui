@@ -54,11 +54,11 @@ component VisualShell {
             }
             Grid {
                 Grid.Column: 2
-                ColumnSpec: "*,auto"
+                ColumnSpec: "*,152"
                 ColumnSpacing: 8
                 Margin: "10,0"
                 TextBlock HeaderProject { Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center }
-                TextBlock Header { Grid.Column: 1; Wrap: false; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                TextBlock Header { Grid.Column: 1; Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center }
             }
         }
         Toolbar {

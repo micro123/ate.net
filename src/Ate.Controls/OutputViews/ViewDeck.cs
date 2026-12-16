@@ -214,8 +214,11 @@ public sealed partial class ViewDeck : ContainerControl
         var serial = _frame.Snapshots.FirstOrDefault(s => s.Identity.Station == CurrentStation &&
             s.Identity.Instance == OutputCatalog.Run && s.Identity.Output == "serial")?.Root.Value?.Text;
         string label = _frame.Historical ? "历史回放    " : Frozen ? "视图已冻结，结论仍更新    " : "";
-        Reason.ToolTipText = Reason.Text = label + (_error.Length > 0 ? _error : problems.Count > 0 ?
-            string.Join("   ",problems.Distinct()) : serial ?? "");
+        var messages = problems.Distinct().ToArray();
+        string detail = _error.Length > 0 ? _error : messages.Length == 0 ? serial ?? "" : string.Join("   ",messages);
+        Reason.ToolTipText = label + detail;
+        Reason.Text = label + (_error.Length > 0 || messages.Length <= 1 ? detail :
+            $"{messages.Length} 条提示    ·    {_notice?.Notice.Message ?? messages[0]}");
     }
 
     private void ToggleLocation()

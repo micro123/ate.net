@@ -51,6 +51,10 @@ public sealed partial class OutputView : ContainerControl
             else Move(index);
         };
         Plot.WindowChanged += Axes;
+        Table.Observe(BoundsProperty,e =>
+        {
+            if (e.OldValue.Width != e.NewValue.Width) FitTable(e.NewValue.Width);
+        });
         Table.SelectionChanged += (_, _) => { if (!_binding) Selection(); };
         Table.KeyDown += (_, e) =>
         {
@@ -81,6 +85,7 @@ public sealed partial class OutputView : ContainerControl
     {
         _connection?.Dispose();
         _connection = null;
+        _columns = [];
         _rows = [];
         Table.ClearSelection();
         Chart.Visible = false;

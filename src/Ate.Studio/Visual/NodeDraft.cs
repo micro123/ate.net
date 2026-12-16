@@ -11,7 +11,7 @@ public sealed partial class VisualDesk
     private void UpdateHeader()
     {
         var state = _draft != null ? "属性待应用" : Dirty ? "已修改" : "";
-        string mode = Project.Pcs == null ? "仅仿真" : Page == "检测方案" && _pcsPage == "设备采集" ? "只读采集" : "记录复算";
+        string mode = !Project.HasInspectionPlan ? "仅仿真" : Project.Inspections == null && Page == "检测方案" && _pcsPage == "设备采集" ? "只读采集" : "记录复算";
         var title = Shell.Find<TextBlock>("HeaderProject");
         title.Text = title.ToolTipText = $"{Name.Text} / {Project.Model}";
         Shell.Find<TextBlock>("Header").Text = state.Length == 0 ? mode : $"{mode}  ·  {state}";

@@ -29,7 +29,7 @@ public sealed partial class VisualDesk
             foreach (var r in results)
             {
                 var item = r.Item;
-                bool special = PcsPlan.Measures.Values.Any(s => s.Item == item.Number);
+                bool special = HasMeasurementForms(item.Number);
                 void Go(string page) => Guard(() =>
                 {
                     _pcsNumber = item.Number;

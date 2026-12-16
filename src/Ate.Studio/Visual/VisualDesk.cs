@@ -132,9 +132,9 @@ public sealed partial class VisualDesk
         catch (Exception error) { Status = error.Message; Log.Write("错误", error.Message); }
     }
 
-    private void Replace(VisualProject project, string? path)
+    private void Replace(VisualProject project, string? path, bool saveCurrent = true)
     {
-        if (_saved != null && Dirty) Save();
+        if (saveCurrent && _saved != null && Dirty) Save();
         RememberDocument();
         Project = project;
         Name.Text = project.Name;
@@ -144,6 +144,7 @@ public sealed partial class VisualDesk
         ResetMonitor();
         _copied = [];
         _channelIndex = 0;
+        _upgrade = null;
         _pcsPage = "项目清单";
         _pcsNumber = 0;
         _measureCode = _measureLocation = "";
@@ -175,10 +176,11 @@ public sealed partial class VisualDesk
 
     internal void Edit(VisualProject next, string? selected = null)
     {
-        next = next.WithSchema();
+        next = next.Sync().WithSchema();
         next.Validate();
-        if (next.Pcs != null && next.Bytes().Length > 64_000_000)
-            throw new InvalidDataException("工程超过 64 MB，修改未写入，请减少附件或按项目拆分");
+        if ((next.HasInspectionPlan || next.Tables != null || next.Libraries != null) && next.Bytes().Length > next.MaximumBytes)
+            throw new InvalidDataException($"工程超过 {next.MaximumBytes / 1_000_000} MB，修改未写入，请减少附件或按项目拆分");
+        _upgrade = null;
         PreservePreview(next);
         _undo.Push(Project); _redo.Clear();
         Project = next;
@@ -191,6 +193,7 @@ public sealed partial class VisualDesk
     {
         if (!source.TryPop(out var snapshot)) return;
         target.Push(Project);
+        _upgrade = null;
         PreservePreview(snapshot);
         Project = snapshot with { Name = Project.Name };
         ResetReadings();
@@ -260,7 +263,7 @@ public sealed partial class VisualDesk
         LeaveDesigner();
         Journal?.Dispose();
         Journal = null;
-        if (Project.Pcs != null) Station = "A";
+        if (Project.Operation.Order.Length == 1) Station = Project.Operation.Order;
         _draft = null;
         _treeBinding?.Dispose();
         _treeBinding = null;
@@ -303,7 +306,7 @@ public sealed partial class VisualDesk
         Shell.Find<ScrollViewer>("Inspector").Content = props;
         Shell.Find<Button>("Undo").IsEnabled = _undo.Count != 0;
         Shell.Find<Button>("Redo").IsEnabled = _redo.Count != 0;
-        Status = $"{(Project.Pcs == null ? "仿真" : "PCS")}   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程及退出时自动保存";
+        Status = $"{(!Project.HasInspectionPlan ? "仿真" : "PCS")}   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程及退出时自动保存";
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -546,8 +549,8 @@ public sealed partial class VisualDesk
         Shell.Find<ScrollViewer>("Board").IsEnabled = !Busy || Page != "积木";
         var target = Shell.Find<Button>("Target");
         target.Text = "工位  " + (archivedStation ?? Station);
-        target.IsEnabled = !Busy && Project.Pcs == null && archivedStation == null;
-        Shell.Find<Button>("Run").Text = Project.Pcs == null ? "仿真" : "复算";
+        target.IsEnabled = !Busy && Project.Operation.Order.Length > 1 && archivedStation == null;
+        Shell.Find<Button>("Run").Text = !Project.HasInspectionPlan ? "仿真" : "复算";
         Shell.Find<Button>("Run").IsEnabled = archivedStation == null && !Busy;
         Shell.Find<MenuItem>("RunMenu").IsEnabled = archivedStation == null && (!Busy || Paused);
         Shell.Find<Button>("Stop").IsEnabled = Busy;
@@ -564,8 +567,8 @@ public sealed partial class VisualDesk
         var station = Station;
         _running = true;
         var token = (_stop = new()).Token;
-        if (Page == "数值监视") Refresh();
-        string operation = source.Pcs == null ? "仿真" : "复算";
+        if (Page == "数值监视" || ShowingInspectionResults) Refresh();
+        string operation = !source.HasInspectionPlan ? "仿真" : "复算";
         Status = $"正在{operation}…"; Transport();
         Log.Write("开始", source.Name + "    草稿" + operation, station);
         Pending = Task.Run(async () =>
@@ -577,17 +580,17 @@ public sealed partial class VisualDesk
             string level, message;
             try
             {
-                var serial = source.Pcs?.Session.Serial is { Length: > 0 } known ? known : "SIM-" + station;
+                var serial = source.RequiredSerial is { Length: > 0 } known ? known : "SIM-" + station;
                 var batch = await VisualRun.Execute(_storage, source, [new(station, serial)], token, observe: Observe);
                 result = batch.Results.Single();
                 ArchivedRun? record = null;
-                if (source.Display != null || source.Template != null || result.Steps.Any(s => s.Outputs.ContainsKey("wave")))
+                if (source.Display != null || source.Template != null || source.Inspections != null || result.Steps.Any(s => s.Outputs.ContainsKey("wave")))
                 {
                     var key = new RunKey(batch.Id, result.StationRunId);
                     record = await new RunArchive(_storage).ReadAsync(key);
                     if (source.Display != null && record.IntegrityVerified) finished = VisualOutputs.History(record);
-                    if (source.Template != null && result.State == TestRunState.Completed && result.EvidenceComplete)
-                        preview = HistoryReport.Build(source.Template, key, record);
+                    if ((source.Template != null || source.Inspections != null) && result.State == TestRunState.Completed && result.EvidenceComplete)
+                        preview = HistoryReport.Build(source.Template ?? PcsPlan.StandardReport, key, record);
                 }
                 readings = MeasurementBook.Read(result, source, record is { IntegrityVerified: true } ? record.Traces : []);
                 level = result.State switch
@@ -612,7 +615,7 @@ public sealed partial class VisualDesk
                 FinishMonitor(result, readings);
                 _viewResult = finished;
                 if (Page == "视图设计") _previewMode = finished == null ? 1 : 3;
-                if (Page is "报告" or "视图设计") Refresh();
+                if (Page is "报告" or "视图设计" || ShowingInspectionResults) Refresh();
                 else
                 {
                     if (Page is "测试序列" or "流程图" or "数据流" or "积木" &&

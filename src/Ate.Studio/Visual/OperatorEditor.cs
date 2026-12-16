@@ -10,8 +10,8 @@ public sealed partial class VisualDesk
     {
         if (_designCards) { DashboardEditor(tools, board, props); return; }
         tools.Add(Row("设计信息卡", () => Guard(() => { _designCards = true; Refresh(); })));
-        bool single = Project.Pcs != null;
-        var plan = single ? Project.Operator.PcsLayout() : Project.Operator;
+        var plan = Project.Operation;
+        bool single = plan.Order.Length == 1;
         bool tiled = plan.Layout == "tiles";
         void Layout(string layout) => Edit(Project with { Operator = plan with { Layout = layout } });
         if (!single) tools.Add(Section("工位布局"), Row("纵向列表", () => Guard(() => Layout("rows")), !tiled),

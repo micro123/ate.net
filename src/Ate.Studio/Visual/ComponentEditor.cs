@@ -17,6 +17,17 @@ public sealed partial class VisualDesk
         list.Add(new TextBlock { Text=node.Title,FontSize=22,Wrap=true,Foreground=Color.FromRgb(0x173550) },
             Hint($"{library.Id}@{library.Version}   /   {node.Key}     ·     " +
                  (node.Stations == 0 ? "跟随工程工位" : $"{node.Stations} 个工位")));
+        if (library.Catalog is { } catalog && catalog.Sections.FirstOrDefault(s => s.Node == node.Key) is { } section)
+        {
+            list.Add(Section($"{catalog.Calculation}    /    {section.Group}    /    第 {node.Clause} 项"),
+                Hint($"检测方法 §{section.Method}    技术要求 §{section.Requirement}    " +
+                    $"{section.Checks.Length} 条检查    {section.Forms.Length} 种表单"),
+                Hint($"适用方式    {string.Join("、",section.Modes)}" + (section.Factory ? "    ·    出厂检验" : "")));
+            if (section.Channels.Length != 0) list.Add(Hint("记录通道    " + string.Join("、",section.Channels)));
+            if (node.Checklist) list.Add(Hint("检查单与表单判据    ·    无托管依赖"));
+            foreach (var form in section.Forms)
+                list.Add(Hint(form.Title + "    " + string.Join("、",form.Fields.Select(f => f.Title))));
+        }
         if (node.Steps.Length > 0)
         {
             var nodes = new List<NodeGraphNode>();

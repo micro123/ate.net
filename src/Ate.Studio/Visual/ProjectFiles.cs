@@ -55,7 +55,7 @@ public sealed partial class VisualDesk
     internal void OpenInitialProject(string path) => Guard(() =>
     {
         OpenProject(path);
-        if (Project.Pcs != null) ShowPcs("准备清单");
+        if (Project.HasInspectionPlan) ShowPcs("准备清单");
     });
 
     private void SaveAs()
@@ -119,7 +119,8 @@ public sealed partial class VisualDesk
             string? digest = null, package = null, error = null;
             try
             {
-                int? records = snapshot.Pcs?.Cases.Count(c => c.Capture != null);
+                int records = (snapshot.Tables ?? []).Sum(t => t.Records.Length) +
+                    (snapshot.Pcs?.Cases ?? []).Count(c => c.Capture != null);
                 VisualRun.Check(snapshot, token, PcsProgress(token, "正在检查记录", records));
                 if (path != null)
                 {

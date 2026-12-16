@@ -18,7 +18,18 @@ public sealed partial class VisualDesk
         panel.Add(Row($"{locked.Pin}  /  {node.Key}",() => Guard(() => ShowLibrary(call.Package,node.Key))));
         panel.Spacing = 5;
         var read = new List<Func<Connection?>>();
-        foreach (var input in node.Inputs)
+        bool inspection = block.IsPcsItem() && Project.Inspections?.Package == call.Package;
+        if (inspection)
+        {
+            var item = PcsCatalog.Resolve(block);
+            var table = Project.Tables!.Single(t => t.Key == call.Inputs.Single(i => i.Key == "records").Table);
+            void Open(string page) => Guard(() => { _pcsNumber = item.Number; _caseId = ""; ShowPcs(page); });
+            panel.Add(Section($"检测方法 §{item.Method}    要求 §{item.Requirement}"),
+                Hint($"已绑定方案记录    {table.Records.Length} / {table.Rows.Items.Count} 组"),
+                Row("编辑工况表",() => Open("工况表")),Row("填写检查证据",() => Open("检查证据")));
+            if (InspectionSectionFor(item.Number)!.Forms.Length != 0) panel.Add(Row("专项读数",() => Open("专项读数")));
+        }
+        foreach (var input in inspection ? Array.Empty<Inlet>() : node.Inputs)
         {
             var bound = call.Inputs.SingleOrDefault(i => i.Key == input.Key);
             var label = input.Title + (input.Type.Unit == "" ? "" : $"  ({input.Type.Unit})");
@@ -38,7 +49,7 @@ public sealed partial class VisualDesk
                             Row("从工程导入效率工况",() => Guard(() =>
                             {
                                 if (Choose?.Invoke() is not { } path) return;
-                                var source = VisualProject.Read(path).Pcs ?? throw new InvalidDataException("请选择含检测方案的工程");
+                                var source = VisualProject.Read(path).InspectionPlan() ?? throw new InvalidDataException("请选择含检测方案的工程");
                                 AttachPower(block.Id,source);
                             })));
                     }
@@ -88,7 +99,7 @@ public sealed partial class VisualDesk
         }
         Block Read()
         {
-            var links = read.Select(f => f()).OfType<Connection>().ToArray();
+            var links = inspection ? call.Inputs : read.Select(f => f()).OfType<Connection>().ToArray();
             var update = links.SequenceEqual(call.Inputs) ? call : call with { Inputs=links };
             var next = ComponentRules.Resolve(Project,block with { Title=title.Text.Trim(),Component=update });
             if (next.Low > next.High) throw new InvalidDataException("下限不能高于上限");
@@ -99,7 +110,8 @@ public sealed partial class VisualDesk
         void Changed() { _draft = Read; discard.Visible=true; UpdateHeader(); }
         foreach (var field in panel.Children.OfType<TextBox>()) field.Observe(TextBox.TextProperty,_ => Changed());
         foreach (var select in panel.Children.OfType<ComboBox>()) select.SelectionChanged += (_,_) => Changed();
-        panel.Add(Key("应用实例参数",() => Guard()),discard,Row("恢复包默认参数",() => Guard(() =>
+        panel.Add(Key(inspection ? "应用名称" : "应用实例参数",() => Guard()),discard);
+        if (!inspection) panel.Add(Row("恢复包默认参数",() => Guard(() =>
         {
             var current = Project.Blocks.Single(b => b.Id == block.Id);
             var pins = current.Component!.Inputs.Where(i => node.Inputs.Any(p => p.Key == i.Key && p.Default == null));

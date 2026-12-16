@@ -12,7 +12,7 @@ public sealed partial class VisualDesk
 
     private void ReportEditor(Panel tools, ScrollViewer board, Panel props)
     {
-        var template = Project.Template ?? (Project.Pcs != null ? PcsPlan.StandardReport : ReportTemplate.Default);
+        var template = Project.Template ?? (Project.HasInspectionPlan ? PcsPlan.StandardReport : ReportTemplate.Default);
         void Apply(ReportTemplate next) => Edit(Project with { Template = next.Validate() });
         void Arrange(ReportField[] set, IReadOnlyDictionary<string,string> labels, Func<ReportField[],ReportTemplate> change)
         {
@@ -37,7 +37,7 @@ public sealed partial class VisualDesk
             }
         }
         tools.Add(Section("单击显示或隐藏，拖动排序"));
-        if (Project.Pcs != null)
+        if (Project.HasInspectionPlan)
         {
             Arrange(template.PcsSections ?? PcsReport.DefaultSections(), PcsReport.Sections,
                 sections => template with { PcsSections = sections });
@@ -50,7 +50,7 @@ public sealed partial class VisualDesk
         var footer = Field(props, "页脚", template.Footer ?? "");
         var summary = Options(props, "合格比例图", ["显示", "隐藏"], template.HideSummary ? "隐藏" : "显示");
         ComboBox? range = null, channel = null;
-        if (Project.Pcs != null)
+        if (Project.HasInspectionPlan)
         {
             var plots = template.Plots ?? new();
             range = Options(props, "曲线范围", ["每项首组", "全部工况"], plots.AllCases ? "全部工况" : "每项首组");
@@ -67,8 +67,8 @@ public sealed partial class VisualDesk
         {
             list.Add(Section(string.Join("    ", template.Fields.Where(f => f.Visible).Select(f => ReportTemplate.Labels[f.Key]))),
                 ReportRow("序", "测试项", "测量值", "单位", "限值", "判定"),
-                Section(Project.Pcs == null ? "应用模板后运行仿真，即可逐页预览核验后的结果。" : "应用模板后点击复算，查看条款总览和记录曲线。"));
-            if (Project.Pcs != null)
+                Section(!Project.HasInspectionPlan ? "应用模板后运行仿真，即可逐页预览核验后的结果。" : "应用模板后点击复算，查看条款总览和记录曲线。"));
+            if (Project.HasInspectionPlan)
                 list.Add(Hint("条款总览　→　" + string.Join("　→　", (template.PcsSections ?? PcsReport.DefaultSections())
                     .Where(f => f.Visible).Select(f => PcsReport.Sections[f.Key])) + "　→　复算明细"));
             if (template.Footer != null) list.Add(Section(template.Footer));

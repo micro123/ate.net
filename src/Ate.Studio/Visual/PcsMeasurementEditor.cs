@@ -11,7 +11,12 @@ public sealed partial class VisualDesk
 
     private void PcsMeasurementEditor(PcsPlan plan, PcsItem item, Panel list, Panel props)
     {
-        var specs = PcsPlan.Measures.Values.Where(s => s.Item == item.Number).ToArray();
+        // Titles, units, ranges and available choices come from the frozen form. Draft feedback is local only.
+        var specs = InspectionSectionFor(item.Number) is { } section
+            ? section.Forms.Select(f => new PcsMeasureSpec(f.Key,item.Number,f.Title,f.Hint,
+                f.Fields.Select(p => new PcsMeasureField(p.Title,p.Unit,p.Minimum,p.Maximum,p.Integer,p.Parameter,p.Choices)).ToArray(),
+                PcsPlan.Measures[f.Key].Evaluate)).ToArray()
+            : PcsPlan.Measures.Values.Where(s => s.Item == item.Number).ToArray();
         void Evidence() => Guard(() => ShowPcs("检查证据"));
         if (specs.Length == 0)
         {
@@ -27,7 +32,7 @@ public sealed partial class VisualDesk
         }
         var rows = plan.MeasurementsFor(item.Number).ToArray();
         var current = rows.FirstOrDefault(r => r.Code == _measureCode && r.Location == _measureLocation);
-        var spec = current?.Spec ?? specs.FirstOrDefault(s => s.Code == _measureCode) ?? specs[0];
+        var spec = specs.FirstOrDefault(s => s.Code == _measureCode) ?? specs[0];
         var choice = Options(props,"读数类型",specs.Select(s => s.Label).ToArray(),spec.Label);
         ChangePcsSelection(choice,i => SelectMeasurement(specs[i].Code));
         var location = Field(props,"测点名称",current?.Location ?? "");

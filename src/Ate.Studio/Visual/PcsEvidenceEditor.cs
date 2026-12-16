@@ -11,20 +11,22 @@ public sealed partial class VisualDesk
 
     private void PcsEvidenceEditor(PcsPlan plan, PcsItem item, Panel list, Panel props)
     {
-        var checks = PcsCheck.For(item.Number);
+        var checks = InspectionSectionFor(item.Number) is { } section
+            ? section.Checks.Select(c => new PcsCheck(c.Key,item.Number,c.Prompt,section.Method,section.Requirement)).ToArray()
+            : PcsCheck.For(item.Number);
         var current = checks.FirstOrDefault(c => c.Id == _checkId) ?? checks[0];
         string scope = plan.ReviewScope(item.Number);
         var saved = plan.Evidence.FirstOrDefault(e => e.CheckId == current.Id);
         var file = saved?.Attachment;
         list.Add(Hint($"GB/T 34120—2023 §{item.Requirement}    ·    {checks.Length} 个子项    ·    选择编号填写或复核"));
-        if (PcsPlan.Measures.Values.Any(s => s.Item == item.Number))
+        if (HasMeasurementForms(item.Number))
             list.Add(Row($"专项读数    已录 {plan.MeasurementsFor(item.Number).Count()} 个测点",() => Guard(() => ShowPcs("专项读数"))));
         const string columns = "94,2.7*,1.2*,*,*";
         list.Add(PcsBand(SpecLine(columns, ["编号", "检查内容", "材料", "检查人", "状态"])));
         foreach (var check in checks)
         {
             var entry = plan.Evidence.FirstOrDefault(e => e.CheckId == check.Id);
-            string state = entry == null ? "待填" : entry.Scope != scope ? "已变更" :
+            string state = entry == null ? "待填" : !entry.Applies(scope) ? "已变更" :
                 entry.Decision == PcsDecision.Fail ? "不符合" : string.IsNullOrWhiteSpace(entry.Reviewer) ? "待复核" : entry.Label;
             var select = Row(check.Id, () => Guard(() => { _checkId = check.Id; ShowPcs("检查证据"); }), check == current);
             var row = PcsLine(columns, select, PcsCell(check.Prompt), PcsCell(entry?.Attachment?.Name ?? entry?.Reference ?? "—"),
@@ -32,7 +34,7 @@ public sealed partial class VisualDesk
             if (current == check) list.Add(PcsBand(row)); else list.Add(row);
         }
         list.Add(Section(current.Id), Hint(current.Prompt));
-        if (saved != null && saved.Scope != scope) list.Add(Hint("依据已改变。核对后重新保存，原结论不会自动沿用。"));
+        if (saved != null && !saved.Applies(scope)) list.Add(Hint("依据已改变。核对后重新保存，原结论不会自动沿用。"));
         var observation = Field(list, "实际观测 / 不适用原因", saved?.Observation ?? "");
         var reference = Field(list, "材料编号或相关试验记录号", saved?.Reference ?? "");
         var fileLabel = Hint("");

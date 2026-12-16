@@ -190,14 +190,16 @@ public sealed partial class VisualDesk
                         (record.ReportVerified ? "    报告校验通过" : "    报告未核验")));
                 if (record.IntegrityVerified)
                     lines.Add(Row("回放测量数据", () => Guard(() => OpenMonitor(record))));
-                if (record is { IntegrityVerified:true,Snapshot.Display.Pages.Length: > 0 })
+                if (record.IntegrityVerified && record.Snapshot is { } frozen && (frozen.Display?.Pages.Length > 0 ||
+                    frozen.Blocks.Any(b => b.Component != null)))
                 {
                     void Replay(bool raw) => Guard(() => Read(async () =>
                     {
                         var fresh = await archive.ReadAsync(row.Key);
                         return (Record:fresh,Frame:VisualOutputs.History(fresh));
                     },x => ShowArchivedPages(x.Record,x.Frame,raw)));
-                    lines.Add(Row("回放冻结页面",() => Replay(false)),Row("查看原始结果",() => Replay(true)));
+                    if (frozen.Display?.Pages.Length > 0) lines.Add(Row("回放冻结页面",() => Replay(false)));
+                    lines.Add(Row("查看原始结果",() => Replay(true)));
                 }
                 lines.Add(Row("查看过程记录", () => Guard(() => { LeaveDesigner(); ShowJournal(board, record); })));
                 if (record.IntegrityVerified && record.Run.PlanId == VisualRun.PlanId && record.Run.State == TestRunState.Completed)
@@ -209,7 +211,7 @@ public sealed partial class VisualDesk
                         clear.ToolTipText = $"{row.Serial}    {row.Key.Batch:N}";
                         Status = $"比较基准    {row.Serial}    {row.Key.Batch:N}    选择另一条记录查看差值";
                     }));
-                    if (record.Snapshot is { Pcs: { } pcs } snapshot)
+                    if (record.Snapshot is { } snapshot && snapshot.InspectionPlan() is { } pcs)
                     {
                         if (record.ReportVerified)
                             lines.Add(Row("导出归档报告",() => Guard(() =>

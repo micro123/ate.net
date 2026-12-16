@@ -27,6 +27,7 @@ public sealed partial class VisualDesk
     private void ShowPcs(string page)
     {
         Page = "检测方案";
+        _upgrade = null;
         _pcsPage = page;
         Refresh();
         foreach (string area in new[] { "Board", "Inspector", "Tools" })
@@ -87,9 +88,11 @@ public sealed partial class VisualDesk
     {
         var list = new Panel { Padding = new(12), Spacing = 4 };
         board.Content = list;
-        if (Project.Pcs is not { } plan)
+        if (_upgrade is { } upgrade) { ReviewUpgrade(upgrade,tools,list,props); return; }
+        if (Project.InspectionPlan() is not { } plan)
         {
             list.Add(PcsTitle("储能变流器检测方案"), Hint("新建工程后，可按型号筛选项目，编排工况并复核检测记录。"));
+            list.Add(Key("从 PCS 组件包启用方案",() => Guard(ChooseInspectionLibrary)));
             PcsTemplates(list);
             list.Add(Section("保留当前序列"), Row("为当前工程添加检测方案", () => Guard(() =>
                 Edit(Project with { Pcs = new(), Template = Project.Template ?? PcsPlan.StandardReport }))));
@@ -97,15 +100,20 @@ public sealed partial class VisualDesk
             return;
         }
 
-        tools.Add(Section("储能变流器"));
-        string[] pages = ["项目清单", "工况表", "点表映射", "设备采集", "采集记录", "时序曲线", "判据", "试验条件", "仪器清单", "检查证据", "专项读数", "准备清单"];
-        foreach (var pair in pages.Chunk(2))
-            tools.Add(PcsLine("*,*", pair.Select(page => Row(page, () => Guard(() => ShowPcs(page)), page == _pcsPage)).ToArray()));
+        var catalog = ActiveCatalog;
+        if (catalog == null) tools.Add(Section("储能变流器"),Row("升级为组件工程",() => Guard(ChooseInspectionLibrary)));
+        else tools.Add(Row(catalog.Calculation + " · 查看引用",() => Guard(() => ShowLibrary(Project.Inspections!.Package))));
+        foreach (var pair in (catalog?.Panels ?? PcsLibrary.Panels).Chunk(2))
+            tools.Add(PcsLine("*,*", pair.Select(panel =>
+            {
+                string page = PcsLibrary.Panels.Single(p => p.Key == panel.Key).Title;
+                return Row(panel.Title,() => Guard(() => ShowPcs(page)),page == _pcsPage);
+            }).ToArray()));
         if (_pcsPage == "项目清单") { PcsSelection(plan, tools, list, props); return; }
         if (_pcsPage == "试验条件") { PcsConditions(plan, list, props); return; }
         if (_pcsPage == "仪器清单") { PcsInstruments(plan, list, props); return; }
         if (_pcsPage == "准备清单") { PcsPreparationPage(plan, list, props); return; }
-        var numbers = Project.Blocks.Where(b => b.Kind == BlockKind.Inspection).Select(b => PcsCatalog.Resolve(b).Number)
+        var numbers = Project.Blocks.Where(b => b.IsPcsItem()).Select(b => PcsCatalog.Resolve(b).Number)
             .Concat(plan.Cases.Select(c => c.Item)).Concat((plan.Measurements ?? []).Select(r => r.Spec.Item))
             .Concat(plan.Evidence.Select(e => int.Parse(e.CheckId.AsSpan(1,2)))).Distinct().ToArray();
         if (numbers.Length == 0)
@@ -127,7 +135,7 @@ public sealed partial class VisualDesk
         var current = cases.FirstOrDefault(c => c.Id == _caseId) ?? cases.FirstOrDefault();
         _caseId = current?.Id ?? "";
         list.Add(PcsTitle($"{item.Method}   {item.Title}   /   {_pcsPage}"));
-        if (!Project.Blocks.Any(b => b.Kind == BlockKind.Inspection && PcsCatalog.Resolve(b).Number == _pcsNumber))
+        if (!Project.Blocks.Any(b => b.IsPcsItem() && PcsCatalog.Resolve(b).Number == _pcsNumber))
             list.Add(Hint("此项目已从序列中移除。数据仍保留，重新选入后才能运行。"));
         if (_pcsPage == "检查证据") { PcsEvidenceEditor(plan, item, list, props); return; }
         if (_pcsPage == "专项读数") { PcsMeasurementEditor(plan,item,list,props); return; }
@@ -157,12 +165,16 @@ public sealed partial class VisualDesk
 
     private void PcsSelection(PcsPlan plan, Panel tools, Panel list, Panel props)
     {
-        var current = Project.Blocks.Where(b => b.Kind == BlockKind.Inspection).ToArray();
+        var current = Project.Blocks.Where(b => b.IsPcsItem()).ToArray();
+        var catalog = ActiveCatalog;
+        var items = catalog == null ? PcsCatalog.All : catalog.Sections.Select(s => PcsCatalog.All.Single(i => PcsLibrary.Key(i.Number) == s.Node)).ToArray();
+        bool Listed(PcsItem item,PcsPlan p) => InspectionSectionFor(item.Number) is { } info
+            ? p.Factory ? info.Factory : info.Modes.Contains(p.Mode) : item.Listed(p.Mode,p.Factory);
         var included = current.Select(n => PcsCatalog.Resolve(n).Number).ToHashSet();
         string inspection = plan.Factory ? "出厂检验" : "型式检验";
         list.Add(PcsTitle($"{inspection}    {plan.Category}  ·  {plan.Mode}  ·  {N(plan.RatedKW)} kW"),
-            Hint($"已编排 {included.Count} 项    表 19 列出 {plan.Listed.Count()} 项    请按产品分类和功能核对适用性"));
-        string[] groups = ["全部项目", "已编排", "表 19 所列", ..PcsCatalog.All.Select(s => s.Group).Distinct()];
+            Hint($"已编排 {included.Count} 项    表 19 列出 {items.Count(i => Listed(i,plan))} 项    请按产品分类和功能核对适用性"));
+        string[] groups = ["全部项目", "已编排", "表 19 所列", ..items.Select(s => s.Group).Distinct()];
         var group = Options(tools, "项目分组", groups, _pcsGroup);
         var search = Field(tools, "项目名称或条款", _pcsQuery);
         var summary = Section("");
@@ -180,7 +192,7 @@ public sealed partial class VisualDesk
             var blocks = Project.Blocks.ToList();
             if (current.Any(n => n.Parent != "" && !selected.Contains(PcsCatalog.Resolve(n).Number)))
                 throw new InvalidDataException("请先在序列中移除组内项目，避免改变自定义流程");
-            blocks.RemoveAll(n => n.Kind == BlockKind.Inspection && !selected.Contains(PcsCatalog.Resolve(n).Number));
+            blocks.RemoveAll(n => n.IsPcsItem() && !selected.Contains(PcsCatalog.Resolve(n).Number));
             var ids = blocks.Select(b => b.Id).ToHashSet();
             foreach (int number in selected.Except(included).Order())
             {
@@ -195,10 +207,10 @@ public sealed partial class VisualDesk
         const string columns = "60,2.7*,1.1*,*,*,0.9*";
         list.Add(PcsBand(SpecLine(columns, ["选择", "检测项目", "分组", "方法", "要求", "适用性"])));
         var rows = new List<(PcsItem Item, Control Row)>();
-        foreach (var item in PcsCatalog.All)
+        foreach (var item in items)
         {
             bool active = included.Contains(item.Number);
-            bool listed = item.Listed(plan.Mode, plan.Factory);
+            bool listed = Listed(item,plan);
             var select = Row((active ? "✓ " : "   ") + item.Number.ToString("D2"), () => Guard(() =>
             {
                 var selection = included.ToHashSet();
@@ -230,7 +242,7 @@ public sealed partial class VisualDesk
             foreach (var (item, row) in rows)
                 row.Visible = (_pcsGroup == groups[0] || _pcsGroup == item.Group ||
                     _pcsGroup == groups[1] && included.Contains(item.Number) ||
-                    _pcsGroup == groups[2] && item.Listed(plan.Mode, plan.Factory)) &&
+                    _pcsGroup == groups[2] && Listed(item,plan)) &&
                     $"{item.Title} {item.Requirement} {item.Method}".Contains(_pcsQuery, StringComparison.OrdinalIgnoreCase);
             summary.Text = $"显示 {rows.Count(r => r.Row.Visible)} / {rows.Count} 项";
         }
@@ -273,7 +285,7 @@ public sealed partial class VisualDesk
             Row("按表 19 重新选项", () => Guard(() =>
             {
                 var next = Read();
-                Change(next, next.Listed.Select(i => i.Number).ToHashSet());
+                Change(next, items.Where(i => Listed(i,next)).Select(i => i.Number).ToHashSet());
             })), Hint("重新选项会按类型替换已选检测项目。参与计算前请应用参数。"));
     }
 }

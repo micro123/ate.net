@@ -66,6 +66,12 @@ public sealed partial class VisualDesk
             Refresh();
             return;
         }
+        if (Project.Pcs != null && items.SingleOrDefault(l => l.Id == PcsLibrary.Id) is { Catalog:not null } incoming)
+        {
+            if (items.Length != 1) throw new InvalidDataException("原方案升级请单独选择检测目录，其他引用可在新副本中添加");
+            BeginUpgrade(() => incoming);
+            return;
+        }
         var next = Project.Reference(items);
         ResetLibraries();
         _libraryId = items[0].Id;
@@ -106,8 +112,11 @@ public sealed partial class VisualDesk
         if (_extract != null) { EditLibrary(list,props,_extract); return; }
         if (Project.Tables is { } tables)
         {
-            tools.Add(Section("工程记录表"));
-            foreach (var table in tables)
+            var owned = (Project.Inspections?.Scopes ?? []).Select(s => s.Table).ToHashSet();
+            if (owned.Count != 0)
+                tools.Add(Row($"检测方案 · {owned.Count} 张表",() => Guard(() => ShowPcs("准备清单"))));
+            if (tables.Length > owned.Count) tools.Add(Section("工程记录表"));
+            foreach (var table in tables.Where(t => !owned.Contains(t.Key)))
             {
                 var button = Row(table.Title,() => Guard(() =>
                 {
@@ -149,13 +158,23 @@ public sealed partial class VisualDesk
         pin.ToolTipText = selected.Pin.Digest;
         props.Add(Section("版本与来源"),pin);
         foreach (var dependency in library.Dependencies) props.Add(Hint("依赖  " + dependency));
-        props.Add(Key("添加到序列",() => Guard(() =>
+        if (library.Catalog != null && Project.Inspections?.Package != library.Id)
         {
-            var item = new PaletteEntry(BlockKind.Component,library.Id,node.Key);
-            var block = NewTool(item);
-            Page="测试序列";
-            Add(block);
-        })),Row("导出锁定版本",() => Guard(() => SaveLibrary(library))));
+            props.Add(Key(Project.Pcs == null ? "为当前序列启用方案" : "升级为组件工程",() => Guard(() => BeginUpgrade(() => library))),
+                Hint($"检测目录需要 {library.Catalog.Stations} 个工位。启用前可核对影响，不会自动更改工位。"));
+        }
+        else
+        {
+            props.Add(Key("添加到序列",() => Guard(() =>
+            {
+                var item = new PaletteEntry(BlockKind.Component,library.Id,node.Key);
+                var block = NewTool(item);
+                Page="测试序列";
+                Add(block);
+            })));
+            if (library.Catalog != null) props.Add(Row("打开检测方案",() => Guard(() => ShowPcs("项目清单"))));
+        }
+        props.Add(Row("导出锁定版本",() => Guard(() => SaveLibrary(library))));
         if (node.Steps.Length != 0)
             props.Add(Row("另存为本地组件",() => Guard(() =>
             {
@@ -172,7 +191,8 @@ public sealed partial class VisualDesk
 
     private void ReviewLibraries(Panel list,Panel props,ComponentLibrary[] incoming)
     {
-        list.Add(new TextBlock { Text="核对组件版本",FontSize=21 });
+        var summary = new Panel { Spacing=4 };
+        list.Add(new TextBlock { Text="核对组件版本",FontSize=21 },summary);
         foreach (var lib in incoming)
         {
             if (Project.Libraries?.Any(l => l.Pin.Id == lib.Id) != true)
@@ -189,13 +209,27 @@ public sealed partial class VisualDesk
         }
         try
         {
-            var next = Project.ReplaceLibraries(incoming);
-            list.Add(Key("确认切换版本",() => Guard(() =>
+            var rebind = Project.Inspections is { } plan && incoming.Any(l => l.Id == plan.Package)
+                ? Project.RebindInspections(incoming) : null;
+            var next = rebind?.Project ?? Project.ReplaceLibraries(incoming);
+            bool rulesChanged = rebind?.Clauses.Length > 0;
+            var current = ProjectDigest;
+            if (rulesChanged)
             {
+                var affected = rebind!.Clauses;
+                var evidence = rebind.Evidence;
+                summary.Add(Hint($"判据或算法变更 {affected.Length} 项    ·    条款 {string.Join("、",affected)}"));
+                summary.Add(Hint($"保留原始记录和材料。切换后需重新复核 {evidence.Length} 条检查记录。 " + string.Join("、",evidence)));
+                try { ExtensionStore.Verify(next); }
+                catch (InvalidDataException e) { summary.Add(Hint("发布和执行前请补齐依赖    " + e.Message)); }
+            }
+            list.Add(Key(rulesChanged ? "确认重绑并重新复核" : "确认切换版本",() => Guard(() =>
+            {
+                if (ProjectDigest != current) throw new InvalidDataException("工程已更改，请重新核对版本");
                 ResetLibraries();
                 _libraryId = incoming[0].Id;
                 Edit(next);
-                Status = "版本已切换，可撤销";
+                Status = rulesChanged ? $"已重绑，{rebind!.Evidence.Length} 条记录需重新复核，可撤销" : "版本已切换，可撤销";
             })));
         }
         catch (InvalidDataException error)

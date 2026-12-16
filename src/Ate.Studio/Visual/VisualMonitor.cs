@@ -95,7 +95,7 @@ public sealed partial class VisualDesk
     {
         var record = _review;
         var run = record?.Run ?? _latestRun;
-        var plan = record == null ? Project.Pcs : record.Snapshot?.Pcs;
+        var plan = record == null ? Project.InspectionPlan() : record.Snapshot?.InspectionPlan();
         var cases = plan?.Cases.Where(c => c.Capture != null).ToArray() ?? [];
         if (_monitorCase == null && !_running && run == null && cases.Length > 0)
             _monitorCase = cases.FirstOrDefault(c => c.Id == _caseId)?.Id ?? cases[0].Id;

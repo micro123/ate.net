@@ -93,7 +93,7 @@ public sealed partial class VisualDesk
         if (_card < 0 || _card >= tiles.Length) return;
         var selected = tiles[_card];
         var active = grid.Children.OfType<Button>().ElementAt(_card);
-        var bindings = DashboardLayout.Bindings.Where(b => Project.Pcs == null || b == "文本" || b.EndsWith(" A")).ToArray();
+        var bindings = DashboardLayout.Bindings.Where(b => Project.Operation.Order.Length > 1 || b == "文本" || b.EndsWith(" A")).ToArray();
         var binding = Options(props, "字段绑定", bindings, selected.Field);
         var label = Field(props, "文字（留空使用字段名）", selected.Text);
         var width = Field(props, "宽度（3 至 12 格）", selected.Width.ToString());

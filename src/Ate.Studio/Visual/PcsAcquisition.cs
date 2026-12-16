@@ -10,6 +10,16 @@ public sealed partial class VisualDesk
         props.Add(Row("编辑点表", () => Guard(() => ShowPcs("点表映射"))),
             Row("查看采集记录", () => Guard(() => ShowPcs("采集记录"))));
         list.Add(Hint($"{c.Id}    {c.Description}    {c.Count} 帧    每帧 {N(c.PeriodMs)} ms"));
+        if (Project.Inspections != null)
+        {
+            list.Add(Section("离线输入"),Hint("检测组件只读取工程记录。可在工况表生成仿真样本，或在采集记录中导入文件。"),
+                Row("进入工况表",() => Guard(() => ShowPcs("工况表"))));
+            if (c.Input == null)
+            {
+                list.Add(Hint("未配置点表。原始记录、采样时刻和来源可在采集记录中查看。"));
+                return;
+            }
+        }
         if (c.Input is not { } input)
         {
             list.Add(Hint("请在点表映射页选择协议，设置通道、量程和触发条件并应用。"));
@@ -37,9 +47,10 @@ public sealed partial class VisualDesk
         if (input.Protocol != PcsProtocol.TimedTcp) list.Add(Hint("接收时间用于检查间隔，硬件同步需另行复核。"));
         if (c.Capture is { } cap)
         {
-            list.Add(Section("已有记录    " + cap.Source), Hint("如需重新采集请先移除原记录。"));
+            list.Add(Section("已有记录    " + cap.Source), Hint(Project.Inspections != null ? "如需更换文件请先移除原记录。" : "如需重新采集请先移除原记录。"));
             return;
         }
+        if (Project.Inspections != null) return;
         bool can = input.Protocol == PcsProtocol.SocketCan;
         bool serial = input.Protocol == PcsProtocol.ModbusRtu;
         props.Add(Section("本次连接"));

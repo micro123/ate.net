@@ -31,8 +31,12 @@ public sealed partial class VisualDesk
     private Block NewTool(PaletteEntry item)
     {
         var block = NewBlock(item.Kind);
-        return item.Kind == BlockKind.Component
-            ? ComponentAuthor.Instance(Project,item.Package,item.Key,block.Id) : block;
+        if (item.Kind != BlockKind.Component) return block;
+        var instance = ComponentAuthor.Instance(Project,item.Package,item.Key,block.Id);
+        if (Project.Libraries!.Single(l => l.Pin.Id == item.Package).Content.Catalog == null) return instance;
+        if (Project.Inspections?.Package != item.Package)
+            throw new InvalidDataException("请先在工程引用中启用该检测方案并核对工位限制");
+        return PcsTransfer.Bind(Project,instance);
     }
     private void AddTool(PaletteEntry item)
     {

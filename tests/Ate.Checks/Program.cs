@@ -15,6 +15,8 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--inspection-runner")) { VisualChecks.InspectionRunner(root,args); return 0; }
+        if (args.Contains("--inspection-ui")) { VisualChecks.InspectionWorkspace(root,args); return 0; }
         if (args.Contains("--inspection-matrix")) { VisualChecks.InspectionMatrix(root,args); return 0; }
         if (args.Contains("--inspections")) { VisualChecks.Inspections(root,args); return 0; }
         if (args.Contains("--extensions")) { VisualChecks.Extensions(root,args); return 0; }
