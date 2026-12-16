@@ -321,6 +321,18 @@ internal static partial class VisualChecks
             Check(desk.Project.Blocks.Length == 8, "undo graph drop");
         }
         DropTool(false);
+        var box = Tool("框选节点");
+        desk.Shell.Find<ScrollViewer>("Tools").BringIntoView(box);
+        Click(box);
+        Drag(At("supply", -8, -8), At("amps", 100, 40));
+        Check(Graph().SelectedNodeIds.ToHashSet().SetEquals(["supply", "amps"]), "box select " + desk.Status);
+        Click(box);
+        var titlePoint = At("supply", 68, 14);
+        Drag(titlePoint, new(titlePoint.X, titlePoint.Y + 28));
+        Check(desk.Project.Blocks[0].Y > 32 && desk.Project.Blocks[1].Y == desk.Project.Blocks[0].Y &&
+            desk.Project.Blocks[2].Y == 0, "move selection " + desk.Status);
+        Key("Undo");
+        Check(desk.Project.Blocks.All(b => b.Y == 0), "undo selection move");
         var pos = At("meter", 70, 14);
         Drag(pos, new(pos.X - 40, pos.Y + 32));
         Check(desk.Project.Blocks[3].X != 0 && desk.Project.Blocks[3].Id == "meter", "move graph node");
@@ -349,6 +361,7 @@ internal static partial class VisualChecks
         Key("Save");
         Drag(At("test", 146, 38), At("meter", 0, 38));
         Check(desk.Project.Blocks[3].Id == "meter" && desk.Status.Contains("上游"), "reject forward reference " + desk.Status);
+        Check(!desk.Shell.Find<TextBlock>("Header").Text.Contains("待应用"), "selection alone must not create a draft");
         Drag(At("meter", 146, 38), At("load", 0, 38));
         Check(desk.Project.Blocks[2].Id == "meter", "wire successor " + desk.Status);
         Key("Undo");
@@ -429,6 +442,8 @@ internal static partial class VisualChecks
         Drag(At("dut", 146, 78), At("device:电压表1", 0, 38));
         Check(desk.Project.Devices.Single().Port == "VOUT", "wire meter " + desk.Status);
         Page("数据流");
+        Drag(At("load", 146, 38), At("test", 0, 38));
+        Check(desk.Project.Blocks[4].Input == "meter" && desk.Status.Contains("禁止连线"), "invalid unit feedback " + desk.Status);
         Drag(At("supply", 146, 38), At("test", 0, 38));
         Check(desk.Project.Blocks[4].Input == "supply", "input wire " + desk.Status);
         Key("Undo");

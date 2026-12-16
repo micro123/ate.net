@@ -312,7 +312,11 @@ public sealed partial class VisualDesk
             discard.Visible = true;
             try
             {
-                ReadDraft();
+                if (ReadDraft() == b)
+                {
+                    _draft = null;
+                    discard.Visible = false;
+                }
                 error.Visible = false;
                 apply.IsEnabled = true;
             }

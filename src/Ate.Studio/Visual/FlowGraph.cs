@@ -91,7 +91,30 @@ public sealed partial class VisualDesk
             new MenuAction("自动布局", Arrange),
             new MenuAction("适应窗口", graph.Fit)
         ]);
-        tools.Add(Row("自动布局", Arrange));
+        var box = new Button { Text = "框选节点", Height = 34, ToolTipText = "也可按住 Shift 从空白处拖动" };
+        box.Click += (_, _) =>
+        {
+            graph.ExtendSelection = !graph.ExtendSelection;
+            box.Text = graph.ExtendSelection ? "退出框选" : "框选节点";
+            Status = graph.ExtendSelection ? "从空白处拖动框选，退出框选后拖动标题可整体移动" : "拖动任意选中节点的标题移动所选节点";
+        };
+        tools.Add(Row("自动布局", Arrange), box);
+        graph.ValidateConnection = (source, dest) =>
+        {
+            try
+            {
+                if (data)
+                {
+                    var target = Project.Blocks.Single(b => b.Id == dest.NodeId);
+                    return Signals.Candidates(Project, target).Any(b => b.Id == source.NodeId)
+                        ? null : "输入必须来自作用域内类型和单位匹配的上游步骤";
+                }
+                Placed(dest.NodeId, source.NodeId, source.PortId == "body", false, null).Validate();
+                return null;
+            }
+            catch (InvalidDataException error) { return error.Message; }
+        };
+        graph.ConnectionRejected += (_, reason) => Status = "禁止连线    " + reason;
         if (blocks.Any(b => b.Id == Selected)) graph.SelectedNodeId = Selected;
         graph.Observe(NodeGraph.SelectedNodeIdProperty, e =>
         {
