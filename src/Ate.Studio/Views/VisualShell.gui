@@ -9,7 +9,11 @@ component VisualShell {
             ColumnSpec: "158,*,0.6*"
             Border {
                 BackgroundColor: theme.ConsoleBar
-                TextBlock { Text: "ATE.NET Studio"; Foreground: theme.OnAccent; VerticalAlignment: Center; HorizontalAlignment: Center }
+                Grid {
+                    ColumnSpec: "38,*"
+                    Border Brand { HorizontalAlignment: Center; VerticalAlignment: Center }
+                    TextBlock { Grid.Column: 1; Text: "ATE.NET Studio"; Foreground: theme.OnAccent; VerticalAlignment: Center; HorizontalAlignment: Start; Wrap: false }
+                }
             }
             MenuBar {
                 Grid.Column: 1
@@ -39,12 +43,12 @@ component VisualShell {
         }
         Toolbar {
             Grid.Row: 1
-            Spacing: 4
+            Spacing: 2
             BackgroundColor: theme.WindowBackground
             BorderColor: theme.Strip
-            Button New { use WorkKey; Text: "新建"; Width: 56 }
-            Button Open { use WorkKey; Text: "打开"; Width: 56 }
-            Button Save { use WorkKey; Text: "保存"; Width: 56 }
+            Button New { use WorkKey; Text: "新建"; Width: 62 }
+            Button Open { use WorkKey; Text: "打开"; Width: 62 }
+            Button Save { use WorkKey; Text: "保存"; Width: 62 }
             Button Undo { use WorkKey; Width: 36; Text: "撤销"; ToolTipText: "撤销"; SymbolIcon { Symbol: Back; IconSize: 17 } }
             Button Redo { use WorkKey; Width: 36; Text: "重做"; ToolTipText: "重做"; SymbolIcon { Symbol: Forward; IconSize: 17 } }
             Separator { Orientation: Vertical; Margin: "5,9" }
@@ -53,18 +57,18 @@ component VisualShell {
             Button Pause { use WorkKey; Text: "暂停"; Width: 52 }
             Button Step { use WorkKey; Text: "单步"; Width: 52 }
             Button Stop { use WorkKey; Text: "停止"; Width: 56 }
-            Button Check { use WorkKey; Text: "检查"; Width: 56 }
+            Button Check { use WorkKey; Text: "检查"; Width: 62 }
             Separator { Orientation: Vertical; Margin: "5,9" }
             Button Publish { use PrimaryKey; Text: "发布运行包"; Width: 108 }
             Button Example { use WorkKey; Text: "载入示例"; Width: 82 }
-            Button Scripts { use WorkKey; Text: "脚本工具"; Width: 82 }
+            Button Scripts { use WorkKey; Text: "脚本工具"; Width: 88 }
         }
         DockLayout Workspace {
             Grid.Row: 2
             [layout] DockSplitLayout {
                 SplitId: "left"; Orientation: Horizontal; Ratio: 0.174
                 [first] DockSplitLayout {
-                    SplitId: "nav"; Orientation: Vertical; Ratio: 0.29
+                    SplitId: "nav"; Orientation: Vertical; Ratio: 0.47
                     [first] DockGroupLayout { GroupId: "projects"; Items: ["project"] }
                     [second] DockGroupLayout { GroupId: "library"; Items: ["tools"] }
                 }

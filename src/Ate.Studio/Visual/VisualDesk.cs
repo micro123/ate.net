@@ -40,6 +40,7 @@ public sealed partial class VisualDesk
         Shell = new(this);
         Shell.Find<Border>("Output").Child = Log;
         DebugControls();
+        ToolbarIcons();
         void Bind(string key, Action action)
         {
             Shell.Find<Button>(key).Click += (_, _) => Guard(action);
@@ -151,7 +152,6 @@ public sealed partial class VisualDesk
     }
     internal static double Number(TextBox box) => double.Parse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static string N(double d) => d.ToString("G", CultureInfo.InvariantCulture);
-    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架", "规格库", "数据流", "操作台", "报告", "产品模板"];
     internal static Button Row(string text, Action click, bool active = false)
     {
         var button = Key(text, click);
@@ -180,9 +180,13 @@ public sealed partial class VisualDesk
     {
         _treeBinding?.Dispose();
         _treeBinding = null;
-        var tabs = new Panel { Padding = new(6), Spacing = 2 };
-        foreach (string page in Pages)
-            tabs.Add(Row(page == Page ? "▸   " + page : "     " + page, () => Guard(() => { Page = page; Refresh(); }), page == Page));
+        var tabs = new Panel { Padding = new(6), Spacing = 1 };
+        foreach (var (page, icon) in Pages)
+        {
+            var tab = Row(page, () => Guard(() => { Page = page; Refresh(); }), page == Page);
+            Decorate(tab, icon, true);
+            tabs.Add(tab);
+        }
         Shell.Find<DockItem>("FlowDocument").Title = Page;
         Shell.Find<TextBlock>("Header").Text = $"{Project.Name}   /   {Project.Model}    ·    仅仿真";
         Shell.Find<ScrollViewer>("Tabs").Content = tabs;

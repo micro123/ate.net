@@ -9,6 +9,7 @@
     <InternalsVisibleTo Include="Ate.Checks" />
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Platform/SimpleSharp.Gui.Platform.csproj" />
+    <EmbeddedResource Include="Assets/Icons/*.png" LogicalName="Ate.Icons.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Scripts/Example/*.js" LogicalName="Ate.Example.%(Filename)%(Extension)" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Charts/SimpleSharp.Gui.Charts.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui/SimpleSharp.Gui.csproj" />

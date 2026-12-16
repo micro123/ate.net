@@ -77,6 +77,16 @@ internal static partial class VisualChecks
         {
             ui.Window.RequestResize(width,height);
             ui.WaitForIdle();
+            foreach (string key in new[] { "New", "Open", "Save", "Check", "Scripts" })
+            {
+                var command = desk.Shell.Find<Button>(key);
+                var group = (Panel)command.Content!;
+                var image = (Image)group.Children[0];
+                var text = (TextBlock)group.Children[1];
+                Check(image.Bitmap is { Width: 48, Height: 48 } && image.WindowBounds.Right <= text.WindowBounds.X &&
+                    text.WindowBounds.Right <= command.WindowBounds.Right + 1 && command.WindowBounds.Right <= width,
+                    $"toolbar icon {key} {width}");
+            }
             var rows = Table();
             var first = Row(0).Children;
             for (int j = 1; j < rows.RealizedCount; j++)
