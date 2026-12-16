@@ -5,6 +5,22 @@ namespace Ate.Components;
 
 public static class ComponentViews
 {
+    // A template can only be selected by its own declared port. Never take a similarly
+    // named template from another library or infer a preference from installation order.
+    internal static void CheckDefaults(IEnumerable<ComponentLibrary> libraries)
+    {
+        var defaults = new Dictionary<ValueSignature,string>();
+        foreach (var library in libraries)
+        foreach (var node in library.Nodes.Where(n => n.UseViewByDefault))
+        {
+            var template = node.View!;
+            var type = ValueSignature.Of(template.Inputs.Single().Type);
+            string name = $"{library.Id}/{node.Key}/{template.Key}";
+            if (!defaults.TryAdd(type,name))
+                throw new InvalidDataException($"{type.Describe()} 默认组合模板冲突 · {defaults[type]} 与 {name}");
+        }
+    }
+
     internal static IEnumerable<Block> Targets(VisualProject project,TemplateOrigin origin)
     {
         var disabled=project.DisabledSteps();

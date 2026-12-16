@@ -97,6 +97,7 @@ public static class LibraryReferences
             size += LibraryFile.Encode(item).Length;
             if (size > 8_000_000) throw new InvalidDataException("组件定义总大小超过 8 MB");
         }
+        ComponentViews.CheckDefaults(items.Select(l => l.Content));
         var stack = new HashSet<string>();
         var heights = new Dictionary<string,int>();
         int Visit(LockedLibrary lib)
@@ -181,9 +182,12 @@ public static class LibraryReferences
             }
             static string Template(ViewTemplate? t) => t == null ? "无" : $"{t.Key} v{t.Version} · {t.Views.Length} 个视图";
             Diff($"{key} 视图模板    {Template(old.View)} → {Template(next.View)}",old.View,next.View);
+            if (old.UseViewByDefault != next.UseViewByDefault)
+                changes.Add($"{key} 整个结果默认视图    " + (next.UseViewByDefault ? "使用配套模板" : "使用基础视图"));
             Diff(key + " 报告",old.Report,next.Report);
             Diff(key + " 流程与判据",old with { Title=next.Title,Public=next.Public,Stations=next.Stations,
-                Inputs=next.Inputs,Outputs=next.Outputs,Report=next.Report,View=next.View },next);
+                Inputs=next.Inputs,Outputs=next.Outputs,Report=next.Report,View=next.View,
+                UseViewByDefault=next.UseViewByDefault },next);
         }
         return new(current.Pin,candidate.Pin(),changes.ToArray(),project.Affected(candidate.Id));
     }

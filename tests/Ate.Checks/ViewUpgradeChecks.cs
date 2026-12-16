@@ -25,7 +25,18 @@ internal static partial class VisualChecks
             "dcTrend" => v with { Binding=v.Binding with { Window=new(200,220,"s") } },
             _ => v
         }).ToArray() };
-        var v2=library with { Version=2,Nodes=[node with { View=revised }] };
+        var preferred=node with { UseViewByDefault=true };
+        var preferenceOnly=library with { Version=2,Nodes=[preferred] };
+        Check(both.Review(preferenceOnly).Changes is [var detail] && detail.Contains("默认视图") &&
+            both.ReplaceLibraries(preferenceOnly).Display!.Pages.Single().Views.SequenceEqual(page.Views),
+            "preference is a layout choice, not a changed calculation or a rewrite of bound views");
+        Reject(() => (preferenceOnly with { Nodes=[preferred with { View=null }] }).Validate());
+        Reject(() => (preferenceOnly with { Nodes=[preferred,preferred with
+            { Key="other",View=template with { Key="duplicate" } }] }).Validate());
+        var conflict=preferenceOnly with { Id="other" };
+        Reject(() => both.ReplaceLibraries(preferenceOnly,conflict));
+        Check(both.Digest()==before,"ambiguous defaults cannot alter locked project");
+        var v2=library with { Version=2,Nodes=[preferred with { View=revised }] };
         var first=RunPackage.Publish(root,both);
         var moved=both.RebindGroup(page,"power","retest","D");
         Check(moved.Views.All(v => v.Binding.Source is { Instance:"retest",Station:"D" }) &&
@@ -50,7 +61,8 @@ internal static partial class VisualChecks
         var locked=Display(moved);
         var updated=locked.ReplaceLibraries(v2);
         var v=updated.Display!.Pages.Single().Views;
-        Check(v[0] is { Title:"充电峰值",Precision:3 } &&
+        Check(updated.Libraries!.Single().Content.Nodes.Single().UseViewByDefault &&
+            v[0] is { Title:"充电峰值",Precision:3 } &&
             v.All(widget => widget.Origin!.Version==2 && widget.Binding.Source is { Instance:"retest",Station:"D" }) &&
             v[^1].Binding.Window==new ViewWindow(200,220,"s") &&
             updated.ReplaceLibraries(library).Digest()==locked.Digest(),"atomic version upgrade and rollback");

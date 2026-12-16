@@ -1,3 +1,4 @@
+using Ate.Components;
 using Ate.Controls;
 using Ate.Outputs;
 using SimpleSharp.Gui;
@@ -70,6 +71,15 @@ public sealed partial class VisualDesk
         var selected = picks.FirstOrDefault(f => f.Path == _fieldPath) ?? picks[0];
         _fieldPath = selected.Path;
         var choices = new Border();
+        var block = Project.Blocks.FirstOrDefault(b => b.Id == port.Instance);
+        var companion = block?.Component is { } call &&
+            Project.ResolveComponent(call) is { UseViewByDefault:true, View:{ } template } &&
+            template.Inputs[0].Key == port.Output ? template : null;
+        void AddDefault(Pick pick,Point? point=null)
+        {
+            if (pick.Path == "" && companion != null) InsertCompanion(block!,point);
+            else AddWidget(port,pick,ViewCatalog.Match(pick.Type),point);
+        }
         void Choice(Pick pick)
         {
             selected = pick;
@@ -77,21 +87,27 @@ public sealed partial class VisualDesk
             var palette = new Panel { Spacing = 3 };
             string unit = pick.Type.Unit == "" ? "" : " · " + pick.Type.Unit;
             palette.Add(Section(pick.Title + unit));
-            foreach (var option in ViewCatalog.Choices(pick.Type))
+            void Offer(string title,bool primary,string help,Action<Point?> place)
             {
-                var add = Row("＋  " + option.Name,() => Guard(() => AddWidget(port,pick,option)),option == ViewCatalog.Match(pick.Type));
-                add.AccessibleName = "添加" + option.Name;
-                add.ToolTipText = $"拖入或点击添加    至少 {option.Width} × {option.Height} 格";
+                var add = Row("＋  " + title,() => Guard(() => place(null)),primary);
+                add.AccessibleName = "添加" + title;
+                add.ToolTipText = "拖入或点击添加    " + help;
                 add.PointerUp += (_,e) =>
                 {
                     if (add.IsPressed && DesignCanvas?.WindowBounds.Contains(e.WindowPosition) == true)
-                        Guard(() => AddWidget(port,pick,option,e.WindowPosition));
+                        Guard(() => place(e.WindowPosition));
                 };
                 palette.Add(add);
             }
+            bool grouped = pick.Path == "" && companion != null;
+            if (grouped)
+                Offer("默认组合",true,$"{companion!.Name} · {companion.Views.Length} 个视图",p => AddDefault(pick,p));
+            foreach (var option in ViewCatalog.Choices(pick.Type))
+                Offer(option.Name,!grouped && option == ViewCatalog.Match(pick.Type),
+                    $"至少 {option.Width} × {option.Height} 格",p => AddWidget(port,pick,option,p));
             choices.Child = palette;
         }
-        if (picks.Length > 1)
+        if (picks.Length > 1 || companion != null)
         {
             var tree = new TreeView<string> { ItemHeight = 27, Height = Math.Clamp(picks.Length*27+6,96,202),AccessibleName="输出字段" };
             void Display(Control c,Pick p)
@@ -107,7 +123,7 @@ public sealed partial class VisualDesk
                 var text = new OutputFieldLabel((field,point) =>
                 {
                     if (tree.Context != null && DesignCanvas?.WindowBounds.Contains(point)==true)
-                        Guard(() => AddWidget(port,field,ViewCatalog.Match(field.Type),point));
+                        Guard(() => AddDefault(field,point));
                 }) { FontSize = 14, Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
                 Display(text,p);
                 return text;
@@ -120,13 +136,13 @@ public sealed partial class VisualDesk
             {
                 if (picks.FirstOrDefault(p => "."+p.Path == tree.SelectedKey) is { } pick) Choice(pick);
             };
-            tree.ItemActivated += (_,_) => Guard(() => AddWidget(port,selected,ViewCatalog.Match(selected.Type)));
+            tree.ItemActivated += (_,_) => Guard(() => AddDefault(selected));
             tools.Add(tree);
         }
         Choice(selected);
         tools.Add(choices);
         if (port.Type.Kind == OutputKind.Record && selected.Path.Length > 0)
-            tools.Add(Row("＋  整个结果",() => Guard(() => AddWidget(port,picks[0],ViewCatalog.Match(port.Type)))));
+            tools.Add(Row("＋  整个结果",() => Guard(() => AddDefault(picks[0]))));
         if (CurrentPage.Views.Length == 0 && ports.Any(p => p.Type is { Kind:OutputKind.Series,Limits:not null }))
             tools.Add(Section("快速开始"),Row("四工位总览和详情",() => Guard(() =>
                 AddStationViews(ports.First(p => p.Type is { Kind:OutputKind.Series,Limits:not null })))));

@@ -63,6 +63,7 @@ public sealed record ComponentDefinition(string Key, string Title, Inlet[] Input
     public string Clause { get; init; } = "";
     public ReportColumn[] Report { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ViewTemplate? View { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool UseViewByDefault { get; init; }
 }
 
 public sealed record ComponentLibrary(string Id, int Version, string Title, ComponentDefinition[] Nodes)
@@ -99,6 +100,7 @@ public sealed record ComponentLibrary(string Id, int Version, string Title, Comp
             }
             catch (InvalidDataException e) { throw new InvalidDataException($"{Id}@{Version} / {node.Key} / {e.Message}", e); }
         }
+        ComponentViews.CheckDefaults([this]);
         Catalog?.Check(this);
         if (LibraryFile.Encode(this).Length > LibraryFile.Maximum)
             throw new InvalidDataException($"组件包 {Id} 过大");

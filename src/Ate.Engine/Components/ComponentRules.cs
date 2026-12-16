@@ -33,6 +33,8 @@ internal static partial class ComponentRules
             }
         }
         foreach (var p in node.Outputs) ViewContract.CheckPublicTypes(p.Type);
+        if (node.UseViewByDefault && (!node.Public || node.View?.Inputs is not { Length:1 }))
+            throw new InvalidDataException("默认组合模板必须绑定公开节点的一个输出");
         if (node.View is { } view)
         {
             view.Validate();

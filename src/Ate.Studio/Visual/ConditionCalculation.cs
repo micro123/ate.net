@@ -142,7 +142,8 @@ public sealed partial class VisualDesk
             v.Inputs[0].Accepts(output.Type))).ToArray();
         var names=choices.Select((v,i) => (i<templates.Length ? "" : "工程 · ")+v.Name+" · "+v.Key).ToArray();
         var select=DraftOptions("配套视图",["不附带",..names],Array.FindIndex(choices,v => v.Key == node.View?.Key)+1);
-        list.Add(PcsLine("1*,3*",PcsCell("配套视图"),select));
+        var preference=TemplatePreference(node.View != null,node.UseViewByDefault);
+        list.Add(PcsLine("1*,3*",PcsCell("配套视图"),select),preference);
         var sample=draft.Result;
         if (sample != null)
             list.Add(Section("仿真试算    "+sample.Summary+"    ·    未写入运行档案"));
@@ -181,7 +182,8 @@ public sealed partial class VisualDesk
                     }).ToArray()
                 };
             }
-            return library with { Nodes=[node with { View=selected }] };
+            return library with { Nodes=[node with { View=selected,
+                UseViewByDefault=selected != null && preference.IsChecked }] };
         }
         // Rebuilding a complete canvas inside a property notification exceeds the GUI change budget.
         select.SelectionChanged += (_,_) => _dispatcher.TryPost(() =>

@@ -23,7 +23,8 @@ public sealed partial class VisualDesk
             library.Validate();
             if (library.Pin() == Library.Pin()) return;
             var previous=Library.Nodes[0];
-            var calculation = library with { Nodes=[library.Nodes[0] with { View=previous.View }] };
+            var calculation = library with { Nodes=[library.Nodes[0] with
+                { View=previous.View,UseViewByDefault=previous.UseViewByDefault }] };
             if (calculation.Pin() != Library.Pin()) Result = null;
             History.Push(Library);
             Library = library;

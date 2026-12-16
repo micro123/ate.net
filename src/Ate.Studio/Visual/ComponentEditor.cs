@@ -91,7 +91,11 @@ public sealed partial class VisualDesk
             list.Add(Hint((input.Default == null ? "输入" : "参数") + $"    {input.Title}    {input.Key}    " +
                 (input.Default?.ToString() ?? $"{input.Type.Identity}  {input.Type.Unit}")));
         foreach (var output in node.Outputs)
-            list.Add(Hint($"输出    {output.Title}    {output.Key}    {output.Type.Identity}  {output.Type.Unit}    {ViewContract.Match(output.Type).Name}"));
+        {
+            string display = node.UseViewByDefault && node.View?.Inputs[0].Key == output.Key
+                ? "默认组合 · " + node.View.Name : ViewContract.Match(output.Type).Name;
+            list.Add(Hint($"输出    {output.Title}    {output.Key}    {output.Type.Identity}  {output.Type.Unit}    {display}"));
+        }
         if (node.Report.Length > 0)
             list.Add(Section("报告字段"),Hint(string.Join("    /    ",node.Report.Select(p => p.Label))));
         if (node.View is not { } view) return;
@@ -100,10 +104,17 @@ public sealed partial class VisualDesk
         var preview = DesignCanvas = new OutputCanvas(page,ports) { Height=480,Width=720 };
         preview.Show(ViewSamples.Build(ports,"A",false),"A");
         int rows = page.Views.Max(v => v.Bounds.Y + v.Bounds.Height);
-        list.Add(Section("配套视图   ·   示例数据，未执行"),
+        list.Add(Section((node.UseViewByDefault ? "配套视图   ·   整个结果的默认组合" : "配套视图") + "   ·   示例数据，未执行"),
             new ScrollViewer { Height=rows*60+18,Content=preview,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Auto });
     }
+
+    private static CheckBox TemplatePreference(bool enabled,bool active) => new()
+    {
+        Text="拖入整个结果时使用配套视图", AccessibleName="优先使用配套视图",
+        IsChecked=active, IsEnabled=enabled, Height=28,
+        ToolTipText="单输入模板可作为默认组合。选取字段或指定基础视图时仍按所选数据展示。"
+    };
 
     private void EditLibrary(Panel board,Panel panel,Extraction source)
     {
@@ -124,9 +135,14 @@ public sealed partial class VisualDesk
         var title = Entry("节点名称",original.Title);
         var result = original.Outputs[^1];
         var alternatives = Views.Templates.Where(t => t.Inputs.Length == 1 && t.Inputs[0].Accepts(result.Type)).ToArray();
-        var view = Options(panel,"配套视图",["随包默认视图","不附带",..alternatives.Select(t => t.Name + " · " + t.Key)],
-            original.View == null ? "不附带" : "随包默认视图");
-        panel.Add(Section("端口与参数"));
+        var choices = new[] { original.View }.OfType<ViewTemplate>().Concat(alternatives).ToArray();
+        var captions = choices.Select(t => t == original.View ? "当前配套视图" : t.Name + " · " + t.Key);
+        var view = Options(panel,"配套视图",["不附带",..captions],original.View == null ? "不附带" : "当前配套视图");
+        ViewTemplate? SelectedView() => view.SelectedIndex > 0 ? choices[view.SelectedIndex-1] : null;
+        bool Supported() => SelectedView()?.Inputs.Length == 1;
+        var preference = TemplatePreference(Supported(),original.UseViewByDefault);
+        view.SelectionChanged += (_,_) => preference.IsEnabled = Supported();
+        panel.Add(preference,Section("端口与参数"));
         var inputs = new List<Func<Inlet>>();
         foreach (var pin in original.Inputs)
         {
@@ -147,13 +163,10 @@ public sealed partial class VisualDesk
             {
                 Title=outputs[i].Text.Trim(),Type=ComponentRules.Effective(draft,defaults,port)
             }).ToArray();
-            ViewTemplate? template = view.SelectedIndex switch
-            {
-                0 => original.View, 1 => null, _ => alternatives[view.SelectedIndex-2]
-            };
+            var template = SelectedView();
             if (template != null)
             {
-                bool local = view.SelectedIndex > 1;
+                bool local = template != original.View;
                 template = template with
                 {
                     Key=draft.Key,Name=draft.Title,
@@ -171,7 +184,8 @@ public sealed partial class VisualDesk
                 };
             }
             var columns = original.Report.Select(c => c with { Label=published.Single(o => o.Key == c.Output).Title }).ToArray();
-            var updated = draft with { Outputs=published,View=template,Report=columns };
+            var updated = draft with { Outputs=published,View=template,Report=columns,
+                UseViewByDefault=Supported() && preference.IsChecked };
             var library = lib with { Id=package.Text.Trim(),Version=v,Title=draft.Title,Nodes=[updated] };
             library.Validate();
             return source with { Library=library };

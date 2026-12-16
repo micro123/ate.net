@@ -105,23 +105,58 @@ internal static partial class VisualChecks
         Loaded(ui,() => !canvas.Loading);
         Check(canvas.View("charge").Text.Contains("97.19") && canvas.View("discharge").Text.Contains("97.00"),
             "custom calculation "+canvas.View("charge").Text);
+        CheckBox Preference() => Fields().OfType<CheckBox>().Single(c => c.AccessibleName=="优先使用配套视图");
+        Preference().IsChecked=true;
+        Action("应用并检查");
+        Check(Preference().IsChecked && app.Panel("Inspector").Children.OfType<TextBlock>()
+            .Any(t => t.Text.Contains("超限")),"view preference keeps trial");
         Shot("trial");
         Action("导出组件包");
         var library=ComponentLibrary.Read(file);
         var program=library.Nodes.Single().Conditions!;
-        Check(library.Id=="demo.grid" && program.Groups[0].Steps.Length == 2 && program.Groups[0].Rule.Contains('−') &&
+        Check(library.Id=="demo.grid" && library.Nodes.Single().UseViewByDefault && program.Groups[0].Steps.Length == 2 && program.Groups[0].Rule.Contains('−') &&
             program.Limits.Single(l => l.Choice=="B2").Limit==98 && !File.ReadAllText(file).Contains("T34-"),
             "definition only");
         Action("加入工程引用");
         Check(desk.Project.Libraries!.Single().Pin == library.Pin(),"lock");
         Action("添加到序列");
         Action("载入仿真工况");
-        Action("插入配套视图");
+        app.Page("视图设计");
+        var palette=(Panel)app.Panel("Tools").Children.OfType<Border>().Single(b => b.Child is Panel).Child!;
+        Check(palette.Children.OfType<Button>().First().Text.Contains("默认组合"),"prefer the declared template");
+        var record=palette.Children.OfType<Button>().Single(b => b.Text.Contains("字段详情"));
+        app.View("Tools").BringIntoView(record);
+        app.Click(record);
+        Check(desk.Project.Display!.Pages.Single().Views is [{ View:"record", Origin:null }],
+            "an explicit base view overrides the template");
+        app.Button("Undo");
+        TreeView<string> Tree() => app.Panel("Tools").Children.OfType<TreeView<string>>().Single();
+        var tree=Tree();
+        tree.SelectedKey=".";
+        Check(ui.Context.TryFocus(tree),"focus root");
+        ui.PressKey(Key.Enter);
+        ui.WaitForIdle();
+        Check(desk.Project.Display!.Pages.Single().Views.Length==5,"root keyboard shortcut applies template");
+        app.Button("Undo");
+        tree=Tree();
+        app.View("Tools").BringIntoView(tree);
+        tree.SelectedKey=".";
+        tree.ScrollIntoView(tree.SelectedIndex);
+        ui.WaitForIdle();
+        var from=((ContainerControl)tree.GetRealizedItem(tree.SelectedIndex)!).Children.Single().WindowBounds;
+        var to=desk.DesignCanvas!.WindowBounds;
+        ui.Drag(from.X+from.Width/2,from.Y+from.Height/2,to.X+to.Width/2,to.Y+to.Height/2,steps:12);
+        ui.WaitForIdle();
         var project=desk.Project;
+        var group=project.Display!.Pages.Single().Views;
+        Check(group.All(v => v.Origin?.Package=="demo.grid" && v.Binding.Source.Instance==project.Blocks.Single().Id) &&
+            group[^1].Binding.Rows!.Single().SelectedBy==group[^2].Id,"drag preserves template origin and row links");
         Check(project.Tables!.Single().Parameters.Single(p => p.Parameter=="maxDc").Expected.Number == 920 &&
             project.Display!.Pages.Single().Views.Length==5,"new inputs "+desk.Status);
         File.Delete(file);
         var package=RunPackage.Open(RunPackage.Publish(root,project));
+        Check(package.Visual!.Libraries!.Single().Content.Nodes.Single().UseViewByDefault &&
+            package.Visual.Display!.Pages.Single().Views.Length==5,"default and resolved layout frozen separately");
         var batch=package.RunAsync(root,"ABCD".Select(c => new StationInput(c.ToString(),"LOCAL-"+c)).ToArray(),default).Result;
         foreach (var run in batch.Results)
         {

@@ -37,13 +37,25 @@ internal static partial class VisualChecks
         Set("包标识","lab.meter");
         Set("节点名称","电压检查");
         Set("input1 · V","被测电压");
+        CheckBox Preference() => app.Panel("Inspector").Children.OfType<CheckBox>()
+            .Single(b => b.AccessibleName=="优先使用配套视图");
+        Check(!Preference().IsChecked && Preference().IsEnabled,"default template is opt-in");
+        var view = app.Panel("Inspector").Children.OfType<ComboBox>().Single();
+        view.SelectedIndex=0;
+        Check(!Preference().IsEnabled,"a default requires a companion");
+        view.SelectedIndex=1;
+        Preference().IsChecked=true;
         app.Choose("Inspector","更新预览");
+        Check(Preference().IsChecked,"keep default during preview");
         app.View("Inspector").ScrollToTop();
         Shot("author");
         var file = Path.Combine(root,"shared.atelib");
         desk.ExportLibrary = _ => file;
         app.Choose("Inspector","导出组件包");
-        Check(File.Exists(file) && ComponentLibrary.Read(file).Nodes[0].Inputs[0].Title == "被测电压","export draft " + desk.Status);
+        Check(File.Exists(file),"export draft " + desk.Status);
+        var lib = ComponentLibrary.Read(file);
+        Check(lib.Nodes[0].UseViewByDefault && lib.Nodes[0].Inputs[0].Title == "被测电压",
+            "exported default and input");
         app.Choose("Inspector","引用并替换所选");
         Check(desk.Page == "测试序列" && desk.Project.Blocks[4].Component?.Package == "lab.meter","apply " + desk.Status);
         var tree = (TreeDataGrid<string>)app.View("Board").Content!;
@@ -76,7 +88,6 @@ internal static partial class VisualChecks
         var original = desk.Project.Digest();
         app.Choose("Inspector","移除引用");
         Check(desk.Status.Contains("实例") && desk.Status.Contains("页面") && desk.Project.Digest() == original,"remove impact");
-        var lib = ComponentLibrary.Read(file);
         var upgrade = lib with { Version=2,Nodes=[lib.Nodes[0] with { Title="电压检查 2" }] };
         var newer = Path.Combine(root,"newer.atelib");
         upgrade.Save(newer);

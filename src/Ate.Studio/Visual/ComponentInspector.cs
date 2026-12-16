@@ -151,17 +151,17 @@ public sealed partial class VisualDesk
         Status = "已绑定 " + table.Title + "    " + table.Rows.Items.Count + " 行";
     }
 
-    private void InsertCompanion(Block block)
+    private void InsertCompanion(Block block,Point? point=null)
     {
         var template = Project.ResolveComponent(block.Component!).View!;
         int width = template.Views.Max(v => v.Bounds.X + v.Bounds.Width);
         int height = template.Views.Max(v => v.Bounds.Y + v.Bounds.Height);
         var page = CurrentPage;
-        var space = page.Space(width,height);
+        var space = point == null ? page.Space(width,height) : Place(width,height,point);
         bool append = space == null || Views.Pages.Length == 0;
         if (append) page = new(FreeKey("page",Views.Pages.Select(p => p.Id)),block.Title,[]);
         var group = FreeKey("component",page.Views.Select(v => v.Origin?.Group ?? ""));
-        var next = Project.InsertView(block,page,group,append ? 0 : space!.X,append ? 0 : space!.Y);
+        var next = Project.InsertView(block,page,group,space?.X ?? 0,space?.Y ?? 0);
         var pages = append ? [..Views.Pages,next] : Views.Pages.Select(p => p.Id == page.Id ? next : p).ToArray();
         Page = "视图设计";
         SelectPage(Array.IndexOf(pages,next));
