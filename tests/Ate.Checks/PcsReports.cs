@@ -35,6 +35,7 @@ internal static partial class VisualChecks
             report.Pcs.Chapters is [{Status:"合格",Executions:2,Cases.Length:6},{Status:"停用"},{Status:"未执行"}] &&
             report.Pcs.Chapters[0].Rows.Length == perRun * 2 &&
             report.Pages.SelectMany(x => x).ElementAt(perRun).Name == "同步读数", "clause mapping and execution order");
+        Check(PcsReport.RunSummary(project,record.Run).EndsWith(report.Pcs!.Summary), "runner counts repeated and skipped clauses");
         Check(record.Snapshot?.Digest() == project.Digest(), "report snapshot");
         var html = report.Html();
         double[] samples = new double[10000];

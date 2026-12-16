@@ -52,6 +52,7 @@ internal static partial class VisualChecks
         Check(model.Pending.Wait(15000), "single runner timeout");
         ui.WaitForIdle();
         Check(model.Finished && model.ReceiptPending && model.StateA.StartsWith("合格"), model.Status);
+        Check(model.Status.Contains("共 1 项") && model.Status.Contains("合格 1"), "summary counts clauses " + model.Status);
         var body = (Grid)view.Find<Border>("ResultTable").Child!;
         var rows = (DataGrid<int>)body.Children[0];
         Check(model.PcsRows.Length > 20 && model.PcsRows[0].Status == "合格" &&
@@ -73,6 +74,14 @@ internal static partial class VisualChecks
             PngImage.Write(file, (int)ui.Window.PixelSize.Width, (int)ui.Window.PixelSize.Height, ui.Screenshot());
         }
         model.AcceptResults();
+        var pending = new PcsPlan().Create("Pending",[1,2]);
+        model.Load(RunPackage.Publish(root,pending));
+        model.SerialA = "REVIEW-01";
+        model.Start();
+        Check(model.Pending.Wait(15000),"pending runner");
+        ui.WaitForIdle();
+        Check(model.Status.Contains("共 2 项") && model.Status.Contains("待复核 2") && model.StateA.Contains("待复核"),
+            "pending project summary " + model.Status);
         model.Load(RunPackage.Publish(root, VisualExamples.LoadSweep()));
         ui.WaitForIdle();
         Check("ABCD".All(id => view.Find<Grid>("Slot"+id).Visible) && !view.Find<TextBlock>("PcsProfile").Visible &&

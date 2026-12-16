@@ -23,9 +23,18 @@ internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapte
     };
     internal static ReportField[] DefaultSections() => Sections.Keys.Select(k => new ReportField(k,true)).ToArray();
     internal const string Calculation = "PCS-2023.2";
-    internal string Summary => $"共 {Chapters.Length} 项    合格 {Chapters.Count(i => i.Status == "合格")}    " +
-        $"超限 {Chapters.Count(i => i.Status == "超限")}    待复核 {Chapters.Count(i => i.Status == "待复核")}    " +
-        $"未执行或停用 {Chapters.Count(i => i.Executions == 0)}";
+    internal string Summary => SummaryOf(Chapters.Select(c => c.Status).ToArray());
+    private static string SummaryOf(string[] statuses) =>
+        $"共 {statuses.Length} 项    合格 {statuses.Count(s => s == "合格")}    " +
+        $"超限 {statuses.Count(s => s == "超限")}    待复核 {statuses.Count(s => s == "待复核")}    " +
+        $"未执行或停用 {statuses.Count(s => s is "未执行" or "停用")}";
+
+    internal static string RunSummary(VisualProject source, TestRunResult run)
+    {
+        string verdict = run.Verdict switch { TestVerdict.Pass => "合格",TestVerdict.Fail => "超限",_ => "待复核" };
+        var statuses = GroupResults(source,run).Select(c => c.Status).ToArray();
+        return $"复算完成 · {verdict}" + (statuses.Length == 0 ? "" : "    " + SummaryOf(statuses));
+    }
 
     internal static PcsReport? From(ArchivedRun record, List<ReportLine> rows, ReportTemplate template)
     {
@@ -38,19 +47,10 @@ internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapte
             return null;
         }
         if (source.Digest() != PlanIdentity.Of(run).Digest) throw new InvalidDataException("PCS 工程快照已改变");
-        var disabled = source.DisabledSteps();
-        var inspections = source.Blocks.Where(b => b.Kind == BlockKind.Inspection).ToArray();
-        var results = run.Steps.Where(s => s.Outputs.ContainsKey("findings")).ToArray();
         var clauses = new List<PcsChapter>();
-        foreach (var group in inspections.GroupBy(b => PcsCatalog.Resolve(b).Number))
+        foreach (var (number,ids,status,executions) in GroupResults(source,run))
         {
-            int number = group.Key;
-            var ids = group.Select(b => b.Id).ToHashSet();
-            var executed = results.Where(s => ids.Contains(s.Outputs["node"].Text!)).ToArray();
-            string status = executed.Length == 0 ? ids.All(disabled.Contains) ? "停用" : "未执行" :
-                executed.Any(s => s.Verdict == TestVerdict.Fail) ? "超限" :
-                executed.All(s => s.Verdict == TestVerdict.Pass && s.State == TestStepState.Completed) ? "合格" : "待复核";
-            clauses.Add(new(PcsCatalog.Item(number),status,executed.Length,
+            clauses.Add(new(PcsCatalog.Item(number),status,executions,
                 rows.Where(r => r.Node != null && ids.Contains(r.Node)).ToArray(),
                 plan.Cases.Where(c => c.Item == number).ToArray(), PcsCheck.For(number),plan.MeasurementsFor(number).ToArray()));
         }
@@ -59,5 +59,23 @@ internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapte
         var selected = clauses.Where(ch => ch.Status != "停用").Select(ch => ch.Item.Number);
         return new(plan, run.Inputs.GetValueOrDefault("pcsMethod")?.Text ?? "历史版本未记录",
             clauses.ToArray(),plan.LabIssues(selected).ToArray(),template.PcsSections ?? DefaultSections(),template.Plots ?? new());
+    }
+
+    private static IEnumerable<(int Number, HashSet<string> Ids, string Status, int Executions)> GroupResults(
+        VisualProject source, TestRunResult run)
+    {
+        var disabled = source.DisabledSteps();
+        var inspections = source.Blocks.Where(b => b.Kind == BlockKind.Inspection).ToArray();
+        var results = run.Steps.Where(s => s.Outputs.ContainsKey("findings")).ToArray();
+        foreach (var group in inspections.GroupBy(b => PcsCatalog.Resolve(b).Number))
+        {
+            int number = group.Key;
+            var ids = group.Select(b => b.Id).ToHashSet();
+            var executed = results.Where(s => ids.Contains(s.Outputs["node"].Text!)).ToArray();
+            string status = executed.Length == 0 ? ids.All(disabled.Contains) ? "停用" : "未执行" :
+                executed.Any(s => s.Verdict == TestVerdict.Fail) ? "超限" :
+                executed.All(s => s.Verdict == TestVerdict.Pass && s.State == TestStepState.Completed) ? "合格" : "待复核";
+            yield return (number,ids,status,executed.Length);
+        }
     }
 }

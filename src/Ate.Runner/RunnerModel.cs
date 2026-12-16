@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Ate.Scripts;
+using Ate.Visual;
 using SimpleSharp.Gui.Core;
 using SimpleSharp.Gui.Mvvm;
 using SimpleSharp.TestEngine;
@@ -219,6 +220,9 @@ public sealed partial class RunnerModel : ObservableObject
                 execution = package.RunAsync(_storage, inputs, token, result => _post(() => Display(result)), confirmed);
                 var batch = await execution;
                 var text = string.Join("\n\n", batch.Results.Select(r => string.Join("\n", ScriptBench.Describe(r))));
+                var summary = package.Visual is { Pcs: not null } source &&
+                    batch.Results.Single() is { State: TestRunState.Completed, EvidenceComplete: true } result
+                    ? PcsReport.RunSummary(source,result) : null;
                 _post(() =>
                 {
                     LastDirectory = batch.Directory;
@@ -233,8 +237,7 @@ public sealed partial class RunnerModel : ObservableObject
                     bool review = batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
                         r.Verdict is not (TestVerdict.Pass or TestVerdict.Fail));
                     Status = batch.Results.Any(r => r.State == TestRunState.Cancelled) ? "取消完成，请复核已记录的结果。" :
-                        review ? "存在未判定、异常或未完成的记录，请复核。" :
-                        Single ? $"复算完成    {PcsRows.Count(r => r.Status == "合格")} 项合格    {PcsRows.Count(r => r.Status == "超限")} 项超限    {PcsRows.Count(r => r.Status == "待复核")} 项待复核" :
+                        summary != null ? summary : review ? "存在未判定、异常或未完成的记录，请复核。" :
                         $"测试结束    合格 {batch.Results.Count(r => r.Verdict == TestVerdict.Pass)}    超限 {batch.Results.Count(r => r.Verdict == TestVerdict.Fail)}";
                     Finished = true;
                     ReceiptPending = package.Operation.Review;
