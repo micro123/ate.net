@@ -1,0 +1,159 @@
+using Ate.Scripts;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Dsl;
+using SimpleSharp.Gui.Rendering;
+using SimpleSharp.TestEngine;
+
+namespace Ate;
+
+public sealed partial class VisualDesk
+{
+    internal string RunnerStorage { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Ate.Net", "Runner", "Simulation");
+    internal Task HistoryPending = Task.CompletedTask;
+
+    private static int Outcome(RunSummary row) => !row.Complete || row.State != TestRunState.Completed ? 2 :
+        row.Verdict switch { TestVerdict.Pass => 0, TestVerdict.Fail => 1, _ => 2 };
+
+    private static Grid HistoryCells(params string[] values)
+    {
+        var cells = new Grid { ColumnSpec = "145,56,72,*,*" };
+        for (int i = 0; i < values.Length; ++i)
+        {
+            var cell = new TextBlock { Text = values[i], ToolTipText = values[i], Wrap = false,
+                ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
+            Grid.SetColumn(cell, i);
+            cells.Add(cell);
+        }
+        return cells;
+    }
+
+    private void History(Panel tools, ScrollViewer board, Panel props)
+    {
+        var source = Options(tools, "数据目录", ["Studio", "Runner"], "Studio");
+        var query = Field(tools, "工程、序列号或批次", Project.Name);
+        var filter = Options(tools, "运行结果", ["全部", "合格", "超限", "待复核"], "全部");
+        var result = new Panel { Padding = new(10), Spacing = 3 };
+        board.Content = result;
+        result.Add(Section("点击查询读取本机归档"));
+        int revision = 0;
+
+        void Read<T>(Func<Task<T>> work, Action<T> render)
+        {
+            int request = ++revision;
+            Status = "正在读取运行历史…";
+            HistoryPending = Task.Run(async () =>
+            {
+                T value = default!;
+                string? error = null;
+                try { value = await work(); }
+                catch (Exception ex) { error = ex.Message; }
+                _dispatcher.TryPost(() =>
+                {
+                    if (request != revision || Shell.Find<ScrollViewer>("Tools").Content != tools) return;
+                    if (error != null) { Status = error; Log.Write("错误", error); return; }
+                    try { render(value); }
+                    catch (Exception ex) { Status = ex.Message; Log.Write("错误", ex.Message); }
+                });
+            });
+        }
+
+        void Detail(RunArchive archive, RunSummary row)
+        {
+            Read(() => archive.ReadAsync(row.Key), record =>
+            {
+                var lines = new Panel { Padding = new(10), Spacing = 5 };
+                var plan = PlanIdentity.Of(record.Run);
+                void Identity(string label, string value)
+                {
+                    string display = value.Length > 32 ? string.Join("\n", value.Chunk(32).Select(c => new string(c))) : value;
+                    lines.Add(Section(label), new TextBlock { Text = display, ToolTipText = value, Wrap = false,
+                        ScrollOnOverflow = true, Margin = new(7, 0), FontSize = 13 });
+                }
+                lines.Add(Section($"{plan.Project}  v{plan.Version}    工位 {row.Station}    {row.Serial}"),
+                    Section(record.Evidence), Section((record.IntegrityVerified ? "归档校验通过" : "归档待复核") +
+                        (record.ReportVerified ? "    报告校验通过" : "    报告未核验")));
+                foreach (var error in record.Run.Errors) lines.Add(new TextBlock { Text = error, Wrap = true });
+                var measures = record.Run.PlanId is "script-bench" or Visual.VisualRun.PlanId ? ScriptBench.Rows(record.Run) : Metric.Rows(record.Run);
+                lines.Add(Section($"判定 {measures.Length} 项    超限 {measures.Count(m => m.Verdict == TestVerdict.Fail)} 项"));
+                foreach (var item in measures)
+                    lines.Add(new TextBlock { Text = $"{item.Status}   {item.Label}\n{item.Reading}   {item.Rule}", Margin = new(7, 3),
+                        Foreground = Color.FromRgb(item.Verdict == TestVerdict.Fail ? 0xAB291Cu : 0x253950u), Wrap = true });
+                Identity("批次", row.Key.Batch.ToString("N"));
+                Identity("运行", row.Key.Run.ToString("N"));
+                Identity("工程摘要", plan.Digest);
+                var inspector = Shell.Find<ScrollViewer>("Inspector");
+                inspector.Content = lines;
+                inspector.VerticalOffset = 0;
+                Status = $"{row.Serial}    {record.Evidence}";
+            });
+        }
+
+        void Search()
+        {
+            string origin = (string)source.SelectedItem!;
+            var archive = new RunArchive(source.SelectedIndex == 1 ? RunnerStorage : _storage);
+            string text = query.Text;
+            int choice = filter.SelectedIndex;
+            board.Content = result;
+            Shell.Find<ScrollViewer>("Inspector").Content = props;
+            Read(() => archive.SearchAsync(text), index =>
+            {
+                var rows = index.Rows.Where(row => choice == 0 || Outcome(row) == choice - 1).ToArray();
+                string summary = $"{origin}    {rows.Length} 条记录    {index.Unavailable} 批不可读";
+                Status = summary;
+                void Show(int start)
+                {
+                    var list = new Panel { Padding = new(10), Spacing = 3 };
+                    list.Add(Section(summary + "    点击记录复核归档"));
+                    foreach (var group in rows.GroupBy(row => row.Station).OrderBy(g => g.Key))
+                    {
+                        var n = Enumerable.Range(0, 3).Select(i => group.Count(x => Outcome(x) == i)).ToArray();
+                        var bar = new Grid { ColumnSpec = "68,*,225", Height = 24 };
+                        var chart = new Grid { ColumnSpec = string.Join(",", n.Select(x => x == 0 ? "0" : x + "*")),
+                            Margin = new(4, 6) };
+                        uint[] colors = [0x087B62, 0xC44233, 0x8595A5];
+                        for (int i = 0; i < n.Length; ++i)
+                        {
+                            var part = new Border { BackgroundColor = Color.FromRgb(colors[i]) };
+                            Grid.SetColumn(part, i);
+                            chart.Add(part);
+                        }
+                        var count = new TextBlock { Text = $"合格 {n[0]}   超限 {n[1]}   待复核 {n[2]}", Margin = new(8, 0),
+                            Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
+                        Grid.SetColumn(chart, 1);
+                        Grid.SetColumn(count, 2);
+                        bar.Add(new TextBlock { Text = "工位 " + group.Key, VerticalAlignment = Alignment.Center }, chart, count);
+                        list.Add(bar);
+                    }
+                    if (start > 0) list.Add(Row("上一页", () => Show(start - 30)));
+                    var header = HistoryCells("开始时间", "工位", "结果", "工程", "序列号");
+                    header.Margin = new(8, 6);
+                    header.Height = 24;
+                    list.Add(header);
+                    foreach (var row in rows.Skip(start).Take(30))
+                    {
+                        var button = Row("", () => Detail(archive, row));
+                        button.HorizontalContentAlignment = Alignment.Stretch;
+                        var cells = HistoryCells(row.Start.ToLocalTime().ToString("MM-dd HH:mm:ss"), row.Station,
+                            Outcome(row) switch { 0 => "合格", 1 => "超限", _ => "待复核" }, row.Plan?.Project ?? "", row.Serial);
+                        button.Content = cells;
+                        list.Add(button);
+                    }
+                    if (start + 30 < rows.Length) list.Add(Row("下一页", () => Show(start + 30)));
+                    board.Content = list;
+                    board.VerticalOffset = 0;
+                }
+                Show(0);
+            });
+        }
+        tools.Add(Key("查询", Search), Row("全部工程", () => { query.Text = ""; Search(); }));
+        query.KeyDown += (_, e) =>
+        {
+            if (!e.IsDown || e.Key != (int)SimpleSharp.Gui.Key.Enter) return;
+            e.Handled = true;
+            Search();
+        };
+    }
+}

@@ -531,6 +531,32 @@ internal static partial class VisualChecks
         Drag(At("dut", 146, 78), At("device:电压表1", 0, 38));
         ReopenSweep(ui, desk, root, Click);
 
+        Page("运行历史");
+        void ReadHistory(Control control)
+        {
+            Click(control);
+            Check(desk.HistoryPending.Wait(10000), "history timeout");
+            ui.WaitForIdle();
+        }
+        var navigation = desk.Shell.Find<ScrollViewer>("Tabs");
+        Check(((Panel)navigation.Content!).Children[^1].WindowBounds.Bottom <= navigation.WindowBounds.Bottom + 1, "active history tab visible");
+        ReadHistory(Tool("查询"));
+        Panel HistoryRows() => (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
+        var entries = HistoryRows().Children.OfType<Button>().ToArray();
+        Check(entries.Length == 1 && HistoryRows().Children.OfType<Grid>().Any(), "history " + desk.Status);
+        ReadHistory(entries.Single());
+        Check(Inspector().Children.OfType<TextBlock>().Any(t => t.Text.Contains("4.92")) &&
+            Inspector().Children.OfType<TextBlock>().Any(t => t.Text.Contains("归档校验通过")), "history details " + desk.Status);
+        if (args.Contains("--capture"))
+        {
+            using var file = File.Create("build/validation/history.png");
+            PngImage.Write(file, 1440, 900, ui.Screenshot());
+        }
+        var historyTools = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;
+        Type(historyTools.Children.OfType<TextBox>().Single(), "no-matching-run");
+        ReadHistory(Tool("查询"));
+        Check(!HistoryRows().Children.OfType<Button>().Any(), "empty history");
+        Page("测试序列");
         var workspace = desk.Shell.Find<DockLayout>("Workspace").Workspace;
         Check(workspace.Resize("content", .62f).Succeeded, "resize output");
         ui.WaitForIdle();

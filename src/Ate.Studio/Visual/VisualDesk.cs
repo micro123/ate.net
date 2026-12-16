@@ -210,15 +210,20 @@ public sealed partial class VisualDesk
         _treeBinding?.Dispose();
         _treeBinding = null;
         var tabs = new Panel { Padding = new(6), Spacing = 1 };
+        Button? active = null;
         foreach (var (page, icon) in Pages)
         {
             var tab = Row(page, () => Guard(() => { Page = page; Refresh(); }), page == Page);
             Decorate(tab, icon, true);
             tabs.Add(tab);
+            if (page == Page) active = tab;
         }
         Shell.Find<DockItem>("FlowDocument").Title = Page;
         UpdateHeader();
-        Shell.Find<ScrollViewer>("Tabs").Content = tabs;
+        var navigation = Shell.Find<ScrollViewer>("Tabs");
+        navigation.Content = tabs;
+        if (active != null) active.Observe(Control.BoundsProperty, _ =>
+            _dispatcher.TryPost(() => { if (navigation.Content == tabs) navigation.BringIntoView(active); }));
         var tools = new Panel { Spacing = 4, Padding = new(6) };
         var props = new Panel { Spacing = 8, Padding = new(12) };
         var board = Shell.Find<ScrollViewer>("Board");
@@ -230,6 +235,7 @@ public sealed partial class VisualDesk
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        if (Page == "运行历史") { History(tools, board, props); return; }
         if (Page == "仪器") Instruments(tools, board, props);
         else if (Page == "台架") Bench(tools, board, props);
         else if (Page == "规格库") Specifications(tools, board, props);

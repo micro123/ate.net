@@ -44,6 +44,7 @@ return DesktopThread.Run(() =>
     if (!legacy && !args.Contains("--lab") && !args.Contains("--scripts"))
     {
         var desk = new VisualDesk(storage, app.Dispatcher);
+        if (runnerData != null) desk.RunnerStorage = runnerData;
         desk.Choose = () => platform.Files.OpenFile(window, new() { Title = "打开可视化工程", Filters = [new("可视化工程", "*.atevis")] }).Paths.FirstOrDefault();
         desk.ChooseSavePath = name => PickVisualFile("另存为新工程", name, "atevis", "可视化工程");
         desk.Log.ChooseExportPath = () => PickVisualFile("导出筛选日志", $"log-{DateTime.Now:yyyyMMdd-HHmmss}", "txt", "文本文件");
