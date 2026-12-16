@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Ate.Visual;
 
 public static class SimDriver
@@ -12,12 +14,89 @@ public static class SimDriver
         _ => throw new InvalidDataException("未知模拟仪器")
     };
 
-    public static double ConvertValue(Instrument device, double value)
+    public static string ChannelCommand(string role) => role switch
+    {
+        "电源" => "SOUR:VOLT {value},(@{channel})",
+        "负载" => "SOUR:CURR {value},(@{channel})",
+        "电压表" => "MEAS:VOLT:DC? (@{channel})",
+        _ => throw new InvalidDataException("未知模拟仪器")
+    };
+
+    private static void CheckSettings(Instrument device)
     {
         if (string.IsNullOrWhiteSpace(device.Id) || device.Id.Length > 40 ||
-            device.Channel is not ("CH1" or "CH2") || Command(device.Kind) != device.Command ||
-            !double.IsFinite(device.Scale) || device.Scale == 0 || !double.IsFinite(device.Offset))
-            throw new InvalidDataException("模拟通道、命令或换算无效");
+            device.Channel is not ("CH1" or "CH2") || !double.IsFinite(device.Scale) ||
+            device.Scale == 0 || !double.IsFinite(device.Offset))
+            throw new InvalidDataException("模拟通道或换算无效");
+        if (!Command(device.Kind).Equals(device.Command, StringComparison.OrdinalIgnoreCase) &&
+            !ChannelCommand(device.Kind).Equals(device.Command, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"{device.Id} 命令无效，请使用对应角色的命令模板");
+        if (device.Link is { } link && (link.Ending is not ("LF" or "CRLF") ||
+            link.Response is not ("数值" or "数值与单位" or "通道,数值,单位") ||
+            link.DelayMs is < 0 or > 10000 || link.TimeoutMs is < 1 or > 10000))
+            throw new InvalidDataException("模拟响应设置无效，延时范围 0–10000 ms，超时范围 1–10000 ms");
+    }
+
+    public static async Task WaitResponse(Instrument device, CancellationToken token)
+    {
+        if (device.Link is not { DelayMs: > 0 } link) return;
+        await Task.Delay(Math.Min(link.DelayMs, link.TimeoutMs), token);
+        if (link.DelayMs > link.TimeoutMs) throw new TimeoutException($"{device.Id} 模拟响应超时");
+    }
+
+    public static (string Request, string Response, double Value) Exchange(Instrument device, double raw)
+    {
+        CheckSettings(device);
+        var link = device.Link ?? new();
+        string end = link.Ending == "LF" ? "\n" : "\r\n";
+        string number = raw.ToString("R", CultureInfo.InvariantCulture);
+        string request = device.Command.Replace("{channel}", device.Channel[2..], StringComparison.OrdinalIgnoreCase)
+            .Replace("{value}", number, StringComparison.OrdinalIgnoreCase) + end;
+        string unit = device.Kind == "负载" ? "A" : "V";
+        string response = link.Response switch
+        {
+            "数值与单位" => number + " " + unit,
+            "通道,数值,单位" => $"{device.Channel},{number},{unit}",
+            _ => number
+        };
+        return (request, response + end, ParsePayload(device, response));
+    }
+
+    public static double Parse(Instrument device, string response)
+    {
+        CheckSettings(device);
+        return ParsePayload(device, response);
+    }
+
+    private static double ParsePayload(Instrument device, string response)
+    {
+        var unit = device.Kind == "负载" ? "A" : "V";
+        string value = response.Trim();
+        if (device.Link?.Response == "通道,数值,单位")
+        {
+            var fields = value.Split(',', StringSplitOptions.TrimEntries);
+            if (fields.Length != 3 || fields[0] != device.Channel || fields[2] != unit)
+                throw new InvalidDataException("响应通道、字段数或单位不匹配");
+            value = fields[1];
+        }
+        else if (device.Link?.Response == "数值与单位")
+        {
+            if (!value.EndsWith(unit, StringComparison.Ordinal)) throw new InvalidDataException("响应单位不匹配");
+            value = value[..^1];
+        }
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double sample))
+            throw new InvalidDataException("响应数值格式无效");
+        return Scale(device, sample);
+    }
+
+    public static double ConvertValue(Instrument device, double value)
+    {
+        CheckSettings(device);
+        return Scale(device, value);
+    }
+
+    private static double Scale(Instrument device, double value)
+    {
         double result = value * device.Scale + device.Offset;
         return double.IsFinite(result) ? result : throw new InvalidDataException("模拟结果无效");
     }

@@ -38,7 +38,8 @@ public static partial class VisualRun
             token.ThrowIfCancellationRequested();
             long started = observe == null ? 0 : Stopwatch.GetTimestamp();
             var device = b.Device == "" ? null : frame.Project.Devices.Single(d => d.Id == b.Device);
-            double ConvertReading(double raw) => device == null ? raw : SimDriver.ConvertValue(device, raw);
+            if (device != null) await SimDriver.WaitResponse(device, token);
+            double ConvertReading(double raw) => device == null ? raw : SimDriver.Exchange(device, raw).Value;
             double value = input;
             switch (b.Kind)
             {

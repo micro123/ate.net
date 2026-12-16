@@ -26,8 +26,13 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     public bool Judge => Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
 }
 
+public sealed record SimLink(string Ending = "LF", string Response = "数值", int DelayMs = 0, int TimeoutMs = 1000);
 public sealed record Instrument(string Id, string Kind, string Channel, string Command, double Scale = 1,
-    double Offset = 0, string Port = "", string Resource = "", int X = 0, int Y = 0);
+    double Offset = 0, string Port = "", string Resource = "", int X = 0, int Y = 0)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SimLink? Link { get; init; }
+}
 public sealed record Spec(string Name, string Unit, double Low, double High, string Model = "");
 public sealed record Tile(string Field, int X, int Y, int Width, int Height, string Text = "");
 public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)

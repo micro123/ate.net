@@ -496,6 +496,25 @@ internal static partial class VisualChecks
         Page("仪器");
         Button Tool(string label) => ((Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!).Children.OfType<Button>().Single(b => b.Text.EndsWith(label));
         Click(Tool("模拟电压表"));
+        void Advance(ComboBox box, int count)
+        {
+            desk.Shell.Find<ScrollViewer>("Inspector").BringIntoView(box);
+            Click(box);
+            for (int i = 0; i < count; ++i) ui.PressKey(SimpleSharp.Gui.Key.Down);
+            ui.PressKey(SimpleSharp.Gui.Key.Enter);
+            ui.WaitForIdle();
+        }
+        var driver = Inspector().Children.OfType<ComboBox>().ToArray();
+        Advance(driver[1], 1);
+        Advance(driver[3], 2);
+        var instrument = (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
+        Click(instrument.Children.OfType<Button>().Single(b => b.Text == "手动试读"));
+        Check(desk.Log.Lines[^1].Message.Contains("TX MEAS:VOLT:DC? (@1)   RX CH1,5.01,V"), desk.Log.Lines[^1].Message);
+        Type(instrument.Children.OfType<TextBox>().Last(), "CH2,5.01,V");
+        Click(instrument.Children.OfType<Button>().Single(b => b.Text == "解析响应"));
+        Check(desk.Status.Contains("通道"), "reject wrong response " + desk.Status);
+        InspectClick("应用配置");
+        Check(desk.Project.Devices.Single().Link?.Response == "通道,数值,单位", "persist command " + desk.Status);
         Page("台架");
         Drag(At("dut", 146, 78), At("device:电压表1", 0, 38));
         Check(desk.Project.Devices.Single().Port == "VOUT", "wire meter " + desk.Status);

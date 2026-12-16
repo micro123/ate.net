@@ -62,6 +62,19 @@ internal static partial class VisualChecks
         var wired = p with { Devices = [meter], Blocks = [p.Blocks[0] with { Device = "M1" }, p.Blocks[1]] };
         Reject(() => (wired with { Devices = [meter with { Command = "CURR?" }] }).Validate());
         Reject(() => (wired with { Devices = [] }).Validate());
+        var csv = meter with { Channel = "CH2", Command = SimDriver.ChannelCommand(meter.Kind),
+            Link = new("CRLF", "通道,数值,单位") };
+        var exchange = SimDriver.Exchange(csv, 4.75);
+        Check(exchange.Request == "MEAS:VOLT:DC? (@2)\r\n" && exchange.Response == "CH2,4.75,V\r\n" &&
+            exchange.Value == 4.85, "simulated command");
+        Reject(() => SimDriver.Parse(csv, "CH1,5,V"));
+        Reject(() => SimDriver.Parse(csv, "CH2,5,A"));
+        Reject(() => SimDriver.Parse(csv, "CH2,NaN,V"));
+        var delayed = csv with { Link = new(DelayMs: 2, TimeoutMs: 1) };
+        var timed = VisualRun.Execute(root, wired with { Devices = [delayed] }, [inputs[0]], default).Result.Results.Single();
+        Check(timed.State == TestRunState.Error && timed.Errors.Any(e => e.Contains("超时")), "simulation timeout");
+        var reader = RunPackage.Open(RunPackage.Publish(root, wired with { Devices = [csv] }));
+        Check(reader.Visual!.Devices.Single() == csv, "instrument link roundtrip");
         Check(VisualRun.Execute(root, wired, [inputs[0]], default).Result.Results.Single().Verdict == TestVerdict.Fail, "meter offset");
         Reject(() => VisualRun.Check(wired with { Devices = [meter with { Port = "" }] }));
         Reject(() => VisualRun.Check(wired with { Devices = [meter with { Port = "LOAD" }] }));
