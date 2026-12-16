@@ -17,6 +17,8 @@ public sealed record ReportTemplate(int Format, string Title, int PageSize, int?
     public bool HideSummary { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReportField[]? PcsSections { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Visual.PcsPlots? Plots { get; init; }
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -47,6 +49,8 @@ public sealed record ReportTemplate(int Format, string Title, int PageSize, int?
             sections.Any(f => f?.Key == null || !Visual.PcsReport.Sections.ContainsKey(f.Key)) ||
             sections.DistinctBy(f => f.Key).Count() != sections.Length))
             throw new InvalidDataException("报告章节缺失、重复或无效");
+        if (Plots != null && (Plots.Channel == null || Plots.Channel != "" && !Visual.PcsCapture.Channels.ContainsKey(Plots.Channel)))
+            throw new InvalidDataException("报告曲线的通道无效");
         return this;
     }
 

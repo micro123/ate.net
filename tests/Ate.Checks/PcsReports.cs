@@ -37,6 +37,17 @@ internal static partial class VisualChecks
             report.Pages.SelectMany(x => x).ElementAt(perRun).Name == "同步读数", "clause mapping and execution order");
         Check(record.Snapshot?.Digest() == project.Digest(), "report snapshot");
         var html = report.Html();
+        double[] samples = new double[10000];
+        samples[399] = 10;
+        samples[400] = -4;
+        var peaks = PcsReport.Peaks(samples,32).ToArray();
+        Check(peaks.First() == 0 && peaks.Last() == samples.Length-1 && peaks.SequenceEqual(peaks.Order().Distinct()) &&
+            peaks.Contains(399) && peaks.Contains(400), "preserve opposite peaks in temporal order");
+        Check(html.Split("<figure>").Length == 4 && html.Contains("Pdc (kW)") && !html.Contains("NaN") &&
+            !html.Contains("Infinity"), "constant channel plots");
+        var plot = template with { Plots = new(true,"Pac") };
+        Check(HistoryReport.Build(plot,key,record).Html().Split("<figure>").Length == 7, "all cases, selected channel");
+        Reject(() => (template with { Plots = new(false,"unknown") }).Validate());
         Check(File.ReadAllText(Path.Combine(batch.Directory,"reports","A","summary.html")) == html &&
             html.Contains("条款总览") && html.Contains("§9.14 / §8.1.11") && html.Contains("停用") &&
             html.Contains("未执行") && html.Contains("模拟数据 SHA-256") && html.Contains("C34-01") &&

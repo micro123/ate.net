@@ -33,6 +33,9 @@ internal sealed partial record PcsReport
         .num{width:7%}.status{width:11%}.read{width:19%}.item{width:27%}
         .hash{font:12px/1.5 monospace}footer{border-top:1px solid #95b3c9;margin-top:20px;padding-top:10px}
         h1,h2,h3,thead{break-after:avoid}tr,figure,.evidence{break-inside:avoid}
+        figure{margin:15px 0;max-width:900px;border:1px solid #d7e1e9;padding:10px}svg{width:100%;display:block}
+        figcaption{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+        svg text{font:13px sans-serif;fill:#445c76}
         @media(max-width:780px){main{margin:0;padding:16px}body{font-size:13px}th,td{padding:5px 3px}}
         @media print{body{font-size:10pt;background:white}main{margin:0;padding:0}nav,.back{display:none}
         th,td{padding:1.3mm}h1{font-size:18pt}h2{font-size:13pt}h3{font-size:11pt}a{color:inherit;text-decoration:none}
@@ -78,6 +81,7 @@ internal sealed partial record PcsReport
                 case "lab": Conditions(b); break;
                 case "instruments": Meters(b); break;
                 case "checks": Evidence(b); break;
+                case "charts": Charts(b); break;
                 default: CaseSections(b,field.Key); break;
             }
             if (size == b.Length) b.Append("<p class='muted'>无对应记录</p>");

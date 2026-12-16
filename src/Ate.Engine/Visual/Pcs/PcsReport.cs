@@ -11,12 +11,15 @@ internal sealed record PcsChapter(PcsItem Item, string Status, int Executions, R
     internal string Heading => $"{Item.Number:00}  {Item.Title}";
 }
 
-internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapter[] Chapters, string[] Issues, ReportField[] Layout)
+public sealed record PcsPlots(bool AllCases = false, string Channel = "");
+
+internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapter[] Chapters, string[] Issues, ReportField[] Layout,
+    PcsPlots Plots)
 {
     internal static readonly IReadOnlyDictionary<string,string> Sections = new Dictionary<string,string>
     {
         ["lab"]="试验条件", ["instruments"]="仪器与校准", ["cases"]="工况与记录", ["mapping"]="通道映射",
-        ["events"]="指令与时序", ["rules"]="自定义判据", ["checks"]="检查与证据"
+        ["events"]="指令与时序", ["rules"]="自定义判据", ["charts"]="记录曲线", ["checks"]="检查与证据"
     };
     internal static ReportField[] DefaultSections() => Sections.Keys.Select(k => new ReportField(k,true)).ToArray();
     internal const string Calculation = "PCS-2023.1";
@@ -55,6 +58,6 @@ internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapte
             throw new InvalidDataException("检测记录未关联到快照中的条款");
         var selected = clauses.Where(ch => ch.Status != "停用").Select(ch => ch.Item.Number);
         return new(plan, run.Inputs.GetValueOrDefault("pcsMethod")?.Text ?? "历史版本未记录",
-            clauses.ToArray(),plan.LabIssues(selected).ToArray(),template.PcsSections ?? DefaultSections());
+            clauses.ToArray(),plan.LabIssues(selected).ToArray(),template.PcsSections ?? DefaultSections(),template.Plots ?? new());
     }
 }
