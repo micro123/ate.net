@@ -27,9 +27,13 @@ public static class OutputText
         TestVerdict.Indeterminate => "待复核", _ => "仅记录"
     };
 
-    public static string Number(double n, int? decimals = null) =>
-        n.ToString(decimals == null ? "G8" : $"F{Math.Clamp(decimals.Value, 0, 12)}",
+    public static string Number(double n, int? decimals = null)
+    {
+        string text = n.ToString(decimals == null ? "G8" : $"F{Math.Clamp(decimals.Value, 0, 12)}",
             System.Globalization.CultureInfo.InvariantCulture);
+        return text == "-0" || text.StartsWith("-0.",StringComparison.Ordinal) && text.AsSpan(3).IndexOfAnyExcept('0') < 0
+            ? text[1..] : text;
+    }
 
     public static string Format(OutputCell cell, int? decimals = null, bool unit = true)
     {

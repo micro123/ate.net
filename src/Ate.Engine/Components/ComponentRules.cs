@@ -51,7 +51,8 @@ internal static partial class ComponentRules
             if (!type.Numeric && type.Kind is not (OutputKind.Text or OutputKind.Status or OutputKind.Verdict))
                 throw new InvalidDataException("报告列需要读数或文字");
         }
-        if (node.Conditions != null) node.Conditions.Check(node);
+        if (node.Managed != null) node.Managed.Check(node);
+        else if (node.Conditions != null) node.Conditions.Check(node);
         else ScalarContract(node);
     }
 
@@ -76,6 +77,8 @@ internal static partial class ComponentRules
                         if (prior == null) throw new InvalidDataException($"{pin.Key} 缺少作用域内的 {pin.Type.Identity} {pin.Type.Unit} 上游输入 {source}.{binding.Output}");
                     }
                     else pin.Check(BoundValue(project,pin,binding));
+                    if (node.Managed != null && pin.Type.Trace && binding?.Source is not { Length:>0 })
+                        throw new InvalidDataException($"{pin.Title} 需要本次运行的上游波形");
                     if (node.Conditions?.Input == pin.Key && binding?.Table == null)
                         throw new InvalidDataException($"{pin.Title} 需要冻结的工程记录表");
                 }
@@ -113,10 +116,12 @@ internal static partial class ComponentRules
         foreach (var b in prior)
         {
             if (!scope.Contains(b.Parent) || b.Loop && !scope.Contains(b.Id) || disabled.Contains(b.Id)) continue;
+            if (b.Wave && SameType(pin.Type,OutputType.Channel(b.Unit)))
+                yield return new(b.Id,"",b.Title,pin.Type);
             if (b.HasOutput && !b.Wave && b.Kind != BlockKind.Wait && pin.Type.Kind == OutputKind.Number &&
                 pin.Type.Unit == b.Unit && pin.Type.Owner == "ate" && pin.Type.Key == "number" && pin.Type.Version == 1)
                 yield return new(b.Id,"",b.Title,pin.Type);
-            if (b.Component == null) continue;
+            if (b.Component == null || pin.Type.Trace) continue;
             foreach (var port in project.ResolveComponent(b.Component).Outputs)
                 if (SameType(port.Type,pin.Type)) yield return new(b.Id,port.Key,b.Title + " · " + port.Title,port.Type);
         }

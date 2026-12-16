@@ -42,7 +42,8 @@ public static partial class VisualRun
         }
 
         internal TestParameter[] Scalars(Instruction op) => _scalars.Contains(op.Index)
-            ? [new("signal",TestValueKind.Number,false,string.IsNullOrEmpty(op.Node.Unit) ? null : op.Node.Unit,Nullable:true)] : [];
+            ? op.Node.Wave ? [new("signal",TestValueKind.Text,false,Nullable:true)]
+                : [new("signal",TestValueKind.Number,false,string.IsNullOrEmpty(op.Node.Unit) ? null : op.Node.Unit,Nullable:true)] : [];
 
         internal bool Scalar(int index) => _scalars.Contains(index);
 
@@ -69,6 +70,7 @@ public static partial class VisualRun
             var ports = definition.Outputs.Select(p => p.Type.Port("out_" + p.Key,nullable:true)).Concat(Scalars(op)).ToArray();
             TestParameter[] metadata = [new("node",TestValueKind.Text,false),new("title",TestValueKind.Text,false),
                 new("library",TestValueKind.Text,false),new("digest",TestValueKind.Text,false),
+                new("extension",TestValueKind.Text,false),new("extensionHash",TestValueKind.Text,false),
                 new("component",TestValueKind.Text,false),new("clause",TestValueKind.Text,false),ComponentLine.Schema,ComponentResult.NoticePort,
                 new("primaryVerdict",TestValueKind.Text,false),new("label",TestValueKind.Text,false),new("unit",TestValueKind.Text,false),new("value",TestValueKind.Number,false),
                 new("low",TestValueKind.Number,false),new("high",TestValueKind.Number,false)];
@@ -114,9 +116,24 @@ public static partial class VisualRun
         var node = frame.Project.ResolveComponent(call);
         var library = frame.Project.Libraries!.Single(l => l.Pin.Id == call.Package).Pin;
         foreach (var input in node.Inputs) input.Check(context.Inputs[input.Key]);
-        var result = (node.Conditions != null
+        ComponentResult result;
+        if (node.Managed != null)
+        {
+            var signals = new Dictionary<string,ExtensionSignal>();
+            foreach (var port in node.Inputs.Where(i => i.Type.Trace))
+            {
+                var link = call.Inputs.Single(i => i.Key == port.Key);
+                if (!frame.Waves.TryGetValue(link.Source,out var wave) || wave.Unit != port.Type.Unit ||
+                    !frame.WaveIds.TryGetValue(link.Source,out var identity) || identity != context.Inputs[port.Key].Text)
+                    throw new InvalidDataException($"{block.Title} / {port.Key} 波形来源与本次调用不一致");
+                signals.Add(port.Key,new(wave.Unit,wave.StartMs,wave.PeriodMs,Array.AsReadOnly(wave.Values)));
+            }
+            result = await frame.Extensions.Execute(node,context,signals,token);
+        }
+        else result = node.Conditions != null
             ? node.Conditions.Execute(frame.Project,node,call,context.Inputs,token)
-            : ComponentRules.Evaluate(node,call,context.Inputs,token)).BindReport(node,call,block.Title);
+            : ComponentRules.Evaluate(node,call,context.Inputs,token);
+        result = result.BindReport(node,call,block.Title);
         token.ThrowIfCancellationRequested();
         var fields = new Dictionary<string,TestValue>
         {
@@ -125,6 +142,11 @@ public static partial class VisualRun
             ["digest"]=TestValue.String(library.Digest), ["clause"]=TestValue.String(node.Clause),
             ["observations"]=TestValue.List(result.Lines.Select(l => l.Encode()))
         };
+        if (node.Managed is { } managed)
+        {
+            fields["extension"] = TestValue.String(managed.ToString());
+            fields["extensionHash"] = TestValue.String(managed.Module.Digest);
+        }
         if (result.Notices.Length > 0) fields["notices"]=result.EncodeNotices();
         foreach (var (key,item) in result.Values) fields.Add("out_" + key,item);
         double value = 0;
@@ -144,6 +166,6 @@ public static partial class VisualRun
             if (scalar) fields["signal"] = primary["value"];
         }
         if (notify != null) await notify(new(frame.Station.Id,block,false,value,result.Verdict) { Component=result });
-        return new(fields,result.Verdict);
+        return new(fields,result.Verdict,result.Diagnostics);
     }
 }

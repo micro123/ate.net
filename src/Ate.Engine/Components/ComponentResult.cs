@@ -41,6 +41,7 @@ internal sealed record ComponentLine(string Key, string Name, string Unit, doubl
 
 internal sealed record ComponentResult(IReadOnlyDictionary<string,TestValue> Values, TestVerdict Verdict)
 {
+    internal string[] Diagnostics { get; init; } = [];
     internal ComponentLine[] Lines { get; init; } = [];
     internal OutputNotice[] Notices { get; init; } = [];
     internal static TestParameter NoticePort => new("notices",TestValueKind.Array,false,Element:

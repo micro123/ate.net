@@ -55,6 +55,7 @@ public sealed record Formula(string Id, BlockKind Kind, string[] Arguments, stri
 public sealed record ReportColumn(string Output, string Label, string Path = "");
 public sealed record ComponentDefinition(string Key, string Title, Inlet[] Inputs, Outlet[] Outputs, Formula[] Steps)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ManagedCall? Managed { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ConditionProgram? Conditions { get; init; }
     public bool Public { get; init; } = true;
     public int Stations { get; init; }

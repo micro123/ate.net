@@ -138,6 +138,7 @@ public sealed class RunPackage
         if (!checks.SequenceEqual(Operation.Checks))
             throw new InvalidOperationException("必须按操作台流程逐项确认后再启动。");
         token.ThrowIfCancellationRequested();
+        var approved = Visual == null ? null : Components.ExtensionStore.Verify(Visual);
         OperatorAdmission? admission = null;
         if (_designed)
         {
@@ -145,7 +146,7 @@ public sealed class RunPackage
             if (Operation.Unique) admission.Reserve(storage);
         }
         if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed,
-            admission: admission, reading: reading);
+            admission: admission, reading: reading, approved: approved);
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,
             completed ?? (_ => { }), Release.Name, admission: admission);
     }

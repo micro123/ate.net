@@ -31,7 +31,7 @@ public sealed record ReportTemplate(int Format, string Title, int PageSize, int?
         ["station"] = "工位", ["start"] = "开始 UTC", ["finish"] = "结束 UTC",
         ["retest"] = "复测组", ["traces"] = "波形数", ["batch"] = "批次"
     };
-    internal static ReportTemplate Default => new(1, "仿真测试报告", 8, null,
+    public static ReportTemplate Default => new(1, "仿真测试报告", 8, null,
         Labels.Keys.Select(k => new ReportField(k, k is "station" or "start" or "retest")).ToArray());
 
     internal ReportTemplate Validate()

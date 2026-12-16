@@ -4,6 +4,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Ate.Harmonics/Ate.Harmonics.csproj" />
     <ProjectReference Include="../../src/Ate.Runner/Ate.Runner.csproj" />
     <ProjectReference Include="../../src/Ate.Studio/Ate.Studio.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/SimpleSharp.Gui.Automation.csproj" />

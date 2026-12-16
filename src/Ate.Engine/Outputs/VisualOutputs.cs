@@ -70,7 +70,9 @@ public sealed class VisualOutputs
                 var node = project.ResolveComponent(call);
                 var pin = project.Libraries!.Single(l => l.Pin.Id == call.Package).Pin;
                 if (fields.GetValueOrDefault("digest")?.Text != pin.Digest || fields.GetValueOrDefault("library")?.Text != pin.ToString() ||
-                    fields.GetValueOrDefault("component")?.Text != call.Node)
+                    fields.GetValueOrDefault("component")?.Text != call.Node ||
+                    fields.GetValueOrDefault("extension")?.Text != node.Managed?.ToString() ||
+                    fields.GetValueOrDefault("extensionHash")?.Text != node.Managed?.Module.Digest)
                     throw new InvalidDataException("组件调用与冻结接口不符");
                 component = new(node.Outputs.ToDictionary(o => o.Key,o => fields["out_" + o.Key]),step.Verdict)
                     { Lines=ComponentLine.Read(fields).ToArray(),Notices=ComponentResult.ReadNotices(fields) };

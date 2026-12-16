@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Collections.Concurrent;
 using SimpleSharp.TestEngine;
 using Ate.Scripts;
+using Ate.Components;
 
 namespace Ate.Visual;
 
@@ -21,8 +22,10 @@ public sealed record NodeEvent(string Station, Block Block, bool Before, double 
 public static partial class VisualRun
 {
     public const string PlanId = "visual-bench";
-    private sealed class Frame(VisualProject project, StationInput station, Guid batch)
+    private sealed class Frame(VisualProject project, StationInput station, Guid batch, ExtensionExecution extensions)
     {
+        public readonly ExtensionExecution Extensions = extensions;
+        public readonly ConcurrentDictionary<string,string> WaveIds = new();
         public readonly Guid Batch = batch;
         public readonly VisualProject Project = project;
         public readonly StationInput Station = station;
@@ -150,7 +153,10 @@ public static partial class VisualRun
                 ["node"] = TestValue.String(b.Id), ["title"] = TestValue.String(b.Title),
                 ["value"] = TestValue.Numeric(value), ["unit"] = TestValue.String(b.Unit)
             };
-            if (scalar) output["signal"] = Components.ComponentRules.Numeric(value,b.Unit);
+            if (scalar)
+                output["signal"] = b.Wave
+                    ? TestValue.String(frame.WaveIds[b.Id] = capture?.Text ?? context.Invocation.InvocationId.ToString("N"))
+                    : ComponentRules.Numeric(value,b.Unit);
             if (capture != null) output["wave"] = capture;
             if (b.Kind == BlockKind.Report) output["record"] = TestValue.String(b.Title);
             if (b.Judge)
@@ -227,17 +233,20 @@ public static partial class VisualRun
     {
         token.ThrowIfCancellationRequested();
         Build(project, 1, [], null);
+        ExtensionStore.Verify(project);
         project.CheckRecordings(token, progress);
     }
 
     internal static async Task<BatchResult> Execute(string storage, VisualProject project, StationInput[] inputs,
         CancellationToken token, int version = 0, Action<TestRunResult>? completed = null,
-        Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null, Action<NodeEvent>? reading = null)
+        Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null, Action<NodeEvent>? reading = null,
+        Dictionary<string,ExtensionStore.Installed>? approved = null)
     {
         token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
         var id = admission?.Batch ?? Guid.NewGuid();
-        var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id));
+        using var extensions = new ExtensionExecution(approved ?? ExtensionStore.Verify(project));
+        var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions));
         var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading);
         string folder = Path.Combine(storage, id.ToString("N"));
         project.Save(Path.Combine(folder, "source.atevis"));

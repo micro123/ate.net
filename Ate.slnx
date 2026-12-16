@@ -4,4 +4,5 @@
   <Project Path="tests/Ate.Checks/Ate.Checks.csproj" />
   <Project Path="src/Ate.Engine/Ate.Engine.csproj" />
   <Project Path="src/Ate.Runner/Ate.Runner.csproj" />
+  <Project Path="src/Ate.Harmonics/Ate.Harmonics.csproj" />
 </Solution>

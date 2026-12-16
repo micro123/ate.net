@@ -58,6 +58,12 @@ public sealed partial class VisualDesk
             });
             list.Add(Section(node.Steps.Length > steps.Length ? "内部流程   ·   前 40 步" : "内部流程   ·   只读"),graph);
         }
+        if (node.Managed is { } managed)
+        {
+            var hash = Hint($"SHA-256    {managed.Module.Digest[..16]}…    ·    发布和执行时核对安装版本");
+            hash.ToolTipText = managed.Module.Digest;
+            list.Add(Section("独立安装的托管算法"),Hint(managed.ToString()),hash);
+        }
         if (node.Conditions is { } program)
         {
             list.Add(Section("工况与判定   ·   只读"),
