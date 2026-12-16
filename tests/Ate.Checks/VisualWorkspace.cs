@@ -553,6 +553,20 @@ internal static partial class VisualChecks
             PngImage.Write(file, 1440, 900, ui.Screenshot());
         }
         var historyTools = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;
+        InspectClick("设为比较基准");
+        desk.RunnerStorage = Path.Combine(root, "runner-history");
+        VisualRun.Execute(desk.RunnerStorage, desk.Project, [new("A", "ARCHIVE-A")], default).GetAwaiter().GetResult();
+        Click(historyTools.Children.OfType<ComboBox>().First());
+        ui.PressKey(SimpleSharp.Gui.Key.Down);
+        ui.PressKey(SimpleSharp.Gui.Key.Enter);
+        ui.WaitForIdle();
+        ReadHistory(Tool("查询"));
+        ReadHistory(HistoryRows().Children.OfType<Button>().Single());
+        var diff = Inspector().Children.OfType<TextBlock>().Select(t => t.Text).ToList();
+        Check(diff.Any(t => t.Contains("0.075 V")) && diff.Any(t => t.Contains("仅基准")) &&
+            diff.Any(t => t.Contains("仅当前")), "history deltas " + string.Join("/", diff));
+        ReadHistory(Tool("清除比较基准"));
+        Check(!Tool("清除比较基准").Visible, "clear history reference");
         Type(historyTools.Children.OfType<TextBox>().Single(), "no-matching-run");
         ReadHistory(Tool("查询"));
         Check(!HistoryRows().Children.OfType<Button>().Any(), "empty history");

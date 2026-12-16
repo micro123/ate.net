@@ -1,3 +1,4 @@
+using Ate.Visual;
 using Ate.Scripts;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
@@ -29,6 +30,32 @@ public sealed partial class VisualDesk
         return cells;
     }
 
+    private static void CompareHistory(Panel lines, ArchivedRun baseline, ArchivedRun current)
+    {
+        if (PlanIdentity.Of(baseline.Run) != PlanIdentity.Of(current.Run))
+        {
+            lines.Add(Section("基准工程、版本或摘要不一致，无法比较"));
+            return;
+        }
+        static Dictionary<string, MeasurementResult> Results(TestRunResult run) =>
+            run.Steps.Where(s => s.Outputs.ContainsKey("label")).Select(s => s.Invocation.StepPath)
+                .Zip(ScriptBench.Measurements(run)).ToDictionary(p => p.First, p => p.Second);
+
+        var left = Results(baseline.Run);
+        var right = Results(current.Run);
+        lines.Add(Section($"当前 − 基准    {baseline.Run.DutId}"));
+        int ordinal = 0;
+        foreach (var path in left.Keys.Union(right.Keys))
+        {
+            var a = left.GetValueOrDefault(path);
+            var b = right.GetValueOrDefault(path);
+            string delta = a == null ? "仅当前" : b == null ? "仅基准" :
+                $"{b.Value - a.Value:G7} {a.Unit}";
+            lines.Add(new TextBlock { Text = $"{++ordinal:00}   {(a ?? b)!.Id}    {delta}", ToolTipText = path,
+                Wrap = false, ScrollOnOverflow = true, Margin = new(7, 0) });
+        }
+    }
+
     private void History(Panel tools, ScrollViewer board, Panel props)
     {
         var source = Options(tools, "数据目录", ["Studio", "Runner"], "Studio");
@@ -38,6 +65,14 @@ public sealed partial class VisualDesk
         board.Content = result;
         result.Add(Section("点击查询读取本机归档"));
         int revision = 0;
+        ArchivedRun? baseline = null;
+        Button clear = null!;
+        clear = Row("清除比较基准", () =>
+        {
+            baseline = null;
+            Search();
+        });
+        clear.Visible = false;
 
         void Read<T>(Func<Task<T>> work, Action<T> render)
         {
@@ -74,6 +109,18 @@ public sealed partial class VisualDesk
                 lines.Add(Section($"{plan.Project}  v{plan.Version}    工位 {row.Station}    {row.Serial}"),
                     Section(record.Evidence), Section((record.IntegrityVerified ? "归档校验通过" : "归档待复核") +
                         (record.ReportVerified ? "    报告校验通过" : "    报告未核验")));
+                if (record.IntegrityVerified && record.Run.PlanId == VisualRun.PlanId && record.Run.State == TestRunState.Completed)
+                {
+                    lines.Add(Row("设为比较基准", () =>
+                    {
+                        baseline = record;
+                        clear.Visible = true;
+                        clear.ToolTipText = $"{row.Serial}    {row.Key.Batch:N}";
+                        Status = $"比较基准    {row.Serial}    {row.Key.Batch:N}    选择另一条记录查看差值";
+                    }));
+                    if (baseline != null && baseline.Run.StationRunId != record.Run.StationRunId)
+                        CompareHistory(lines, baseline, record);
+                }
                 foreach (var error in record.Run.Errors) lines.Add(new TextBlock { Text = error, Wrap = true });
                 var measures = record.Run.PlanId is "script-bench" or Visual.VisualRun.PlanId ? ScriptBench.Rows(record.Run) : Metric.Rows(record.Run);
                 lines.Add(Section($"判定 {measures.Length} 项    超限 {measures.Count(m => m.Verdict == TestVerdict.Fail)} 项"));
@@ -92,6 +139,7 @@ public sealed partial class VisualDesk
 
         void Search()
         {
+            clear.Visible = baseline != null;
             string origin = (string)source.SelectedItem!;
             var archive = new RunArchive(source.SelectedIndex == 1 ? RunnerStorage : _storage);
             string text = query.Text;
@@ -148,7 +196,7 @@ public sealed partial class VisualDesk
                 Show(0);
             });
         }
-        tools.Add(Key("查询", Search), Row("全部工程", () => { query.Text = ""; Search(); }));
+        tools.Add(Key("查询", Search), Row("全部工程", () => { query.Text = ""; Search(); }), clear);
         query.KeyDown += (_, e) =>
         {
             if (!e.IsDown || e.Key != (int)SimpleSharp.Gui.Key.Enter) return;
