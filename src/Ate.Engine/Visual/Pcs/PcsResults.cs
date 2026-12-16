@@ -53,15 +53,17 @@ public sealed partial record PcsPlan
         return new(id ?? "pcs" + number, BlockKind.Inspection, item.Title, Values: number.ToString());
     }
 
+    internal static ReportTemplate StandardReport => ReportTemplate.Default with
+    {
+        Title = "储能变流器检测记录 · 仅供复核", PageSize = 10, Decimals = 4,
+        Footer = "GB/T 34133—2023  ·  GB/T 34120—2023    仿真与回放不作为实物放行依据"
+    };
+
     public VisualProject Create(string name, IEnumerable<int>? selection = null) =>
         new(name, (selection ?? Listed.Select(i => i.Number)).Select(n => Inspection(n)).ToArray())
         {
             Model = "PCS", Pcs = this, FaultStation = "", TimeoutMinutes = 180,
-            Template = ReportTemplate.Default with
-            {
-                Title = "储能变流器检测记录 · 仅供复核", PageSize = 10, Decimals = 4,
-                Footer = "GB/T 34133—2023  ·  GB/T 34120—2023    仿真与回放不作为实物放行依据"
-            }
+            Template = StandardReport
         };
 
     internal PcsFinding[] Evaluate(PcsItem item, CancellationToken token)

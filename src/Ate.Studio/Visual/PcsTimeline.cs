@@ -10,7 +10,7 @@ public sealed partial class VisualDesk
     private static ChartRange PcsAxis(IEnumerable<ChartSeries> series)
     {
         double low = series.Min(t => t.Data.Extent.Y.Minimum), high = series.Max(t => t.Data.Extent.Y.Maximum);
-        double pad = (high-low) * .08;
+        double pad = high > low ? (high-low) * .08 : Math.Max(.01, Math.Abs(low) * .08);
         return new(low-pad, high+pad);
     }
 

@@ -90,7 +90,7 @@ public sealed partial class VisualDesk
             list.Add(PcsTitle("储能变流器检测方案"), Hint("新建工程后，可按型号筛选项目，编排工况并复核检测记录。"));
             PcsTemplates(list);
             list.Add(Section("保留当前序列"), Row("为当前工程添加检测方案", () => Guard(() =>
-                Edit(Project with { Pcs = new(), Template = Project.Template ?? ReportTemplate.Default }))));
+                Edit(Project with { Pcs = new(), Template = Project.Template ?? PcsPlan.StandardReport }))));
             props.Add(Section("方法与判据"), Hint("GB/T 34133—2023   检测方法\nGB/T 34120—2023   技术要求"));
             return;
         }

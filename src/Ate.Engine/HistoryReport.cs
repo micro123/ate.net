@@ -86,6 +86,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
 {
     internal const string Missing = "〔缺失〕";
     internal Visual.PcsReport? Pcs { get; init; }
+    internal RunKey? Origin { get; init; }
 
     internal static HistoryReport Build(ReportTemplate template, RunKey key, ArchivedRun record)
     {
@@ -137,10 +138,11 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         var pages = rows.Chunk(template.PageSize).ToArray();
         string status = run.State == TestRunState.Completed ? Verdict(run.Verdict) : "待复核";
         var digits = template.Decimals is { } places ? $"显示 {places} 位小数" : "原值";
-        return new(template.Title, $"{plan.Project} v{plan.Version}    /    {run.DutId}    /    {run.Purpose}",
+        string version = run.Purpose == TestRunPurpose.LiveDebug ? "草稿" : "v" + plan.Version;
+        return new(template.Title, $"{plan.Project} {version}    /    {run.DutId}    /    {run.Purpose}",
             $"{run.State}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
             $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary)
-            { Pcs = Visual.PcsReport.From(record,rows,template) };
+            { Origin = key, Pcs = Visual.PcsReport.From(record,rows,template) };
     }
 
     internal static (int Passed, int Judged) Summary(ReportLine[] rows) =>
@@ -186,11 +188,15 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         return builder.Append("</body></html>").ToString();
     }
 
-    internal async Task ExportAsync(string storage, RunKey key, ReportTemplate template, string path)
+    internal async Task ExportAsync(string storage, RunKey key, ReportTemplate template, string path,
+        CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var record = await new RunArchive(storage).ReadAsync(key);
+        token.ThrowIfCancellationRequested();
         string html = Build(template, key, record).Html();
         if (html != Html()) throw new InvalidDataException("记录已变化，请重新载入后再导出。");
+        token.ThrowIfCancellationRequested();
         ReportTemplate.WriteNew(path, Encoding.UTF8.GetBytes(html));
     }
 }

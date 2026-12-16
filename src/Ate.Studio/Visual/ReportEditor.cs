@@ -1,3 +1,4 @@
+using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Rendering;
@@ -11,34 +12,52 @@ public sealed partial class VisualDesk
 
     private void ReportEditor(Panel tools, ScrollViewer board, Panel props)
     {
-        var template = Project.Template ?? ReportTemplate.Default;
+        var template = Project.Template ?? (Project.Pcs != null ? PcsPlan.StandardReport : ReportTemplate.Default);
         void Apply(ReportTemplate next) => Edit(Project with { Template = next.Validate() });
-        tools.Add(Section("单击显示或隐藏，拖动排序"));
-        var fields = new Dictionary<Button, ReportField>();
-        foreach (var f in template.Fields)
+        void Arrange(ReportField[] set, IReadOnlyDictionary<string,string> labels, Func<ReportField[],ReportTemplate> change)
         {
-            var button = Row((f.Visible ? "✓  " : "    ") + ReportTemplate.Labels[f.Key], () => Guard(() =>
-                Apply(template with { Fields = template.Fields.Select(x => x == f ? x with { Visible = !x.Visible } : x).ToArray() })), f.Visible);
-            button.PointerUp += (_, e) =>
+            var fields = new Dictionary<Button, ReportField>();
+            foreach (var f in set)
             {
-                if (!button.IsPressed) return;
-                var dest = fields.FirstOrDefault(pair => pair.Key.WindowBounds.Contains(e.WindowPosition)).Value;
-                if (dest == null || dest == f) return;
-                var order = template.Fields.ToList();
-                int index = order.IndexOf(dest);
-                order.Remove(f);
-                order.Insert(index, f);
-                Guard(() => Apply(template with { Fields = [..order] }));
-            };
-            fields[button] = f;
-            tools.Add(button);
+                var button = Row((f.Visible ? "✓  " : "    ") + labels[f.Key], () => Guard(() =>
+                    Apply(change(set.Select(x => x == f ? x with { Visible = !x.Visible } : x).ToArray()))), f.Visible);
+                button.PointerUp += (_, e) =>
+                {
+                    if (!button.IsPressed) return;
+                    var dest = fields.FirstOrDefault(pair => pair.Key.WindowBounds.Contains(e.WindowPosition)).Value;
+                    if (dest == null || dest == f) return;
+                    var order = set.ToList();
+                    int index = order.IndexOf(dest);
+                    order.Remove(f);
+                    order.Insert(index, f);
+                    Guard(() => Apply(change([..order])));
+                };
+                fields[button] = f;
+                tools.Add(button);
+            }
         }
+        tools.Add(Section("单击显示或隐藏，拖动排序"));
+        if (Project.Pcs != null)
+        {
+            Arrange(template.PcsSections ?? PcsReport.DefaultSections(), PcsReport.Sections,
+                sections => template with { PcsSections = sections });
+            tools.Add(Section("页眉字段"));
+        }
+        Arrange(template.Fields, ReportTemplate.Labels, fields => template with { Fields = fields });
         var title = Field(props, "报告标题", template.Title);
         var size = Field(props, "每页测量数", template.PageSize.ToString());
         var digits = Field(props, "小数位（留空显示原值）", template.Decimals?.ToString() ?? "");
         var footer = Field(props, "页脚", template.Footer ?? "");
         var summary = Options(props, "合格比例图", ["显示", "隐藏"], template.HideSummary ? "隐藏" : "显示");
+        ComboBox? range = null, channel = null;
+        if (Project.Pcs != null)
+        {
+            var plots = template.Plots ?? new();
+            range = Options(props, "曲线范围", ["每项首组", "全部工况"], plots.AllCases ? "全部工况" : "每项首组");
+            channel = Options(props, "绘图通道", ["全部通道", ..PcsCapture.Channels.Keys], plots.Channel);
+        }
         props.Add(Key("应用模板", () => Guard(() => Apply(template with { Title = title.Text,
+            Plots = range == null ? null : new(range.SelectedIndex == 1, channel!.SelectedIndex == 0 ? "" : (string)channel.SelectedItem!),
             PageSize = int.Parse(size.Text), Decimals = digits.Text == "" ? null : int.Parse(digits.Text),
             Footer = footer.Text.Trim() is { Length: > 0 } text ? text : null, HideSummary = summary.SelectedIndex == 1 }))));
         var list = new Panel { Padding = new(18), Spacing = 8 };
@@ -48,7 +67,10 @@ public sealed partial class VisualDesk
         {
             list.Add(Section(string.Join("    ", template.Fields.Where(f => f.Visible).Select(f => ReportTemplate.Labels[f.Key]))),
                 ReportRow("序", "测试项", "测量值", "单位", "限值", "判定"),
-                Section("应用模板后运行仿真，即可逐页预览核验后的结果。"));
+                Section(Project.Pcs == null ? "应用模板后运行仿真，即可逐页预览核验后的结果。" : "应用模板后点击复算，查看条款总览和记录曲线。"));
+            if (Project.Pcs != null)
+                list.Add(Hint("条款总览　→　" + string.Join("　→　", (template.PcsSections ?? PcsReport.DefaultSections())
+                    .Where(f => f.Visible).Select(f => PcsReport.Sections[f.Key])) + "　→　复算明细"));
             if (template.Footer != null) list.Add(Section(template.Footer));
             return;
         }
@@ -56,6 +78,7 @@ public sealed partial class VisualDesk
         {
             if (ChoosePreviewPath?.Invoke() is not { } path) return;
             if (!path.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) path += ".html";
+            if (report.Pcs != null) { ExportPcsReport(_storage,report,template,path); return; }
             ReportTemplate.WriteNew(path, System.Text.Encoding.UTF8.GetBytes(report.Html()));
             Status = "已导出打印版    " + path;
         })));
@@ -74,6 +97,8 @@ public sealed partial class VisualDesk
             controls.Add(previous, label, next);
             paper.Add(controls, new TextBlock { Text = report.Title, FontSize = 20, Wrap = true },
                 Section(report.Identity + "    " + report.Result));
+            if (report.Pcs != null)
+                paper.Add(Row("返回条款总览", () => PcsOverview(board, report, Show)));
             foreach (var header in report.Headers) paper.Add(Section(header.Name + "    " + header.Value));
             paper.Add(ReportRow("序", "测试项", "测量值", "单位", "限值", "判定"));
             foreach (var line in rows)
@@ -94,7 +119,8 @@ public sealed partial class VisualDesk
             board.Content = paper;
             board.VerticalOffset = 0;
         }
-        Show(0);
+        if (report.Pcs != null) PcsOverview(board, report, Show);
+        else Show(0);
     }
 
     private static Grid ReportRow(params string[] values)
