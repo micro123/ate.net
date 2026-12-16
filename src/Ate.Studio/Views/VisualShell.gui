@@ -1,0 +1,62 @@
+namespace Ate.Views
+using Ate
+
+component VisualShell {
+    viewmodel VisualDesk
+    Grid {
+        RowSpec: "48,42,*,124,30"
+        RowSpacing: 3
+        Border {
+            BackgroundColor: theme.ConsoleBar
+            Padding: "12,5"
+            Grid {
+                ColumnSpec: "170,*,64,64,72,68,68,64,64,80"
+                ColumnSpacing: 6
+                TextBlock { Text: "ATE.NET Studio"; FontSize: 17; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                TextBox ProjectName { Grid.Column: 1; ToolTipText: "工程名称" }
+                Button New { Grid.Column: 2; Text: "新建" }
+                Button Open { Grid.Column: 3; Text: "打开" }
+                Button Example { Grid.Column: 4; Text: "示例" }
+                Button Save { Grid.Column: 5; Text: "保存" }
+                Button Publish { Grid.Column: 6; Text: "发布" }
+                Button Undo { Grid.Column: 7; Text: "撤销" }
+                Button Redo { Grid.Column: 8; Text: "重做" }
+                Button Scripts { Grid.Column: 9; Text: "脚本工具" }
+            }
+        }
+        ScrollViewer Tabs { Grid.Row: 1; VerticalScrollBarVisibility: Disabled; HorizontalScrollBarVisibility: Auto }
+        Grid {
+            Grid.Row: 2
+            ColumnSpec: "184,*,270"
+            ColumnSpacing: 5
+            Grid {
+                RowSpec: "30,*"
+                TextBlock { Text: "   工具箱"; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+                ScrollViewer Tools { Grid.Row: 1; HorizontalScrollBarVisibility: Disabled }
+            }
+            Border {
+                Grid.Column: 1
+                BackgroundColor: theme.Surface
+                ScrollViewer Board { HorizontalScrollBarVisibility: Auto; VerticalScrollBarVisibility: Auto }
+            }
+            Grid {
+                Grid.Column: 2
+                RowSpec: "30,*"
+                TextBlock { Text: "   属性与配置"; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+                ScrollViewer Inspector { Grid.Row: 1; HorizontalScrollBarVisibility: Disabled }
+            }
+        }
+        Grid {
+            Grid.Row: 3
+            ColumnSpec: "184,*"
+            ColumnSpacing: 5
+            ScrollViewer Transport { HorizontalScrollBarVisibility: Disabled }
+            ScrollViewer Output { Grid.Column: 1; TextBlock Log { Text: "运行记录"; Margin: 6 } }
+        }
+        Border {
+            Grid.Row: 4
+            BackgroundColor: theme.ConsoleBar
+            TextBlock Message { Margin: "12,0"; VerticalAlignment: Center; Foreground: theme.Cyan }
+        }
+    }
+}

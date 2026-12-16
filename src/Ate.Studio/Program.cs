@@ -41,6 +41,16 @@ return DesktopThread.Run(() =>
     var size = ConsoleBindings.LaunchSize(app);
     using var window = new GuiWindow(app, legacy ? "ATE.NET  |  四工位操作台" : "ATE.NET Studio  |  测试工程开发", size.Width, size.Height,
         fullscreen ? WindowTarget.Fullscreen : WindowTarget.Window);
+    if (!legacy && !args.Contains("--lab") && !args.Contains("--scripts"))
+    {
+        var desk = new VisualDesk(storage, app.Dispatcher);
+        desk.Choose = () => platform.Files.OpenFile(window, new() { Title = "打开可视化工程", Filters = [new("可视化工程", "*.atevis")] }).Paths.FirstOrDefault();
+        desk.Scripts = () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ate.Studio.exe" : "Ate.Studio")) { ArgumentList = { "--data-root", storage, "--scripts" } });
+        window.Mount(desk.Shell);
+        window.Closing += (_, e) => { if (!e.Cancel) e.Cancel = !desk.CanClose(); };
+        app.Run(window);
+        return 0;
+    }
     var model = new ConsoleViewModel(storage, app.Dispatcher, engineer: !args.Contains("--operator"));
     if (runnerData != null) model.RunnerStorage = runnerData;
     if (!legacy)

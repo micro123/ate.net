@@ -50,6 +50,7 @@ internal static partial class VisualChecks
                 Math.Abs(m[2].Value - (fault ? -1.6 : 4.98)) < 1e-8, "LoadSweep " + r.StationId + " " + string.Join(" ", r.Errors));
         }
         Reject(() => VisualRun.Check(p with { Blocks = [new("z", BlockKind.Break, "break")] }));
+        Workspace(root, args);
         Console.WriteLine("Visual checks passed");
     }
 }
