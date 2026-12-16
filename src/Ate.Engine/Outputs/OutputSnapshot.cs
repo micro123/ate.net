@@ -36,6 +36,8 @@ public sealed record OutputCell(OutputType Type, TestValue? Value, string Reason
 }
 
 // Only the projected value is retained. A view cannot look up an arbitrary private channel by name.
+public sealed record OutputNotice(string Message, string Table, string[] Rows);
+
 public sealed class OutputSnapshot
 {
     public OutputIdentity Identity { get; }
@@ -43,12 +45,13 @@ public sealed class OutputSnapshot
     public TestVerdict Verdict { get; }
     public OutputQuality Quality { get; }
     public string Reason { get; }
+    public IReadOnlyList<OutputNotice> Notices { get; }
     private readonly Dictionary<string, OutputType> _channels = new(StringComparer.Ordinal);
     private readonly Func<string,CancellationToken,MeasurementSeries>? _read;
 
     public OutputSnapshot(OutputIdentity identity, OutputType type, TestValue? value,
         TestVerdict verdict = TestVerdict.NotEvaluated, string reason = "",
-        Func<string,CancellationToken,MeasurementSeries>? read = null, OutputQuality quality = OutputQuality.Current)
+        Func<string,CancellationToken,MeasurementSeries>? read = null, OutputQuality quality = OutputQuality.Current, IEnumerable<OutputNotice>? notices = null)
     {
         type.Validate();
         Identity = identity;
@@ -58,6 +61,14 @@ public sealed class OutputSnapshot
         Quality = quality;
         _read = read;
         Index(Root.Type, Root.Value);
+        Notices = Array.AsReadOnly((notices ?? []).Select(n =>
+        {
+            var table = Root;
+            foreach (var part in n.Table == "" ? [] : n.Table.Split('.')) table = table.Field(part);
+            if (table.Type.Kind != OutputKind.Table || n.Rows.Length < 1 || n.Rows.Any(k => !table.Row(k).HasValue))
+                throw new InvalidDataException("提示未指向公开行");
+            return n with { Rows = n.Rows.ToArray() };
+        }).ToArray());
     }
 
     private void Index(OutputType type, TestValue? value)

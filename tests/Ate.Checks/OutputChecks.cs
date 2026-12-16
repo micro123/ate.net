@@ -103,7 +103,7 @@ internal static partial class VisualChecks
     private static void CheckOutputViews(OutputSnapshot result, MeasurementSeries series, string[] args)
     {
         OutputView view = null!;
-        using var ui = TestSession.Start("公开数据", () => view = new(), 800, 480, backend: BackendKind.Offscreen);
+        using var ui = TestSession.Start("公开数据", () => view = new(), 800, 480, backend: BackendKind.Offscreen, initialize: app => app.Theme = Ate.Runner.RunnerTheme.Value);
         OutputCell Cell(OutputKind kind, TestValue value) => new(OutputType.Basic(kind), value);
         var voltage = OutputType.Reading("V",new(4.95,5.05)) with { DisplayRange = new(0,6) };
         var samples = OutputType.Readings("V", new(4.95,5.05));

@@ -23,6 +23,7 @@ public sealed partial class RunnerBindings : IDisposable
         _model.PropertyChanged += UpdateVerdict;
         _model.EditingDone += Dismiss;
         SetupMonitor();
+        _model.Reading += ObservePage;
         _inputs = "ABCD".Select(station => view.Find<TextBox>("Input" + station)).ToArray();
         foreach (var input in _inputs) input.KeyDown += Next;
         window.VirtualKeyboard.BindLayout(SerialKeyboard());
@@ -47,6 +48,7 @@ public sealed partial class RunnerBindings : IDisposable
     private void UpdateVerdict(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
     {
         UpdateMonitor(change.PropertyName);
+        UpdatePages(change.PropertyName);
         if (change.PropertyName == nameof(RunnerModel.Finished)) BindResults();
         if (change.PropertyName?.StartsWith("State") == true || change.PropertyName?.StartsWith("Serial") == true ||
             change.PropertyName?.StartsWith("Summary") == true) UpdateCards();
@@ -69,10 +71,13 @@ public sealed partial class RunnerBindings : IDisposable
         bool compact = _window.ClientSize.Width < 940 || _window.ClientSize.Height < 600;
         if (_compact == compact) return;
         _compact = compact;
-        ((Grid)_view.Root).RowSpec = compact ? "46,64,*,46,68" : "58,88,*,56,86";
-        _view.Find<Grid>("Actions").ColumnSpec = compact ? "120,*,120,194" : "156,*,156,240";
+        SizeRows();
+        _view.Find<Grid>("Actions").ColumnSpec = compact ? "118,*,auto,114,174" : "156,*,auto,156,240";
         Apply();
     }
+
+    private void SizeRows() => ((Grid)_view.Root).RowSpec = _model.Viewing
+        ? "46,64,*,34,60" : _compact == true ? "46,64,*,46,68" : "58,88,*,56,86";
 
     private readonly List<(Tile Tile, TextBlock View)> _cards = [];
     private IDisposable? _tableBinding;
@@ -246,6 +251,10 @@ public sealed partial class RunnerBindings : IDisposable
     public void Dispose()
     {
         _model.Reading -= OnReading;
+        _model.Reading -= ObservePage;
+        _pageObservers.Clear();
+        _pageGeneration++;
+        if (!_window.IsClosed) Deck.Clear();
         _channelRequest?.Cancel();
         _resize.Dispose();
         _tableBinding?.Dispose();

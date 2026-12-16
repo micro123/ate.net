@@ -8,6 +8,9 @@ namespace Ate.Visual;
 public sealed record NodeEvent(string Station, Block Block, bool Before, double Value, TestVerdict Verdict)
 {
     public TimeSpan Elapsed { get; init; }
+    public Guid Batch { get; init; }
+    public Guid Run { get; init; }
+    public Guid Invocation { get; init; }
     internal PcsFinding[] Findings { get; init; } = [];
     internal Trace? Capture { get; init; }
 }
@@ -15,8 +18,9 @@ public sealed record NodeEvent(string Station, Block Block, bool Before, double 
 public static partial class VisualRun
 {
     public const string PlanId = "visual-bench";
-    private sealed class Frame(VisualProject project, StationInput station)
+    private sealed class Frame(VisualProject project, StationInput station, Guid batch)
     {
+        public readonly Guid Batch = batch;
         public readonly VisualProject Project = project;
         public readonly StationInput Station = station;
         public readonly ConcurrentDictionary<string, double> Numbers = new();
@@ -37,12 +41,22 @@ public static partial class VisualRun
             var b = op.Node;
             if (op.Index < frame.Next) return TestStepOutput.Empty;
             double input = b.Input == "" ? op.Argument : frame.Numbers[b.Input];
-            if (observe != null) await observe(new(frame.Station.Id, b, true, input, TestVerdict.NotEvaluated), token);
+            NodeEvent Identify(NodeEvent e) => e with
+            {
+                Run = context.Invocation.StationRunId, Batch = frame.Batch, Invocation = context.Invocation.InvocationId
+            };
+            if (observe != null || reading != null && frame.Project.Display != null)
+            {
+                var begin = Identify(new(frame.Station.Id,b,true,input,TestVerdict.NotEvaluated));
+                if (frame.Project.Display != null) reading?.Invoke(begin);
+                if (observe != null) await observe(begin,token);
+            }
             token.ThrowIfCancellationRequested();
             bool monitored = observe != null || reading != null;
             long started = monitored ? Stopwatch.GetTimestamp() : 0;
             async Task Notify(NodeEvent e)
             {
+                e = Identify(e);
                 reading?.Invoke(e);
                 if (observe != null) await observe(e, token);
             }
@@ -212,9 +226,9 @@ public static partial class VisualRun
     {
         token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
-        var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s));
-        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading);
         var id = admission?.Batch ?? Guid.NewGuid();
+        var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id));
+        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading);
         string folder = Path.Combine(storage, id.ToString("N"));
         project.Save(Path.Combine(folder, "source.atevis"));
         admission?.Save(folder);

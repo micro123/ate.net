@@ -17,7 +17,16 @@ public sealed class RunPackage
         AllowDuplicateProperties = false, MaxDepth = 12
     };
     private const string VisualFormat = "ATE.NET/Visual/1";
-    private sealed record VisualEnvelope(string Format, int Version, VisualProject Project, string Checksum);
+    private const string ComposedFormat = "ATE.NET/Visual/2";
+    public const int VisualReaderVersion = 2;
+    private sealed record VisualEnvelope(string Format, int Version, VisualProject Project, string Checksum)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MinimumRunner { get; init; }
+    }
+
+    private static VisualEnvelope EnvelopeFor(VisualProject project, int version) =>
+        project.Schema == 1 ? new(VisualFormat,version,project,"") :
+            new(ComposedFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
     private readonly ScriptRelease? _script;
     public ScriptRelease Release => _script ?? throw new InvalidOperationException("当前运行包为可视化工程");
     internal VisualProject? Visual { get; }
@@ -27,14 +36,14 @@ public sealed class RunPackage
     private RunPackage(VisualEnvelope file)
     {
         Visual = file.Project;
-        Operation = Visual.Pcs == null ? Visual.Operator : Visual.Operator.PcsLayout();
+        Operation = Visual.Operation;
         Version = file.Version;
         Digest = Visual.Digest();
         _designed = true;
     }
 
     private static string VisualChecksum(VisualProject project, int version) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new VisualEnvelope(VisualFormat, version, project, ""), VisualProject.Json)));
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(EnvelopeFor(project,version), VisualProject.Json)));
 
     public static string Publish(string directory, VisualProject project)
     {
@@ -52,7 +61,7 @@ public sealed class RunPackage
             .Select(f => int.TryParse(Path.GetFileNameWithoutExtension(f)[(project.Name.Length + 2)..], out int n) ? n : 0)
             .DefaultIfEmpty().Max() + 1;
         string path = Path.Combine(directory, $"{project.Name}-v{version}.atepkg");
-        var release = new VisualEnvelope(VisualFormat, version, project, VisualChecksum(project, version));
+        var release = EnvelopeFor(project,version) with { Checksum = VisualChecksum(project, version) };
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -85,12 +94,15 @@ public sealed class RunPackage
         token.ThrowIfCancellationRequested();
         using var stream = File.OpenRead(path);
         if (stream.Length is < 1 or > 65_000_000) throw new InvalidDataException("运行包大小无效。");
-        using var json = JsonDocument.Parse(stream, new() { MaxDepth = Strict.MaxDepth });
-        if (json.RootElement.TryGetProperty("Format", out var format) && format.GetString() == VisualFormat)
+        using var json = JsonDocument.Parse(stream, new() { MaxDepth = VisualProject.Json.MaxDepth });
+        if (json.RootElement.TryGetProperty("Format", out var format) && format.GetString() is VisualFormat or ComposedFormat)
         {
             var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
             if (visual.Project?.Pcs == null && stream.Length > 5_000_000) throw new InvalidDataException("运行包大小无效");
-            if (visual.Version < 1 || visual.Project == null || visual.Checksum != VisualChecksum(visual.Project, visual.Version))
+            if (visual.Project == null || visual.Format != EnvelopeFor(visual.Project,visual.Version).Format ||
+                visual.MinimumRunner != EnvelopeFor(visual.Project,visual.Version).MinimumRunner)
+                throw new InvalidDataException("运行包格式与工程版本或最低 Runner 版本不匹配");
+            if (visual.Version < 1 || visual.Checksum != VisualChecksum(visual.Project, visual.Version))
                 throw new InvalidDataException("可视化运行包摘要或版本无效");
             VisualRun.Check(visual.Project, token);
             return new(visual);

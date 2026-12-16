@@ -11,6 +11,7 @@ public sealed partial class OutputView
     private Row[] _rows = [];
     public IReadOnlyList<string> Keys => _rows.Select(r => r.Key).ToArray();
     private const int PageSize = 256;
+    private readonly List<int> _alertsFrom = [-1];
 
     private void Connect(IEnumerable<Row> rows, List<DataGridColumn<Row>> columns, string? selected)
     {
@@ -79,7 +80,8 @@ public sealed partial class OutputView
                 return new Row(key, key, new(rowType,v));
             });
         }
-        Search.Visible = type.Kind == OutputKind.Table;
+        Search.Visible = type.Kind == OutputKind.Table && data.OnlyKeys == null;
+        if (data.OnlyKeys is { } keys) rows = rows.Where(r => keys.Contains(r.Key));
         OpenItem.Visible = true;
         if (Search.Visible && data.Filter.Trim() is { Length: > 0 } term)
             rows = rows.Where(r => columns.Any(c => c.Display(r).Contains(term, StringComparison.OrdinalIgnoreCase)));
@@ -109,7 +111,7 @@ public sealed partial class OutputView
     {
         if (_content is not { } data) return;
         OpenItem.IsEnabled = Selected != null;
-        if (data.View == "samples")
+        if (data.View is "samples" or "alerts")
         {
             if (_rows.FirstOrDefault(r => r.Key == Selected) is { } row) CursorChanged?.Invoke(row.Index);
             return;
@@ -138,7 +140,9 @@ public sealed partial class OutputView
 
     internal void Back()
     {
-        if (_parents.TryPop(out var content)) Redraw(content);
+        if (!_parents.TryPop(out var content)) return;
+        if (_content?.Cell.Type.Trace == true) ChannelClosed?.Invoke();
+        Redraw(content);
     }
 
     public void CompleteChannel(OutputCell cell, MeasurementSeries? series, string reason = "")
@@ -161,6 +165,29 @@ public sealed partial class OutputView
              new("state", "状态", 100, r => ReadingStyle.Describe(s.State(r.Index)).Label)],
             data.Cursor.ToString());
         Footnote.Text = Join($"{offset + 1} – {end} / {s.Count} 点", data.Origin);
+    }
+
+    private void Alerts(MeasurementSeries s, ViewContent data)
+    {
+        List<Row> rows = [];
+        if (_page == 0) _alertsFrom.RemoveRange(1,_alertsFrom.Count - 1);
+        int start = _alertsFrom[_page];
+        while (rows.Count < PageSize && s.NextAlert(start) is int i && i > start)
+        {
+            rows.Add(new(i.ToString(),"",data.Cell,i));
+            start = i;
+        }
+        Previous.Visible = Following.Visible = s.Failures + s.Reviews > PageSize;
+        Previous.IsEnabled = _page > 0;
+        Following.IsEnabled = s.NextAlert(start) > start;
+        if (Following.IsEnabled && _alertsFrom.Count == _page + 1) _alertsFrom.Add(start);
+        Connect(rows,
+            [new("x", "序号", 80, r => Axis(s,r.Index)),
+             new("value", "异常值 " + s.Unit, 110, r => OutputText.Number(s[r.Index],data.Precision)),
+             new("state", "状态", 90, r => ReadingStyle.Describe(s.State(r.Index)).Label)],
+            data.Cursor.ToString());
+        Empty.Text = "暂无异常";
+        Footnote.Text = Join($"共 {s.Failures + s.Reviews} 点", "选中异常定位游标", data.Origin);
     }
 
     private void ChangePage(int by)

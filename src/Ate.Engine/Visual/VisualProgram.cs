@@ -48,6 +48,7 @@ public static partial class VisualRun
     private static Instruction[] Compile(VisualProject project)
     {
         project.Validate();
+        project.Display?.Check(project);
         foreach (var d in project.Devices) SimDriver.CheckPort(d, true);
         var disabled = project.DisabledSteps();
         var active = project.Blocks.Where(b => !disabled.Contains(b.Id)).ToArray();

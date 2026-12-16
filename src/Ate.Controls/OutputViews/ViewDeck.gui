@@ -1,0 +1,33 @@
+namespace Ate.Controls
+
+layout for ViewDeck {
+    Grid {
+        RowSpec: "38,32,*"
+        RowSpacing: 4
+        Grid {
+            ColumnSpec: "*,116,*,auto"
+            ColumnSpacing: 8
+            ComboBox Pages { AccessibleName: "测试页面" }
+            ComboBox Stations { Grid.Column: 1; AccessibleName: "查看工位" }
+            ComboBox Calls { Grid.Column: 2; AccessibleName: "选择调用" }
+            Button Freeze { Grid.Column: 3; use MonitorButton; Text: "冻结显示"; on Click { Pause() } }
+        }
+        Border Summary {
+            Grid.Row: 1
+            Padding: "10,0"
+            BackgroundColor: Color.FromRgb(0xE2F0FA)
+            Grid {
+                ColumnSpec: "auto,*,auto"
+                ColumnSpacing: 12
+                TextBlock Decision { use MonitorText; FontSize: 16 }
+                TextBlock Reason { Grid.Column: 1; use MonitorText; Foreground: Color.FromRgb(0x173550) }
+                Button Locate { Grid.Column: 2; use MonitorButton; Text: "定位明细"; on Click { ToggleLocation() } }
+            }
+        }
+        ScrollViewer Area {
+            Grid.Row: 2
+            HorizontalScrollBarVisibility: Auto
+            VerticalScrollBarVisibility: Auto
+        }
+    }
+}

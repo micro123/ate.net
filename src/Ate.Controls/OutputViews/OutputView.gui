@@ -2,7 +2,7 @@ namespace Ate.Controls
 
 layout for OutputView {
     Border Frame {
-        Margin: "3"
+        Padding: 0
         BorderThickness: 1
         BorderColor: Color.FromRgb(0xCADAE6)
         BackgroundColor: Color.FromRgb(0xFFFFFF)
@@ -15,7 +15,7 @@ layout for OutputView {
                 Button BackItem { use MonitorButton; Text: "返回"; Height: 26; on Click { Back() } }
                 TextBlock Heading { use MonitorText; Grid.Column: 1; FontSize: 15; Foreground: Color.FromRgb(0x173550) }
                 TextBlock Tag { use MonitorText; Grid.Column: 2; Foreground: Color.FromRgb(0x0966AF) }
-                TextBox Search { Grid.Column: 3; Width: 108; Height: 26; AccessibleName: "筛选可见列"; ToolTipText: "筛选可见列，按 Esc 清除" }
+                TextBox Search { Grid.Column: 3; Width: 108; Height: 30; AccessibleName: "筛选可见列"; ToolTipText: "筛选可见列，按 Esc 清除" }
                 Button Previous { use MonitorButton; Grid.Column: 4; Height: 26; Text: "上一页"; on Click { ChangePage(-1) } }
                 Button Following { use MonitorButton; Grid.Column: 5; Height: 26; Text: "下一页"; on Click { ChangePage(1) } }
                 Button OpenItem { use MonitorButton; Grid.Column: 6; Height: 26; Text: "展开"; on Click { Open() } }
@@ -28,6 +28,7 @@ layout for OutputView {
                 RadialGauge Dial {}
                 LinearGauge Linear {}
                 DataGrid<string> Table {
+                    HeaderBackground: Color.FromRgb(0xEDF4FA)
                     ItemHeight: 28
                     HeaderHeight: 28
                     AlternatingRowBackground: Color.FromRgb(0xF4F8FC)

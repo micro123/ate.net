@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ate.Scripts;
+using Ate.Outputs;
 
 namespace Ate.Visual;
 
@@ -60,7 +61,12 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public ReportTemplate? Template { get; init; }
     public Tile[] Report { get; init; } = [];
 
-    internal static readonly JsonSerializerOptions Json = new(RunPackage.Strict) { IgnoreReadOnlyProperties = true };
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ViewDesign? Display { get; init; }
+    [JsonIgnore] public OperatorPlan Operation => Pcs == null ? Operator : Operator.PcsLayout();
+    public VisualProject WithDisplay(ViewDesign? design) => this with { Schema = design == null ? 1 : 2, Display = design };
+
+    internal static readonly JsonSerializerOptions Json = new(RunPackage.Strict) { IgnoreReadOnlyProperties = true, MaxDepth = 48 };
     public byte[] Bytes() => JsonSerializer.SerializeToUtf8Bytes(this, Json);
     public string Digest() => Convert.ToHexString(SHA256.HashData(Bytes()));
     public static VisualProject Read(string path) => Read(path, default);
@@ -107,7 +113,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public void Validate()
     {
         ScriptRelease.ValidName(Name);
-        if (Schema != 1 || Blocks is not { Length: <= 512 } || Devices == null || Specs == null ||
+        if (Schema != (Display == null ? 1 : 2) || Blocks is not { Length: <= 512 } || Devices == null || Specs == null ||
             Dashboard == null || Report == null || Operator == null || !double.IsFinite(Nominal) ||
             !double.IsFinite(Resistance) || Resistance < 0 || FaultStation is not ("" or "A" or "B" or "C" or "D"))
             throw new InvalidDataException("工程版本、模型或规模无效");
@@ -115,6 +121,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         Operator.Validate();
         Pcs?.Validate();
         DashboardLayout.Validate(Dashboard);
+        Display?.ValidateShape();
         if (Pcs != null && Dashboard.Any(t => t.Field != "文本" && !t.Field.EndsWith(" A")))
             throw new InvalidDataException("单台 PCS 仅使用 A 工位，请先调整操作台信息卡绑定");
         Template?.Validate();

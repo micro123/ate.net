@@ -9,7 +9,7 @@ namespace Ate.Controls;
 // Only the selected public value, optional immutable series and display parameters reach the control.
 public sealed record ViewContent(string Title, OutputCell Cell, string? View = null, string[]? Columns = null,
     int? Precision = null, string Origin = "", MeasurementSeries? Series = null, int Cursor = -1,
-    int First = 0, int Last = -1, string? Selected = null, string Filter = "");
+    int First = 0, int Last = -1, string? Selected = null, string Filter = "", string[]? OnlyKeys = null);
 
 public sealed partial class OutputView : ContainerControl
 {
@@ -21,6 +21,7 @@ public sealed partial class OutputView : ContainerControl
     public event Action<int>? CursorChanged;
     public event Action<string>? FilterChanged;
     public event Action<OutputCell>? ChannelOpened;
+    public event Action? ChannelClosed;
     public string? Selected => Table.SelectedIndex >= 0 ? Table.SelectedKey : null;
     public string Filter { get => Search.Text; set => Search.Text = value; }
     public string Text => string.Join("   ", new[] { Heading.Text, Tag.Text, Reading.Visible ? Reading.Text : "",
@@ -79,7 +80,7 @@ public sealed partial class OutputView : ContainerControl
         Heading.Text = Tag.Text = Footnote.Text = "";
         Tag.Foreground = Blue;
         Footnote.Foreground = Muted;
-        Surface.RowSpec = "32,*,23";
+        Surface.RowSpec = "30,*,22";
         Empty.Visible = true;
         Empty.Text = "等待数据";
     }
@@ -123,6 +124,7 @@ public sealed partial class OutputView : ContainerControl
                     return;
                 }
                 if (mode == "samples") { Samples(series, data, last); return; }
+                if (mode == "alerts") { Alerts(series, data); return; }
                 if (mode == "trend")
                 {
                     Empty.Visible = false;
@@ -220,6 +222,17 @@ public sealed partial class OutputView : ContainerControl
         if (_content?.Series is not { } s || (uint)index >= s.Count) return;
         _content = _content with { Cursor = index };
         if (_content.View == "samples") { SelectSample(index); return; }
+        if (_content.View == "alerts")
+        {
+            _binding = true;
+            try
+            {
+                if (_rows.Any(r => r.Index == index)) Table.SelectedKey = index.ToString();
+                else Table.ClearSelection();
+            }
+            finally { _binding = false; }
+            return;
+        }
         if (_content.View == "cursor") { Redraw(_content); return; }
         if (!Chart.Visible) return;
         Plot.Move(index);

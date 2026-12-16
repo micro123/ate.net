@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--pages")) { VisualChecks.Pages(root, args); return 0; }
         if (args.Contains("--outputs")) { VisualChecks.Outputs(root, args); return 0; }
         if (args is ["--visual-upgrade", var folder]) { VisualChecks.Upgrade(root, folder); return 0; }
         if (args.Contains("--visual")) { VisualChecks.Run(root, args); return 0; }

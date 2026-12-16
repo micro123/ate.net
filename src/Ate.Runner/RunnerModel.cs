@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using Ate.Scripts;
+using Ate.Outputs;
 using Ate.Visual;
 using SimpleSharp.Gui.Core;
 using SimpleSharp.Gui.Mvvm;
@@ -38,6 +39,11 @@ public sealed partial class RunnerModel : ObservableObject
     internal Dictionary<string, MeasurementSeries[]> Readings { get; private set; } = [];
     internal event Action<NodeEvent>? Reading;
     [Observable] private bool _monitoring;
+    [Observable] private bool _viewing;
+    [Observable] private bool _hasPages;
+    [Observable] private string _pageLabel = "测试页面";
+    internal OutputFrame? CompletedOutputs { get; private set; }
+    internal string OutputError { get; private set; } = "";
     [Observable] private string _monitorLabel = "数值监视";
     public event Action? LayoutChanged;
     public event Action? EditingDone;
@@ -122,6 +128,7 @@ public sealed partial class RunnerModel : ObservableObject
             else Status = "请确认工程版本，输入四个不同的序列号。";
         }
         catch (Exception error) { _package = null; Status = "装载失败    " + error.Message; }
+        HasPages = _package?.Visual?.Display?.Pages.Length > 0;
         Caption = Operation.Caption;
         StartText = Operation.StartLabel;
         SerialHint = Operation.Prefix == "" ? "产品序列号" : "编号前缀    " + Operation.Prefix;
@@ -207,11 +214,26 @@ public sealed partial class RunnerModel : ObservableObject
         Monitoring = false;
         MonitorLabel = "数值监视";
         Readings = [];
+        Viewing = false;
+        PageLabel = "测试页面";
+        CompletedOutputs = null;
+        OutputError = "";
+    }
+
+    [Command] private void TogglePages()
+    {
+        if (!HasPages || !Running && !Finished) return;
+        Monitoring = false;
+        MonitorLabel = "数值监视";
+        Viewing = !Viewing;
+        PageLabel = Viewing ? "返回操作台" : "测试页面";
     }
 
     [Command] private void ToggleMonitor()
     {
         if (!Running && !Finished) return;
+        Viewing = false;
+        PageLabel = "测试页面";
         Monitoring = !Monitoring;
         MonitorLabel = Monitoring ? "返回操作台" : "数值监视";
     }
@@ -227,6 +249,7 @@ public sealed partial class RunnerModel : ObservableObject
         var confirmed = Operation.Checks.Take(Confirmed).ToArray();
         ClearMonitor();
         bool monitor = Reading != null;
+        bool composed = monitor && HasPages;
         Running = true;
         CanReport = false;
         StateA = StateB = StateC = StateD = "运行中";
@@ -244,17 +267,28 @@ public sealed partial class RunnerModel : ObservableObject
                     monitor ? QueueReadings() : null);
                 var batch = await execution;
                 var measurements = new Dictionary<string, MeasurementSeries[]>();
+                var pages = new List<VisualOutputs>();
+                string outputError = "";
                 if (monitor)
                     foreach (var r in batch.Results)
                     {
                         Trace[] waves = [];
-                        if (r.Steps.Any(s => s.Outputs.ContainsKey("wave")))
+                        if (composed || r.Steps.Any(s => s.Outputs.ContainsKey("wave")))
                         {
-                            var record = await new RunArchive(_storage).ReadAsync(new(batch.Id, r.StationRunId));
-                            if (record.IntegrityVerified) waves = record.Traces;
+                            try
+                            {
+                                var record = await new RunArchive(_storage).ReadAsync(new(batch.Id, r.StationRunId));
+                                if (record.IntegrityVerified) waves = record.Traces;
+                                if (composed) pages.Add(VisualOutputs.Read(record));
+                            }
+                            catch (Exception e) when (composed && e is not OutOfMemoryException)
+                            {
+                                outputError += $"{r.StationId} 归档无法回放，请复核过程记录。 ";
+                            }
                         }
                         measurements[r.StationId] = MeasurementBook.Read(r, package.Visual, waves);
                     }
+                var frame = composed ? VisualOutputs.Frame(pages) : null;
                 var text = string.Join("\n\n", batch.Results.Select(r => string.Join("\n", ScriptBench.Describe(r))));
                 var summary = package.Visual is { Pcs: not null } source &&
                     batch.Results.Single() is { State: TestRunState.Completed, EvidenceComplete: true } result
@@ -263,6 +297,8 @@ public sealed partial class RunnerModel : ObservableObject
                 {
                     LastDirectory = batch.Directory;
                     Readings = measurements;
+                    CompletedOutputs = frame;
+                    OutputError = outputError;
                     _reports = Path.Combine(batch.Directory, "reports");
                     CanReport = Directory.Exists(_reports);
                     Details = text;

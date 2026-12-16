@@ -17,13 +17,19 @@ component RunnerWindow {
         }
         Grid {
             Grid.Row: 1
-            Visible: !Monitoring
+            Visible: !Monitoring && !Viewing
             Margin: "16,8"
             ColumnSpec: "*,156"
             RowSpec: "*,*"
             TextBlock { Text: Title; Wrap: false; ScrollOnOverflow: true; FontSize: 20; VerticalAlignment: Center }
             TextBlock { Grid.Row: 1; Text: Info; Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center; FontSize: 15 }
             Button BrowseKey { Grid.Column: 1; Grid.RowSpan: 2; Text: "打开运行包"; IsEnabled: !Running && !ReceiptPending; on Click: bind(BrowseCommand) }
+        }
+        ViewDeck Deck {
+            Grid.Row: 1
+            Grid.RowSpan: 2
+            Margin: "12,6,12,0"
+            Visible: Viewing
         }
         Grid MonitorBar {
             Grid.Row: 1
@@ -44,7 +50,7 @@ component RunnerWindow {
         }
         Grid Body {
             Grid.Row: 2
-            Visible: !Monitoring
+            Visible: !Monitoring && !Viewing
             Margin: "16,0"
             ColumnSpacing: 14
             ColumnSpec: "3*,2*"
@@ -131,15 +137,16 @@ component RunnerWindow {
         Grid Actions {
             Grid.Row: 4
             Margin: "16,0,16,12"
-            ColumnSpec: "156,*,156,240"
+            ColumnSpec: "156,*,auto,156,240"
             ColumnSpacing: 12
             Button ReportKey { Text: "报告目录"; IsEnabled: CanReport && !Running; on Click: bind(ReportsCommand) }
             Button MonitorKey { Grid.Column: 1; Text: MonitorLabel; IsEnabled: Running || Finished; on Click: bind(ToggleMonitorCommand) }
-            Button StopKey { Grid.Column: 2; Text: "取消运行"; IsEnabled: Running; on Click: bind(StopCommand) }
-            Button ReceiptKey { Grid.Column: 3; use PrimaryKey; Text: "确认已复核"; Visible: ReceiptPending; IsEnabled: !Running; on Click: bind(AcceptResultsCommand) }
-            Button NextKey { Grid.Column: 3; use PrimaryKey; Text: "下一批"; Visible: Finished && !ReceiptPending; IsEnabled: !Running; on Click: bind(NextBatchCommand) }
-            Button ConfirmKey { Grid.Column: 3; use PrimaryKey; Text: "确认此步骤"; Visible: NeedsCheck && !Finished; IsEnabled: !Running; on Click: bind(ConfirmStepCommand) }
-            Button StartKey { Grid.Column: 3; Visible: !Finished && !NeedsCheck; use PrimaryKey; Text: StartText; IsEnabled: Loaded && !Running && !Finished; on Click: bind(StartCommand) }
+            Button PageKey { Grid.Column: 2; Width: 126; Text: PageLabel; Visible: HasPages; IsEnabled: Running || Finished; on Click: bind(TogglePagesCommand) }
+            Button StopKey { Grid.Column: 3; Text: "取消运行"; IsEnabled: Running; on Click: bind(StopCommand) }
+            Button ReceiptKey { Grid.Column: 4; use PrimaryKey; Text: "确认已复核"; Visible: ReceiptPending; IsEnabled: !Running; on Click: bind(AcceptResultsCommand) }
+            Button NextKey { Grid.Column: 4; use PrimaryKey; Text: "下一批"; Visible: Finished && !ReceiptPending; IsEnabled: !Running; on Click: bind(NextBatchCommand) }
+            Button ConfirmKey { Grid.Column: 4; use PrimaryKey; Text: "确认此步骤"; Visible: NeedsCheck && !Finished; IsEnabled: !Running; on Click: bind(ConfirmStepCommand) }
+            Button StartKey { Grid.Column: 4; Visible: !Finished && !NeedsCheck; use PrimaryKey; Text: StartText; IsEnabled: Loaded && !Running && !Finished; on Click: bind(StartCommand) }
         }
     }
 }
