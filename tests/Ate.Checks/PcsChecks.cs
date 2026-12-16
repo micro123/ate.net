@@ -27,6 +27,7 @@ internal static partial class VisualChecks
         PcsReports(root);
         PcsBulk(root);
         if (args.Contains("--sample")) PcsDelivery(root);
+        if (args.Contains("--matrix")) PcsMatrix(root);
         if (!args.Contains("--model-only"))
         {
             CalculatorUi(root);
