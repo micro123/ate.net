@@ -9,9 +9,9 @@ component RunnerWindow {
             Padding: "20,0"
             Grid {
                 ColumnSpec: "212,*,90"
-                TextBlock { Text: "ATE.NET   /   Runner"; FontSize: 21; Foreground: theme.OnAccent; VerticalAlignment: Center }
-                TextBlock { Grid.Column: 1; Text: Caption; Foreground: theme.OnAccent; VerticalAlignment: Center }
-                TextBlock { Grid.Column: 2; Text: "仅仿真"; Foreground: theme.Cyan; HorizontalAlignment: End; VerticalAlignment: Center }
+                TextBlock Brand { Text: "ATE.NET Runner"; Wrap: false; FontSize: 19; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                TextBlock { Grid.Column: 1; Text: Caption; Wrap: false; ScrollOnOverflow: true; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                TextBlock SourceMode { Grid.Column: 2; Text: "仅仿真"; Wrap: false; Foreground: theme.Cyan; HorizontalAlignment: End; VerticalAlignment: Center }
             }
         }
         Grid {
@@ -19,8 +19,8 @@ component RunnerWindow {
             Margin: "16,8"
             ColumnSpec: "*,156"
             RowSpec: "*,*"
-            TextBlock { Text: Title; FontSize: 20; VerticalAlignment: Center }
-            TextBlock { Grid.Row: 1; Text: Info; Foreground: theme.MutedForeground; VerticalAlignment: Center; FontSize: 15 }
+            TextBlock { Text: Title; Wrap: false; ScrollOnOverflow: true; FontSize: 20; VerticalAlignment: Center }
+            TextBlock { Grid.Row: 1; Text: Info; Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center; FontSize: 15 }
             Button BrowseKey { Grid.Column: 1; Grid.RowSpan: 2; Text: "打开运行包"; IsEnabled: !Running && !ReceiptPending; on Click: bind(BrowseCommand) }
         }
         Grid Body {
@@ -32,8 +32,8 @@ component RunnerWindow {
                 RowSpec: "30,*"
                 Grid {
                     ColumnSpec: "*,auto"
-                    TextBlock { Text: SerialHint; Foreground: theme.MutedForeground; FontSize: 15 }
-                    TextBlock { Grid.Column: 1; Text: Workflow; Foreground: theme.Accent; FontSize: 15 }
+                    TextBlock SerialLabel { Text: SerialHint; Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; FontSize: 15 }
+                    TextBlock { Grid.Column: 1; Text: Workflow; Wrap: false; ScrollOnOverflow: true; Foreground: theme.Accent; FontSize: 15 }
                 }
                 Grid Cards {
                     Grid.Row: 1
@@ -41,14 +41,15 @@ component RunnerWindow {
                     ColumnSpec: "*"
                     RowSpacing: 8
                     ColumnSpacing: 8
-                    TextBlock PcsProfile { Grid.Row: 1; Text: PcsSummary; Wrap: true; Visible: false; Foreground: theme.MutedForeground }
+                    TextBlock PcsProfile { Grid.Row: 1; Text: PcsSummary; FontSize: 14; Wrap: true; Visible: false; Foreground: theme.MutedForeground }
+                    ScrollViewer PcsTiles { Grid.Row: 2; Visible: false }
                     Grid SlotA {
                         Grid.Row: 0
                         ColumnSpec: "44,*,122"
                         ColumnSpacing: 8
                         TextBlock { Text: "A"; Foreground: theme.Accent; FontSize: 24; HorizontalAlignment: Center; VerticalAlignment: Center }
                         TextBox InputA { Grid.Column: 1; Text: bind(SerialA, mode: TwoWay); IsEnabled: Loaded && !Running && !Finished }
-                        TextBlock ResultA { Grid.Column: 2; Text: StateA; VerticalAlignment: Center }
+                        TextBlock ResultA { Grid.Column: 2; Text: StateA; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
                         TextBlock NoteA { Grid.Row: 2; Grid.ColumnSpan: 2; Text: SummaryA; VerticalAlignment: Center; Foreground: theme.MutedForeground; Visible: false }
                     }
                     Grid SlotB {
@@ -57,7 +58,7 @@ component RunnerWindow {
                         ColumnSpacing: 8
                         TextBlock { Text: "B"; Foreground: theme.Accent; FontSize: 24; HorizontalAlignment: Center; VerticalAlignment: Center }
                         TextBox InputB { Grid.Column: 1; Text: bind(SerialB, mode: TwoWay); IsEnabled: Loaded && !Running && !Finished }
-                        TextBlock ResultB { Grid.Column: 2; Text: StateB; VerticalAlignment: Center }
+                        TextBlock ResultB { Grid.Column: 2; Text: StateB; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
                         TextBlock NoteB { Grid.Row: 2; Grid.ColumnSpan: 2; Text: SummaryB; VerticalAlignment: Center; Foreground: theme.MutedForeground; Visible: false }
                     }
                     Grid SlotC {
@@ -66,7 +67,7 @@ component RunnerWindow {
                         ColumnSpacing: 8
                         TextBlock { Text: "C"; Foreground: theme.Accent; FontSize: 24; HorizontalAlignment: Center; VerticalAlignment: Center }
                         TextBox InputC { Grid.Column: 1; Text: bind(SerialC, mode: TwoWay); IsEnabled: Loaded && !Running && !Finished }
-                        TextBlock ResultC { Grid.Column: 2; Text: StateC; VerticalAlignment: Center }
+                        TextBlock ResultC { Grid.Column: 2; Text: StateC; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
                         TextBlock NoteC { Grid.Row: 2; Grid.ColumnSpan: 2; Text: SummaryC; VerticalAlignment: Center; Foreground: theme.MutedForeground; Visible: false }
                     }
                     Grid SlotD {
@@ -75,7 +76,7 @@ component RunnerWindow {
                         ColumnSpacing: 8
                         TextBlock { Text: "D"; Foreground: theme.Accent; FontSize: 24; HorizontalAlignment: Center; VerticalAlignment: Center }
                         TextBox InputD { Grid.Column: 1; Text: bind(SerialD, mode: TwoWay); IsEnabled: Loaded && !Running && !Finished }
-                        TextBlock ResultD { Grid.Column: 2; Text: StateD; VerticalAlignment: Center }
+                        TextBlock ResultD { Grid.Column: 2; Text: StateD; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
                         TextBlock NoteD { Grid.Row: 2; Grid.ColumnSpan: 2; Text: SummaryD; VerticalAlignment: Center; Foreground: theme.MutedForeground; Visible: false }
                     }
                 }
@@ -95,7 +96,8 @@ component RunnerWindow {
                         Visible: NeedsCheck
                         TextBlock { Text: Prompt; Wrap: true; FontSize: 16 }
                     }
-                    ScrollViewer {
+                    Border ResultTable { Grid.Row: 2; Visible: false }
+                    ScrollViewer LegacyDetails {
                         Grid.Row: 2
                         Panel {
                             Border Dashboard { Visible: false }

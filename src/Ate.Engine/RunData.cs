@@ -5,7 +5,7 @@ namespace Ate;
 public sealed record MeasurementResult(string Id, string Unit, double Value, double Low, double High, TestVerdict Verdict);
 public sealed record VerdictRow(TestVerdict Verdict, string Label, string Reading, string Rule)
 {
-    public string Status => Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "待复核" };
+    public string Status => Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", TestVerdict.NotEvaluated => "仅记录", _ => "待复核" };
 }
 
 public sealed record StationInput(string Id, string Serial);

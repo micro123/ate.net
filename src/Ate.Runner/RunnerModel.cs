@@ -32,6 +32,7 @@ public sealed partial class RunnerModel : ObservableObject
     [Observable] private string _pcsSummary = "";
     public string? LastDirectory { get; private set; }
     public int Confirmed { get; private set; }
+    internal VerdictRow[] PcsRows { get; private set; } = [];
     public event Action? LayoutChanged;
     public event Action? EditingDone;
     [Observable] private bool _needsCheck;
@@ -79,6 +80,7 @@ public sealed partial class RunnerModel : ObservableObject
     {
         if (Running || ReceiptPending) return;
         EditingDone?.Invoke();
+        PcsRows = [];
         Loaded = CanReport = Finished = false;
         SerialA = SerialB = SerialC = SerialD = "";
         _package = null;
@@ -116,7 +118,7 @@ public sealed partial class RunnerModel : ObservableObject
         Caption = Operation.Caption;
         StartText = Operation.StartLabel;
         SerialHint = Operation.Prefix == "" ? "产品序列号" : "编号前缀    " + Operation.Prefix;
-        Workflow = Loaded ? $"{Operation.Order}    /    {(Operation.Unique ? "跨批排重" : "同批排重")}" +
+        Workflow = Single ? (Operation.Review ? "结果签收" : "单工位") : Loaded ? $"{Operation.Order}    /    {(Operation.Unique ? "跨批排重" : "同批排重")}" +
             (Operation.Review ? "    /    结果签收" : "") : "";
         ResetChecks();
         LayoutChanged?.Invoke();
@@ -184,6 +186,7 @@ public sealed partial class RunnerModel : ObservableObject
         SerialA = SerialB = SerialC = SerialD = "";
         StateA = StateB = StateC = StateD = "等待";
         SummaryA = SummaryB = SummaryC = SummaryD = "";
+        PcsRows = [];
         Finished = CanReport = false;
         LastDirectory = _reports = null;
         Status = Single ? "请重新核对设备序列号与记录。" : "请录入下一批四个不同的序列号。";
@@ -222,10 +225,16 @@ public sealed partial class RunnerModel : ObservableObject
                     _reports = Path.Combine(batch.Directory, "reports");
                     CanReport = Directory.Exists(_reports);
                     Details = text;
+                    if (Single && batch.Results.Single().State == TestRunState.Completed)
+                        PcsRows = ScriptBench.Rows(batch.Results.Single()).OrderBy(r => r.Verdict switch
+                        {
+                            TestVerdict.Fail => 0, TestVerdict.Indeterminate => 1, TestVerdict.Pass => 2, _ => 3
+                        }).ToArray();
                     bool review = batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
                         r.Verdict is not (TestVerdict.Pass or TestVerdict.Fail));
                     Status = batch.Results.Any(r => r.State == TestRunState.Cancelled) ? "取消完成，请复核已记录的结果。" :
                         review ? "存在未判定、异常或未完成的记录，请复核。" :
+                        Single ? $"复算完成    {PcsRows.Count(r => r.Status == "合格")} 项合格    {PcsRows.Count(r => r.Status == "超限")} 项超限    {PcsRows.Count(r => r.Status == "待复核")} 项待复核" :
                         $"测试结束    合格 {batch.Results.Count(r => r.Verdict == TestVerdict.Pass)}    超限 {batch.Results.Count(r => r.Verdict == TestVerdict.Fail)}";
                     Finished = true;
                     ReceiptPending = package.Operation.Review;

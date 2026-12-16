@@ -45,6 +45,7 @@ public sealed class RunnerBindings : IDisposable
 
     private void UpdateVerdict(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
     {
+        if (change.PropertyName == nameof(RunnerModel.Finished)) BindResults();
         if (change.PropertyName?.StartsWith("State") == true || change.PropertyName?.StartsWith("Serial") == true ||
             change.PropertyName?.StartsWith("Summary") == true) UpdateCards();
         if (change.PropertyName is not ("StateA" or "StateB" or "StateC" or "StateD")) return;
@@ -67,12 +68,80 @@ public sealed class RunnerBindings : IDisposable
         if (_compact == compact) return;
         _compact = compact;
         ((Grid)_view.Root).RowSpec = compact ? "46,64,*,46,68" : "58,88,*,56,86";
-        _view.Find<Grid>("Body").ColumnSpec = compact ? "*,268" : "3*,2*";
         _view.Find<Grid>("Actions").ColumnSpec = compact ? "120,*,120,194" : "156,*,156,240";
         Apply();
     }
 
     private readonly List<(Tile Tile, TextBlock View)> _cards = [];
+    private IDisposable? _tableBinding;
+
+    private void BindResults()
+    {
+        _tableBinding?.Dispose();
+        _tableBinding = null;
+        var host = _view.Find<Border>("ResultTable");
+        host.Child = null;
+        var rows = _model.PcsRows;
+        host.Visible = rows.Length > 0;
+        _view.Find<ScrollViewer>("LegacyDetails").Visible = !host.Visible;
+        if (!host.Visible) return;
+        var table = new DataGrid<int>
+        {
+            ItemHeight = 32, HeaderHeight = 30, AlternatingRowBackground = Color.FromRgb(0xF5F8FB)
+        };
+        void Columns(float width)
+        {
+            float extra = Math.Max(0, width - 414);
+            table.ColumnDefinitions = [new("state", "状态", 76), new("item", "测量项目", 218 + extra * .6f),
+                new("value", "读数", 102 + extra * .4f)];
+        }
+        Columns(0);
+        table.Observe(Control.BoundsProperty, c =>
+        {
+            if (c.NewValue.Width != c.OldValue.Width) Columns(c.NewValue.Width);
+        });
+        void Display(DataGridRow row, int index)
+        {
+            var r = rows[index];
+            var state = (TextBlock)row.Children[0];
+            state.Foreground = Color.FromRgb(r.Status switch
+            {
+                "超限" => 0xB12230u, "待复核" => 0x975000u, "合格" => 0x116737u, _ => 0x4C6178u
+            });
+            state.Text = r.Status;
+            var name = (TextBlock)row.Children[1];
+            var value = (TextBlock)row.Children[2];
+            name.ToolTipText = name.Text = r.Label;
+            value.ToolTipText = value.Text = r.Reading;
+        }
+        _tableBinding = table.Connect(Enumerable.Range(0, rows.Length), i => i, i =>
+        {
+            var row = new DataGridRow();
+            for (int k = 0; k < 3; k++) row.Add(new TextBlock { Wrap = false, ScrollOnOverflow = true,
+                FontSize = 14, VerticalAlignment = Alignment.Center });
+            Display(row, i);
+            return row;
+        }, (row, i) => Display((DataGridRow)row, i));
+        var title = new TextBlock { Wrap = false, ScrollOnOverflow = true, FontSize = 14, VerticalAlignment = Alignment.Center };
+        var rule = new TextBlock { Wrap = false, ScrollOnOverflow = true, FontSize = 14, VerticalAlignment = Alignment.Center };
+        void Select(int index)
+        {
+            if ((uint)index >= rows.Length) return;
+            var row = rows[index];
+            title.ToolTipText = title.Text = $"{index + 1} / {rows.Length}   {row.Label}   {row.Reading}";
+            rule.ToolTipText = rule.Text = row.Rule;
+        }
+        table.SelectionChanged += (_, _) => Select(table.SelectedIndex);
+        table.SelectedKey = 0;
+        Select(0);
+        var grid = new Grid { RowSpec = "*,24,24" };
+        Grid.SetRow(title, 1);
+        Grid.SetRow(rule, 2);
+        grid.Add(table);
+        grid.Add(title);
+        grid.Add(rule);
+        host.Child = grid;
+    }
 
     private void UpdateCards()
     {
@@ -89,10 +158,14 @@ public sealed class RunnerBindings : IDisposable
     private void BindCards()
     {
         var host = _view.Find<Border>("Dashboard");
+        var single = _view.Find<ScrollViewer>("PcsTiles");
         _cards.Clear();
         host.Child = null;
-        host.Visible = _model.Package?.Visual?.Dashboard.Length > 0;
-        if (!host.Visible) return;
+        single.Content = null;
+        bool visible = _model.Package?.Visual?.Dashboard.Length > 0;
+        host.Visible = visible && !_model.Single;
+        single.Visible = visible && _model.Single;
+        if (!visible) return;
         var tiles = _model.Package!.Visual!.Dashboard;
         int rows = tiles.Max(t => t.Y + t.Height);
         var grid = new Grid
@@ -112,7 +185,8 @@ public sealed class RunnerBindings : IDisposable
             grid.Add(card);
             _cards.Add((tile, value));
         }
-        host.Child = grid;
+        if (_model.Single) single.Content = grid;
+        else host.Child = grid;
         UpdateCards();
     }
 
@@ -122,7 +196,10 @@ public sealed class RunnerBindings : IDisposable
         var plan = _model.Operation;
         bool tiles = plan.Layout == "tiles";
         var cards = _view.Find<Grid>("Cards");
-        cards.RowSpec = _model.Single ? "64,*" : tiles ? "*,*" : "*,*,*,*";
+        _view.Find<Grid>("Body").ColumnSpec = _model.Single ? _compact == true ? "304,*" : "2*,3*" :
+            _compact == true ? "*,268" : "3*,2*";
+        _view.Find<TextBlock>("SourceMode").Text = _model.Single ? "仅复算" : "仅仿真";
+        cards.RowSpec = _model.Single ? "56,auto,*" : tiles ? "*,*" : "*,*,*,*";
         foreach (char station in "BCD") _view.Find<Grid>("Slot" + station).Visible = !_model.Single;
         _view.Find<TextBlock>("PcsProfile").Visible = _model.Single;
         cards.ColumnSpec = tiles ? "*,*" : "*";
@@ -138,7 +215,8 @@ public sealed class RunnerBindings : IDisposable
             detail.Visible = tiles && _compact != true;
             slot.RowSpec = tiles ? _compact == true ? "40,*" : "*,58,*" : "*";
             result.FontSize = tiles && _compact != true ? 21 : 17;
-            slot.ColumnSpec = tiles ? "44,*" : "44,*,122";
+            slot.ColumnSpec = tiles ? "44,*" : _model.Single ? "28,*,112" : "44,*,122";
+            if (_model.Single) result.FontSize = 14;
             Grid.SetColumn(result, tiles ? 1 : 2);
             Grid.SetRow(input, tiles ? 1 : 0);
             Grid.SetColumn(input, tiles ? 0 : 1);
@@ -166,6 +244,7 @@ public sealed class RunnerBindings : IDisposable
     public void Dispose()
     {
         _resize.Dispose();
+        _tableBinding?.Dispose();
         _model.LayoutChanged -= Apply;
         _model.PropertyChanged -= UpdateVerdict;
         _model.EditingDone -= Dismiss;

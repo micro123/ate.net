@@ -52,15 +52,31 @@ internal static partial class VisualChecks
         Check(model.Pending.Wait(15000), "single runner timeout");
         ui.WaitForIdle();
         Check(model.Finished && model.ReceiptPending && model.StateA.StartsWith("合格"), model.Status);
-        if (args.Contains("--capture"))
+        var body = (Grid)view.Find<Border>("ResultTable").Child!;
+        var rows = (DataGrid<int>)body.Children[0];
+        Check(model.PcsRows.Length > 20 && model.PcsRows[0].Status == "合格" &&
+              model.PcsRows[^1].Status == "仅记录", "status priority");
+        rows.SelectedKey = model.PcsRows.Length - 1;
+        ui.WaitForIdle();
+        Check(((TextBlock)body.Children[2]).Text == model.PcsRows[^1].Rule, "selected rule");
+        rows.SelectedKey = 0;
+        foreach (int width in new[] { 1080, 800 })
         {
-            using var file = File.Create("build/validation/pcs-runner.png");
+            if (width == 800) ui.Window.RequestResize(800, 480);
+            ui.WaitForIdle();
+            Check(rows.WindowBounds.Width >= 414 && rows.WindowBounds.Height >= 110 &&
+                view.Find<TextBlock>("Brand").WindowBounds.Height < 40 &&
+                view.Find<TextBox>("InputA").WindowBounds.Right < rows.WindowBounds.X,
+                $"result table bounds {rows.WindowBounds}");
+            if (!args.Contains("--capture")) continue;
+            using var file = File.Create($"build/validation/pcs-runner{(width == 800 ? "-small" : "")}.png");
             PngImage.Write(file, (int)ui.Window.PixelSize.Width, (int)ui.Window.PixelSize.Height, ui.Screenshot());
         }
         model.AcceptResults();
         model.Load(RunPackage.Publish(root, VisualExamples.LoadSweep()));
         ui.WaitForIdle();
-        Check("ABCD".All(id => view.Find<Grid>("Slot"+id).Visible) && !view.Find<TextBlock>("PcsProfile").Visible,
+        Check("ABCD".All(id => view.Find<Grid>("Slot"+id).Visible) && !view.Find<TextBlock>("PcsProfile").Visible &&
+            !view.Find<Border>("ResultTable").Visible && view.Find<ScrollViewer>("LegacyDetails").Visible,
             "restore four visible slots");
     }
 }
