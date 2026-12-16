@@ -34,7 +34,7 @@ public static partial class VisualRun
                             if (link.Output == "") _scalars.Add(index);
                             args.Add(input.Key,new(TestBindingSource.Output,Name:link.Output == "" ? "signal" : "out_" + link.Output,Step:"n" + index));
                         }
-                        else args.Add(input.Key,new(TestBindingSource.Literal,link?.Value ?? input.Default));
+                        else args.Add(input.Key,new(TestBindingSource.Literal,ComponentRules.BoundValue(project,input,link)));
                     }
                 }
                 last[op.Node.Id] = op.Index;
@@ -69,7 +69,7 @@ public static partial class VisualRun
             var ports = definition.Outputs.Select(p => p.Type.Port("out_" + p.Key,nullable:true)).Concat(Scalars(op)).ToArray();
             TestParameter[] metadata = [new("node",TestValueKind.Text,false),new("title",TestValueKind.Text,false),
                 new("library",TestValueKind.Text,false),new("digest",TestValueKind.Text,false),
-                new("component",TestValueKind.Text,false),new("clause",TestValueKind.Text,false),ComponentLine.Schema,
+                new("component",TestValueKind.Text,false),new("clause",TestValueKind.Text,false),ComponentLine.Schema,ComponentResult.NoticePort,
                 new("primaryVerdict",TestValueKind.Text,false),new("label",TestValueKind.Text,false),new("unit",TestValueKind.Text,false),new("value",TestValueKind.Number,false),
                 new("low",TestValueKind.Number,false),new("high",TestValueKind.Number,false)];
             Units(inputs);
@@ -114,7 +114,9 @@ public static partial class VisualRun
         var node = frame.Project.ResolveComponent(call);
         var library = frame.Project.Libraries!.Single(l => l.Pin.Id == call.Package).Pin;
         foreach (var input in node.Inputs) input.Check(context.Inputs[input.Key]);
-        var result = ComponentRules.Evaluate(node,call,context.Inputs,token).BindReport(node,call,block.Title);
+        var result = (node.Conditions != null
+            ? node.Conditions.Execute(frame.Project,node,call,context.Inputs,token)
+            : ComponentRules.Evaluate(node,call,context.Inputs,token)).BindReport(node,call,block.Title);
         token.ThrowIfCancellationRequested();
         var fields = new Dictionary<string,TestValue>
         {
@@ -123,6 +125,7 @@ public static partial class VisualRun
             ["digest"]=TestValue.String(library.Digest), ["clause"]=TestValue.String(node.Clause),
             ["observations"]=TestValue.List(result.Lines.Select(l => l.Encode()))
         };
+        if (result.Notices.Length > 0) fields["notices"]=result.EncodeNotices();
         foreach (var (key,item) in result.Values) fields.Add("out_" + key,item);
         double value = 0;
         if (call.Primary != "")

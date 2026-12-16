@@ -58,6 +58,17 @@ public sealed partial class VisualDesk
             });
             list.Add(Section(node.Steps.Length > steps.Length ? "内部流程   ·   前 40 步" : "内部流程   ·   只读"),graph);
         }
+        if (node.Conditions is { } program)
+        {
+            list.Add(Section("工况与判定   ·   只读"),
+                Hint($"按 {program.Direction} 分组    {program.Points.Length} 个 {program.Coordinate} 坐标    {program.Requirement}"),
+                Hint(string.Join("    ",program.Match.Select(p => p.Field + " = " + p.Expected))));
+            foreach (var w in program.Windows)
+                list.Add(Hint($"{w.Channel}    [{w.FromMs:G}, {w.ToMs:G}) ms    均值  →  {w.Key}"));
+            foreach (var group in program.Groups)
+                list.Add(Hint($"{group.Title}    {group.Rule}    {group.Steps.Last().Kind}  →  {group.Key}"));
+            list.Add(Hint(string.Join("    ",program.Limits.Select(l => $"{l.Choice}   {l.Limit:G}"))));
+        }
         list.Add(Section("公开接口"));
         foreach (var input in node.Inputs)
             list.Add(Hint((input.Default == null ? "输入" : "参数") + $"    {input.Title}    {input.Key}    " +

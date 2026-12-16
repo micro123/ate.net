@@ -15,6 +15,8 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--efficiency-ui")) { VisualChecks.EfficiencyWorkspace(root,args); return 0; }
+        if (args.Contains("--efficiency")) { VisualChecks.Efficiency(root,args); return 0; }
         if (args.Contains("--library-ui")) { VisualChecks.LibraryWorkspace(root,args); return 0; }
         if (args.Contains("--components")) { VisualChecks.Components(root); return 0; }
         if (args.Contains("--long-waves")) { VisualChecks.LongWaves(root); return 0; }

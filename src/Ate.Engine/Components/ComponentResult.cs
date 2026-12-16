@@ -42,6 +42,19 @@ internal sealed record ComponentLine(string Key, string Name, string Unit, doubl
 internal sealed record ComponentResult(IReadOnlyDictionary<string,TestValue> Values, TestVerdict Verdict)
 {
     internal ComponentLine[] Lines { get; init; } = [];
+    internal OutputNotice[] Notices { get; init; } = [];
+    internal static TestParameter NoticePort => new("notices",TestValueKind.Array,false,Element:
+        new("notice",TestValueKind.Record,Members:[new("message",TestValueKind.Text),new("table",TestValueKind.Text),
+            new("rows",TestValueKind.Array,Element:new("row",TestValueKind.Text))]));
+    internal TestValue EncodeNotices() => TestValue.List(Notices.Select(n => TestValue.Record(new Dictionary<string,TestValue>
+    {
+        ["message"]=TestValue.String(n.Message),["table"]=TestValue.String(n.Table),["rows"]=TestValue.List(n.Rows.Select(TestValue.String))
+    })));
+    internal static OutputNotice[] ReadNotices(IReadOnlyDictionary<string,TestValue> fields) =>
+        fields.GetValueOrDefault("notices")?.Items.Select(n => new OutputNotice(n.Fields["message"].Text!,n.Fields["table"].Text!,
+            n.Fields["rows"].Items.Select(s => s.Text!).ToArray())).ToArray() ?? [];
+    internal string Problem => Lines.FirstOrDefault(l => l.Verdict == TestVerdict.Indeterminate &&
+        !Notices.Any(n => n.Message.Contains(l.Text,StringComparison.Ordinal)))?.Text ?? "";
     internal static TestVerdict Overall(IEnumerable<TestVerdict> verdicts)
     {
         var set = verdicts.ToHashSet();

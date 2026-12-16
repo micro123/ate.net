@@ -84,11 +84,13 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public ViewDesign? Display { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LockedLibrary[]? Libraries { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RecordSet[]? Tables { get; init; }
     [JsonIgnore] public OperatorPlan Operation => Pcs == null ? Operator : Operator.PcsLayout();
     public VisualProject WithDisplay(ViewDesign? design) => (this with { Display = design }).WithSchema();
     internal VisualProject WithSchema() => this with { Schema = RequiresNewReader ? 2 : 1 };
-    private bool RequiresNewReader => Display != null || Libraries != null || Blocks?.Any(b => b?.Sampling != null || b?.Component != null) == true;
-    internal int MaximumBytes => Pcs != null ? 64_000_000 : Libraries == null ? 4_000_000 : 12_000_000;
+    private bool RequiresNewReader => Display != null || Libraries != null || Tables != null || Blocks?.Any(b => b?.Sampling != null || b?.Component != null) == true;
+    internal int MaximumBytes => Pcs != null || Tables != null ? 64_000_000 : Libraries == null ? 4_000_000 : 12_000_000;
 
     internal static readonly JsonSerializerOptions Json = new(RunPackage.Strict) { IgnoreReadOnlyProperties = true, MaxDepth = 48 };
     public byte[] Bytes() => JsonSerializer.SerializeToUtf8Bytes(this, Json);
@@ -110,6 +112,13 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     internal void CheckRecordings(CancellationToken token, Action<string,int>? progress = null)
     {
         int done = 0;
+        foreach (var table in Tables ?? [])
+            foreach (var item in table.Records)
+            {
+                token.ThrowIfCancellationRequested();
+                item.Verify(token);
+                progress?.Invoke(item.Row,++done);
+            }
         foreach (var row in Pcs?.Cases ?? [])
         {
             token.ThrowIfCancellationRequested();
@@ -144,6 +153,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         if (TimeoutMinutes is < 1 or > 1440) throw new InvalidDataException("运行时限应为 1 至 1440 分钟");
         Operator.Validate();
         Pcs?.Validate();
+        if (Tables != null) RecordSet.Check(Tables,(Pcs?.Cases ?? []).Sum(c => (long)c.Count * (c.Capture?.Mapping.Length ?? 0)));
         if (Libraries != null)
         {
             if (Libraries.Length == 0) throw new InvalidDataException("空引用表应省略");

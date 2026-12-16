@@ -69,9 +69,9 @@ public sealed partial class OutputView
             foreach (var key in names)
             {
                 var f = type.Field(key);
-                var header = f.Title + (f.Type.Unit == "" || f.Type.Trace ? "" : $" / {f.Type.Unit}");
+                var header = f.Title + (f.Type.Unit is "" or "count" || f.Type.Trace ? "" : $" / {f.Type.Unit}");
                 columns.Add(new(key, header, Math.Max(98, 27 + header.Sum(c => c > 127 ? 14 : 8)),
-                    r => OutputText.Format(r.Cell.Field(key), digits, unit:false),
+                    r => OutputText.Format(r.Cell.Field(key), f.Type.Unit == "count" ? null : digits, unit:false),
                     (a,b) => Compare(a.Cell.Field(key), b.Cell.Field(key))));
             }
             if (cell.HasValue) rows = cell.Value!.Items.Select(v =>

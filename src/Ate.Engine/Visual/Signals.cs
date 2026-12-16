@@ -40,6 +40,11 @@ public static class Signals
 
     public static IEnumerable<(string Key, string Unit)> Sources(VisualProject project)
     {
+        foreach (var table in project.Tables ?? [])
+            foreach (var field in table.Type.VisibleFields.Where(f => f.Type.Trace && f.Type.TimeAxis))
+                foreach (var row in table.Rows.Items)
+                    if (row.Fields.GetValueOrDefault(field.Key)?.Text is { } reference)
+                        yield return (reference,field.Type.Unit);
         foreach (var row in (project.Pcs?.Cases ?? []).Where(r => !r.Ordinal && r.Count > 1))
             foreach (var m in row.Capture?.Mapping ?? [])
                 yield return (row.Id + "/" + m.Channel, PcsCapture.Channels[m.Channel]);
@@ -64,6 +69,13 @@ public static class Signals
         if (b.Kind == BlockKind.Channel)
         {
             string[] key = b.Values.Split('/');
+            if (key.Length == 3)
+            {
+                var series = Components.RecordSet.Read(project.Tables ?? [],b.Values,token,null);
+                if (series.PeriodMs == null || series.HasOriginalTimes)
+                    throw new InvalidDataException("此运算要求固定采样周期，原始时间戳记录请使用记录表窗口统计");
+                return new(Enumerable.Range(0,series.Count).Select(i => series[i]).ToArray(),series.PeriodMs.Value,b.Unit,series.Start);
+            }
             var row = project.Pcs?.Cases.FirstOrDefault(r => r.Id == key[0]);
             if (key.Length != 2 || row?.Capture == null || row.Ordinal || row.Count < 2)
                 throw new InvalidDataException("请选择有时序记录的工况与通道");

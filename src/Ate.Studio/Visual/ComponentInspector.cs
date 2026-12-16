@@ -24,6 +24,26 @@ public sealed partial class VisualDesk
             var label = input.Title + (input.Type.Unit == "" ? "" : $"  ({input.Type.Unit})");
             if (input.Default == null)
             {
+                if (input.Type.Kind == OutputKind.Table)
+                {
+                    var available = (Project.Tables ?? []).Where(t => ComponentRules.SameType(t.Type,input.Type)).ToArray();
+                    var names = available.Select(t => $"{t.Title} · {t.Rows.Items.Count} 行  ({t.Key})").ToArray();
+                    int selected = Array.FindIndex(available,t => t.Key == bound?.Table);
+                    var table = Options(panel,label,["未绑定记录表",..names],selected < 0 ? "" : names[selected]);
+                    table.AccessibleName = input.Key;
+                    read.Add(() => table.SelectedIndex <= 0 ? null : new(input.Key,Table:available[table.SelectedIndex-1].Key));
+                    if (input.Type is { Owner:"pcs",Key:"power",Version:1 })
+                    {
+                        panel.Add(Row("载入仿真工况",() => Guard(() => AttachPower(block.Id,new PcsPlan().SimulateMissing(34)))),
+                            Row("从工程导入效率工况",() => Guard(() =>
+                            {
+                                if (Choose?.Invoke() is not { } path) return;
+                                var source = VisualProject.Read(path).Pcs ?? throw new InvalidDataException("请选择含检测方案的工程");
+                                AttachPower(block.Id,source);
+                            })));
+                    }
+                    continue;
+                }
                 var choices = ComponentRules.Candidates(Project,block,input).ToArray();
                 var items = choices.Select(p => $"{p.Title} · {p.Instance}" + (p.Output == "" ? "" : "/" + p.Output)).ToArray();
                 int index = Array.FindIndex(choices,p => p.Instance == bound?.Source && p.Output == bound.Output);
@@ -98,6 +118,25 @@ public sealed partial class VisualDesk
             Section("调试"));
         DebugProperties(panel,block);
         return Page == "积木" ? BrickFields(("名称",title)) : null;
+    }
+
+    private void AttachPower(string id,PcsPlan plan)
+    {
+        if (!plan.Cases.Any(c => c.Item == 34)) throw new InvalidDataException("未找到第 34 项工况");
+        var tables = Project.Tables ?? [];
+        var table = EfficiencyLibrary.Import(plan,FreeKey("power",tables.Select(t => t.Key)));
+        var block = Project.Blocks.Single(b => b.Id == id);
+        var call = block.Component!;
+        var program = Project.ResolveComponent(call).Conditions ?? throw new InvalidDataException("该节点未声明工况运算");
+        var parameters = table.Parameters.Select(p => p.Parameter).Append(program.Input).ToHashSet();
+        var inputs = call.Inputs.Where(i => !parameters.Contains(i.Key)).ToList();
+        inputs.AddRange(table.Parameters.Select(p => new Connection(p.Parameter,Value:p.Expected)));
+        inputs.Add(new(program.Input,Table:table.Key));
+        var next = block with { Component=call with { Inputs=inputs.ToArray() } };
+        var updated = Project with { Blocks=Project.Blocks.Select(b => b.Id == id ? next : b).ToArray(),Tables=[..tables,table] };
+        program.CheckBinding(updated,Project.ResolveComponent(call),next.Component!);
+        Edit(updated);
+        Status = "已绑定 " + table.Title + "    " + table.Rows.Items.Count + " 行";
     }
 
     private void InsertCompanion(Block block)

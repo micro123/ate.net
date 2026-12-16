@@ -115,6 +115,20 @@ public static partial class VisualRun
             return instruction;
         }
         Emit("", null);
+        if (project.Libraries != null)
+        {
+            long records = 0;
+            foreach (var instruction in program.Where(i => i.Node.Component != null))
+            {
+                var call = instruction.Node.Component!;
+                foreach (var pin in call.Inputs.Where(p => p.Table != null))
+                {
+                    var data = project.Tables!.Single(t => t.Key == pin.Table);
+                    records += data.Records.Sum(r => (long)r.Count*r.Columns.Length);
+                    if (records > 96_000_000) throw new InvalidDataException("展开后每工位最多处理 9600 万个通道数值");
+                }
+            }
+        }
         if (program.Where(i => i.Node.Kind == BlockKind.Capture).Sum(i => (long)(i.Node.Sampling?.Count ?? 64)) > 4_000_000)
             throw new InvalidDataException("每工位的仿真采集展开后不得超过 400 万点");
         if (!program.Any(i => i.Node.Judge || i.Node.Kind is BlockKind.Report or BlockKind.Inspection or BlockKind.Component))

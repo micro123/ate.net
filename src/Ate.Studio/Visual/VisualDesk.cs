@@ -328,6 +328,13 @@ public sealed partial class VisualDesk
             list.Add(Section("从空白工程逐项搭建"));
             foreach (var m in ProductModels.All)
                 list.Add(Row("空白工程 · " + m.Name, () => Guard(() => Replace(ProductModels.Empty(m), null))));
+            list.Add(Section("声明式组件"),
+                Row("PCS · 效率组件与功率趋势",() => Guard(() =>
+                {
+                    Replace(EfficiencyLibrary.Example(),null);
+                    Page="视图设计";
+                    Refresh();
+                })));
             PcsTemplates(list);
             board.Content = list;
         }

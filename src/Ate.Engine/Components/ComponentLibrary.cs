@@ -48,12 +48,14 @@ public sealed record Inlet(string Key, string Title, OutputType Type, TestValue?
 }
 
 public sealed record Outlet(string Key, string Title, OutputType Type, string From);
-public sealed record Connection(string Key, string Source = "", string Output = "", TestValue? Value = null);
+public sealed record Connection(string Key, string Source = "", string Output = "", TestValue? Value = null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Table = null);
 public sealed record ComponentCall(string Package, string Node, Connection[] Inputs, string Primary = "");
 public sealed record Formula(string Id, BlockKind Kind, string[] Arguments, string Unit);
 public sealed record ReportColumn(string Output, string Label, string Path = "");
 public sealed record ComponentDefinition(string Key, string Title, Inlet[] Inputs, Outlet[] Outputs, Formula[] Steps)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ConditionProgram? Conditions { get; init; }
     public bool Public { get; init; } = true;
     public int Stations { get; init; }
     public string Clause { get; init; } = "";

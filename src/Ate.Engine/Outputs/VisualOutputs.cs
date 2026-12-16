@@ -12,6 +12,7 @@ public sealed class VisualOutputs
     private readonly Dictionary<string,OutputPort[]> _ports;
     private readonly HashSet<string> _active = [];
     private readonly string _serial;
+    private readonly RecordSet[] _tables;
     private Guid _batch, _run;
     private string _station = "";
     private long _revision;
@@ -21,6 +22,7 @@ public sealed class VisualOutputs
     public VisualOutputs(VisualProject project, string serial)
     {
         _serial = serial;
+        _tables = project.Tables ?? [];
         _ports = OutputCatalog.For(project).GroupBy(p => p.Instance).ToDictionary(g => g.Key,g => g.ToArray());
     }
 
@@ -71,7 +73,7 @@ public sealed class VisualOutputs
                     fields.GetValueOrDefault("component")?.Text != call.Node)
                     throw new InvalidDataException("组件调用与冻结接口不符");
                 component = new(node.Outputs.ToDictionary(o => o.Key,o => fields["out_" + o.Key]),step.Verdict)
-                    { Lines=ComponentLine.Read(fields).ToArray() };
+                    { Lines=ComponentLine.Read(fields).ToArray(),Notices=ComponentResult.ReadNotices(fields) };
             }
             reader.Add(new(run.StationId,project.Resolve(b),false,fields.GetValueOrDefault("value")?.Number ?? 0,step.Verdict)
             {
@@ -147,7 +149,12 @@ public sealed class VisualOutputs
                     var e = call.Event;
                     var id = Id(port,e.Invocation,call.Revision);
                     if (e.Component != null && e.Component.Values.TryGetValue(port.Output,out var item))
-                        yield return new(id,port.Type,item,e.Verdict);
+                    {
+                        var bound = e.Block.Component!.Inputs.Where(i => i.Table != null).Select(i => i.Table).ToHashSet();
+                        var tables = _tables.Where(t => bound.Contains(t.Key)).ToArray();
+                        yield return new(id,port.Type,item,e.Verdict,e.Component.Problem,
+                            (key,ct) => RecordSet.Read(tables,key,ct,call.Step),notices:e.Component.Notices);
+                    }
                     else if (port.Output == "wave")
                     {
                         if (e.Capture is not { } trace)

@@ -104,6 +104,23 @@ public sealed partial class VisualDesk
         }
         if (_candidate != null) { ReviewLibraries(list,props,_candidate); return; }
         if (_extract != null) { EditLibrary(list,props,_extract); return; }
+        if (Project.Tables is { } tables)
+        {
+            tools.Add(Section("工程记录表"));
+            foreach (var table in tables)
+            {
+                var button = Row(table.Title,() => Guard(() =>
+                {
+                    var owner = Project.Blocks.FirstOrDefault(b => b.Component?.Inputs.Any(i => i.Table == table.Key) == true);
+                    if (owner != null) { LocateStep(owner.Id); return; }
+                    var remaining = tables.Where(t => t.Key != table.Key).ToArray();
+                    Edit(Project with { Tables=remaining.Length == 0 ? null : remaining });
+                }));
+                button.Text = Project.Blocks.Any(b => b.Component?.Inputs.Any(i => i.Table == table.Key) == true)
+                    ? table.Title + " · " + table.Key : "移除未绑定表 · " + table.Key;
+                tools.Add(button);
+            }
+        }
         if (selected == null)
         {
             list.Add(new TextBlock { Text="从测试步骤制作组件包",FontSize=22 },

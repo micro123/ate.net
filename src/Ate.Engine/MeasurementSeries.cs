@@ -29,6 +29,7 @@ public sealed class MeasurementSeries
     public string Rule { get; }
     public LimitRange? Limits { get; }
     public double Start { get; }
+    public bool HasOriginalTimes => _times != null;
     public double? PeriodMs { get; }
     public int Count => _values.Length;
     public double this[int index] => _values[index];

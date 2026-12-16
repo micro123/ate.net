@@ -364,8 +364,10 @@ public sealed partial class RunnerModel : ObservableObject
         string state = r.State == TestRunState.Cancelled ? "已取消" : r.State != TestRunState.Completed ? "异常" : !r.EvidenceComplete ? "待复核" :
             r.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "待复核" };
         state += $"   {r.Steps.Count} 步";
+        var clauses = Components.ClauseSummary.Read(r);
         var main = ScriptBench.Rows(r).FirstOrDefault();
         var summary = r.State != TestRunState.Completed ? "请查看运行明细" : main == null ? "" : $"{main.Label}    {main.Reading}";
+        if (clauses.Length > 0 && r.State == TestRunState.Completed) summary = Components.ClauseSummary.Summary(clauses);
         switch (r.StationId)
         {
             case "A": StateA = state; SummaryA = summary; break;

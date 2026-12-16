@@ -51,7 +51,8 @@ internal static partial class ComponentRules
             if (!type.Numeric && type.Kind is not (OutputKind.Text or OutputKind.Status or OutputKind.Verdict))
                 throw new InvalidDataException("报告列需要读数或文字");
         }
-        ScalarContract(node);
+        if (node.Conditions != null) node.Conditions.Check(node);
+        else ScalarContract(node);
     }
 
     internal static void CheckCalls(VisualProject project)
@@ -74,17 +75,32 @@ internal static partial class ComponentRules
                         var prior = Candidates(project,block,pin).FirstOrDefault(p => p.Instance == source && p.Output == binding.Output);
                         if (prior == null) throw new InvalidDataException($"{pin.Key} 缺少作用域内的 {pin.Type.Identity} {pin.Type.Unit} 上游输入 {source}.{binding.Output}");
                     }
-                    else pin.Check(binding?.Value ?? pin.Default ?? throw new InvalidDataException($"缺少输入 {pin.Title} ({pin.Key})"));
+                    else pin.Check(BoundValue(project,pin,binding));
+                    if (node.Conditions?.Input == pin.Key && binding?.Table == null)
+                        throw new InvalidDataException($"{pin.Title} 需要冻结的工程记录表");
                 }
                 var resolved = Resolve(project,block);
                 if (resolved.Unit != block.Unit) throw new InvalidDataException("主输出单位已变化，请重绑");
                 CheckParameters(node,call);
+                node.Conditions?.CheckBinding(project,node,call);
             }
             catch (InvalidDataException e)
             {
                 throw new InvalidDataException($"{block.Title} ({block.Id}) / {call.Package}.{call.Node} / {e.Message}",e);
             }
         }
+    }
+
+    internal static TestValue BoundValue(VisualProject project,Inlet pin,Connection? binding)
+    {
+        if (binding?.Table is { } key)
+        {
+            var table = project.Tables?.FirstOrDefault(t => t.Key == key);
+            if (table == null || !SameType(table.Type,pin.Type))
+                throw new InvalidDataException($"{pin.Title} 缺少兼容记录表 {key}");
+            return table.Rows;
+        }
+        return binding?.Value ?? pin.Default ?? throw new InvalidDataException($"缺少输入 {pin.Title} ({pin.Key})");
     }
 
     internal static IEnumerable<OutputPort> Candidates(VisualProject project, Block block, Inlet pin)
@@ -106,7 +122,7 @@ internal static partial class ComponentRules
         }
     }
 
-    private static bool SameType(OutputType a, OutputType b) =>
+    internal static bool SameType(OutputType a, OutputType b) =>
         ValueSignature.Of(a) == ValueSignature.Of(b) &&
         LibraryFile.Encode(a.Port("p")).AsSpan().SequenceEqual(LibraryFile.Encode(b.Port("p")));
 
@@ -120,7 +136,8 @@ internal static partial class ComponentRules
         if (block.Component is not { Inputs.Length:<=64 } call || call.Primary == null ||
             block.Input != "" || block.InputB != null || block.Device != "" || block.Code != "" || block.Spec != "" ||
             block.Values != "" || call.Inputs.Any(i => i == null || i.Source == null || i.Output == null ||
-                (i.Source == "") == (i.Value == null) || i.Source == "" && i.Output != "") ||
+                (i.Source == "" ? 0 : 1) + (i.Value == null ? 0 : 1) + (i.Table == null ? 0 : 1) != 1 ||
+                i.Source == "" && i.Output != "" || i.Table != null && !OutputType.Id(i.Table)) ||
             call.Inputs.DistinctBy(i => i.Key).Count() != call.Inputs.Length)
             throw new InvalidDataException($"{block.Title} 组件实例或连线格式无效");
         var node = project.ResolveComponent(call);
@@ -142,6 +159,19 @@ internal static partial class ComponentRules
 
     internal static OutputType Effective(ComponentDefinition node, ComponentCall call, Outlet output)
     {
+        if (node.Conditions is { } program)
+        {
+            var choice = Static(node,call,program.Selector).Text;
+            var limit = program.Limits.SingleOrDefault(l => l.Choice == choice);
+            if (limit == null) return output.Type;
+            return output.Type with
+            {
+                Fields=output.Type.Fields!.Select(f =>
+                    program.Groups.SingleOrDefault(g => g.Key == f.Key) is { } group
+                        ? f with { Type=f.Type with { Limits=group.LowerBound ? new(limit.Limit) : new(null,limit.Limit) } }
+                        : f).ToArray()
+            };
+        }
         var op = node.Steps.SingleOrDefault(s => s.Id == output.From);
         if (op == null || !Judges(op.Kind)) return output.Type;
         var (low,high) = Bounds(node,call,op);

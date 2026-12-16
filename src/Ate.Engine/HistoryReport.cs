@@ -88,6 +88,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
     internal const string Missing = "〔缺失〕";
     internal Visual.PcsReport? Pcs { get; init; }
     internal RunKey? Origin { get; init; }
+    internal Components.ClauseSummary[] Clauses { get; init; } = [];
 
     internal static HistoryReport Build(ReportTemplate template, RunKey key, ArchivedRun record)
     {
@@ -122,8 +123,9 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
             foreach (var step in run.Steps)
             {
                 if (Scripts.ScriptBench.ReadStep(run.PlanId,step) is { } m) Add(m.Label,m.Unit,m.Value,m.Low,m.High,m.Verdict);
+                var title = step.Outputs.GetValueOrDefault("title")?.Text;
                 foreach (var line in Components.ComponentLine.Read(step.Outputs))
-                    rows.Add(new ReportLine(rows.Count+1,line.Name,line.Number is { } n ? Format(n) : line.Text,line.Unit,line.Rule,line.Status,
+                    rows.Add(new ReportLine(rows.Count+1,line.Name.StartsWith(title + " · ",StringComparison.Ordinal) ? line.Name : title + " · " + line.Name,line.Number is { } n ? Format(n) : line.Text,line.Unit,line.Rule,line.Status,
                         line.Number is { } raw ? Raw(raw) : line.Text) { Component=step.Outputs["node"].Text, Step=step.Invocation.StepPath });
                 foreach (var f in Visual.PcsFinding.Read(step.Outputs))
                     rows.Add(new ReportLine(rows.Count + 1, f.Name, f.Value is { } v ? Format(v) : f.Text, f.Unit, f.Rule, f.Status,
@@ -149,7 +151,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         return new(template.Title, $"{plan.Project} {version}    /    {run.DutId}    /    {purpose}",
             $"{state}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
             $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary)
-            { Origin = key, Pcs = pcs };
+            { Origin = key, Pcs = pcs, Clauses=Components.ClauseSummary.Read(run) };
     }
 
     internal static (int Passed, int Judged) Summary(ReportLine[] rows) =>
@@ -178,6 +180,12 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
             builder.Append($"<section><header><b>ATE.NET　仅仿真</b><b>{H(Result)}</b></header><h1>{H(Title)}</h1>")
                 .Append($"<p>{H(Identity)}</p><p>");
             foreach (var field in Headers) builder.Append($"<span>{H(field.Name)}　{H(field.Value)}</span>");
+            if (i == 0 && Clauses.Length > 0)
+            {
+                builder.Append("</p><p><b>").Append(H(Components.ClauseSummary.Summary(Clauses))).Append("</b>");
+                foreach (var clause in Clauses)
+                    builder.Append("<br>").Append(H($"{clause.Library} · {clause.Clause} {clause.Title}    {clause.Status}    执行 {clause.Executions} 次    含复核项 {clause.Reviews} 次"));
+            }
             builder.Append("</p><table><thead><tr><th style=\"width:6%\">序</th><th>测试项</th><th>测量值</th>")
                 .Append("<th style=\"width:11%\">单位</th><th>限值</th><th style=\"width:11%\">判定</th></tr></thead><tbody>");
             foreach (var line in Pages[i])
