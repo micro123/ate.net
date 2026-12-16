@@ -119,7 +119,18 @@ internal static partial class VisualChecks
             PngImage.Write(file, 1440, 900, ui.Screenshot());
         }
         var tools = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;
-        Click(tools.Children.OfType<Button>().First());
+        var search = (TextBox)tools.Children.OfType<Grid>().First().Children.OfType<TextBox>().Single();
+        var groupButton = tools.Children.OfType<Button>().Single(b => b.Text == "子流程");
+        var category = tools.Children.OfType<Button>().Single(b => b.Text.EndsWith("流程控制"));
+        Click(category);
+        Check(!groupButton.Visible, "collapse tools");
+        Type(search, "group");
+        Check(groupButton.Visible && !tools.Children.OfType<Button>().Single(b => b.Text == "设置电源").Visible, "filter tools");
+        ui.PressKey(SimpleSharp.Gui.Key.Escape);
+        ui.WaitForIdle();
+        Check(!groupButton.Visible, "restore collapse after search");
+        Click(category);
+        Click(groupButton);
         Check(desk.Project.Blocks.Length == 9 && desk.Project.Blocks[5].Parent == "amps" &&
             desk.Project.Blocks[5].Kind == BlockKind.Group, "insert after selected step");
         Key("Undo");
@@ -261,7 +272,7 @@ internal static partial class VisualChecks
         Check(desk.Project.Blocks[0].Id == "amps" && desk.Project.Blocks[7].Id == "supply", "drag subtree " + desk.Status);
         Key("Undo");
         var palette = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;
-        Drag(Center(palette.Children.OfType<Button>().First()), Center(Brick(1)));
+        Drag(Center(palette.Children.OfType<Button>().Single(b => b.Text == "子流程")), Center(Brick(1)));
         Check(desk.Project.Blocks[2] is { Parent: "amps", Kind: BlockKind.Group }, "toolbox drop " + desk.Status);
         Key("Undo");
         Page("测试序列");

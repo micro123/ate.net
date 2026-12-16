@@ -1,0 +1,110 @@
+using Ate.Visual;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Dsl;
+using SimpleSharp.Gui.Rendering;
+
+namespace Ate;
+
+public sealed partial class VisualDesk
+{
+    private readonly HashSet<string> _folded = [];
+    private readonly HashSet<BlockKind> _favorites = [];
+    private string _toolQuery = "";
+    private string FavoritesPath => Path.Combine(Folder, "favorites.txt");
+
+    private void LoadFavorites()
+    {
+        try
+        {
+            if (!File.Exists(FavoritesPath)) return;
+            foreach (string line in File.ReadLines(FavoritesPath))
+                if (Enum.TryParse<BlockKind>(line, out var kind) && Enum.IsDefined(kind) && kind != BlockKind.Probe)
+                    _favorites.Add(kind);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("错误", e.Message); }
+    }
+
+
+    private Dictionary<Button, BlockKind> Toolbox(Panel tools)
+    {
+        var palette = new Dictionary<Button, BlockKind>();
+        var groups = new List<(string Title, Button Header, List<Button> Buttons)>();
+        var search = new TextBox { Height = 30, Text = _toolQuery, ToolTipText = "搜索节点或分类，Esc 清除" };
+        var searchBar = new Grid { ColumnSpec = "40,*", Height = 30 };
+        Grid.SetColumn(search, 1);
+        searchBar.Add(new TextBlock { Text = "搜索", VerticalAlignment = Alignment.Center, Margin = new(3,0) });
+        searchBar.Add(search);
+        tools.Add(searchBar);
+        var empty = Section("没有匹配的节点");
+
+        void Filter()
+        {
+            _toolQuery = search.Text;
+            string query = _toolQuery.Trim();
+            bool found = false;
+            foreach (var (title, header, buttons) in groups)
+            {
+                bool expanded = query != "" || !_folded.Contains(title);
+                bool any = false;
+                foreach (var button in buttons)
+                {
+                    bool match = title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        button.Text.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        palette[button].ToString().Contains(query, StringComparison.OrdinalIgnoreCase);
+                    button.Visible = expanded && match;
+                    any |= match;
+                }
+                found |= any;
+                header.Visible = any;
+                header.Text = (expanded ? "−   " : "+   ") + title;
+            }
+            empty.Visible = !found;
+        }
+
+        void Group(string title, string icon, IEnumerable<BlockKind> kinds)
+        {
+            var header = Row("", () =>
+            {
+                if (_toolQuery.Trim() != "") search.Text = "";
+                if (!_folded.Remove(title)) _folded.Add(title);
+                Filter();
+            });
+            header.Height = 26;
+            header.NormalColor = header.BorderColor = Color.FromRgb(0xEAF0F6);
+            var buttons = new List<Button>();
+            groups.Add((title, header, buttons));
+            tools.Add(header);
+            foreach (var kind in kinds)
+            {
+                var button = Row(Label(kind), () => Guard(() => Add(kind)));
+                Decorate(button, icon, true);
+                button.ToolTipText = Label(kind) + "    单击添加，右键收藏";
+                button.ContextMenu = new([new MenuAction(_favorites.Contains(kind) ? "取消收藏" : "添加到收藏", () => Guard(() =>
+                {
+                    if (!_favorites.Remove(kind)) _favorites.Add(kind);
+                    Directory.CreateDirectory(Folder);
+                    File.WriteAllLines(FavoritesPath, _favorites.Select(k => k.ToString()));
+                    Refresh();
+                }))]);
+                tools.Add(button);
+                buttons.Add(button);
+                palette[button] = kind;
+            }
+        }
+        Group("收藏", "templates", _favorites.Order());
+        Group("流程控制", "flow", [BlockKind.Group, BlockKind.Sweep, BlockKind.IfFail, BlockKind.IfPass, BlockKind.Break]);
+        Group("仪器操作", "instrument", [BlockKind.Supply, BlockKind.Load, BlockKind.Read]);
+        Group("测试与判定", "check", [BlockKind.Check, BlockKind.ErrorPercent, BlockKind.Wait, BlockKind.Note, BlockKind.Retest]);
+        Group("信号分析", "signal", [BlockKind.Capture, BlockKind.Filter, BlockKind.Rms, BlockKind.Span, BlockKind.Spectrum, BlockKind.Gain]);
+        Group("高级扩展", "scripts", [BlockKind.Script]);
+        tools.Add(empty);
+        search.Observe(TextBox.TextProperty, _ => Filter());
+        search.KeyDown += (_, e) =>
+        {
+            if (e.IsDown && e.Key == (int)SimpleSharp.Gui.Key.Escape) { search.Text = ""; e.Handled = true; }
+        };
+        Filter();
+        return palette;
+    }
+}

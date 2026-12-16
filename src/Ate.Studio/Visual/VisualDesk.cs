@@ -73,6 +73,7 @@ public sealed partial class VisualDesk
         Bind("Redo", () => Restore(_redo, _undo));
         Replace(Project, null);
         RecentProjects();
+        LoadFavorites();
     }
 
     internal void Guard(Action? action = null)
@@ -219,19 +220,7 @@ public sealed partial class VisualDesk
 
     private void Flow(Panel tools, ScrollViewer board, Panel props)
     {
-        var palette = new Dictionary<Button, BlockKind>();
-        foreach (var kind in Enum.GetValues<BlockKind>())
-        {
-            if (kind == BlockKind.Probe) continue;
-            if (kind == BlockKind.Script) tools.Add(Section("高级扩展"));
-            if (kind == BlockKind.Capture) tools.Add(Section("信号分析"));
-            if (kind == BlockKind.Group) tools.Add(Section("流程控制"));
-            if (kind == BlockKind.Supply) tools.Add(Section("仪器操作"));
-            if (kind == BlockKind.Check) tools.Add(Section("测试与判定"));
-            var button = Row("+  " + Label(kind), () => Guard(() => Add(kind)));
-            tools.Add(button);
-            palette[button] = kind;
-        }
+        var palette = Toolbox(tools);
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.Content = Page switch { "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board), _ => SequenceTable() };
