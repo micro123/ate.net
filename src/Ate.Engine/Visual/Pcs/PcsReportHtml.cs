@@ -131,7 +131,7 @@ internal sealed partial record PcsReport
         Row(b,"型号",Label(s.Model),"受试编号",Label(s.Serial));
         Row(b,"检查人",Label(s.Inspector),"技术资料",Label(s.Specification));
         Row(b,"检测方案",Label(s.Procedure),"安全措施文件",Label(s.SafetyPlan));
-        Row(b,"环境温度",N(s.TemperatureC,"℃"),"相对湿度",N(s.HumidityPercent,"%"));
+        Row(b,"环境温度",N(s.TemperatureC,"°C"),"相对湿度",N(s.HumidityPercent,"%"));
         Row(b,"大气压力",N(s.PressureKpa,"kPa"),"供电方式",s.PublicGrid ? "公共电网" : "模拟电网或独立");
         Row(b,"电气条件",Label(s.Electrical),"直流范围",$"{N(Plan.MinDcV)}–{N(Plan.MaxDcV,"V")}");
         Row(b,"额定交流电压",N(Plan.RatedV,"V"),"额定交流电流",N(Plan.RatedA,"A"));

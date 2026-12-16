@@ -106,6 +106,10 @@ public sealed partial class VisualDesk
             if (item.Number is 27 or 28 or 29) RideFields(plan, props);
             list.Add(Hint(preset.Length != 0 ? "点击左侧“补齐标准工况”，再导入采集记录或生成仿真数据。"
                 : "可新增自定义工况，或提供本项检查记录。"));
+            if (PcsPlan.Measures.Values.Any(s => s.Item == item.Number))
+                list.Add(Row("录入专项报告读数",() => Guard(() => ShowPcs("专项读数"))));
+            if (preset.Length == 0)
+                list.Add(Row("填写检查记录",() => Guard(() => ShowPcs("检查证据"))));
             return;
         }
         bool positions = item.Number == 36, spectrum = item.Number is 20 or 57;

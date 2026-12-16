@@ -35,7 +35,7 @@ public sealed record PcsSession
         if (string.IsNullOrWhiteSpace(Model) || Serial.Length == 0) yield return "填写受试型号和序列号";
         if (string.IsNullOrWhiteSpace(Specification) || string.IsNullOrWhiteSpace(Procedure) || string.IsNullOrWhiteSpace(SafetyPlan))
             yield return "核对技术资料、检测方案和安全措施文件";
-        if (TemperatureC is null or < 0 or > 40) yield return "一般环境温度 0–40 ℃";
+        if (TemperatureC is null or < 0 or > 40) yield return "一般环境温度 0–40 °C";
         if (HumidityPercent is null or > 75) yield return "一般环境相对湿度不高于 75%";
         if (PressureKpa is null or < 86 or > 106) yield return "一般环境气压 86–106 kPa";
         if (PublicGrid && string.IsNullOrWhiteSpace(Electrical)) yield return "提供 5.2 公共电网电能质量记录编号";
@@ -51,7 +51,7 @@ public sealed record PcsInstrument(string Role, string Model, string Serial, str
         "交流负载","信号发生及采集装置","通信装置","电能质量分析仪","功率分析仪","绝缘电阻表","耐压测试仪","其他"];
     public static string AccuracyUnit(string role) => role switch
     {
-        "温度计" => "℃", "湿度计" => "%", "声级计" => "dB",
+        "温度计" => "°C", "湿度计" => "%", "声级计" => "dB",
         "电压传感器" or "电流传感器" or "数据采集装置" => "级", _ => "参考值"
     };
 

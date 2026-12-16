@@ -278,6 +278,7 @@ internal static partial class VisualChecks
         Check(desk.Project.Pcs.Evidence.Length == 0, "undo evidence");
         AcquisitionUi(app,root,args);
         PcsReportUi(app,root,args);
+        MeasurementsUi(app,root,args);
         PcsBulkUi(app,root,args);
     }
 }

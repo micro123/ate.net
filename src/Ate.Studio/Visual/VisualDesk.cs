@@ -139,6 +139,7 @@ public sealed partial class VisualDesk
         _channelIndex = 0;
         _pcsPage = "项目清单";
         _pcsNumber = 0;
+        _measureCode = _measureLocation = "";
         _caseId = "";
         _showFindings = false;
         _findingsPage = 0;

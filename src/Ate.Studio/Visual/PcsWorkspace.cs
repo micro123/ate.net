@@ -98,14 +98,15 @@ public sealed partial class VisualDesk
         }
 
         tools.Add(Section("储能变流器"));
-        string[] pages = ["项目清单", "工况表", "点表映射", "设备采集", "采集记录", "时序曲线", "判据", "试验条件", "仪器清单", "检查证据"];
+        string[] pages = ["项目清单", "工况表", "点表映射", "设备采集", "采集记录", "时序曲线", "判据", "试验条件", "仪器清单", "检查证据", "专项读数"];
         foreach (var pair in pages.Chunk(2))
             tools.Add(PcsLine("*,*", pair.Select(page => Row(page, () => Guard(() => ShowPcs(page)), page == _pcsPage)).ToArray()));
         if (_pcsPage == "项目清单") { PcsSelection(plan, tools, list, props); return; }
         if (_pcsPage == "试验条件") { PcsConditions(plan, list, props); return; }
         if (_pcsPage == "仪器清单") { PcsInstruments(plan, list, props); return; }
         var numbers = Project.Blocks.Where(b => b.Kind == BlockKind.Inspection).Select(b => PcsCatalog.Resolve(b).Number)
-            .Concat(plan.Cases.Select(c => c.Item)).Distinct().ToArray();
+            .Concat(plan.Cases.Select(c => c.Item)).Concat((plan.Measurements ?? []).Select(r => r.Spec.Item))
+            .Concat(plan.Evidence.Select(e => int.Parse(e.CheckId.AsSpan(1,2)))).Distinct().ToArray();
         if (numbers.Length == 0)
         {
             list.Add(Hint("请在项目清单中点击序号，至少选择一个项目。"));
@@ -128,6 +129,7 @@ public sealed partial class VisualDesk
         if (!Project.Blocks.Any(b => b.Kind == BlockKind.Inspection && PcsCatalog.Resolve(b).Number == _pcsNumber))
             list.Add(Hint("此项目已从序列中移除。数据仍保留，重新选入后才能运行。"));
         if (_pcsPage == "检查证据") { PcsEvidenceEditor(plan, item, list, props); return; }
+        if (_pcsPage == "专项读数") { PcsMeasurementEditor(plan,item,list,props); return; }
         if (_pcsPage != "工况表" && current != null)
         {
             var choose = Options(tools, "当前工况", cases.Select(c => c.Id).ToArray(), current.Id);

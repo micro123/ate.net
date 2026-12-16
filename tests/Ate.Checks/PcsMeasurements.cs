@@ -1,4 +1,5 @@
 using Ate;
+using SimpleSharp.Gui.Controls;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
 
@@ -99,5 +100,62 @@ internal static partial class VisualChecks
         var html = File.ReadAllText(Path.Combine(run.Directory,"reports","A","summary.html"));
         Check(run.Results.Single().Verdict == TestVerdict.Fail && html.Contains("&lt;输出&gt;") && html.Contains("ABC&amp;DEF") &&
             html.Contains("0.10001 Ω") && html.Contains("专项报告"),"freeze and report measurements");
+    }
+
+    private static void MeasurementsUi(PcsWorkspace app, string root, string[] args)
+    {
+        var desk = app.Desk;
+        string path = Path.Combine(root,"special.atevis");
+        new PcsPlan().Create("Special",[44,41,53]).Save(path);
+        app.Open(path);
+        app.Page("检测方案");
+        app.Section("专项读数");
+        Control[] Inputs() => app.Panel("Board").Children.OfType<Grid>().SelectMany(g => g.Children)
+            .Where(c => c is TextBox or ComboBox).ToArray();
+        TextBox[] Identity() => app.Panel("Inspector").Children.OfType<TextBox>().ToArray();
+        PcsMeasurement[] Entries() => desk.Project.Pcs!.Measurements ?? [];
+        void Press(string text) => app.Choose("Inspector",text);
+        app.Panel("Inspector").Children.OfType<ComboBox>().Single().SelectedIndex = 1;
+        app.Ui.WaitForIdle();
+        var fields = Inputs();
+        Check(fields.Length == 11, "winding fields " + fields.Length);
+        Identity()[0].Text = "L1 绕组";
+        Identity()[1].Text = "EXT-01";
+        string[] t = ["40","24","110","110.2","110.5","25","106","106.3","106.4"];
+        foreach (var (input,val) in fields.OfType<TextBox>().Zip(t)) input.Text = val;
+        Press("添加测点");
+        Check(Entries().Length == 0 && desk.Status.Contains("请选择"), "no default verdict " + desk.Status);
+        desk.Log.ClearLog();
+        Check(app.Panel("Board").Children.OfType<Grid>().SelectMany(g => g.Children)
+            .OfType<TextBlock>().Count(label => label.Text.Contains("°C")) == 9, "visible temperature units");
+        ((ComboBox)fields[9]).SelectedIndex = 4;
+        ((ComboBox)fields[10]).SelectedIndex = 1;
+        Press("预览核对结果");
+        Check(Entries().Length == 0 && app.Panel("Board").Children.OfType<Border>().Select(b => b.Child)
+            .OfType<Panel>().SelectMany(panel => panel.Children.OfType<Grid>()).SelectMany(g => g.Children)
+            .OfType<TextBlock>().Any(t => t.Text.Contains("126.5")),
+            "preview corrected temperatures " + desk.Status);
+        Press("添加测点");
+        Check(Entries() is [{Code:"winding",Values.Length:11}], "saved thermal " + desk.Status);
+        Identity()[0].Text = "L2 绕组";
+        for (int i=2;i<=4;++i) ((TextBox)Inputs()[i]).Text = "118";
+        Press("改名后另存为新测点");
+        Check(Entries().Length == 2 && Entries()[1].Read(desk.Project.Pcs!).Last().Verdict == TestVerdict.Fail,
+            "copy without overwriting first " + desk.Status);
+        if (args.Contains("--capture")) app.Capture("pcs-measure");
+        Press("移除测点");
+        Check(Entries().Length == 1,"remove point");
+        app.Button("Undo");
+        Check(Entries().Length == 2,"undo removing point");
+        app.Panel("Tools").Children.OfType<ComboBox>().Single().SelectedIndex = 1;
+        app.Ui.WaitForIdle();
+        Identity()[0].Text = "PE";
+        Identity()[1].Text = "EXT-02";
+        ((TextBox)Inputs().Single()).Text = "0.08";
+        Press("添加测点");
+        Check(Entries().Length == 3 && Entries()[2].Code == "bond","change point type " + desk.Status);
+        Press("查看检查证据");
+        app.Choose("Board","专项读数    已录 1 个测点");
+        Check(((TextBox)Inputs().Single()).Text == "0.08","jump back");
     }
 }

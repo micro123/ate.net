@@ -40,7 +40,7 @@ public sealed partial class VisualDesk
             PcsLine(cols, PcsCell("试验场地"), site, PcsCell("技术资料"), specification),
             PcsLine(cols, PcsCell("检测方案"), procedure, PcsCell("安全文件"), safety),
             Section("环境记录    ·    5.1"),
-            PcsLine(cols, PcsCell("温度 ℃"), temp, PcsCell("湿度 %"), humidity),
+            PcsLine(cols, PcsCell("温度 °C"), temp, PcsCell("湿度 %"), humidity),
             PcsLine(cols, PcsCell("气压 kPa"), pressure, PcsCell("日期格式"), PcsCell("yyyy-MM-dd")),
             Section("电气条件    ·    5.2"),
             PcsLine(cols, PcsCell("电网接入"), grid, PcsCell("报告编号"), electrical),

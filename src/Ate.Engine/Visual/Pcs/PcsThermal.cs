@@ -7,7 +7,7 @@ public sealed partial record PcsPlan
 
     private static PcsMeasureField Occurred(string name) => new(name,"",0,1,true,Choices:["否","是"]);
     private static PcsMeasureField Degrees(string name, bool parameter = false) =>
-        new(name,"℃",-273.15,Parameter:parameter);
+        new(name,"°C",-273.15,Parameter:parameter);
 
     private static IEnumerable<PcsMeasureSpec> ThermalMeasures()
     {
@@ -26,12 +26,12 @@ public sealed partial record PcsPlan
                 double hottest = Math.Max(discharge,charge);
                 double bound = maximum(v);
                 return [
-                    CheckRecord("放电热稳定","末三次极差 ≤ 1 ℃，复核时间间隔",a,"℃",a <= 1),
-                    CheckRecord("充电热稳定","末三次极差 ≤ 1 ℃，复核时间间隔",b,"℃",b <= 1),
-                    Metric("放电修正值","末次温度 + 环境温差",discharge,"℃"),
-                    Metric("充电修正值","末次温度 + 环境温差",charge,"℃"),
+                    CheckRecord("放电热稳定","末三次极差 ≤ 1 °C，复核时间间隔",a,"°C",a <= 1),
+                    CheckRecord("充电热稳定","末三次极差 ≤ 1 °C，复核时间间隔",b,"°C",b <= 1),
+                    Metric("放电修正值","末次温度 + 环境温差",discharge,"°C"),
+                    Metric("充电修正值","末次温度 + 环境温差",charge,"°C"),
                     a > 1 || b > 1 ? Pending("较高温度","热稳定需复核") :
-                        Limit("较高温度",$"≤ {bound:G} ℃",hottest,"℃",hottest <= bound)
+                        Limit("较高温度",$"≤ {bound:G} °C",hottest,"°C",hottest <= bound)
                 ];
             });
 
@@ -52,13 +52,13 @@ public sealed partial record PcsPlan
             int store = cold ? -40 : 70, operate = cold ? -20 : 40;
             yield return new(cold ? "cold" : "hot",cold ? 45 : 46,cold ? "低温报告" : "高温报告",
                 "核对报告设定值、实际时长和记录周期。启机、额定功率、运行状态和报警另核。",
-                [Degrees("贮存设定"),new("贮存时间","h"),Degrees("运行设定"),new("最大变温速率","℃/min"),
+                [Degrees("贮存设定"),new("贮存时间","h"),Degrees("运行设定"),new("最大变温速率","°C/min"),
                  new("恢复保持","h"),new("放电额定运行","h"),new("充电额定运行","h"),new("最大记录周期","s",double.Epsilon)],
                 (_,v) => [
-                    CheckRecord("贮存温度",$"核对 {store} ℃",v[0],"℃",v[0] == store),
+                    CheckRecord("贮存温度",$"核对 {store} °C",v[0],"°C",v[0] == store),
                     CheckRecord("贮存时间","16 h",v[1],"h",v[1] == 16),
-                    CheckRecord("运行温度",$"核对 {operate} ℃",v[2],"℃",v[2] == operate),
-                    CheckRecord("最大变温速率","≤ 1 ℃/min",v[3],"℃/min",v[3] is > 0 and <= 1),
+                    CheckRecord("运行温度",$"核对 {operate} °C",v[2],"°C",v[2] == operate),
+                    CheckRecord("最大变温速率","≤ 1 °C/min",v[3],"°C/min",v[3] is > 0 and <= 1),
                     CheckRecord("保持时间","2 h",v[4],"h",v[4] == 2),
                     CheckRecord("双向较短运行时间","至少 2 h，短时中止须另核原因",Math.Min(v[5],v[6]),"h",Math.Min(v[5],v[6]) >= 2),
                     CheckRecord("记录周期","≤ 60 s",v[7],"s",v[7] <= 60)
@@ -74,7 +74,7 @@ public sealed partial record PcsPlan
                     CheckRecord("湿热时间","48 h",v[0],"h",v[0] == 48),
                     CheckRecord("恢复时间","2 h",v[1],"h",v[1] == 2),
                     Limit("恢复后绝缘电阻","≥ 0.5 MΩ",v[2],"MΩ",v[2] >= .5),
-                    CheckRecord("温度",steady ? "40 ± 2 ℃" : "40 ℃",v[3],"℃",Math.Abs(v[3]-40) <= (steady ? 2 : 0)),
+                    CheckRecord("温度",steady ? "40 ± 2 °C" : "40 °C",v[3],"°C",Math.Abs(v[3]-40) <= (steady ? 2 : 0)),
                     ..steady ? new[] {CheckRecord("相对湿度","93 ± 3 %",v[4],"%",v[4] is >= 90 and <= 96)} : []
                 ]);
         yield return new("salt",48,"盐雾记录","按海洋性气候适用性复核。每轮温湿度及内部部件状态另核。",

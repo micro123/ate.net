@@ -17,6 +17,8 @@ public sealed partial class VisualDesk
         var saved = plan.Evidence.FirstOrDefault(e => e.CheckId == current.Id);
         var file = saved?.Attachment;
         list.Add(Hint($"GB/T 34120—2023 §{item.Requirement}    ·    {checks.Length} 个子项    ·    选择编号填写或复核"));
+        if (PcsPlan.Measures.Values.Any(s => s.Item == item.Number))
+            list.Add(Row($"专项读数    已录 {plan.MeasurementsFor(item.Number).Count()} 个测点",() => Guard(() => ShowPcs("专项读数"))));
         const string columns = "94,2.7*,1.2*,*,*";
         list.Add(PcsBand(SpecLine(columns, ["编号", "检查内容", "材料", "检查人", "状态"])));
         foreach (var check in checks)
