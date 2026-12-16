@@ -56,7 +56,7 @@ public static partial class VisualRun
                 if (b.Container && !groups.Contains(b.Id)) throw new InvalidDataException($"{b.Title} 缺少子步骤");
                 if (b.Input == "" && (Signals.WaveInput(b.Kind) || b.Kind is BlockKind.Gain or BlockKind.IfFail or BlockKind.IfPass) ||
                     b.Kind == BlockKind.Break && loop == null ||
-                    b.Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Report or BlockKind.Absolute && b.Input == "" ||
+                    b.Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Report or BlockKind.Absolute or BlockKind.ConvertUnit && b.Input == "" ||
                     b.Kind is BlockKind.Wait or BlockKind.Read or BlockKind.Retest && b.Input != "")
                     throw new InvalidDataException($"{b.Title} 输入、循环或范围无效");
                 if (b.Kind == BlockKind.Probe) ProductModels.Resolve(project.Model, b);

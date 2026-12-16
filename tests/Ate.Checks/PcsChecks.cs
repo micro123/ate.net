@@ -31,6 +31,12 @@ internal static partial class VisualChecks
         Reject(() => (p with { Blocks = [a, b, op, result with { InputB = "a" }] }).Validate());
         Reject(() => (p with { Blocks = [a, b with { Kind = BlockKind.Capture }, op, result] }).Validate());
         Check(ScalarMath.Unit(BlockKind.Multiply, "V", "A") == "W" && ScalarMath.Unit(BlockKind.Divide, "V", "A") == "Ω", "unit inference");
+        var convert = new Block("op", BlockKind.ConvertUnit, "换算", Input: "a", Unit: "W");
+        Check(ScriptBench.Readings(Simulate(root, p with { Blocks = [a, convert, result with { Unit = "W" }] })).Single().Value == 20000,
+            "kW to W");
+        Reject(() => (p with { Blocks = [a, convert with { Unit = "V" }] }).Validate());
+        var expression = new Block("calc", BlockKind.Ratio, "效率", Input: "a", Unit: "%") { InputB = "op" };
+        Check(ScalarMath.Expression(expression, p.Blocks) == "功率 A ÷ (功率 A + 功率 B) × 100", "expand formula");
         foreach (var (kind, expected) in new (BlockKind, double)[] {
             (BlockKind.Add, 25), (BlockKind.Subtract, 15), (BlockKind.Divide, 4), (BlockKind.Multiply, 100),
             (BlockKind.Ratio, 400), (BlockKind.Lesser, 5), (BlockKind.Greater, 20) })

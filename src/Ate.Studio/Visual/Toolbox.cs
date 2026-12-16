@@ -101,7 +101,7 @@ public sealed partial class VisualDesk
         Group("信号分析", "signal", [BlockKind.Capture, BlockKind.Filter, BlockKind.Rms, BlockKind.Span, BlockKind.Spectrum,
             BlockKind.Mean, BlockKind.Minimum, BlockKind.Maximum, BlockKind.StdDev, BlockKind.Gain]);
         Group("公式与运算", "limits", [BlockKind.Constant, BlockKind.Add, BlockKind.Subtract, BlockKind.Multiply,
-            BlockKind.Divide, BlockKind.Ratio, BlockKind.Absolute, BlockKind.Lesser, BlockKind.Greater]);
+            BlockKind.Divide, BlockKind.Ratio, BlockKind.Absolute, BlockKind.Lesser, BlockKind.Greater, BlockKind.ConvertUnit]);
         Group("高级扩展", "scripts", [BlockKind.Script]);
         tools.Add(empty);
         search.Observe(TextBox.TextProperty, _ => Filter());

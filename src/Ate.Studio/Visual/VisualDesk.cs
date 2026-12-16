@@ -209,7 +209,7 @@ public sealed partial class VisualDesk
         BlockKind.Mean => "平均值", BlockKind.Minimum => "最小值", BlockKind.Maximum => "最大值", BlockKind.StdDev => "标准差",
         BlockKind.Constant => "数值常量", BlockKind.Absolute => "取绝对值", BlockKind.Add => "相加", BlockKind.Subtract => "相减",
         BlockKind.Multiply => "相乘", BlockKind.Divide => "相除", BlockKind.Ratio => "百分比",
-        BlockKind.Lesser => "两数取小", BlockKind.Greater => "两数取大",
+        BlockKind.Lesser => "两数取小", BlockKind.Greater => "两数取大", BlockKind.ConvertUnit => "单位换算",
         BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", BlockKind.Script => "JS 表达式", BlockKind.Probe => "产品测项", _ => kind.ToString()
     };
     internal void Refresh()
@@ -301,13 +301,20 @@ public sealed partial class VisualDesk
         var device = devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
         var prior = Signals.Candidates(Project, b);
         bool binary = ScalarMath.Binary(b.Kind);
-        string Source(Block node) => node.Title + " · " + node.Id + (binary ? "  " + node.Unit : "");
+        bool convert = b.Kind == BlockKind.ConvertUnit;
+        string Source(Block node) => node.Title + " · " + node.Id + (binary || convert ? "  " + node.Unit : "");
         string[] Sources() => [binary ? "未连接" : "未连接 / 固定值", ..prior.Select(Source)];
+        var operators = Enum.GetValues<BlockKind>().Where(ScalarMath.Binary).ToArray();
+        string Display(BlockKind kind) => Label(kind) + "    " + ScalarMath.Formula(kind);
+        var operation = binary ? Options(panel, "运算", operators.Select(Display).ToArray(), Display(b.Kind)) : null;
+        var targetUnit = convert ? Options(panel, "目标单位", ScalarMath.Units, b.Unit) : null;
         var input = !Signals.HasInput(b.Kind) ? null : Options(panel, binary ? "输入 A" : "输入变量", Sources(),
             prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? Source(source) : "");
         var inputB = !binary ? null : Options(panel, "输入 B", Sources(),
             prior.FirstOrDefault(x => x.Id == b.InputB) is { } other ? Source(other) : "");
-        var formula = binary ? Section(Summary(b)) : null;
+        string Expression(Block n) => ScalarMath.Expression(n, prior) +
+            (n.InputB == null || n.Input == "" ? "" : "    →    " + n.Unit);
+        var formula = binary ? new TextBlock { Text = Expression(b), Wrap = true, Foreground = Color.FromRgb(0x075FAB) } : null;
         if (formula != null) panel.Add(formula);
         string SourceId() => input is { SelectedIndex: > 0 } ? prior[input.SelectedIndex - 1].Id : "";
         var value = b.Kind == BlockKind.Constant ? Field(panel, "常量值", N(b.Value)) :
@@ -316,15 +323,18 @@ public sealed partial class VisualDesk
         var code = b.Kind == BlockKind.Script ? Field(panel, "可信 JS 表达式（输入 input）", b.Code) : null;
         var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script or BlockKind.Report
             or BlockKind.Constant or BlockKind.Absolute ? Field(panel, "单位", b.Unit) : null;
-        if (unit != null && input != null)
-            unit.Observe(TextBox.TextProperty, _ =>
-            {
-                string selected = SourceId();
-                prior = Signals.Candidates(Project, b with { Unit = unit.Text });
-                input.Items = Sources();
-                input.SelectedIndex = 1 + Array.FindIndex(prior, x => x.Id == selected);
-                if (selected != "" && input.SelectedIndex == 0) Status = "单位已改变，请重新选择兼容的输入变量";
-            });
+        string OutputUnit() => unit?.Text ?? targetUnit?.SelectedItem as string ?? b.Unit;
+        void UpdateSource()
+        {
+            if (input == null) return;
+            string selected = SourceId();
+            prior = Signals.Candidates(Project, b with { Unit = OutputUnit() });
+            input.Items = Sources();
+            input.SelectedIndex = 1 + Array.FindIndex(prior, x => x.Id == selected);
+            if (selected != "" && input.SelectedIndex == 0) Status = "单位已改变，请重新选择兼容的输入变量";
+        }
+        unit?.Observe(TextBox.TextProperty, _ => UpdateSource());
+        if (targetUnit != null) targetUnit.SelectionChanged += (_, _) => UpdateSource();
         if (b.Judge) panel.Add(Section("判定限值"));
         string[] specs = ["手动限值", ..Project.Specs.Where(s => s.Model == "" || s.Model == Project.Model).Select(s => s.Name).Distinct()];
         var binding = b.Judge && specs.Length > 1 ? Options(panel, "绑定规格", specs, b.Spec) : null;
@@ -332,13 +342,16 @@ public sealed partial class VisualDesk
         var high = b.Judge && b.Spec == "" ? Field(panel, "上限", N(b.High)) : null;
         if (b.Spec != "") panel.Add(Section(Summary(Project.Resolve(b))));
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
+        BlockKind Operator() => operation is { SelectedIndex: >= 0 } ? operators[operation.SelectedIndex] : b.Kind;
         Block Read() => ScalarMath.Connect(b with
         {
+            Kind = Operator(),
             Code = code?.Text ?? b.Code,
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
             Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",
-            Title = title.Text, Value = value == null ? b.Value : Number(value),
-            Unit = unit?.Text ?? b.Unit,
+            Title = binary && title.Text == Label(b.Kind) ? Label(Operator()) : title.Text,
+            Value = value == null ? b.Value : Number(value),
+            Unit = OutputUnit(),
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values
         }, SourceId(), inputB is { SelectedIndex: > 0 } ? prior[inputB.SelectedIndex - 1].Id : null, prior);
         ParameterEditor(panel, points, low, high);
@@ -354,7 +367,7 @@ public sealed partial class VisualDesk
             try
             {
                 var next = ReadDraft();
-                if (formula != null) formula.Text = Summary(next);
+                if (formula != null) formula.Text = Expression(next);
                 updatePreview?.Invoke(next);
                 if (next == b)
                 {
@@ -366,6 +379,7 @@ public sealed partial class VisualDesk
             }
             catch (InvalidDataException ex)
             {
+                if (formula != null) formula.Text = "请检查公式输入";
                 updatePreview?.Invoke(null);
                 error.Text = ex.Message;
                 error.Visible = true;

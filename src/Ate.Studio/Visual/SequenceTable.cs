@@ -14,6 +14,7 @@ public sealed partial class VisualDesk
         BlockKind.Report => "仅记录   " + b.Unit,
         _ when ScalarMath.Binary(b.Kind) => ScalarMath.Formula(b.Kind) + (b.Input == "" || b.InputB == null ? "   未连接" : "   " + b.Unit),
         BlockKind.Absolute => "|A|   " + b.Unit,
+        BlockKind.ConvertUnit => "换算为 " + b.Unit,
         BlockKind.Sweep => b.Values + " " + b.Unit,
         BlockKind.IfFail => "超限时执行",
         BlockKind.IfPass => "合格时执行",

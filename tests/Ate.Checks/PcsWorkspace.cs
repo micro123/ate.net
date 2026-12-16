@@ -89,7 +89,11 @@ internal static partial class VisualChecks
         app.Page("测试序列");
         desk.Select("n3");
         app.Ui.WaitForIdle();
+        var operation = app.Panel("Inspector").Children.OfType<ComboBox>().First();
+        operation.SelectedIndex = 0;
+        app.Ui.WaitForIdle();
         Add("报告数值");
+        Check(desk.Project.Blocks[2] is { Kind: BlockKind.Add, Title: "相加", InputB: "n1" }, "switch operator without rewiring");
         Check(desk.Project.Blocks[^1] is { Kind: BlockKind.Report, Input: "n3" }, "report source");
         app.Button("Run");
         Check(desk.Pending.Wait(10000), "calculator simulation");

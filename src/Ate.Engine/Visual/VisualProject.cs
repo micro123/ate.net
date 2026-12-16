@@ -10,7 +10,7 @@ public enum BlockKind
 {
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
-    Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater
+    Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit
 }
 
 public sealed record DiagramPosition(int X, int Y);

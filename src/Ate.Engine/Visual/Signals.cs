@@ -16,6 +16,7 @@ public static class Signals
         return b.Kind switch
         {
             BlockKind.IfFail or BlockKind.IfPass => input.Judge,
+            BlockKind.ConvertUnit => ScalarMath.Factor(input.Unit, b.Unit) != null,
             BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Gain or BlockKind.Report or BlockKind.Absolute => b.Unit == input.Unit,
             _ => true
         };
