@@ -289,7 +289,19 @@ internal static partial class VisualChecks
             return new(r.X + r.Width / 2, r.Y + r.Height * y);
         }
         Control Brick(int i) => ((Panel)desk.Shell.Find<ScrollViewer>("Board").Content!).Children[i];
-        Drag(Center(Brick(1)), Center(Brick(0), .2f));
+        var origin = Center(Brick(1));
+        var invalid = Center(Brick(5));
+        ui.Move(origin.X, origin.Y);
+        ui.Down();
+        ui.Move(invalid.X, invalid.Y);
+        ui.WaitForIdle();
+        Check(desk.Status.Contains("禁止放置") && desk.Project.Blocks[1].Id == "amps", "reject descendant preview " + desk.Status);
+        var before = Center(Brick(0), .2f);
+        ui.Move(before.X, before.Y);
+        ui.WaitForIdle();
+        Check(desk.Status.Contains("之前") && desk.Project.Blocks[1].Id == "amps", "preview before " + desk.Status);
+        ui.Up();
+        ui.WaitForIdle();
         Check(desk.Project.Blocks[0].Id == "amps" && desk.Project.Blocks[7].Id == "supply", "drag subtree " + desk.Status);
         Key("Undo");
         var palette = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;

@@ -8,23 +8,6 @@ namespace Ate;
 
 public sealed partial class VisualDesk
 {
-    // Move the entire preorder range. An immediate successor must be a sibling.
-    internal void MoveStep(string id, string target, bool inside, bool before = false, Block? addition = null)
-    {
-        var nodes = Project.Blocks.ToList();
-        if (addition != null) nodes.Add(addition);
-        int from = nodes.FindIndex(b => b.Id == id);
-        var range = nodes.GetRange(from, SubtreeEnd(nodes, from) - from);
-        nodes.RemoveRange(from, range.Count);
-        int to = nodes.FindIndex(b => b.Id == target);
-        if (to < 0) throw new InvalidDataException("不能移入自身或后代步骤");
-        var anchor = nodes[to];
-        if (inside && !anchor.Container) throw new InvalidDataException("目标不是容器");
-        range[0] = range[0] with { Parent = inside ? target : anchor.Parent };
-        nodes.InsertRange(inside ? to + 1 : before ? to : SubtreeEnd(nodes, to), range);
-        if (!Project.Blocks.SequenceEqual(nodes)) Edit(Project with { Blocks = [..nodes] }, id);
-    }
-
     private static NodeGraph Diagram(NodeGraphData data, Action<IReadOnlyDictionary<string, Point>> move)
     {
         var graph = new NodeGraph { Data = data, Routing = NodeGraphRouting.AvoidCards };

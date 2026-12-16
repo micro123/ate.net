@@ -16,28 +16,25 @@ public sealed partial class VisualDesk
         Status = "拖到积木上半部插在之前，下半部插在之后。拖到容器中间放入内部。";
         void EnableDrop(Button source, Block? existing, BlockKind kind)
         {
-            source.PointerUp += (_, e) =>
+            void Drag(Point point, bool commit)
             {
-                if (!source.IsPressed || source.WindowBounds.Contains(e.WindowPosition) ||
-                    !board.WindowBounds.Contains(e.WindowPosition)) return;
-                Guard(() =>
+                if (!source.IsPressed || Busy) return;
+                if (source.WindowBounds.Contains(point) || !board.WindowBounds.Contains(point))
                 {
-                    var (row, target) = rows.FirstOrDefault(pair => pair.Key.WindowBounds.Contains(e.WindowPosition));
-                    if (row == null)
-                    {
-                        if (existing == null) Add(kind);
-                        return;
-                    }
-                    float y = (e.WindowPosition.Y - row.WindowBounds.Y) / row.WindowBounds.Height;
-                    bool inside = target.Container && y is >= .23f and <= .77f;
-                    if (existing != null) MoveStep(existing.Id, target.Id, inside, y < .5f);
-                    else
-                    {
-                        var block = NewBlock(kind);
-                        MoveStep(block.Id, target.Id, inside, y < .5f, block);
-                    }
-                });
-            };
+                    if (!commit) Status = "拖到目标积木，松开以放置";
+                    return;
+                }
+                var (row, target) = rows.FirstOrDefault(pair => pair.Key.WindowBounds.Contains(point));
+                if (row != null) DropAt(existing?.Id, kind, target, row.WindowBounds, point, commit);
+                else if (existing == null && rows.Count == 0)
+                {
+                    if (commit) Guard(() => Add(kind));
+                    else Status = "松开以添加第一步";
+                }
+                else Status = "请拖到目标积木上";
+            }
+            source.PointerMove += (_, e) => Drag(e.WindowPosition, false);
+            source.PointerUp += (_, e) => Drag(e.WindowPosition, true);
         }
         foreach (var (button, kind) in palette) EnableDrop(button, null, kind);
         foreach (var b in Project.Blocks)
