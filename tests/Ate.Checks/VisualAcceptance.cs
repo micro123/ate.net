@@ -28,6 +28,14 @@ internal static partial class VisualChecks
         Check(runner.Request("wait").Status.Contains("取消"), "cancel");
         runner.Next();
 
+        runner.Load(Path.Combine(root, "visual", "packages", "HandBuilt-v1.atepkg"));
+        runner.Prepare("MANUAL-");
+        runner.Request("start");
+        var authored = runner.Request("wait");
+        Check(authored.States.Take(3).All(x => x.StartsWith("合格")) && authored.States[3].StartsWith("超限"),
+            "independent hand-built release " + authored.Status);
+        runner.Next();
+
         bool soak = args.Contains("--visual-soak");
         int count = soak ? 2000 : args.Contains("--visual-stress") ? 128 : 4;
         var clock = Stopwatch.StartNew();

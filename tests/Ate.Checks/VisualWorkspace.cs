@@ -352,5 +352,9 @@ internal static partial class VisualChecks
             Key("Publish");
             Check(File.Exists(desk.LastPackage), "publish " + desk.Status);
         }
+        AuthorSweep(ui, desk, Click, Type, Page, Tool);
+        Page("台架");
+        Drag(At("dut", 146, 78), At("device:电压表1", 0, 38));
+        ReopenSweep(ui, desk, root, Click);
     }
 }
