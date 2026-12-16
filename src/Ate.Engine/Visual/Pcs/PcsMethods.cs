@@ -6,6 +6,7 @@ public sealed partial record PcsPlan
 {
     public static string[] Channels(int number) => number switch
     {
+        3 or 11 => ["Pac"],
         18 or 19 => ["Iripple", "Vripple"],
         34 or 35 => ["Pdc", "Pac", "Paux"],
         36 => ["Noise", "Background"],
@@ -16,6 +17,7 @@ public sealed partial record PcsPlan
     {
         IEnumerable<PcsCase> cases = number switch
         {
+            3 or 11 => ActiveCases(number),
             18 or 19 => new[] { MaxDcV, MinDcV, DcPoints[1] }
                 .Select(v => new PcsCase("", number, "充电", v, 100, 120000, 200, [])),
             34 or 35 => PowerCases(number),
@@ -27,8 +29,11 @@ public sealed partial record PcsPlan
 
     private static bool Matches(PcsCase a, PcsCase b) =>
         a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level &&
-        a.DurationMs == b.DurationMs && a.PeriodMs == b.PeriodMs && a.Initial == b.Initial &&
-        a.Events.SequenceEqual(b.Events);
+        a.PeriodMs == b.PeriodMs && a.Initial == b.Initial &&
+        (a.Item == 3 ? a.Events.Length == 2 && a.Events[0].Target == b.Events[0].Target &&
+            a.Events[1].Target == 0 && a.Events.All(e => e.RampMs == 0) &&
+            a.Events[1].AtMs - a.Events[0].AtMs >= 120000 :
+            a.DurationMs == b.DurationMs && a.Events.SequenceEqual(b.Events));
 
     public PcsPlan AddPreset(int number)
     {
@@ -62,6 +67,7 @@ public sealed partial record PcsPlan
     {
         Dictionary<string,double[]> data = c.Item switch
         {
+            3 or 11 => new() { ["Pac"] = Response(c, c.Item == 3 ? 1000 : 80) },
             18 or 19 => new()
             {
                 ["Iripple"] = Samples(c, t => MaxDcA * (.01 + .002 * Math.Sin(t / 5000))),
@@ -88,6 +94,35 @@ public sealed partial record PcsPlan
     private static PcsFinding Metric(string name, string formula, double value, string unit) =>
         double.IsFinite(value) ? new(name, formula, Value: value, Unit: unit) : Pending(name, "计算结果无效");
 
+    private PcsSeries? Record(List<PcsFinding> report, PcsCase target, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var found = Cases.Where(c => Matches(c, target)).ToArray();
+        if (found.Length != 1 || found[0].Capture is not { } capture)
+        {
+            report.Add(Pending($"{target.Id}  {target.Description}", found.Length > 1 ? "重复工况" : "缺少对应记录"));
+            return null;
+        }
+        return capture.Unpack(found[0], token);
+    }
+
+    private void AnalyzeRecords(List<PcsFinding> report, PcsCase[] expected, CancellationToken token,
+        Action<List<PcsFinding>,PcsSeries> analyze)
+    {
+        foreach (var target in expected)
+        {
+            try
+            {
+                if (Record(report, target, token) is not { } data) continue;
+                var c = data.Condition;
+                foreach (string key in Channels(c.Item)) data.Channel(key);
+                report.Add(new(c.Id + "  " + c.Description, c.Capture!.Clock, Text: c.Capture.Source));
+                analyze(report, data);
+            }
+            catch (InvalidDataException e) { report.Add(Pending(target.Id, e.Message)); }
+        }
+    }
+
     // Only completed, comparable groups may contribute to an extremum.
     private void Group(List<PcsFinding> report, string name, PcsCase[] expected,
         Func<PcsSeries,double> read, Func<string,double,PcsFinding> summarize)
@@ -96,21 +131,16 @@ public sealed partial record PcsPlan
         var sources = new HashSet<string>();
         foreach (var target in expected)
         {
-            var found = Cases.Where(c => Matches(c, target)).ToArray();
-            if (found.Length != 1 || found[0].Capture is not { } capture)
-            {
-                report.Add(Pending($"{target.Id}  {target.Description}", found.Length > 1 ? "重复工况" : "缺少对应记录"));
-                continue;
-            }
-            var c = found[0];
-            sources.Add(capture.Source);
             try
             {
-                double value = read(capture.Unpack(c));
+                if (Record(report, target, default) is not { } data) continue;
+                var c = data.Condition;
+                sources.Add(c.Capture!.Source);
+                double value = read(data);
                 if (!double.IsFinite(value)) throw new InvalidDataException("计算结果无效");
                 values.Add((c.Id, value));
             }
-            catch (InvalidDataException ex) { report.Add(Pending(c.Id, ex.Message)); }
+            catch (InvalidDataException ex) { report.Add(Pending(target.Id, ex.Message)); }
         }
         if (sources.Count > 1) report.Add(Pending(name, "来源不一致，不能混合选取极值"));
         else if (values.Count == expected.Length && values.Count > 0)

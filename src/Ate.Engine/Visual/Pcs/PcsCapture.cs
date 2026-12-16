@@ -160,7 +160,7 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
     }
 }
 
-internal sealed class PcsSeries(PcsCase condition, IReadOnlyDictionary<string, double[]> columns)
+internal sealed partial class PcsSeries(PcsCase condition, IReadOnlyDictionary<string, double[]> columns)
 {
     internal PcsCase Condition => condition;
     internal IReadOnlyDictionary<string, double[]> Columns => columns;
