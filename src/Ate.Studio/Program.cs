@@ -60,6 +60,7 @@ return DesktopThread.Run(() =>
         }
         desk.Scripts = () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ate.Studio.exe" : "Ate.Studio")) { ArgumentList = { "--data-root", storage, "--scripts" } });
         window.Mount(desk.Shell);
+        app.Dispatcher.TryPost(() => _ = desk.RestoreWorkspace());
         window.Closing += (_, e) => { if (!e.Cancel) e.Cancel = !desk.CanClose(); };
         app.Run(window);
         return 0;

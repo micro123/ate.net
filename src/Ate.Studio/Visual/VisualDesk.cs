@@ -133,7 +133,7 @@ public sealed partial class VisualDesk
     internal bool CanClose()
     {
         if (Busy) { Stop(); Status = "正在停止，请稍后关闭"; return false; }
-        try { CommitDraft(); if (Dirty) Save(); return true; }
+        try { CommitDraft(); if (Dirty) Save(); SaveWorkspace(); return true; }
         catch (Exception e) { Status = e.Message; return false; }
     }
 

@@ -500,5 +500,22 @@ internal static partial class VisualChecks
         Page("台架");
         Drag(At("dut", 146, 78), At("device:电压表1", 0, 38));
         ReopenSweep(ui, desk, root, Click);
+
+        var workspace = desk.Shell.Find<DockLayout>("Workspace").Workspace;
+        Check(workspace.Resize("content", .62f).Succeeded, "resize output");
+        ui.WaitForIdle();
+        float outputHeight = desk.Log.WindowBounds.Height;
+        Check(desk.CanClose(), "save workspace on close");
+        Check(workspace.ResetAsync().GetAwaiter().GetResult().Succeeded, "reset workspace");
+        ui.WaitForIdle();
+        Check(desk.Log.WindowBounds.Height < outputHeight - 20, "default output outputHeight");
+        desk.RestoreWorkspace().GetAwaiter().GetResult();
+        ui.WaitForIdle();
+        Check(Math.Abs(desk.Log.WindowBounds.Height - outputHeight) < 2, "restore output outputHeight");
+        File.WriteAllText(Path.Combine(root, "visual", "workspace.json"), "invalid");
+        desk.RestoreWorkspace().GetAwaiter().GetResult();
+        ui.WaitForIdle();
+        Check(desk.Log.Lines[^1].Message.Contains("无法恢复停靠布局") &&
+            Math.Abs(desk.Log.WindowBounds.Height - outputHeight) < 2, "invalid layout preserves active workspace");
     }
 }
