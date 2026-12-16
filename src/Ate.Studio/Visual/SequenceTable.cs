@@ -104,6 +104,7 @@ public sealed partial class VisualDesk
         _draft = null;
         UpdateHeader();
         Selected = b.Id;
+        if (Page == "积木") { Refresh(); return; }
         var props = new Panel { Spacing = 8, Padding = new(12) };
         Properties(props, b);
         Shell.Find<ScrollViewer>("Inspector").Content = props;

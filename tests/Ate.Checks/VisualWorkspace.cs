@@ -403,6 +403,23 @@ internal static partial class VisualChecks
         Drag(Center(palette.Children.OfType<Button>().Single(b => b.Text == "子流程")), Center(Brick(1)));
         Check(desk.Project.Blocks[2] is { Parent: "amps", Kind: BlockKind.Group }, "toolbox drop " + desk.Status);
         Key("Undo");
+        Click(Brick(4));
+        var inline = ((Panel)Brick(4)).Children.OfType<Grid>().Single().Children.OfType<TextBox>().First();
+        if (args.Contains("--capture"))
+        {
+            using var file = File.Create("build/validation/bricks.png");
+            PngImage.Write(file, 1440, 900, ui.Screenshot());
+        }
+        Type(inline, "5.1");
+        Check(Invalid("下限") && Input(2).Text == "5.1", "shared limit draft");
+        Type(Input(2), "4.9");
+        Check(inline.Text == "4.9", "inspector to block");
+        Click(inline);
+        ui.PressKey(SimpleSharp.Gui.Key.Enter);
+        ui.WaitForIdle();
+        Check(desk.Project.Blocks[4].Low == 4.9, "apply block field");
+        Key("Undo");
+        Check(desk.Project.Blocks[4].Low == 4.95, "undo block field");
         Page("测试序列");
         Check(Table().ItemCount == 8, "flow roundtrip");
         void WaitPause(string id)

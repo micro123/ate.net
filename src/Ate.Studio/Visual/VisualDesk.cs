@@ -259,10 +259,10 @@ public sealed partial class VisualDesk
         var palette = Toolbox(tools);
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        board.Content = Page switch { "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board), _ => SequenceTable() };
+        var fields = Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node ? Properties(props, node) : null;
+        board.Content = Page switch { "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board, fields), _ => SequenceTable() };
         if (overview != null) overview.Child = new GraphOverview((SimpleSharp.Gui.Charts.NodeGraph)board.Content);
         if (Page != "积木") EnableToolDrops(palette, board.Content);
-        if (Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node) Properties(props, node);
     }
     internal void Select(string id) { Selected = id; Refresh(); }
     private Block NewBlock(BlockKind kind, string? reserved = null)
@@ -274,7 +274,7 @@ public sealed partial class VisualDesk
             Code: kind == BlockKind.Script ? "input" : "",
             Values: kind == BlockKind.Sweep ? "0,0.5,1" : "");
     }
-    private void Properties(Panel panel, Block b)
+    private Grid? Properties(Panel panel, Block b)
     {
         panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
         WatchValues(panel);
@@ -347,6 +347,13 @@ public sealed partial class VisualDesk
         panel.Add(error, apply, discard, Row(b.Container ? "删除节点及子步骤" : "删除节点", () => Guard(DeleteSelected)));
         panel.Add(Row(b.Disabled ? "启用步骤" : "禁用步骤", () => Guard(ToggleDisabled)));
         DebugProperties(panel, b);
+        if (Page != "积木") return null;
+        if (low != null && high != null) return BrickFields(("下限", low), ("上限", high));
+        if (points != null) return BrickFields(("遍历值", points));
+        if (value != null && (b.Input == "" || b.Kind is BlockKind.ErrorPercent or BlockKind.Probe or BlockKind.Gain))
+            return BrickFields((b.Kind switch { BlockKind.ErrorPercent => "参考值", BlockKind.Gain => "倍数",
+                BlockKind.Probe => Project.Model == "Converter" ? "负载 A" : "通道", _ => "数值 " + b.Unit }, value));
+        return BrickFields(("名称", title));
     }
     internal void ReplaceBlock(Block b) => Edit(Project with { Blocks = Project.Blocks.Select(n => n.Id == b.Id ? b : n).ToArray() }, b.Id);
 
@@ -356,6 +363,7 @@ public sealed partial class VisualDesk
         Shell.Find<Button>("Pause").IsEnabled = Busy;
         Shell.Find<Button>("Step").IsEnabled = !Busy || Paused;
         Shell.Find<ScrollViewer>("Inspector").IsEnabled = !Busy;
+        Shell.Find<ScrollViewer>("Board").IsEnabled = !Busy || Page != "积木";
         Shell.Find<Button>("Target").Text = "工位  " + Station;
         Shell.Find<Button>("Run").IsEnabled = !Busy;
         Shell.Find<Button>("Stop").IsEnabled = Busy;
