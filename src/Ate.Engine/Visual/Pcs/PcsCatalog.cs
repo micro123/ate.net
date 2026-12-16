@@ -100,6 +100,7 @@ public sealed partial record PcsPlan
 
     internal void Validate()
     {
+        ValidateLab();
         if (Regulation == null) throw new InvalidDataException("调频参数缺失");
         Regulation.Validate();
         if (FaultGapMs is < 200 or > 2000 || !UnbalancedFaults.Contains(UnbalancedFault) ||

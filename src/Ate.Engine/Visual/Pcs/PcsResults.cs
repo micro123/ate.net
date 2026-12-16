@@ -65,6 +65,14 @@ public sealed partial record PcsPlan
 
     internal PcsFinding[] Evaluate(PcsItem item, CancellationToken token)
     {
+        var rows = Calculate(item, token);
+        if (!Cases.Any(c => c.Item == item.Number && c.Capture is { Source: not "仿真" })) return rows;
+        if (LabIssues([item.Number]).FirstOrDefault() is not { } issue) return rows;
+        return [..rows, Pending("4–6 试验条件", issue)];
+    }
+
+    internal PcsFinding[] Calculate(PcsItem item, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
         if (Cases.Any(c => c.Item == item.Number))
         {

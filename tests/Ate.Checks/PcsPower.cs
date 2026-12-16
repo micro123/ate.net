@@ -3,7 +3,7 @@ using SimpleSharp.TestEngine;
 
 internal static partial class VisualChecks
 {
-    private static PcsFinding[] Findings(PcsPlan plan, int n) => plan.Evaluate(PcsCatalog.Item(n), default);
+    private static PcsFinding[] Findings(PcsPlan plan, int n) => plan.Calculate(PcsCatalog.Item(n), default);
     private static TestVerdict State(PcsPlan plan, int n) => PcsFinding.Overall(Findings(plan, n));
 
     private static PcsCase Measured(PcsPlan plan, PcsCase c, params (string Name, Func<int,double> Value)[] channels) =>
