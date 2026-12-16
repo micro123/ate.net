@@ -531,6 +531,29 @@ internal static partial class VisualChecks
         Check(desk.Project.Blocks[4].Input == "supply", "input wire " + desk.Status);
         Key("Undo");
         Check(desk.Project.Blocks[4].Input == "meter", "input undo");
+        Page("规格库");
+        InspectClick("添加规格");
+        var specPath = Path.Combine(root, "limits.xlsx");
+        desk.ChooseSpecFile = _ => specPath;
+        Click(Tool("导出 Excel"));
+        Check(SpecWorkbook.Import(specPath).SequenceEqual(desk.Project.Specs), "Excel export " + desk.Status);
+        using (var workbook = new ClosedXML.Excel.XLWorkbook(specPath))
+        {
+            var sheet = workbook.Worksheet("规格");
+            sheet.Cell("D2").FormulaA1 = "1+3";
+            workbook.Save();
+            Reject(() => SpecWorkbook.Import(specPath));
+            sheet.Cell("D2").Value = 4.90;
+            workbook.Save();
+        }
+        Click(Tool("导入并比较 Excel"));
+        Check(desk.Project.Specs.Single().Low == 4.95, "preview cannot change specs");
+        var comparison = (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
+        Click(comparison.Children.OfType<Button>().Single(b => b.Text.StartsWith("应用 1 项")));
+        Check(desk.Project.Specs.Single().Low == 4.9, "apply workbook " + desk.Status);
+        Key("Undo");
+        Check(desk.Project.Specs.Single().Low == 4.95, "undo workbook");
+        Key("Undo");
         Page("操作台");
         Click(Tool("四宫格"));
         var slots = ((Panel)desk.Shell.Find<ScrollViewer>("Board").Content!).Children.OfType<Grid>().Single();

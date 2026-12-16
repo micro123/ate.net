@@ -9,6 +9,7 @@ public sealed partial class VisualDesk
     private void Specifications(Panel tools, ScrollViewer board, Panel props)
     {
         tools.Add(Row("+  新建规格", () => { _spec = null; Refresh(); }));
+        WorkbookTools(tools, board);
         var list = new Panel { Padding = new(10), Spacing = 4 };
         board.Content = list;
         list.Add(Section("测试项    /    型号    /    下限 … 上限"));

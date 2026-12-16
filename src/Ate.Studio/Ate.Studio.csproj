@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ate.Checks" />
+    <PackageReference Include="ClosedXML" Version="0.105.0" />
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Platform/SimpleSharp.Gui.Platform.csproj" />
     <EmbeddedResource Include="Assets/Icons/*.png" LogicalName="Ate.Icons.%(Filename)%(Extension)" />
