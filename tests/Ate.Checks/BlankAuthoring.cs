@@ -7,6 +7,67 @@ using SimpleSharp.Gui.Dsl;
 
 internal static partial class VisualChecks
 {
+    private static void AuthorProducts(TestSession ui, VisualDesk desk, string root, Action<Control> click,
+        Action<string> page, Func<string, Button> tool)
+    {
+        void Command(string id) => click(desk.Shell.Find<Button>(id));
+        void Insert(string text)
+        {
+            var button = tool(text);
+            desk.Shell.Find<ScrollViewer>("Tools").BringIntoView(button);
+            click(button);
+        }
+
+        foreach (var model in ProductModels.All)
+        {
+            Command("New");
+            page("产品模板");
+            var templates = (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
+            click(templates.Children.OfType<Button>().Single(b => b.Text == "空白工程 · " + model.Name));
+            Check(desk.Project.Blocks.Length == 0 && desk.Project.Model == model.Id, "empty " + model.Name);
+            Insert(model.Probes[0].Title);
+            Check(desk.Project.Blocks.Length == 0 && desk.Status.Contains("扫描范围"), "require scan");
+            Insert("添加扫描 · " + model.Unit);
+            Check(desk.Project.Blocks.Single().Kind == BlockKind.Sweep, "insert scan " + desk.Status);
+            int expected = 1;
+            for (int channel = 0; channel < ProductModels.Channels(model).Length; ++channel)
+            {
+                if (channel > 0)
+                {
+                    var palette = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;
+                    click(palette.Children.OfType<ComboBox>().Single());
+                    ui.PressKey(Key.Down);
+                    ui.PressKey(Key.Enter);
+                    ui.WaitForIdle();
+                }
+                foreach (var probe in model.Probes)
+                {
+                    Insert(probe.Title);
+                    if (expected == 1)
+                    {
+                        Command("Undo");
+                        Check(desk.Project.Blocks.Length == 1, "undo measurement pair");
+                        Insert(probe.Title);
+                    }
+                    expected += 2;
+                    var nodes = desk.Project.Blocks;
+                    Check(nodes.Length == expected && nodes[^2].Value == ProductModels.Channels(model)[channel] &&
+                        nodes[^2].Input == nodes[0].Id && nodes[^1].Input == nodes[^2].Id &&
+                        nodes[^1].Low == probe.Low && nodes[^1].High == probe.High, "add " + probe.Title + " " + desk.Status);
+                }
+            }
+            Command("Save");
+            var saved = desk.Project.Digest();
+            Command("New");
+            var file = model.Id + "-Custom.atevis";
+            desk.Choose = () => Path.Combine(root, "visual", file);
+            Command("Open");
+            Check(desk.Project.Digest() == saved && desk.Project.Blocks.Length == expected, "reopen " + model.Name);
+            Command("Publish");
+            Check(File.Exists(desk.LastPackage), "publish " + model.Name + " " + desk.Status);
+        }
+    }
+
     private static void AuthorSweep(TestSession ui, VisualDesk desk, Action<Control> click,
         Action<TextBox,string> type, Action<string> page, Func<string,Button> tool)
     {

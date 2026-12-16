@@ -121,6 +121,7 @@ public sealed partial class VisualDesk
         _saved = Project.Digest();
         _breakpoints.Clear(); _watched.Clear(); _variables.Clear(); _preview = null;
         _copied = [];
+        _channelIndex = 0;
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
@@ -240,6 +241,9 @@ public sealed partial class VisualDesk
             list.Add(Section("从模板新建仿真工程"));
             foreach (var m in ProductModels.All)
                 list.Add(Row(m.Name + "     " + m.Points + " " + m.Unit, () => Guard(() => Replace(ProductModels.Create(m), null))));
+            list.Add(Section("从空白工程逐项搭建"));
+            foreach (var m in ProductModels.All)
+                list.Add(Row("空白工程 · " + m.Name, () => Guard(() => Replace(ProductModels.Empty(m), null))));
             board.Content = list;
         }
         else Flow(tools, board, props);
@@ -250,6 +254,8 @@ public sealed partial class VisualDesk
         Border? overview = null;
         if (Page is "流程图" or "数据流" && Project.Blocks.Length != 0)
             tools.Add(overview = new Border { Height = 94 });
+        if (Page == "测试序列" && ProductModels.All.FirstOrDefault(m => m.Id == Project.Model) is { } product)
+            ProductTools(tools, product);
         var palette = Toolbox(tools);
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
@@ -259,9 +265,9 @@ public sealed partial class VisualDesk
         if (Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node) Properties(props, node);
     }
     internal void Select(string id) { Selected = id; Refresh(); }
-    private Block NewBlock(BlockKind kind)
+    private Block NewBlock(BlockKind kind, string? reserved = null)
     {
-        var id = "n" + Enumerable.Range(1, 513).First(i => Project.Blocks.All(b => b.Id != "n" + i));
+        var id = "n" + Enumerable.Range(1, 514).First(i => reserved != "n" + i && Project.Blocks.All(b => b.Id != "n" + i));
         return new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Capture or BlockKind.Gain => 1, BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, _ => 0 },
             Low: kind == BlockKind.ErrorPercent ? -1 : 4.95, High: kind == BlockKind.ErrorPercent ? 1 : 5.05,
             Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", BlockKind.Spectrum => "Hz", _ => "V" },

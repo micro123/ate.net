@@ -42,11 +42,13 @@ public static class ProductModels
         return probe;
     }
 
+    public static double[] Channels(Model model) =>
+        model.Id switch { "Converter" => [.5, 1], "DigitalIO" => [1], _ => [1, 2] };
+
     public static VisualProject Create(Model model)
     {
         var steps = new List<Block> { new("points", BlockKind.Sweep, "扫描点", Unit: model.Unit, Values: model.Points) };
-        double[] channels = model.Id switch { "Converter" => [.5, 1], "DigitalIO" => [1], _ => [1, 2] };
-        foreach (double ch in channels)
+        foreach (double ch in Channels(model))
         {
             string group = "g" + steps.Count;
             string label = model.Id == "Converter" ? FormattableString.Invariant($"负载 {ch} A") : $"通道 {ch}";
@@ -58,11 +60,13 @@ public static class ProductModels
                 steps.Add(new("c" + id, BlockKind.Check, label + " " + p.Title, group, id, Low: p.Low, High: p.High, Unit: p.Unit));
             }
         }
-        return new(model.Id, [..steps])
+        return Empty(model) with { Name = model.Id, Blocks = [..steps] };
+    }
+
+    public static VisualProject Empty(Model model) => new(model.Id + "-Custom", [])
         {
             Model = model.Id, Template = ReportTemplate.Default,
             Operator = OperatorPlan.Default with { Caption = model.Name, Prefix = model.Prefix, Unique = true,
                 Review = true, Checks = ["确认产品型号和接线"] }
         };
-    }
 }

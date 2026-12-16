@@ -10,7 +10,8 @@ internal static partial class VisualChecks
     {
         string host = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ate.Runner.exe" : "Ate.Runner");
         string storage = Path.Combine(root, "standalone");
-        var packages = ProductModels.All.Select(m => Path.Combine(root, "visual", "packages", m.Id + "-v1.atepkg")).ToArray();
+        var packages = new[] { "", "-Custom" }.SelectMany(suffix => ProductModels.All.Select(m =>
+            Path.Combine(root, "visual", "packages", m.Id + suffix + "-v1.atepkg"))).ToArray();
         var products = packages.Select(RunPackage.Open).ToArray();
         using var runner = new RunnerClient(storage, host);
         var wait = VisualExamples.LoadSweep();
@@ -37,16 +38,17 @@ internal static partial class VisualChecks
         runner.Next();
 
         bool soak = args.Contains("--visual-soak");
-        int count = soak ? 2000 : args.Contains("--visual-stress") ? 128 : 4;
+        int count = soak ? 2000 : args.Contains("--visual-stress") ? 128 : packages.Length;
         var clock = Stopwatch.StartNew();
         var ids = new HashSet<string>();
         int verified = 0;
         var archive = new RunArchive(storage);
         for (int batch = 0; batch < count; batch++)
         {
-            int index = batch % products.Length;
-            var product = products[index];
-            var load = runner.Load(packages[index]);
+            int package = batch % products.Length;
+            int index = package % ProductModels.All.Length;
+            var product = products[package];
+            var load = runner.Load(packages[package]);
             Check(!load.Running && load.Digest == product.Digest, "load without running");
             if (batch < 4) runner.Request("scan", serials: ["X1", "X2", "X3", "X4"], expected: false);
             string prefix = product.Operation.Prefix + batch.ToString("D5") + "-";
