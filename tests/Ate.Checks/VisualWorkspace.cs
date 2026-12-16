@@ -1,3 +1,4 @@
+using SimpleSharp.Gui.Charts;
 using Ate;
 using Ate.Visual;
 using SimpleSharp.Gui;
@@ -104,5 +105,41 @@ internal static partial class VisualChecks
                 PngImage.Write(file, (int)ui.Window.PixelSize.Width, (int)ui.Window.PixelSize.Height, ui.Screenshot());
             }
         }
+        ui.Window.RequestResize(1440, 900);
+        ui.WaitForIdle();
+        void Page(string page)
+        {
+            var tabs = (Panel)desk.Shell.Find<ScrollViewer>("Tabs").Content!;
+            Click(tabs.Children.OfType<Button>().Single(b => b.Text.Trim().EndsWith(page)));
+            Check(desk.Page == page, "switch " + page);
+        }
+        NodeGraph Graph() => (NodeGraph)desk.Shell.Find<ScrollViewer>("Board").Content!;
+        Point At(string id, float x, float y)
+        {
+            var graph = Graph();
+            var camera = graph.CaptureViewState().RootCamera!.Value;
+            var area = graph.WindowBounds;
+            var p = graph.Data!.Find(id)!.Position;
+            return new(area.X + area.Width / 2 + (p.X + x - camera.Center.X) * camera.Zoom,
+                area.Y + area.Height / 2 + (p.Y + y - camera.Center.Y) * camera.Zoom);
+        }
+        void Drag(Point a, Point b)
+        {
+            ui.Drag(a.X, a.Y, b.X, b.Y, steps: 10);
+            ui.WaitForIdle();
+        }
+        Page("流程图");
+        Check(Graph().Data!.Edges.Count == 7, "flow edges");
+        var pos = At("meter", 70, 14);
+        Drag(pos, new(pos.X - 40, pos.Y + 32));
+        Check(desk.Project.Blocks[3].X != 0 && desk.Project.Blocks[3].Id == "meter", "move graph node");
+        Key("Undo");
+        Drag(At("test", 146, 38), At("meter", 0, 38));
+        Check(desk.Project.Blocks[3].Id == "meter" && desk.Status.Contains("上游"), "reject forward reference " + desk.Status);
+        Drag(At("meter", 146, 38), At("load", 0, 38));
+        Check(desk.Project.Blocks[2].Id == "meter", "wire successor " + desk.Status);
+        Key("Undo");
+        Page("测试序列");
+        Check(Table().ItemCount == 8, "flow roundtrip");
     }
 }

@@ -20,6 +20,7 @@ public static partial class VisualRun
         {
             foreach (var b in groups[parent])
             {
+                if (b.Kind == BlockKind.Break && groups[parent].Last() != b) throw new InvalidDataException("跳出循环必须放在当前分支末尾");
                 if (b.Container && !groups.Contains(b.Id)) throw new InvalidDataException($"{b.Title} 缺少子步骤");
                 if (b.Kind is BlockKind.IfFail or BlockKind.IfPass && (b.Input == "" || !blocks[b.Input].Judge) ||
                     b.Kind == BlockKind.Break && loop == null || b.Judge && b.Low > b.High ||
