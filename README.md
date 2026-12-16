@@ -8,7 +8,18 @@
 
 [功能进度与待办](docs/studio-progress.md) · [数值监视与归档回放](docs/monitoring.md) · [储能变流器使用说明](docs/pcs-guide.md) · [PCS 验收记录](docs/pcs-progress.md)
 
-想试用储能变流器工程，可打开“检测方案”，点“PCS · 效率与损耗仿真”后按 F5。选择“PCS · 完整检测方案”可编排 60 个项目，在“准备清单”查看缺口。PCS 运行包只使用 A 工位，Runner 复算已保存记录。
+### 组件、页面与历史
+
+- **试用现成页面**　打开“产品模板”，选“PCS · 效率组件与功率趋势”，按 F5。点选 T34-02，查看 97.0970 kW 的直流均值和 192 秒处的 97.189 kW。此单项示例可以四工位运行，无需专用算法 DLL。
+- **制作组件**　在负载扫描示例中右键“输出电压”，选“提取为组合节点”。或在“工程引用”点“新建工况组件”，设置功率记录条件、均值窗口、公式和判据后用仿真工况试算。导出的 `.atelib` 可在其他工程添加引用。
+- **配置视图**　从实例属性“插入配套视图”，也可在“视图设计”拖入字段，先放工况表，再放直流功率趋势图。包作者可[把单输入模板设为默认组合](docs/data-view-acceptance.md#选择默认组合)。用右侧属性修改范围、选列或整组切换到另一个实例。检查绑定后保存并发布。
+- **运行与复核**　Runner 只需冻结的 `.atepkg` 和运行时依赖。第二版可视化工程未配置页面时可从“公开结果”展开原始记录。Studio 在“运行历史”中可回放冻结页面。缺少所用分析模块时能查阅已校验的历史，执行前需要安装相符的模块。
+
+详见[操作与验收](docs/data-view-acceptance.md)、[PCS 完整方案迁移](docs/data-view-acceptance.md#从-studio-启用与升级)和[组件设计](docs/pcs-component-design.md)。
+
+### 工程与调试
+
+想试用储能变流器工程，可打开“检测方案”，点“PCS · 效率与损耗仿真”后按 F5。选择“PCS · 完整检测方案”可编排 60 个项目，在“准备清单”查看缺口。完整检测方案的运行包只使用 A 工位，Runner 复算已保存记录。
 
 启动 Studio 后，点“载入示例”打开负载扫描，或从“产品模板”选择模拟工程。若要自行搭建，选择对应型号的“空白工程”，在测试序列工具箱点“添加扫描”，选择通道或负载，逐项点击产品测项。每次会插入一对测量和判定步骤，可分别修改参数和限值。
 
@@ -165,8 +176,10 @@ dotnet run --project src/Ate.Studio -c Release -- --console --fullscreen
 
 ## 自动验证
 
+公开类型、局部绑定、组件制作、PCS 迁移、扩展与冻结回放的测试开关、准备条件和已核对结果见[数据视图与组件包实施记录](docs/data-view-acceptance.md)。带 `--published` 的检查请先按[构建与部署](#构建与部署)发布两个程序。
+
 ```powershell
-dotnet build Ate.slnx -c Release
+dotnet build tests/Ate.Checks/Ate.Checks.csproj -c Release
 dotnet run --project tests/Ate.Checks -c Release --no-build
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --products
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --platform
@@ -218,7 +231,7 @@ python3 tools/validation/check-endurance.py --distribution build/managed/publish
 - `--stress=N` 和 `--soak-hours=H` 分别替换常规 24 批流程。N 至少 96，是 32 的整数倍。H 范围为 8 至 24 的整数。两个模式都重新建项，使用同一已安装 Runner 进程和本机标准输入，按 32 批为一轮切换四个产品、版本和工位故障位置。平均每 12 秒模拟装一批，错误或取消后直接换新件。按完整轮次结束，可能略长于指定时长，之后另计重开核验时间。压力模式不加间隔。
 - 可随时用 `python3 tools/validation/check-endurance.py --live` 查看已完成批次，缺少终报时仅作进度统计，不能证明进程仍在运行。重启或进程中断后需重新运行完整长测，不能拼接两个会话。完结后去掉 `--live`，独立复算批次、测量、采样、报告、预期判定、恢复时间上限、资源峰值和两段中位数。加 `--distribution build/managed/publish` 同时核对两个程序各自的发布清单、依赖、共享文件与独立数据目录，以及四个首版运行包、可编辑工程和示例清单。需要先用 `--sample-products` 生成同一版本的示例。对于 Git 提交号标签，还会从两个 ZIP 再次核对应用、引擎和 SimpleSharp 的托管程序集版本，复用 `tools/deploy.py` 的版本读取函数。
 - `test-acceptance.py` 使用已通过的压力日志和以 Git 提交号标记的发布物。可将长测日志路径作为位置参数。先核验原件，再检查缺少终报、批次重复、数据计数变化、恢复超时、资源增长、回退不一致和发布版本混用等情况。所有反例都在内存中构造。
-- 在长测或压力运行输出首批记录后，可从另一个终端执行 `python3 tools/validation/check-product-reports.py --follow build/validation/products-soak.jsonl`，压力模式改用 `products-stress.jsonl`。它只读已签收的批次，核对 JSON、CSV 和 HTML 的工位、编号、测量、限值、判定及波形附件，收到终报后退出。测试结束会清理临时批次，需在运行期间启动检查。也可将 Runner 中这四个示例的已签收批次目录作为位置参数，直接核对独立批次。限本例的编号约定与完整故障场景，取消应在 WAIT 的首次等待期间进行。
+- 在长测或压力运行输出首批记录后，可从另一个终端执行 `python3 tools/validation/check-product-reports.py --follow build/validation/products-soak.jsonl`，压力模式改用 `products-stress.jsonl`。若用 `--results=<目录>` 另存日志，传入该目录中的日志路径，并加 `--validation-root build/validation` 指向测试程序创建临时批次的父目录。它只读已签收的批次，核对 JSON、CSV 和 HTML 的工位、编号、测量、限值、判定及波形附件，收到终报后退出。测试结束会清理临时批次，需在运行期间启动检查。也可将 Runner 中这四个示例的已签收批次目录作为位置参数，直接核对独立批次。限本例的编号约定与完整故障场景，取消应在 WAIT 的首次等待期间进行。
 - Runner 退出后，`python3 tools/validation/check-product-reports.py --admissions <runner-data>` 可只读检查同一目录下的接纳记录、去重、批次操作与结果签收。将占位符换成只含这些示例且已全部签收的记录目录。启动中的 Runner 会独占编号文件，请先退出。已接纳但未签收的批次会令此检查失败。
 - 验收边界和预设标准见[阶段记录](docs/goal.md)。按批核对原始数据和[独立参考](tests/Ate.Checks/Acceptance/ProductReference.cs)，自第 33 批起取 32 批与末尾 32 批比较。长测会临时保留每条历史和报告，启动时至少需 20 GiB 空间，建议按每小时 2 GiB 以上预留。在忽略目录 `build/validation/` 输出监测记录。验证完成后清理本次临时工作区，原始验证产物不进入 Git。
 

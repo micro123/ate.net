@@ -2,7 +2,7 @@
 
 2026-12-16　ate.net `ff9b20f`，GuiNet `32c951c`　源码评审、仿真对照和离屏验证
 
-后续方案见[工程数据类型与视图绑定设计及自审](data-view-design.md)。下文记录评估时的实际能力。
+后续方案见[工程数据类型与视图绑定设计及自审](data-view-design.md)。下文记录评估时的实际能力。文中“尚未”与“建议”均针对原基线。2026-12-17 的[实施记录](data-view-acceptance.md)列出修改后的结果。重点复验了无采样的重复行、声明式第 34 项、嵌套字段换序、分块长记录、托管算法缺失和 60 项迁移对照。
 
 **结论是可以沿用现有执行内核和 GUI 框架。** 当前基础节点能算出 PCS 效率，控件也能动态组合。要让工程师在 Studio 中制作、引用并发布[组件包](pcs-component-design.md)，首要工作是给测试数据定义公开类型、稳定的输入输出和默认视图，再补足对异常数据的处理。直接拼接现有节点会漏掉工况检查，可能产生错误的合格结论。
 
@@ -65,4 +65,4 @@ dotnet build Ate.slnx --no-restore
 build/managed/bin/Ate.Checks/debug/Ate.Checks --monitor
 ```
 
-上面的命令覆盖构建和原有监视回归。额外对照使用 [PCS 样例](pcs-guide.md)的临时副本和交互式 .NET 调用。按实测一构造输入后，依次调用 `VisualProject.Read`、`RunPackage.Publish`、`RunPackage.Open`、`RunAsync` 和 `RunArchive.ReadAsync`，比较归档中的原始数值与判定。界面探测使用 `TestSession.Start` 离屏渲染和帧对比。临时输入和原始产物不随文档保存。未修改程序代码，未实现新包格式，未做实机、耐久、跨平台或完整 60 项迁移验收。
+上面的命令覆盖构建和原有监视回归。额外对照使用 [PCS 样例](pcs-guide.md)的临时副本和交互式 .NET 调用。按实测一构造输入后，依次调用 `VisualProject.Read`、`RunPackage.Publish`、`RunPackage.Open`、`RunAsync` 和 `RunArchive.ReadAsync`，比较归档中的原始数值与判定。界面探测使用 `TestSession.Start` 离屏渲染和帧对比。临时输入和原始产物不随文档保存。该次设计前探测不含实现、实机、耐久、跨平台或完整 60 项迁移验收。

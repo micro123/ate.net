@@ -82,11 +82,13 @@
 - 示例预览显著标记来源。运行中接收已有采集和执行结果，不发起采集。历史回放读取校验通过的归档和当时的视图快照，不补入当前工程的数据，不修改原记录。
 - 页面允许筛选、缩放、移动游标、切换工位和定位记录。扫码、准备确认、启动、取消、复核及签收留在固定操作区，页面不能隐藏或绕开。布局不携带脚本、设备命令或程序集路径。
 
-## 改动范围与评审
+## 设计基线与实施结果
 
-目前[操作台编辑器](../src/Ate.Studio/Visual/DashboardEditor.cs)已有拖放、缩放和预览，[信息卡](../src/Ate.Engine/Visual/DashboardLayout.cs)只支持文本、工位状态、序列号与摘要。[运行监视](monitoring.md)已有数值、标尺和趋势，尚不能按数据类型自由组合。
+评审时的[操作台编辑器](../src/Ate.Studio/Visual/DashboardEditor.cs)已有拖放、缩放和预览，[信息卡](../src/Ate.Engine/Visual/DashboardLayout.cs)只支持文本、工位状态、序列号与摘要。[运行监视](monitoring.md)已有数值、标尺和趋势，当时尚不能按数据类型自由组合。
 
-|位置|建议改动|
+当前版本在“视图设计”中支持直接拖入记录或字段、点击匹配视图以及按回车添加。包作者可[指定默认组合](data-view-acceptance.md#选择默认组合)。选中组件配套视图后可以[整组重绑或拆分](data-view-acceptance.md#复用整组视图)。没有自定义页面的第二版工程可在 Runner 打开“公开结果”。历史回放用同一套基础控件和冻结数据。
+
+|位置|原设计范围|
 |---|---|
 |`Ate.Engine`|定义工程数据类型、数据源、字段选取及其结果类型。扩展 [VisualProject](../src/Ate.Engine/Visual/VisualProject.cs) 的纯数据格式与校验，复用 [MeasurementSeries](../src/Ate.Engine/MeasurementSeries.cs) 的样本、单位、限值及追溯信息。保持无 GUI 依赖。|
 |`Ate.Controls`|声明基础视图的输入约束和默认匹配规则，给 [NumericReadout](../src/Ate.Controls/NumericReadout.cs)、[LimitGauge](../src/Ate.Controls/LimitGauge.cs) 和 [TrendPlot](../src/Ate.Controls/TrendPlot.cs) 增加绑定适配。Studio 预览与 Runner 使用同一套组合渲染和游标联动。|
@@ -98,10 +100,10 @@
 
 **旧工程和运行包。** 新字段缺省时不写出，保留原 `Dashboard` 和旧工程字节。编辑页面后重新发布，工程及运行包摘要随之改变。旧版严格读取器会拒绝未知字段，发布时标明最低 Runner 版本。区分无法解析的视图版本、发布前的无效绑定和运行中暂时无数据，前两者明确报错，后者显示等待状态。
 
-## 建议实施顺序与验收
+## 原实施顺序与验收
 
 1. **一份数据，多种视图。** 用非 PCS 的负载扫描打通读数、标尺、趋势和读数表。覆盖无界限、空序列、重复读数、名称变更和末次恢复。确认切换视图不增加采集次数，旧工程重存字节不变。
 2. **组合页面。** 加入模板、多页、状态、进度和异常联动。同一工程验证四工位总览、单工位详情和历史回放。离屏检查 Studio 1024×600、1440×900 和 Runner 800×480、1080×680。小窗口可滚动查看，操作区常驻，数值与单位保持完整。
 3. **跨领域复用。** 用 PCS 效率模板验证工况通道与结果键，再用普通工程验证无 PCS 依赖。测试模板缺少输入、跨批切换和旧归档，确保图表没有反向改变判据、测试结果或原始记录。
 
-设计评审时计划扩展 [VisualDashboard](../tests/Ate.Checks/VisualDashboard.cs) 和 [MonitorChecks](../tests/Ate.Checks/MonitorChecks.cs)。现有控件已做[离屏组合与局部展示验证](engine-controls-assessment.md)。后续实现的验证结果单独记录。
+设计评审时计划扩展 [VisualDashboard](../tests/Ate.Checks/VisualDashboard.cs) 和 [MonitorChecks](../tests/Ate.Checks/MonitorChecks.cs)。现有控件已做[离屏组合与局部展示验证](engine-controls-assessment.md)。后续实现的[验证结果](data-view-acceptance.md)单独记录，包含编辑、发布、实际运行和历史回放。

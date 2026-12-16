@@ -171,11 +171,15 @@ def validate(folders, seen=None):
     return totals
 
 
-def follow(journal):
+def follow(journal, validation_root=None):
     # The acceptance harness owns its temporary tree. Only open files in a batch after its
     # completion record has been flushed. This never opens a TestDataStore or obtains a writer lock.
     totals = Counter()
     seen = set()
+    # --results can relocate the journal while Ate.Checks still owns the batch
+    # directories under build/validation. Keep lookup scoped to the requested root.
+    search_root = journal.parent if validation_root is None else validation_root
+    require(search_root.is_dir(), "validation root does not exist")
     root = header = None
     position = 0
     activity = time.monotonic()
@@ -187,7 +191,9 @@ def follow(journal):
             lines.pop()
         if not lines:
             require(time.monotonic() - activity < 900, "no new batches or summary for 15 minutes")
-            time.sleep(2)
+            # A short stress run can finish replay and remove the last batch in under two seconds.
+            near_end = header and header["mode"] == "stress" and totals["batches"] >= header["target"] - 1
+            time.sleep(0.2 if near_end else 2)
             continue
         activity = time.monotonic()
         for line in lines:
@@ -206,7 +212,7 @@ def follow(journal):
             require(row["batch"] == totals["batches"] + 1 and row["pid"] == header["pid"], "unexpected session")
             key = UUID(row["key"]).hex
             if root is None:
-                matches = list(journal.parent.glob("simulation-*/line/" + key + "/operation.json"))
+                matches = list(search_root.glob("simulation-*/line/" + key + "/operation.json"))
                 require(len(matches) == 1, "start --follow while this endurance run is still collecting reports")
                 root = matches[0].parent.parent
             totals.update(validate([root / key], seen))
@@ -220,9 +226,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("batches", type=Path, nargs="*", help="completed example batch directories containing review.json")
     parser.add_argument("--follow", type=Path, help="read new batches from an active M28 journal until its summary")
+    parser.add_argument("--validation-root", type=Path,
+                        help="simulation directory parent for --follow (defaults to the journal directory)")
     parser.add_argument("--admissions", type=Path, help="check the closed example data root only after Runner exits")
     parser.add_argument("--journal", type=Path, help="match --admissions to a soak or stress batch list")
     args = parser.parse_args()
+    if args.validation_root and not args.follow:
+        parser.error("--validation-root requires --follow")
     if args.journal and not args.admissions:
         parser.error("--journal requires --admissions")
     if sum(map(bool, (args.batches, args.follow, args.admissions))) != 1:
@@ -234,4 +244,4 @@ if __name__ == "__main__":
         print(json.dumps({"batches": len(batches), "serials": len(batches)*4,
                           "projects": Counter(b["Project"] for b in batches.values())}))
     else:
-        print(json.dumps(follow(args.follow) if args.follow else validate(args.batches)))
+        print(json.dumps(follow(args.follow, args.validation_root) if args.follow else validate(args.batches)))
