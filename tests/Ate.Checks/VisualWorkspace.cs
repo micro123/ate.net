@@ -110,12 +110,29 @@ internal static partial class VisualChecks
         }
         var tools = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;
         Click(tools.Children.OfType<Button>().First());
-        Check(desk.Project.Blocks.Length == 9, desk.Status);
+        Check(desk.Project.Blocks.Length == 9 && desk.Project.Blocks[5].Parent == "amps" &&
+            desk.Project.Blocks[5].Kind == BlockKind.Group, "insert after selected step");
         Key("Undo");
         Check(desk.Project.Blocks.Length == 8, "undo");
         Key("Redo");
         Check(desk.Project.Blocks.Length == 9, "redo");
         Key("Undo");
+        Click(Row(1));
+        ui.PressKey(SimpleSharp.Gui.Key.Delete);
+        ui.WaitForIdle();
+        Check(desk.Project.Blocks.Length == 1 && desk.Selected == "supply", "delete sweep subtree");
+        Key("Undo");
+        Click(Row(3));
+        ui.PressKey(SimpleSharp.Gui.Key.Delete);
+        ui.WaitForIdle();
+        Check(desk.Project.Blocks.Length == 8 && desk.Status.Contains("输出电压"), "protect input");
+        Click(Row(1));
+        ui.PressKey(SimpleSharp.Gui.Key.Up, KeyModifiers.Ctrl);
+        ui.WaitForIdle();
+        Check(desk.Project.Blocks[0].Id == "amps" && desk.Project.Blocks[7].Id == "supply", "move subtree");
+        ui.PressKey(SimpleSharp.Gui.Key.Z, KeyModifiers.Ctrl);
+        ui.WaitForIdle();
+        Check(desk.Project.Blocks[0].Id == "supply", "restore subtree");
         foreach (var (width,height) in new[] { (1024,600), (1280,720), (1920,1080) })
         {
             ui.Window.RequestResize(width,height);

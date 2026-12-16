@@ -57,6 +57,7 @@ public sealed partial class VisualDesk
         });
         void Display(DataGridRow row, Block b)
         {
+            ((StepRow)row).Id = b.Id;
             void Cell(int i, string value)
             {
                 var cell = (TextBlock)row.Children[i];
@@ -70,7 +71,7 @@ public sealed partial class VisualDesk
         }
         _treeBinding = tree.Connect(children[""], b => b.Id, b => children[b.Id], b =>
         {
-            var row = new DataGridRow();
+            var row = new StepRow(tree);
             for (int i = 0; i < 4; i++)
                 row.Add(new TextBlock { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center });
             Display(row, b);
@@ -92,6 +93,7 @@ public sealed partial class VisualDesk
             if (tree.SelectedKey is { } key && key != Selected && nodes.TryGetValue(key, out var b))
                 SwitchSelection(b, () => tree.SelectedKey = Selected);
         };
+        SequenceCommands(tree);
         return tree;
     }
 

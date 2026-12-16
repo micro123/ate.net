@@ -13,22 +13,15 @@ public sealed partial class VisualDesk
     {
         var nodes = Project.Blocks.ToList();
         if (addition != null) nodes.Add(addition);
-        int End(int start)
-        {
-            var ids = new HashSet<string> { nodes[start].Id };
-            int i = start + 1;
-            while (i < nodes.Count && ids.Contains(nodes[i].Parent)) ids.Add(nodes[i++].Id);
-            return i;
-        }
         int from = nodes.FindIndex(b => b.Id == id);
-        var range = nodes.GetRange(from, End(from) - from);
+        var range = nodes.GetRange(from, SubtreeEnd(nodes, from) - from);
         nodes.RemoveRange(from, range.Count);
         int to = nodes.FindIndex(b => b.Id == target);
         if (to < 0) throw new InvalidDataException("不能移入自身或后代步骤");
         var anchor = nodes[to];
         if (inside && !anchor.Container) throw new InvalidDataException("目标不是容器");
         range[0] = range[0] with { Parent = inside ? target : anchor.Parent };
-        nodes.InsertRange(inside ? to + 1 : before ? to : End(to), range);
+        nodes.InsertRange(inside ? to + 1 : before ? to : SubtreeEnd(nodes, to), range);
         if (!Project.Blocks.SequenceEqual(nodes)) Edit(Project with { Blocks = [..nodes] }, id);
     }
 

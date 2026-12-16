@@ -246,12 +246,6 @@ public sealed partial class VisualDesk
             Code: kind == BlockKind.Script ? "input" : "",
             Values: kind == BlockKind.Sweep ? "0,0.5,1" : "");
     }
-    internal void Add(BlockKind kind)
-    {
-        var block = NewBlock(kind);
-        Edit(Project with { Blocks = [..Project.Blocks, block] }, block.Id);
-    }
-
     private void Properties(Panel panel, Block b)
     {
         panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
@@ -294,7 +288,7 @@ public sealed partial class VisualDesk
         apply.NormalColor = apply.BorderColor = Color.FromRgb(0x075FAB);
         apply.HoverColor = Color.FromRgb(0x004986);
         apply.Foreground = Color.White;
-        panel.Add(apply, discard, Row("删除节点", () => Guard(() => Edit(Project with { Blocks = Project.Blocks.Where(n => n.Id != b.Id).ToArray() }, ""))));
+        panel.Add(apply, discard, Row(b.Container ? "删除节点及子步骤" : "删除节点", () => Guard(DeleteSelected)));
         DebugProperties(panel, b);
     }
     internal void ReplaceBlock(Block b) => Edit(Project with { Blocks = Project.Blocks.Select(n => n.Id == b.Id ? b : n).ToArray() }, b.Id);
