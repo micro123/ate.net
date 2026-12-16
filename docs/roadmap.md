@@ -1,6 +1,6 @@
 # ATE.NET 产品设计与开发计划
 
-当前按 [Studio 与 Runner 双程序计划](product-goals.md) 推进 M13 至 M28。以下 M0 至 M12 记录前期原型与仿真能力。
+M13 至 M28 的交付范围与验收状态见 [Studio 与 Runner 双程序计划](product-goals.md)。要直接使用当前版本，参照[部署说明](../README.md#构建与部署)与[四类虚拟产品](virtual-products.md)。以下 M0 至 M12 记录前期原型与仿真能力。
 
 ## 产品取舍
 

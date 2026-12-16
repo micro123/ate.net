@@ -1,0 +1,37 @@
+{
+  "Product": "Converter",
+  "Nominal": 5,
+  "Resistance": 0.03,
+  "FaultStation": "",
+  "SdkVersion": "1.0",
+  "Routes": [
+    {"Role": "source", "Driver": "supply", "Channel": "VIN", "Resource": "source-{station}", "Unit": "V"},
+    {"Role": "load", "Driver": "sink", "Channel": "LOAD", "Resource": "load-{station}", "Unit": "A"},
+    {"Role": "meter", "Driver": "monitor", "Channel": "VOUT", "Resource": "meter-{station}", "Unit": "V"},
+    {"Role": "ammeter", "Driver": "monitor", "Channel": "IIN", "Resource": "ammeter-{station}", "Unit": "A"},
+    {"Role": "scope", "Driver": "scope", "Channel": "SCOPE", "Resource": "scope-{station}", "Unit": "V"}
+  ],
+  "Library": [
+    {"Name": "启动时间", "Role": "scope", "Command": "start", "Method": "rise90", "Unit": "ms", "Min": 0, "Max": 0, "Category": "时域"},
+    {"Name": "满载纹波", "Role": "scope", "Command": "ripple", "Method": "millivolts", "Unit": "mV", "Min": 0, "Max": 0, "Category": "时域"},
+    {"Name": "效率", "Role": "ammeter", "Command": "current", "Method": "efficiency", "Unit": "%", "Min": 0, "Max": 0, "Category": "功率"},
+    {"Name": "输出", "Role": "meter", "Command": "voltage", "Method": "output", "Unit": "V", "Min": 0, "Max": 0, "Category": "电平"}
+  ],
+  "Sequence": [
+    {"Item": "启动时间", "Argument": 0, "Low": 2.5, "High": 4.5, "Group": "power/start"}
+  ],
+  "Operator": {
+    "Schema": 1,
+    "Caption": "DC-DC 电源模块",
+    "Layout": "tiles",
+    "Order": "ABCD",
+    "Prefix": "PWR-",
+    "Unique": true,
+    "Checks": [
+      "确认虚拟台架和运行包版本",
+      "核对四个模拟件编号"
+    ],
+    "Review": true,
+    "StartLabel": "启动四工位"
+  }
+}

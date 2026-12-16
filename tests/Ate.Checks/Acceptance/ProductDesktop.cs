@@ -1,0 +1,135 @@
+using System.Diagnostics;
+using Ate;
+using Ate.Runner;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Automation;
+using SimpleSharp.Gui.Controls;
+using SimpleSharp.TestEngine;
+using static VirtualProduct;
+
+internal static class ProductDesktop
+{
+    // Cover the view and native rendering separately from the installed-process tests.
+    internal static void Operator(ProductRun ui, string output, string[] args)
+    {
+        RunnerModel model = null!;
+        RunnerWindow view = null!;
+        bool real = args.Contains("--win32");
+        using var session = TestSession.Start("Runner", () =>
+        {
+            model = new(Application.Current!.Dispatcher, ui.Storage);
+            view = new(model);
+            return view.Root;
+        }, 1280, 720, backend:real ? BackendKind.Win32 : BackendKind.Offscreen,
+            initialize:app => app.Theme = RunnerTheme.Value);
+        var window = session.Window;
+        if (real)
+        {
+            Ensure(window.TryGetScreenGeometry(out var screen) &&
+                window.TrySetScreenBounds(new(screen.WorkArea.X + 40, screen.WorkArea.Y + 64, 1920, 1080)), "Runner screen");
+            session.WaitForIdle();
+            Ensure(window.PixelSize is { Width:1920, Height:1080 }, "Runner physical frame");
+        }
+        using var bindings = new RunnerBindings(window, view);
+        int finger = 0;
+        void Tap(string key)
+        {
+            var button = view.Find<Button>(key);
+            var b = button.WindowBounds;
+            Ensure(b.Height >= 44 && b.Width >= 44 && button.IsEffectivelyEnabled && button.IsEffectivelyVisible &&
+                b.X >= 0 && b.Y >= 0 && b.Right <= window.ClientSize.Width + 1 && b.Bottom <= window.ClientSize.Height + 1, key);
+            Point point = new(b.X + b.Width/2, b.Y + b.Height/2);
+            session.Touch(++finger, TouchPhase.Down, point);
+            session.Touch(finger, TouchPhase.Up, point);
+            session.WaitForIdle();
+        }
+
+        foreach (var p in All)
+        {
+            var plan = ui.Get(p,1);
+            model.SelectPackage = () => plan.Path;
+            session.WaitForIdle();
+            Tap("BrowseKey");
+            Ensure(model.Loaded && !model.Running && model.NeedsCheck && model.Package?.Release == plan.Release, "GUI load");
+            string[] ids = ProductRun.Serials(p, "GUI", "mixed");
+            string order = plan.Package.Operation.Order;
+            Ensure(window.Context.TryFocus(view.Find<TextBox>("Input" + order[0])), "scanner entry");
+            foreach (char station in order)
+            {
+                var box = view.Find<TextBox>("Input" + station);
+                Ensure(ReferenceEquals(window.Context.FocusedControl, box) && box.WindowBounds.Height >= 44, "scan " + station);
+                box.InsertText(ids[station - 'A']);
+                session.PressKey(Key.Enter);
+                session.WaitForIdle();
+            }
+            Ensure(!model.Running && model.Confirmed == 0, "scan to start");
+            Tap("ConfirmKey");
+            Tap("ConfirmKey");
+            Ensure(!model.Running && !model.NeedsCheck, "confirm to start");
+            Tap("StartKey");
+            var timer = Stopwatch.StartNew();
+            while (model.Running && timer.Elapsed.TotalSeconds < 45) session.Pump(5);
+            session.WaitForIdle();
+            Ensure(!model.Running && model.Finished && model.CanReport && model.ReceiptPending &&
+                model.LastDirectory != null && model.Details.Contains(p.Fault), p.Name + " " + model.Status + model.Details);
+            string[] states = [model.StateA, model.StateB, model.StateC, model.StateD];
+            string folder = model.LastDirectory!;
+            ui.CheckBatch(plan, folder, ids, states);
+            if (args.Contains("--capture"))
+            {
+                var size = window.PixelSize;
+                using var file = File.Create(Path.Combine(output, $"line-{p.Name}.png"));
+                PngImage.Write(file, (int)size.Width, (int)size.Height, session.Screenshot());
+            }
+            Tap("ReceiptKey");
+            ProductRun.CheckReceipt(folder);
+            Tap("NextKey");
+            Ensure(!model.Finished && model.LastDirectory == null && model.Details == "" &&
+                string.IsNullOrEmpty(model.SerialC) && !model.ReceiptPending, "clear previous");
+        }
+        ui.Reopen();
+        Console.WriteLine("Runner view: all four layouts, ordered scans, confirmations, per-station outcomes and receipts verified.");
+    }
+
+    internal static void Review(ProductRun data, string root, string output, string[] args)
+    {
+        using var ui = new StudioFixture(root, output, args, width:1920, height:1080);
+        var model = ui.Model;
+        model.RunnerStorage = data.Storage;
+        ui.Session.PressKey(Key.R, KeyModifiers.Ctrl | KeyModifiers.Alt);
+        void Wait() => ui.Wait(() => model.ReviewBusy);
+        Wait();
+        var page = ui.Page("ReviewView");
+        void Click(string key) { ui.Click(key,page); Wait(); }
+        Click("SourceKey");
+        Ensure(model.ReviewRows.Length == data.Records.Count, model.ReviewSummary);
+        foreach (var p in All)
+        {
+            void Read(string serial)
+            {
+                ui.Fill("FilterInput", serial, page);
+                Click("QueryKey");
+                Click("ReadKey");
+                Ensure(model.ReviewRows.Length == 1 && model.ReviewIdentity.Contains(serial) &&
+                    data.Records[serial] == model.ReviewRows[0].Summary.Key && model.ReviewSummary.Contains("已核验"),
+                    model.ReviewIdentity + model.ReviewSummary);
+            }
+            Read(p.Prefix + "REF-OUT-B");
+            Ensure(model.ReportPreview is { } report && report.Pages.Sum(r => r.Length) == p.Measures &&
+                report.Pages.SelectMany(r => r).Any(r => r.Verdict == "超限"), "designer lost verdict " + p.Name);
+            Read(p.Prefix + "REF-ERR-C");
+            Ensure(model.ReportPreview == null && model.ReviewDetails.Contains(p.Fault) &&
+                model.ReviewRows[0].Summary.State == TestRunState.Error, "error details");
+            Read(p.Prefix + "CAN-WAIT-A");
+            Ensure(model.ReportPreview == null && model.ReviewRows[0].Summary.State == TestRunState.Cancelled, "cancel details");
+            Read(p.Prefix + "RST-OK-A");
+            Ensure(model.ReviewIdentity.Contains("v3") && model.ReviewIdentity.Contains("Pass") &&
+                model.ReportPreview != null, model.ReviewIdentity);
+        }
+        Click("SignalsKey");
+        Ensure(model.SignalChart.Series.Count == 2 && model.SignalMetrics.Contains("250 Hz"), model.SignalMetrics);
+        Click("ModeKey");
+        ui.Capture("accept-audio-spectrum");
+        Console.WriteLine("New Studio workspace linked 16 archived records by serial and key, including rollback, error and cancel.");
+    }
+}

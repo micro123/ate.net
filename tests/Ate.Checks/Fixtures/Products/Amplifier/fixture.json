@@ -1,0 +1,8 @@
+{
+  "revision": 1,
+  "tones": [250, 1000, 4000],
+  "response": [0.96, 1, 0.94],
+  "inputPeak": 0.1,
+  "sampleHz": 32000,
+  "samples": 256
+}

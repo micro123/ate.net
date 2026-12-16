@@ -1,0 +1,7 @@
+{
+  "revision": 1,
+  "inputs": [9, 12, 15],
+  "loads": [0.25, 1, 2],
+  "rippleHz": 20000,
+  "sampleHz": 320000
+}

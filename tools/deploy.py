@@ -82,11 +82,41 @@ def read_archive(path):
     return data, meta
 
 
-def pack(app, version, output):
+def verify_revision(data, version):
+    # A Git-based package label must identify the actual Release build. Check the Windows
+    # ProductVersion resource, including the SDK's source revision, before writing either ZIP.
+    require(re.fullmatch("[0-9a-fA-F]{7,40}", version), "expected a Git revision as the version")
+    marker = "ProductVersion\0".encode("utf-16le")
+    revisions = {"Ate.": set(), "SimpleSharp.": set()}
+    for name, raw in data.items():
+        if not name.endswith((".exe", ".dll")):
+            continue
+        for prefix, ids in revisions.items():
+            if not name.startswith(prefix):
+                continue
+            offset = raw.rfind(marker)
+            require(offset >= 0, "missing ProductVersion in " + name)
+            start = offset + len(marker)
+            text = raw[start:start+512].decode("utf-16le", "replace").lstrip("\0").split("\0", 1)[0]
+            match = re.search(r"\+([0-9a-fA-F]{40})$", text)
+            require(match, "missing build revision in " + name)
+            ids.add(match[1].lower())
+    for prefix, ids in revisions.items():
+        require(len(ids) == 1, "mixed build revisions for " + prefix + "*")
+    host = next(iter(revisions["Ate."]))
+    require(host.startswith(version.lower()), "package revision differs from Release binaries")
+    return host, next(iter(revisions["SimpleSharp."]))
+
+
+def collect(app, version):
     folder = PUBLISH / app / "release"
     entries = [f for f in folder.iterdir() if f.suffix.lower() not in (".xml", ".pdb")]
     data = {f.name: f.read_bytes() for f in entries}
     data[MANIFEST] = checklist(data, app, version)
+    return data
+
+
+def pack(app, data, output):
     output.mkdir(parents=True, exist_ok=True)
     path = output / (app + "-win-x64.zip")
     with tempfile.TemporaryDirectory(dir=output) as staging:
@@ -153,6 +183,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("pack")
     p.add_argument("--version", required=True)
+    p.add_argument("--check-revision", action="store_true",
+                   help="verify a Git version label against both Windows builds and their SimpleSharp revision")
     p.add_argument("--output", type=Path, default=PUBLISH)
     p = commands.add_parser("install")
     p.add_argument("archive", type=Path)
@@ -161,8 +193,12 @@ def main():
         commands.add_parser(op).add_argument("home", type=Path)
     args = parser.parse_args()
     if args.command == "pack":
-        for app in APPS:
-            pack(app, args.version, args.output)
+        builds = {app: collect(app, args.version) for app in APPS}
+        if args.check_revision:
+            revisions = {verify_revision(data, args.version) for data in builds.values()}
+            require(len(revisions) == 1, "Studio and Runner build revisions do not match")
+        for app, data in builds.items():
+            pack(app, data, args.output)
     elif args.command == "install":
         print(install(args.home.resolve(), args.archive))
     else:

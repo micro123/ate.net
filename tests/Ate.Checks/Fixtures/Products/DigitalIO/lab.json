@@ -1,0 +1,37 @@
+{
+  "Product": "DigitalIO",
+  "Nominal": 3.3,
+  "Resistance": 0.03,
+  "FaultStation": "",
+  "SdkVersion": "1.0",
+  "Routes": [
+    {"Role": "output", "Driver": "port", "Channel": "DO", "Resource": "output-{station}", "Unit": "count"},
+    {"Role": "input", "Driver": "port", "Channel": "DI", "Resource": "input-{station}", "Unit": "count"},
+    {"Role": "logic", "Driver": "logicAnalyzer", "Channel": "EDGE", "Resource": "logic-{station}", "Unit": "count"},
+    {"Role": "relay", "Driver": "coil", "Channel": "CONTACT", "Resource": "relay-{station}", "Unit": "count"}
+  ],
+  "Library": [
+    {"Name": "吸合时间", "Role": "relay", "Command": "make", "Method": "debounce", "Unit": "ms", "Min": 0, "Max": 0, "Category": "继电器"},
+    {"Name": "释放时间", "Role": "relay", "Command": "release", "Method": "debounce", "Unit": "ms", "Min": 0, "Max": 0, "Category": "继电器"},
+    {"Name": "映射回环", "Role": "input", "Command": "sample", "Method": "decode", "Unit": "count", "Min": 0, "Max": 0, "Category": "端口"},
+    {"Name": "传播延时", "Role": "logic", "Command": "edge", "Method": "delay", "Unit": "us", "Min": 0, "Max": 7, "Category": "时序"}
+  ],
+  "Sequence": [
+    {"Item": "吸合时间", "Argument": 0, "Low": 4, "High": 10, "Group": "contact/make"},
+    {"Item": "释放时间", "Argument": 0, "Low": 3, "High": 7, "Group": "contact/release"}
+  ],
+  "Operator": {
+    "Schema": 1,
+    "Caption": "数字 IO 控制板",
+    "Layout": "tiles",
+    "Order": "CADB",
+    "Prefix": "DIO-",
+    "Unique": true,
+    "Checks": [
+      "确认虚拟台架和运行包版本",
+      "核对四个模拟件编号"
+    ],
+    "Review": true,
+    "StartLabel": "启动四工位"
+  }
+}

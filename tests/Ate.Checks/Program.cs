@@ -15,6 +15,13 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--acceptance")) { ProductAcceptance.Run(root, output, args); return 0; }
+        if (args.Contains("--product-trial")) { VirtualProduct.Trial(root); return 0; }
+        if (args.Contains("--author-products"))
+        {
+            VirtualProduct.Author(Path.Combine(root, "studio"), Path.Combine(root, "packages"), output, args);
+            return 0;
+        }
         if (args.Contains("--deployment")) { DeploymentChecks.Run(root, args); return 0; }
         if (args.Contains("--plugins")) { PluginChecks.Run(root, output, args); return 0; }
         if (args.Contains("--operator")) { OperatorChecks.Run(root, output, args); return 0; }

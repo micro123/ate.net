@@ -1,0 +1,38 @@
+{
+  "Product": "Temperature",
+  "Nominal": 5,
+  "Resistance": 0.03,
+  "FaultStation": "",
+  "SdkVersion": "1.0",
+  "Routes": [
+    {"Role": "serial", "Driver": "link", "Channel": "BUS", "Resource": "serial-{station}", "Unit": "count"},
+    {"Role": "bath", "Driver": "bath", "Channel": "TEMP", "Resource": "bath-{station}", "Unit": "°C"},
+    {"Role": "converter", "Driver": "adc", "Channel": "ADC", "Resource": "converter-{station}", "Unit": "count"},
+    {"Role": "timer", "Driver": "stepResponse", "Channel": "PROBE", "Resource": "timer-{station}", "Unit": "°C"}
+  ],
+  "Library": [
+    {"Name": "响应时间", "Role": "timer", "Command": "step", "Method": "time63", "Unit": "ms", "Min": 0, "Max": 3, "Category": "响应"},
+    {"Name": "线性偏差", "Role": "converter", "Command": "read", "Method": "linearity", "Unit": "°C", "Min": 0, "Max": 3, "Category": "校准"},
+    {"Name": "校准后温度", "Role": "converter", "Command": "read", "Method": "temperature", "Unit": "°C", "Min": 0, "Max": 3, "Category": "校准"}
+  ],
+  "Sequence": [
+    {"Item": "响应时间", "Argument": 0, "Low": 15, "High": 45, "Group": "response/CH1"},
+    {"Item": "响应时间", "Argument": 1, "Low": 15, "High": 45, "Group": "response/CH2"},
+    {"Item": "响应时间", "Argument": 2, "Low": 15, "High": 45, "Group": "response/CH3"},
+    {"Item": "响应时间", "Argument": 3, "Low": 15, "High": 45, "Group": "response/CH4"}
+  ],
+  "Operator": {
+    "Schema": 1,
+    "Caption": "四通道温度采集模块",
+    "Layout": "rows",
+    "Order": "BCDA",
+    "Prefix": "TMP-",
+    "Unique": true,
+    "Checks": [
+      "确认虚拟台架和运行包版本",
+      "核对四个模拟件编号"
+    ],
+    "Review": true,
+    "StartLabel": "启动四工位"
+  }
+}

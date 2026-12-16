@@ -12,7 +12,7 @@ internal static class DeploymentChecks
         if (!ok) throw new InvalidOperationException("Deploy: " + message);
     }
 
-    private static string Tool(bool accept, params string[] args)
+    internal static string Tool(bool accept, params string[] args)
     {
         var info = new ProcessStartInfo("python3")
         {

@@ -1,0 +1,45 @@
+{
+  "Product": "Amplifier",
+  "Nominal": 12,
+  "Resistance": 0.03,
+  "FaultStation": "",
+  "SdkVersion": "1.0",
+  "Routes": [
+    {"Role": "source", "Driver": "oscillator", "Channel": "OSC", "Resource": "source-{station}", "Unit": "Hz"},
+    {"Role": "L", "Driver": "capture", "Channel": "L", "Resource": "L-{station}", "Unit": "V"},
+    {"Role": "R", "Driver": "capture", "Channel": "R", "Resource": "R-{station}", "Unit": "V"},
+    {"Role": "analyzer", "Driver": "analyzer", "Channel": "FFT", "Resource": "analyzer-{station}", "Unit": "Hz"}
+  ],
+  "Library": [
+    {"Name": "THDL", "Role": "analyzer", "Command": "analyze", "Method": "thdL", "Unit": "%", "Min": 1000, "Max": 1000, "Category": "音频"},
+    {"Name": "THDR", "Role": "analyzer", "Command": "analyze", "Method": "thdR", "Unit": "%", "Min": 1000, "Max": 1000, "Category": "音频"},
+    {"Name": "信噪比L", "Role": "analyzer", "Command": "analyze", "Method": "snrL", "Unit": "dB", "Min": 1000, "Max": 1000, "Category": "音频"},
+    {"Name": "信噪比R", "Role": "analyzer", "Command": "analyze", "Method": "snrR", "Unit": "dB", "Min": 1000, "Max": 1000, "Category": "音频"},
+    {"Name": "频响偏差L", "Role": "analyzer", "Command": "analyze", "Method": "responseL", "Unit": "dB", "Min": 4000, "Max": 4000, "Category": "音频"},
+    {"Name": "频响偏差R", "Role": "analyzer", "Command": "analyze", "Method": "responseR", "Unit": "dB", "Min": 4000, "Max": 4000, "Category": "音频"},
+    {"Name": "相位差", "Role": "analyzer", "Command": "analyze", "Method": "phase", "Unit": "deg", "Min": 1000, "Max": 1000, "Category": "音频"}
+  ],
+  "Sequence": [
+    {"Item": "THDL", "Argument": 1000, "Low": 0, "High": 1, "Group": "distortion/L"},
+    {"Item": "THDR", "Argument": 1000, "Low": 0, "High": 1, "Group": "distortion/R"},
+    {"Item": "信噪比L", "Argument": 1000, "Low": 55, "High": 90, "Group": "distortion/L"},
+    {"Item": "信噪比R", "Argument": 1000, "Low": 55, "High": 90, "Group": "distortion/R"},
+    {"Item": "相位差", "Argument": 1000, "Low": 24, "High": 26, "Group": "distortion/phase"},
+    {"Item": "频响偏差L", "Argument": 4000, "Low": 0, "High": 0.75, "Group": "band/L"},
+    {"Item": "频响偏差R", "Argument": 4000, "Low": 0, "High": 0.75, "Group": "band/R"}
+  ],
+  "Operator": {
+    "Schema": 1,
+    "Caption": "双声道音频放大模块",
+    "Layout": "rows",
+    "Order": "DCBA",
+    "Prefix": "AMP-",
+    "Unique": true,
+    "Checks": [
+      "确认虚拟台架和运行包版本",
+      "核对四个模拟件编号"
+    ],
+    "Review": true,
+    "StartLabel": "启动四工位"
+  }
+}
