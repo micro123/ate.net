@@ -85,7 +85,19 @@ public sealed partial class VisualDesk
             graph.SelectedNodeId = id;
     }
 
-    private Task Before(NodeEvent e, CancellationToken token)
+    private readonly SemaphoreSlim _debugGate = new(1);
+    private async Task Before(NodeEvent e, CancellationToken token)
+    {
+        // Concurrent branches share one visible stepper. Never lose a pending breakpoint.
+        await _debugGate.WaitAsync(token);
+        try
+        {
+            if (_stop?.IsCancellationRequested != true) await PauseBefore(e, token);
+        }
+        finally { _debugGate.Release(); }
+    }
+
+    private Task PauseBefore(NodeEvent e, CancellationToken token)
     {
         if (!_pause && (!_breakpoints.TryGetValue(e.Block.Id, out var stop) || !stop.Matches(e.Value)))
         {

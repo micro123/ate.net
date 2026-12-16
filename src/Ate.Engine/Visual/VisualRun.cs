@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using SimpleSharp.TestEngine;
 using Ate.Scripts;
 
@@ -16,9 +17,9 @@ public static partial class VisualRun
     {
         public readonly VisualProject Project = project;
         public readonly StationInput Station = station;
-        public readonly Dictionary<string, double> Numbers = [];
-        public readonly Dictionary<string, double[]> Waves = [];
-        public readonly Dictionary<string, bool> Passed = [];
+        public readonly ConcurrentDictionary<string, double> Numbers = new();
+        public readonly ConcurrentDictionary<string, double[]> Waves = new();
+        public readonly ConcurrentDictionary<string, bool> Passed = new();
         public int Next;
         public double Load;
         public double Supply = project.Nominal;
@@ -46,6 +47,8 @@ public static partial class VisualRun
                 case BlockKind.Load: frame.Load = value = ConvertReading(input); break;
                 case BlockKind.Supply: frame.Supply = value = ConvertReading(input); break;
                 case BlockKind.Group:
+                case BlockKind.Parallel:
+                case BlockKind.Cleanup:
                 case BlockKind.Call:
                 case BlockKind.Repeat:
                 case BlockKind.Sweep: break;
@@ -120,7 +123,8 @@ public static partial class VisualRun
     {
         var program = Compile(project);
         var registry = new TestRegistry();
-        var children = program.Select((op, index) =>
+        var timeout = TimeSpan.FromMinutes(project.TimeoutMinutes ?? 10);
+        var steps = program.Select((op, index) =>
         {
             string type = $"visual.{index}";
             registry.Register(new TestStepRegistration(type, 1, [],
@@ -129,14 +133,34 @@ public static partial class VisualRun
                  new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false)],
                 () => new NativeStep(op, frames, observe)));
             return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,
-                Timeout = TimeSpan.FromMinutes(observe == null ? 1 : 5) };
+                Timeout = op.Node.Kind == BlockKind.Wait ? timeout : TimeSpan.FromMinutes(observe == null ? 1 : 5) };
         }).ToArray();
+        var children = new List<TestStepDefinition>();
+        TestStepDefinition[] cleanup = [];
+        for (int i = 0; i < steps.Length;)
+        {
+            var entry = program[i];
+            if (entry.Node.Kind == BlockKind.Cleanup) { cleanup = steps[i..]; break; }
+            children.Add(steps[i++]);
+            if (entry.Node.Kind != BlockKind.Parallel) continue;
+            var branches = new List<TestStepDefinition>();
+            while (i < entry.Exit)
+            {
+                int end = program[i].Exit;
+                branches.Add(end == i + 1 ? steps[i] : new TestStepDefinition
+                    { Id = "branch" + i, Kind = TestNodeKind.Sequence, Children = steps[i..end] });
+                i = end;
+            }
+            children.Add(new() { Id = "parallel" + entry.Index, Kind = TestNodeKind.Parallel, Children = branches });
+        }
         var plan = registry.Compile(new()
         {
             Id = PlanId, Title = project.Name, Version = version,
             Inputs = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
                 new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))],
-            Main = new() { Id = "main", Kind = TestNodeKind.Sequence, Children = children }
+            RunTimeout = timeout,
+            Main = new() { Id = "main", Kind = TestNodeKind.Sequence, Children = children },
+            Cleanup = new() { Id = "cleanup", Kind = TestNodeKind.Sequence, Children = cleanup }
         });
         return (registry, plan);
     }

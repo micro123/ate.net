@@ -203,6 +203,7 @@ public sealed partial class VisualDesk
     {
         BlockKind.Group => "子流程", BlockKind.Sweep => "遍历数值", BlockKind.IfFail => "如果超限",
         BlockKind.Call => "调用已有流程", BlockKind.Repeat => "重复执行", BlockKind.Continue => "跳过本轮",
+        BlockKind.Parallel => "并行执行", BlockKind.Cleanup => "结束与异常收尾",
         BlockKind.IfInside => "如果在区间内", BlockKind.IfOutside => "如果在区间外",
         BlockKind.IfPass => "如果合格", BlockKind.Break => "跳出循环", BlockKind.Supply => "设置电源",
         BlockKind.Load => "设置负载", BlockKind.Read => "测量电压", BlockKind.Check => "上下限判定",
@@ -275,6 +276,16 @@ public sealed partial class VisualDesk
         if (Page == "测试序列" && ProductModels.All.FirstOrDefault(m => m.Id == Project.Model) is { } product)
             ProductTools(tools, product);
         var palette = Toolbox(tools);
+        if (Page == "测试序列")
+        {
+            tools.Add(Section("执行设置"));
+            var timeout = Field(tools, "工程时限（分钟）", N(Project.TimeoutMinutes ?? 10));
+            tools.Add(Row("应用时限", () => Guard(() =>
+            {
+                if (!int.TryParse(timeout.Text, out int minutes)) throw new InvalidDataException("运行时限请填写整数分钟");
+                Edit(Project with { TimeoutMinutes = minutes == 10 ? null : minutes });
+            })));
+        }
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         var fields = Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node ? Properties(props, node) : null;

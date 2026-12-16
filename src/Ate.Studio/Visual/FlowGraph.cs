@@ -45,6 +45,7 @@ public sealed partial class VisualDesk
         var nodes = new List<NodeGraphNode>();
         var edges = new List<NodeGraphEdge>();
         var last = new Dictionary<string, string>();
+        var parallel = blocks.Where(b => b.Kind == BlockKind.Parallel).Select(b => b.Id).ToHashSet();
         for (int i = 0; i < blocks.Length; i++)
         {
             var b = blocks[i];
@@ -53,6 +54,7 @@ public sealed partial class VisualDesk
             if (b.Container) ports.Add(new("body", b.Kind switch
             {
                 _ when b.Loop => "每轮", BlockKind.Group => "子流程", BlockKind.IfFail => "超限",
+                BlockKind.Parallel => "分支", BlockKind.Cleanup => "收尾",
                 BlockKind.IfInside => "区间内", BlockKind.IfOutside => "区间外", _ => "合格"
             }, true));
             if (data)
@@ -79,7 +81,7 @@ public sealed partial class VisualDesk
                 if (b.InputB is { } second) edges.Add(new(b.Id + ":B", new(second, "out"), new(b.Id, "inB")));
                 continue;
             }
-            if (last.TryGetValue(b.Parent, out string? prior))
+            if (last.TryGetValue(b.Parent, out string? prior) && !parallel.Contains(b.Parent))
                 edges.Add(new(b.Id, new(prior, "next"), new(b.Id, "in")));
             else if (b.Parent != "") edges.Add(new(b.Id, new(b.Parent, "body"), new(b.Id, "in")));
             last[b.Parent] = b.Id;

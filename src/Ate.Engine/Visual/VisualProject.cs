@@ -11,7 +11,7 @@ public enum BlockKind
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
     Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit,
-    Repeat, Continue, IfInside, IfOutside, Call
+    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup
 }
 
 public sealed record DiagramPosition(int X, int Y);
@@ -27,7 +27,7 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     public bool Disabled { get; init; }
     public bool Loop => Kind is BlockKind.Sweep or BlockKind.Repeat;
     public bool Condition => Kind is BlockKind.IfInside or BlockKind.IfOutside;
-    public bool Container => Loop || Condition || Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass;
+    public bool Container => Loop || Condition || Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Parallel or BlockKind.Cleanup;
     public bool HasOutput => Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call);
     public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter;
     public bool Judge => Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
@@ -44,6 +44,8 @@ public sealed record Spec(string Name, string Unit, double Low, double High, str
 public sealed record Tile(string Field, int X, int Y, int Width, int Height, string Text = "");
 public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TimeoutMinutes { get; init; }
     public Instrument[] Devices { get; init; } = [];
     public Spec[] Specs { get; init; } = [];
     public string Model { get; init; } = "DC5";
@@ -86,6 +88,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
             Dashboard == null || Report == null || Operator == null || !double.IsFinite(Nominal) ||
             !double.IsFinite(Resistance) || Resistance < 0 || FaultStation is not ("" or "A" or "B" or "C" or "D"))
             throw new InvalidDataException("工程版本、模型或规模无效");
+        if (TimeoutMinutes is < 1 or > 1440) throw new InvalidDataException("运行时限应为 1 至 1440 分钟");
         Operator.Validate();
         DashboardLayout.Validate(Dashboard);
         Template?.Validate();

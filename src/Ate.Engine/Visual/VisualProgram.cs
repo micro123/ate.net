@@ -24,8 +24,8 @@ public static partial class VisualRun
             throw new InvalidDataException("请填写有限数值");
         if ((b.Judge || b.Condition) && b.Low > b.High) throw new InvalidDataException("下限不能高于上限");
         if (b.Kind == BlockKind.ErrorPercent && b.Value == 0) throw new InvalidDataException("参考值不能为零");
-        if (b.Kind == BlockKind.Wait && b.Value is < 0 or > 30000)
-            throw new InvalidDataException("等待时长应为 0 至 30000 ms");
+        if (b.Kind == BlockKind.Wait && b.Value is < 0 or > 86400000)
+            throw new InvalidDataException("等待时长应为 0 至 86400000 ms");
         if (b.Kind == BlockKind.Repeat)
         {
             if (!double.IsInteger(b.Value) || b.Value is < 1 or > 128)
@@ -56,6 +56,7 @@ public static partial class VisualRun
                 throw new InvalidDataException($"“{b.Title}”依赖已禁用的步骤 {second}");
         }
         var groups = active.Select(project.Resolve).ToLookup(b => b.Parent);
+        CheckPhases(project, active, groups);
         var program = new List<Instruction>();
         void Emit(string parent, LoopJumps? loop)
         {
@@ -111,6 +112,44 @@ public static partial class VisualRun
         if (!program.Any(i => i.Node.Judge || i.Node.Kind == BlockKind.Report))
             throw new InvalidDataException("至少添加一项判定或报告数值");
         return [..program];
+    }
+
+    private static void CheckPhases(VisualProject project, Block[] active, ILookup<string, Block> groups)
+    {
+        var resources = project.Devices.ToDictionary(d => d.Id, d => d.Resource);
+        foreach (var step in active)
+        {
+            if (step.Kind == BlockKind.Wait && step.Value >= (project.TimeoutMinutes ?? 10) * 60000)
+                throw new InvalidDataException($"{step.Title} 等待时间达到工程运行时限，请调整");
+            if (step.Kind == BlockKind.Cleanup)
+            {
+                if (step.Parent != "" || groups[""].Last().Id != step.Id)
+                    throw new InvalidDataException("异常收尾必须放在主序列末尾");
+                foreach (var b in groups[step.Id])
+                    if (b.Kind is not (BlockKind.Supply or BlockKind.Load or BlockKind.Note or BlockKind.Read) || b.Input != "")
+                        throw new InvalidDataException("收尾仅支持独立的模拟电源、负载、读取和常量记录");
+            }
+            if (step.Kind != BlockKind.Parallel) continue;
+            var locals = new HashSet<string>();
+            var owners = new Dictionary<string, string>();
+            foreach (var branch in groups[step.Id])
+            {
+                foreach (var action in branch.Kind == BlockKind.Group ? groups[branch.Id] : [branch])
+                {
+                    if (action.Container || !action.HasOutput || action.Kind is BlockKind.Supply or BlockKind.Load)
+                        throw new InvalidDataException("并行分支仅支持独立读取、等待、运算和判定，可用子流程组合");
+                    if (locals.Contains(action.Input) || action.InputB != null && locals.Contains(action.InputB))
+                        throw new InvalidDataException("并行分支间不能引用对方的结果");
+                    if (action.Device != "")
+                    {
+                        string resource = resources[action.Device];
+                        if (!owners.TryAdd(resource, branch.Id) && owners[resource] != branch.Id)
+                            throw new InvalidDataException($"并行分支重复使用资源 {resource}");
+                    }
+                }
+                locals.Add(branch.Id);
+            }
+        }
     }
 }
 

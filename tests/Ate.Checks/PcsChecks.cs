@@ -10,6 +10,7 @@ internal static partial class VisualChecks
         RecordOnly(root);
         Arithmetic(root);
         Iterations(root);
+        ParallelAndCleanup(root);
         CalculatorUi(root);
         Console.WriteLine("PCS checks passed");
     }
@@ -70,6 +71,42 @@ internal static partial class VisualChecks
         Reject(() => (p with { Blocks = [..p.Blocks, new("x", BlockKind.Report, "逃逸", Input: "i", Unit: "次")] }).Validate());
         Reject(() => VisualRun.CheckParameters(p.Blocks[2] with { Value = 1.2 }));
         Reject(() => VisualRun.Check(p with { Blocks = [..p.Blocks, new("x", BlockKind.Continue, "跳转")] }));
+    }
+
+    private static void ParallelAndCleanup(string root)
+    {
+        Block group = new("par", BlockKind.Parallel, "并行");
+        Block first = new("a", BlockKind.Constant, "输入", "par", Value: 2, Unit: "V");
+        Block second = new("b", BlockKind.Constant, "输入", "par", Value: 3, Unit: "V");
+        Block cleanup = new("final", BlockKind.Cleanup, "收尾");
+        Block reset = new("reset", BlockKind.Load, "清除负载", "final", Unit: "A");
+        var p = new VisualProject("Parallel", [new("init", BlockKind.Read, "电压", Unit: "V"), group, first, second,
+            new("r", BlockKind.Report, "记录", Input: "init", Unit: "V"), cleanup, reset]) { TimeoutMinutes = 90 };
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int count = 0;
+        async Task Observe(NodeEvent e, CancellationToken token)
+        {
+            if (!e.Before || e.Block.Parent != "par") return;
+            if (Interlocked.Increment(ref count) == 2) entered.TrySetResult();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3), token);
+        }
+        var run = VisualRun.Execute(root, p, [new("A", "SIM-A")], default, observe: Observe).Result.Results.Single();
+        Check(run.State == TestRunState.Completed && count == 2 && run.Steps.Last().Outputs["node"].Text == "reset", "parallel execution " + string.Join(" ", run.Errors));
+        Reject(() => VisualRun.Check(p with { Blocks = [..p.Blocks[..3], second with { Kind = BlockKind.Note, Input = "a" }, ..p.Blocks[4..]] }));
+        Reject(() => VisualRun.Check(p with { Blocks = [..p.Blocks[..^1], reset with { Kind = BlockKind.Note, Input = "init" }] }));
+        Reject(() => VisualRun.Check(p with { TimeoutMinutes = 0 }));
+        VisualRun.Check(p with { Blocks = [new("wait", BlockKind.Wait, "持续", Value: 600000), ..p.Blocks] });
+        var error = p with { Blocks = [p.Blocks[0], new("zero", BlockKind.Constant, "零", Unit: "V"),
+            new Block("x", BlockKind.Divide, "商", Input: "init", Unit: "1") { InputB = "zero" }, ..p.Blocks[4..]] };
+        var failed = Simulate(root, error);
+        Check(failed.State == TestRunState.Error && failed.Steps.Last().Outputs["node"].Text == "reset", "error cleanup");
+        using var cancel = new CancellationTokenSource();
+        var stopped = VisualRun.Execute(root, p, [new("A", "SIM-A")], cancel.Token, observe: (e, _) =>
+        {
+            if (e.Before && e.Block.Id == "init") cancel.Cancel();
+            return Task.CompletedTask;
+        }).Result.Results.Single();
+        Check(stopped.State == TestRunState.Cancelled && stopped.Steps.Last().Outputs["node"].Text == "reset", "cancel cleanup");
     }
 
     private static void RecordOnly(string root)

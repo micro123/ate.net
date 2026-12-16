@@ -5,7 +5,8 @@ public static class Signals
     public static bool WaveInput(BlockKind kind) => kind is BlockKind.Filter or BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum
         or BlockKind.Mean or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev;
     public static bool HasInput(BlockKind kind) => kind is not (BlockKind.Capture or BlockKind.Group or BlockKind.Break or
-        BlockKind.Wait or BlockKind.Read or BlockKind.Sweep or BlockKind.Retest or BlockKind.Constant or BlockKind.Continue or BlockKind.Repeat);
+        BlockKind.Wait or BlockKind.Read or BlockKind.Sweep or BlockKind.Retest or BlockKind.Constant or BlockKind.Continue or BlockKind.Repeat
+        or BlockKind.Parallel or BlockKind.Cleanup);
 
     // Both the inspector and the compiler see only the current scope and its enclosing containers.
     public static bool Accepts(Block b, Block input, IReadOnlyCollection<string> scope)

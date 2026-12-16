@@ -20,6 +20,8 @@ public sealed partial class VisualDesk
         BlockKind.IfPass => "合格时执行",
         BlockKind.Repeat => $"重复 {N(b.Value)} 次",
         BlockKind.Call => "重新执行子流程",
+        BlockKind.Parallel => "并发执行，等待全部完成",
+        BlockKind.Cleanup => "完成、取消或出错后执行",
         BlockKind.Break => "退出当前循环",
         BlockKind.Continue => "进入下一轮",
         _ when b.Condition => $"{(b.Kind == BlockKind.IfInside ? "区间内" : "区间外")} [{N(b.Low)}, {N(b.High)}] {b.Unit}",
