@@ -139,10 +139,13 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         string status = run.State == TestRunState.Completed ? Verdict(run.Verdict) : "待复核";
         var digits = template.Decimals is { } places ? $"显示 {places} 位小数" : "原值";
         string version = run.Purpose == TestRunPurpose.LiveDebug ? "草稿" : "v" + plan.Version;
-        return new(template.Title, $"{plan.Project} {version}    /    {run.DutId}    /    {run.Purpose}",
-            $"{run.State}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
+        var pcs = Visual.PcsReport.From(record,rows,template);
+        string purpose = pcs == null ? run.Purpose.ToString() : run.Purpose == TestRunPurpose.LiveDebug ? "Studio 调试" : "Runner 复算";
+        string state = pcs == null ? run.State.ToString() : run.State == TestRunState.Completed ? "已完成" : "未完成";
+        return new(template.Title, $"{plan.Project} {version}    /    {run.DutId}    /    {purpose}",
+            $"{state}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
             $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary)
-            { Origin = key, Pcs = Visual.PcsReport.From(record,rows,template) };
+            { Origin = key, Pcs = pcs };
     }
 
     internal static (int Passed, int Judged) Summary(ReportLine[] rows) =>

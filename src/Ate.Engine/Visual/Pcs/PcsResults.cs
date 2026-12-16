@@ -56,6 +56,7 @@ public sealed partial record PcsPlan
     internal static ReportTemplate StandardReport => ReportTemplate.Default with
     {
         Title = "储能变流器检测记录 · 仅供复核", PageSize = 10, Decimals = 4,
+        Fields = ReportTemplate.Default.Fields.Select(f => f with { Visible = f.Key is "station" or "start" or "finish" }).ToArray(),
         Footer = "GB/T 34133—2023  ·  GB/T 34120—2023    仿真与回放不作为实物放行依据"
     };
 

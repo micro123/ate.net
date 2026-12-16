@@ -51,7 +51,7 @@ internal sealed partial record PcsReport
             .Append($"<h1>{H(report.Title)}</h1><p>{H(report.Identity)}</p><p class='muted'>GB/T 34133—2023　检测方法　·　GB/T 34120—2023　技术要求　·　计算版 {H(Version)}</p>");
         foreach (var h in report.Headers) b.Append($"<small>{H(h.Name)}　{H(h.Value)}　　 </small>");
         b.Append("<p class='notice'>仅供复核。结果对应本次保存的输入和判据，仿真、回环与回放记录不能作为实物放行依据。</p>")
-            .Append($"<p>{H(Label(Plan.Session.Model))}　{H(Plan.Category)}　{H(Plan.Mode)}　{N(Plan.RatedKW,"kW")}　{(Plan.Outdoor ? "户外" : "户内")}　{(Plan.Factory ? "出厂" : "型式")}选项</p>")
+            .Append($"<p>型号　{H(Label(Plan.Session.Model))}　{H(Plan.Category)}　{H(Plan.Mode)}　{N(Plan.RatedKW,"kW")}　{(Plan.Outdoor ? "户外" : "户内")}　{(Plan.Factory ? "出厂" : "型式")}选项</p>")
             .Append($"<p class='bar'><strong>{H(Summary)}</strong><span>条件待补充 {Issues.Length} 项</span></p>");
         b.Append("<nav><a href='#items'>条款总览</a>");
         foreach (var field in Layout.Where(f => f.Visible))

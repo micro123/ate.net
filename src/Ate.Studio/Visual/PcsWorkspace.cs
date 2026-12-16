@@ -45,12 +45,14 @@ public sealed partial class VisualDesk
         list.Add(Row("PCS · 型式检验", () => Guard(() => NewPcs(new PcsPlan().Create("PCS-Type")))),
             Row("PCS · 出厂检验", () => Guard(() => NewPcs(new PcsPlan { Factory = true }.Create("PCS-Factory")))),
             Row("PCS · 自选项目", () => Guard(() => NewPcs(new PcsPlan().Create("PCS-Custom", [])))));
-        list.Add(Row("PCS · 效率与损耗仿真", () => Guard(() =>
+        list.Add(Row("PCS · 完整检测方案", () => Guard(() => NewPcs(PcsExamples.Complete()))));
+        void Demo(VisualProject project)
         {
-            var plan = new PcsPlan().SimulateMissing(34).SimulateMissing(35);
-            Replace(plan.Create("PCS-Power", [34, 35]), null);
+            Replace(project, null);
             ShowPcs("工况表");
-        })));
+        }
+        list.Add(Row("PCS · 效率与损耗仿真", () => Guard(() => Demo(PcsExamples.Power()))),
+            Row("PCS · 启停与有功控制仿真", () => Guard(() => Demo(PcsExamples.Control()))));
     }
 
     private static TextBlock PcsTitle(string text) => new()
