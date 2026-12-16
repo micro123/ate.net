@@ -24,7 +24,8 @@ public sealed record PcsItem(int Number, string Title, string Requirement, strin
 
     public string? Qualification(PcsPlan plan) => Number switch
     {
-        12 or 13 when plan.Category is not ("A1" or "A2") => "按产品功能复核调频和惯量支持",
+        12 when plan.Category is "B2" or "B3" => "按产品功能复核一次调频支持",
+        13 when plan.Category is not ("A1" or "A2") => "按产品功能复核惯量响应支持",
         27 or 28 or 29 or 30 or 31 when plan.Category == "B3" => "需另核 B3 类适用条件",
         33 when plan.Category is "A1" or "A2" => "8.1.10 对 A1、A2 未要求防孤岛保护",
         48 when !plan.Outdoor => "请核对安装环境和盐雾要求",
@@ -98,6 +99,8 @@ public sealed partial record PcsPlan
 
     internal void Validate()
     {
+        if (Regulation == null) throw new InvalidDataException("调频参数缺失");
+        Regulation.Validate();
         if (!PcsCatalog.Categories.Contains(Category) || !PcsCatalog.Modes.Contains(Mode))
             throw new InvalidDataException("未知的 PCS 类别或并网方式");
         if (new[] { ChargeLimitPercent, DischargeLimitPercent }.Any(v => v is < 100 or > 200 || v % 10 != 0))

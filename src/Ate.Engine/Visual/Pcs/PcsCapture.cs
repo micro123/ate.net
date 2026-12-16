@@ -50,6 +50,7 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
     internal string Fingerprint(PcsPlan plan) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
     {
         Id, Item, Mode, DcV, Level, DurationMs, PeriodMs, Events, Initial, TargetChannel,
+        Regulation = Item is 12 or 13 ? plan.Regulation : null,
         plan.Category, GridMode = plan.Mode, plan.RatedKW, plan.RatedV, plan.RatedA,
         plan.MinDcV, plan.MaxDcV, plan.MaxDcA, plan.MinimumKW
     })));

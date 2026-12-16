@@ -27,5 +27,14 @@ internal static partial class VisualChecks
         Reject(() => plan.PowerFactorQ(0));
         var declared = plan with { CapacitiveKvar = 55, InductiveKvar = 64 };
         Check(declared.Preset(14)[2].Events.Select(e => e.Target).SequenceEqual([-55d,64,0]), "actual Q capability");
+        var freq = new PcsPlan { Category = "A2" }.SimulateMissing(12).SimulateMissing(13);
+        var reg = freq.Regulation;
+        Check(reg.Primary(49.98) == 0 && reg.Primary(48.6) == .2 && Math.Abs(reg.Primary(50.1)+.1) < 1e-9 &&
+            reg.Inertia(50.6, .5) == -.08 && reg.Inertia(50.6, -.5) == 0, "deadband, clamp and sign");
+        Check(Findings(freq, 12).Count(f => f.Name.EndsWith("功率目标")) == 32 &&
+            Findings(freq, 13).Count(f => f.Name.EndsWith("变化率")) == 8, "measurement points");
+        Check(Simulate(root, freq.Create("Frequency", [12,13])).Verdict == TestVerdict.Pass, "frequency response");
+        Reject(() => (freq with { Regulation = reg with { RateWindowMs = 150 } }).Validate());
+        Reject(() => (freq with { Regulation = reg with { DroopPercent = 1 } }).Validate());
     }
 }

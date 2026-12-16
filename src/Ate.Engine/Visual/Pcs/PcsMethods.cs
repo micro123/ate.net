@@ -8,6 +8,7 @@ public sealed partial record PcsPlan
     {
         3 or 11 => ["Pac"],
         10 => ["Pac","Qac"],
+        12 or 13 => ["F","Pac"],
         14 => ["Pac","Qac","Vac","PF"],
         15 => ["Vac","Iac","Run","Alarm","Trip"],
         16 => ["Vac","Pac"],
@@ -24,6 +25,7 @@ public sealed partial record PcsPlan
         {
             3 or 11 => ActiveCases(number),
             10 => OutputCases(),
+            12 or 13 => FrequencyCases(number),
             14 => ReactiveCases(),
             15 or 16 or 17 => TransferCases(number),
             18 or 19 => new[] { MaxDcV, MinDcV, DcPoints[1] }
@@ -77,6 +79,7 @@ public sealed partial record PcsPlan
         {
             3 or 11 => new() { ["Pac"] = Response(c, c.Item == 3 ? 1000 : 80) },
             10 => OutputSignals(c),
+            12 or 13 => FrequencySignals(c),
             14 => ReactiveSignals(c),
             15 or 16 or 17 => TransferSignals(c),
             18 or 19 => new()

@@ -9,6 +9,37 @@ public sealed partial class VisualDesk
     private bool _showFindings;
     private int _findingsPage;
 
+    private void RegulationFields(PcsPlan plan, Panel list)
+    {
+        var r = plan.Regulation;
+        list.Add(Section("一次调频与惯量响应共用参数"));
+        TextBox Input(double value) => new() { Text = N(value), Height = 32 };
+        var low = Input(r.LowPercent);
+        var high = Input(r.HighPercent);
+        var droop = Input(r.DroopPercent);
+        var dead = Input(r.DeadbandHz);
+        var limit = Input(r.LimitPercent);
+        var inertia = Input(r.InertiaSeconds);
+        var window = Input(r.RateWindowMs);
+        const string columns = "1.5*,*,1.5*,*";
+        list.Add(PcsLine(columns, PcsCell("低功率 %"), low, PcsCell("高功率 %"), high),
+            PcsLine(columns, PcsCell("死区 ±Hz"), dead, PcsCell("调差率 %"), droop),
+            PcsLine(columns, PcsCell("惯性常数 s"), inertia, PcsCell("限幅 % Pn"), limit),
+            PcsLine(columns, PcsCell("变化率窗口 ms"), window, Key("更新参数", () => Guard(() =>
+            {
+                var changed = new PcsRegulation(Number(low), Number(high), Number(droop), Number(dead), Number(limit),
+                    Number(inertia), int.Parse(window.Text));
+                var next = plan with { Regulation = changed };
+                if (plan.Cases.Any(c => c.Item is 12 or 13 && c.Capture != null && changed != r))
+                    throw new InvalidDataException("请先移除一次调频和惯量响应的已存记录");
+                var cases = plan.Cases.Select(c => c.Item is 12 or 13 && c.Mode is "充电" or "放电" &&
+                    (c.Level == r.LowPercent || c.Level == r.HighPercent)
+                    ? c with { Level = c.Level == r.LowPercent ? changed.LowPercent : changed.HighPercent } : c);
+                Edit(Project with { Pcs = next with { Cases = cases.ToArray() } });
+            }))),
+            Hint("功率 10–30% 和 70–100%，调差率 0.5–3%，限幅至少 20%。试验共同范围取死区 0.03–0.05 Hz、惯性常数 4–12 s、窗口 100–200 ms。"));
+    }
+
     private void SetCase(PcsPlan plan, PcsCase? old, PcsCase? value)
     {
         var cases = plan.Cases.ToList();
@@ -41,6 +72,7 @@ public sealed partial class VisualDesk
             _ => item.Qualification(plan)
         };
         if (note != null) list.Add(Hint(note));
+        if (item.Number is 12 or 13) RegulationFields(plan, list);
         if (cases.Length == 0)
         {
             list.Add(Hint(preset.Length != 0 ? "点击左侧“补齐标准工况”，再导入采集记录或生成仿真数据。"
