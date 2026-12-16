@@ -20,6 +20,7 @@ internal static partial class VisualChecks
     {
         var lab = Laboratory();
         lab.Validate();
+        CapabilityChecks(root,lab);
         Check(!lab.LabIssues([34,36]).Any(), "conditions on inclusive boundaries");
         Check((lab with { Session = lab.Session with { PublicGrid = true, PressureKpa = 107, TemperatureC = 40.1,
             HumidityPercent = 75.1 } }).LabIssues([34]).Count() == 4, "environment and grid evidence");

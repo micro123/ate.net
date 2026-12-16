@@ -158,11 +158,24 @@ internal sealed partial record PcsReport
         {
             string info = string.Join("、",new[] { N(i.Accuracy,PcsInstrument.AccuracyUnit(i.Role)), N(i.ResponseUs,"µs"),
                 N(i.BandwidthKhz,"kHz 带宽"),N(i.SampleKhz,"kHz 采样"),N(i.FrequencyErrorHz,"Hz 误差") }.Where(s => s != "—"));
-            var issues = i.Issues(Plan.Session.Date).ToArray();
+            var issues = Plan.InstrumentIssues(i).ToArray();
             Row(b,i.Role + " / " + i.Model,i.Serial + " / " + i.Certificate,$"{i.Calibrated:yyyy-MM-dd} 至 {i.Expires:yyyy-MM-dd}",
                 info,issues.Length == 0 ? "已核字段无异常" : string.Join("、",issues));
         }
         b.Append("</tbody></table>");
+        foreach (var i in Plan.Instruments)
+        {
+            var fields = Plan.Capabilities(i.Role);
+            if (fields.Length == 0) continue;
+            b.Append($"<h3>{H(i.Role)}　{H(i.Serial)}</h3>");
+            Table(b,"设备能力","要求","登记值","核对");
+            foreach (var field in fields)
+            {
+                double? value = i.Capability(field.Key);
+                Row(b,field.Label,field.Requirement,field.Reading(value),field.Matches(value) ? "符合" : "待核对");
+            }
+            b.Append("</tbody></table>");
+        }
     }
 
     private void Evidence(StringBuilder b)

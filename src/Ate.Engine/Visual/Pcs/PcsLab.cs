@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Ate.Visual;
 
 public sealed record PcsSession
@@ -46,21 +48,34 @@ public sealed record PcsInstrument(string Role, string Model, string Serial, str
     DateOnly Calibrated, DateOnly Expires, double? Accuracy = null, double? ResponseUs = null,
     double? BandwidthKhz = null, double? SampleKhz = null, double? FrequencyErrorHz = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string,double>? Capabilities { get; init; }
+    internal double? Capability(string key) => Capabilities != null && Capabilities.TryGetValue(key,out double v) ? v : null;
+
     public static readonly string[] Roles = ["温度计","湿度计","气压计","电压传感器","电流传感器","数据采集装置",
         "声级计","电网模拟装置","低压故障发生装置","高压故障发生装置","连续故障发生装置","电池模拟装置",
-        "交流负载","信号发生及采集装置","通信装置","电能质量分析仪","功率分析仪","绝缘电阻表","耐压测试仪","其他"];
+        "交流负载","信号发生及采集装置","通信装置","电能质量分析仪","功率分析仪","绝缘电阻表","耐压测试仪",
+        "温度检测设备","温湿度试验箱","盐雾检测设备","可调电阻","电磁兼容检测设备","触及试具","紫外照射设备",
+        "接触电流测试仪","尺寸量具","接地电阻试验仪","可调电源","其他"];
     public static string AccuracyUnit(string role) => role switch
     {
-        "温度计" => "°C", "湿度计" => "%", "声级计" => "dB",
+        "温度计" or "温度检测设备" => "°C", "湿度计" => "%", "声级计" => "dB",
         "电压传感器" or "电流传感器" or "数据采集装置" => "级", _ => "参考值"
     };
 
-    internal void Validate()
+    internal void Validate(PcsPlan plan)
     {
         double?[] fields = [Accuracy, ResponseUs, BandwidthKhz, SampleKhz, FrequencyErrorHz];
         if (!Roles.Contains(Role) || new[] { Model, Serial, Certificate }.Any(s => !PcsSession.Valid(s) || string.IsNullOrWhiteSpace(s)) ||
             Calibrated > Expires || fields.Any(v => v.HasValue && (!double.IsFinite(v.Value) || v < 0)))
             throw new InvalidDataException("检查仪器类别、编号、校准有效区间及精度参数");
+        if (Capabilities == null) return;
+        var allowed = plan.Capabilities(Role).ToDictionary(f => f.Key);
+        foreach (var (key,value) in Capabilities)
+            if (!allowed.TryGetValue(key,out var field) || !double.IsFinite(value) || field.Flag && value is not (0 or 1) ||
+                value < (key == "minimum" ? -273.15 : 0) ||
+                key == "channels" && !double.IsInteger(value))
+                throw new InvalidDataException("仪器能力名称、数值或角色不匹配");
     }
 
     public IEnumerable<string> Issues(DateOnly? date)
@@ -68,7 +83,7 @@ public sealed record PcsInstrument(string Role, string Model, string Serial, str
         if (date == null || date < Calibrated || date > Expires) yield return $"{Serial} 试验日期未在校准期内";
         double? tolerance = Role switch
         {
-            "温度计" => .5, "湿度计" => 3, "声级计" => 1,
+            "温度计" or "温度检测设备" => .5, "湿度计" => 3, "声级计" => 1,
             "电压传感器" or "电流传感器" or "数据采集装置" => .2, _ => null
         };
         if (tolerance != null && !(Accuracy <= tolerance)) yield return $"{Serial} 要求 {tolerance:G} {AccuracyUnit(Role)} 或更优";
@@ -90,7 +105,7 @@ public sealed partial record PcsPlan
             Instruments.Select(i => i.Serial).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Instruments.Length)
             throw new InvalidDataException("检查检测信息和仪器编号，仪器清单最多 100 行");
         Session.Validate();
-        foreach (var i in Instruments) i.Validate();
+        foreach (var i in Instruments) i.Validate(this);
     }
 
     public IEnumerable<string> LabIssues(IEnumerable<int> items)
@@ -110,6 +125,6 @@ public sealed partial record PcsPlan
         var missing = roles.Except(Instruments.Select(i => i.Role)).ToArray();
         if (missing.Length != 0) yield return "待配置 " + string.Join("、", missing);
         foreach (var i in Instruments)
-            foreach (var issue in i.Issues(Session.Date)) yield return issue;
+            foreach (var issue in InstrumentIssues(i)) yield return issue;
     }
 }
