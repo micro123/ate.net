@@ -133,6 +133,25 @@ internal static partial class VisualChecks
         ui.PressKey(SimpleSharp.Gui.Key.Z, KeyModifiers.Ctrl);
         ui.WaitForIdle();
         Check(desk.Project.Blocks[0].Id == "supply", "restore subtree");
+        Click(Row(1));
+        void Shortcut(SimpleSharp.Gui.Key key)
+        {
+            ui.PressKey(key, KeyModifiers.Ctrl);
+            ui.WaitForIdle();
+        }
+        Shortcut(SimpleSharp.Gui.Key.C);
+        Shortcut(SimpleSharp.Gui.Key.V);
+        var copies = desk.Project.Blocks[8..];
+        Check(copies.Length == 7 && copies[1].Input == copies[0].Id && copies[3].Input == copies[2].Id &&
+            copies[6].Parent == copies[4].Id, "copy nested references " + desk.Status);
+        VisualRun.Check(desk.Project);
+        Key("Undo");
+        Click(Row(3));
+        Table().SelectKeys(["meter", "test", "fail", "verify"]);
+        Shortcut(SimpleSharp.Gui.Key.C);
+        Shortcut(SimpleSharp.Gui.Key.V);
+        Check(desk.Project.Blocks.Length == 13, "multi-copy once per descendant " + desk.Status);
+        Key("Undo");
         foreach (var (width,height) in new[] { (1024,600), (1280,720), (1920,1080) })
         {
             ui.Window.RequestResize(width,height);

@@ -94,6 +94,7 @@ public sealed partial class VisualDesk
         _path = path;
         _saved = Project.Digest();
         _breakpoints.Clear(); _variables.Clear(); _preview = null;
+        _copied = [];
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
