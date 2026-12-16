@@ -66,6 +66,25 @@ public sealed partial record PcsPlan
     internal PcsFinding[] Evaluate(PcsItem item, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (Cases.Any(c => c.Item == item.Number))
+        {
+            var report = new List<PcsFinding>();
+            var expected = Preset(item.Number);
+            switch (item.Number)
+            {
+                case 34 or 35: AnalyzePower(report, expected); break;
+            }
+            if (report.Count != 0)
+            {
+                if (item.Qualification(this) is { } reason) report.Add(Pending(item.Title, reason));
+                if (Cases.Where(c => c.Item == item.Number && c.Capture != null)
+                    .Select(c => c.Capture!.Source).Distinct().Count() > 1)
+                    report.Add(Pending(item.Title, "各工况数据来源不一致"));
+                if (Cases.Any(c => c.Item == item.Number && !expected.Any(p => Matches(c, p))))
+                    report.Add(Pending(item.Title, "有额外或已修改工况，请复核适用性"));
+                return report.ToArray();
+            }
+        }
         return [new($"{item.Method}  {item.Title}", $"34120 §{item.Requirement}",
             TestVerdict.Indeterminate, Text: item.Qualification(this) ?? "缺少检测记录")];
     }

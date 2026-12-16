@@ -1,0 +1,105 @@
+using SimpleSharp.TestEngine;
+
+namespace Ate.Visual;
+
+public sealed partial record PcsPlan
+{
+    public PcsCase[] Preset(int number)
+    {
+        IEnumerable<PcsCase> cases = number switch
+        {
+            34 or 35 => PowerCases(number),
+            _ => []
+        };
+        return cases.Select((c, i) => c with { Id = $"T{number:00}-{i+1:00}" }).ToArray();
+    }
+
+    private static bool Matches(PcsCase a, PcsCase b) =>
+        a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level &&
+        a.DurationMs == b.DurationMs && a.PeriodMs == b.PeriodMs && a.Initial == b.Initial &&
+        a.Events.SequenceEqual(b.Events);
+
+    public PcsPlan AddPreset(int number)
+    {
+        var list = Cases.ToList();
+        foreach (var c in Preset(number))
+            if (!list.Any(x => Matches(x, c)))
+                list.Add(c with { Id = FreeId(c.Id, list) });
+        return this with { Cases = list.ToArray() };
+    }
+
+    internal static string FreeId(string id, IEnumerable<PcsCase> cases)
+    {
+        string next = id;
+        for (int i = 2; cases.Any(c => string.Equals(c.Id, next, StringComparison.OrdinalIgnoreCase)); i++)
+            next = id[..Math.Min(42, id.Length)] + "-" + i;
+        return next;
+    }
+
+    public PcsPlan SimulateMissing(int number)
+    {
+        var plan = AddPreset(number);
+        var preset = Preset(number);
+        return plan with
+        {
+            Cases = plan.Cases.Select(c => c.Item == number && c.Capture == null && preset.Any(p => Matches(c, p))
+                ? c with { Capture = Simulate(c) } : c).ToArray()
+        };
+    }
+
+    internal PcsCapture Simulate(PcsCase c)
+    {
+        Dictionary<string,double[]> data = c.Item switch
+        {
+            34 or 35 => PowerSignals(c),
+            _ => throw new InvalidDataException("此项目需导入记录或检查证据")
+        };
+        return PcsCapture.Pack(this, c, "仿真", "模拟时钟", 0,
+            data.Keys.Select(k => new PcsMapping(k, k, PcsCapture.Channels[k])).ToArray(), data.Values.ToArray());
+    }
+
+    private static double[] Samples(PcsCase c, Func<double,double> sample) =>
+        Enumerable.Range(0, c.Count).Select(i => sample(i * c.PeriodMs)).ToArray();
+
+    private static PcsFinding Pending(string name, string reason) =>
+        new(name, "复核工况与证据", TestVerdict.Indeterminate, Text: reason);
+
+    private static PcsFinding Limit(string name, string rule, double value, string unit, bool passed) =>
+        double.IsFinite(value) ? new(name, rule, passed ? TestVerdict.Pass : TestVerdict.Fail, value, unit)
+            : Pending(name, "计算结果无效");
+
+    private static PcsFinding Metric(string name, string formula, double value, string unit) =>
+        double.IsFinite(value) ? new(name, formula, Value: value, Unit: unit) : Pending(name, "计算结果无效");
+
+    // Only completed, comparable groups may contribute to an extremum.
+    private void Group(List<PcsFinding> report, string name, PcsCase[] expected,
+        Func<PcsSeries,double> read, Func<string,double,PcsFinding> summarize)
+    {
+        var values = new List<(string Id,double Value)>();
+        var sources = new HashSet<string>();
+        foreach (var target in expected)
+        {
+            var found = Cases.Where(c => Matches(c, target)).ToArray();
+            if (found.Length != 1 || found[0].Capture is not { } capture)
+            {
+                report.Add(Pending($"{target.Id}  {target.Description}", found.Length > 1 ? "重复工况" : "缺少对应记录"));
+                continue;
+            }
+            var c = found[0];
+            sources.Add(capture.Source);
+            try
+            {
+                double value = read(capture.Unpack(c));
+                if (!double.IsFinite(value)) throw new InvalidDataException("计算结果无效");
+                values.Add((c.Id, value));
+            }
+            catch (InvalidDataException ex) { report.Add(Pending(c.Id, ex.Message)); }
+        }
+        if (sources.Count > 1) report.Add(Pending(name, "来源不一致，不能混合选取极值"));
+        else if (values.Count == expected.Length && values.Count > 0)
+        {
+            var max = values.MaxBy(x => x.Value);
+            report.Add(summarize($"{name} · {max.Id} · {sources.Single()}", max.Value));
+        }
+    }
+}
