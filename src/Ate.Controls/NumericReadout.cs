@@ -10,6 +10,20 @@ public sealed partial class NumericReadout : ContainerControl
     protected override Size OnMeasure(Size available) => LayoutRoot.Measure(available);
     protected override void OnArrange(Size finalSize) => LayoutRoot.Arrange(Rect.FromSize(finalSize));
 
+    internal void Show(string title, string reading, double value, LimitRange limits, string decision, Color ink, string rule)
+    {
+        Title.ToolTipText = Title.Text = title;
+        Value.ToolTipText = Value.Text = reading;
+        Value.Foreground = Ink;
+        State.ToolTipText = State.Text = decision;
+        State.Foreground = ink;
+        Rule.ToolTipText = Rule.Text = rule;
+        Gauge.Visible = true;
+        Gauge.Show(limits, value);
+        Grid.SetRow(Rule, 2);
+        Grid.SetRowSpan(Rule, 1);
+    }
+
     public void Show(MeasurementSeries s, int index)
     {
         double value = s[index];

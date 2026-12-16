@@ -40,6 +40,47 @@ public sealed class MeasurementSeries
     private readonly int _firstAlert = -1;
     public bool HasAlert => Failures + Reviews > 0;
 
+    public static MeasurementSeries FromSamples(string key, string title, string unit,
+        ReadOnlySpan<double> values, double? periodMs = null, double? start = null,
+        ReadOnlySpan<double> timestampsMs = default, CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(title) || unit == null ||
+            periodMs is double period && (!double.IsFinite(period) || period <= 0) ||
+            start is double first && !double.IsFinite(first) ||
+            !timestampsMs.IsEmpty && (periodMs == null || timestampsMs.Length != values.Length))
+            throw new InvalidDataException("序列来源、时间依据或长度无效");
+        for (int i = 0; i < values.Length; i++)
+        {
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            if (!double.IsFinite(values[i]) || !timestampsMs.IsEmpty && (!double.IsFinite(timestampsMs[i]) ||
+                i > 0 && timestampsMs[i] <= timestampsMs[i - 1]))
+                throw new InvalidDataException("采样值或时间顺序无效");
+        }
+        return new(key, title, unit, values.ToArray(), start: start ?? (periodMs == null ? 1 : 0),
+            periodMs: periodMs, times: timestampsMs.IsEmpty ? null : timestampsMs.ToArray(), token: token);
+    }
+
+    // Inclusive visible endpoints, independent of execution's half-open statistics windows.
+    public (int First, int Last) Range(double from, double to)
+    {
+        if (!double.IsFinite(from) || !double.IsFinite(to) || from > to) throw new InvalidDataException("显示范围无效");
+        int start = Bound(from, false);
+        int end = Bound(to, true) - 1;
+        return end < start ? (-1, -1) : (start, end);
+        int Bound(double x, bool after)
+        {
+            int a = 0, b = Count;
+            while (a < b)
+            {
+                int mid = a + (b - a) / 2;
+                var value = Position(mid);
+                if (value < x || after && value == x) a = mid + 1;
+                else b = mid;
+            }
+            return a;
+        }
+    }
+
     internal MeasurementSeries(string key, string title, string unit, double[] values, string node = "",
         LimitRange? limits = null, TestVerdict[]? verdicts = null, TestStepResult?[]? steps = null,
         string rule = "", double start = 1, double? periodMs = null, double[]? times = null, CancellationToken token = default)

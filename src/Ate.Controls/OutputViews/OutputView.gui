@@ -1,0 +1,56 @@
+namespace Ate.Controls
+
+layout for OutputView {
+    Border Frame {
+        Margin: "3"
+        BorderThickness: 1
+        BorderColor: Color.FromRgb(0xCADAE6)
+        BackgroundColor: Color.FromRgb(0xFFFFFF)
+        Grid Surface {
+            RowSpec: "32,*,23"
+            Padding: "10,5"
+            Grid {
+                ColumnSpec: "auto,*,auto,auto,auto,auto,auto"
+                ColumnSpacing: 4
+                Button BackItem { use MonitorButton; Text: "返回"; Height: 26; on Click { Back() } }
+                TextBlock Heading { use MonitorText; Grid.Column: 1; FontSize: 15; Foreground: Color.FromRgb(0x173550) }
+                TextBlock Tag { use MonitorText; Grid.Column: 2; Foreground: Color.FromRgb(0x0966AF) }
+                TextBox Search { Grid.Column: 3; Width: 108; Height: 26; AccessibleName: "筛选可见列"; ToolTipText: "筛选可见列，按 Esc 清除" }
+                Button Previous { use MonitorButton; Grid.Column: 4; Height: 26; Text: "上一页"; on Click { ChangePage(-1) } }
+                Button Following { use MonitorButton; Grid.Column: 5; Height: 26; Text: "下一页"; on Click { ChangePage(1) } }
+                Button OpenItem { use MonitorButton; Grid.Column: 6; Height: 26; Text: "展开"; on Click { Open() } }
+            }
+            Grid Display {
+                Grid.Row: 1
+                TextBlock Reading { use MonitorText; FontSize: 25; Foreground: Color.FromRgb(0x173550) }
+                ProgressBar Completed { VerticalAlignment: End; Height: 6; Minimum: 0; Maximum: 1 }
+                NumericReadout Instrument { VerticalAlignment: Center }
+                RadialGauge Dial {}
+                LinearGauge Linear {}
+                DataGrid<string> Table {
+                    ItemHeight: 28
+                    HeaderHeight: 28
+                    AlternatingRowBackground: Color.FromRgb(0xF4F8FC)
+                }
+                Grid Chart {
+                    ColumnSpec: "78,*"
+                    RowSpec: "*,20"
+                    TextBlock TopTick { use MonitorText; FontSize: 13; VerticalAlignment: Start }
+                    TextBlock MiddleTick { use MonitorText; FontSize: 13 }
+                    TextBlock LowTick { use MonitorText; FontSize: 13; VerticalAlignment: End }
+                    TrendPlot Plot { Grid.Column: 1 }
+                    Grid {
+                        Grid.Row: 1
+                        Grid.Column: 1
+                        ColumnSpec: "*,*,*"
+                        TextBlock FirstTick { use MonitorText; FontSize: 13 }
+                        TextBlock CursorText { use MonitorText; Grid.Column: 1; HorizontalAlignment: Center; Foreground: Color.FromRgb(0x0966AF) }
+                        TextBlock LastTick { use MonitorText; Grid.Column: 2; HorizontalAlignment: End; FontSize: 13 }
+                    }
+                }
+                TextBlock Empty { use MonitorText; Wrap: true; HorizontalAlignment: Center; Margin: "4,14,4,0" }
+            }
+            TextBlock Footnote { use MonitorText; Grid.Row: 2; FontSize: 13 }
+        }
+    }
+}

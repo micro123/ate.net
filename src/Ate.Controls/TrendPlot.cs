@@ -33,6 +33,15 @@ public sealed class TrendPlot : Control
         Fit();
     }
 
+    public void ShowRange(MeasurementSeries series, int cursor, int first, int last)
+    {
+        if (first < 0 || last < first || last >= series.Count)
+            throw new ArgumentOutOfRangeException(nameof(first));
+        _series = series;
+        _cursor = Math.Clamp(cursor, first, last);
+        SetWindow(first, last - first + 1);
+    }
+
     public void Fit() => SetWindow(0, _series?.Count ?? 0);
     public void Zoom(bool inward)
     {
