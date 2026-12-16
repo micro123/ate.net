@@ -163,7 +163,13 @@ public sealed partial class VisualDesk
         var group = Options(tools, "项目分组", groups, _pcsGroup);
         var search = Field(tools, "项目名称或条款", _pcsQuery);
         var summary = Section("");
-        tools.Add(summary);
+        var disabled = Project.DisabledSteps();
+        int[] selectedItems = current.Where(b => !disabled.Contains(b.Id)).Select(b => PcsCatalog.Resolve(b).Number).Distinct().ToArray();
+        tools.Add(summary, Section($"已启用 {selectedItems.Length} 项"),
+            Row("补齐所选标准工况", () => Guard(() =>
+                Edit(Project with { Pcs = selectedItems.Aggregate(plan,(p,n) => p.AddPreset(n)) }))),
+            Row("仿真所选缺失工况", () => Guard(() => SimulatePcsCases(plan,selectedItems))),
+            Hint("只补空白预设。现场数据和仿真来源分开核对。"));
         void Change(PcsPlan next, HashSet<int> selected)
         {
             var blocks = Project.Blocks.ToList();
@@ -248,7 +254,7 @@ public sealed partial class VisualDesk
         props.Add(Section("50% Pn 下的无功能力"), Hint("填写幅值，留 0 时仅供仿真估算。"));
         var ql = Field(props, "最大感性 (kvar)", N(plan.InductiveKvar));
         var qc = Field(props, "最大容性 (kvar)", N(plan.CapacitiveKvar));
-        PcsPlan Read() => plan with
+        PcsPlan Read() => plan.UpdatePresets(plan with
         {
             Factory = type.SelectedIndex == 1, Mode = PcsCatalog.Modes[mode.SelectedIndex],
             Category = PcsCatalog.Categories[category.SelectedIndex], Outdoor = outdoor.SelectedIndex == 1,
@@ -257,7 +263,7 @@ public sealed partial class VisualDesk
             MinDcV = Number(low), MaxDcV = Number(high), MaxDcA = Number(max), MinimumKW = Number(minimum),
             ChargeLimitPercent = int.Parse(charge.Text), DischargeLimitPercent = int.Parse(discharge.Text),
             InductiveKvar = Number(ql), CapacitiveKvar = Number(qc)
-        };
+        });
         props.Add(Key("应用参数并保留选项", () => Guard(() => Edit(Project with { Pcs = Read() }))),
             Row("按表 19 重新选项", () => Guard(() =>
             {

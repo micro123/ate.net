@@ -58,7 +58,7 @@ public sealed partial record PcsPlan
             PcsCase Row(double level, double dc, double k, int repeat)
             {
                 string mode = level == 0 ? "空载" : level > 0 ? "放电" : "充电";
-                string gain = k == 0 ? "" : $" K{k:G}";
+                string gain = k == 0 ? "" : FormattableString.Invariant($" K{k:G}");
                 return new("", n, $"{mode} {fault} {profile}%{gain}" + (repeat > 1 ? " 复测" : ""),
                     dc, level, events[^1].AtMs+6000, 1, events)
                     { TargetChannel = "Vac", Initial = RatedV, Ride = new(fault, k, repeat) };

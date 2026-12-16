@@ -87,18 +87,55 @@ public sealed partial record PcsPlan
         return next;
     }
 
-    public PcsPlan SimulateMissing(int number)
+    public PcsPlan SimulateMissing(int number, CancellationToken token = default, Action<string>? progress = null)
     {
+        token.ThrowIfCancellationRequested();
         var plan = AddPreset(number);
         var preset = Preset(number);
-        var simulated = plan with
+        var rows = plan.Cases.ToArray();
+        long count = rows.Where(c => c.Capture != null).Sum(c => (long)c.Capture!.Mapping.Length * c.Count);
+        for (int i = 0; i < rows.Length; ++i)
         {
-            Cases = plan.Cases.Select(c => c.Item == number && c.Capture == null && preset.Any(p => Matches(c, p))
-                ? c with { Capture = Simulate(c) } : c).ToArray()
-        };
+            var c = rows[i];
+            if (c.Item != number || c.Capture != null || !preset.Any(p => Matches(c,p))) continue;
+            token.ThrowIfCancellationRequested();
+            progress?.Invoke(c.Id);
+            if (count + (long)c.Count * RequiredChannels(c).Length > 48_000_000)
+                throw new InvalidDataException("通道数据超过 4800 万个数值，请按项目分批仿真");
+            var cap = Simulate(c);
+            count += (long)c.Count * cap.Mapping.Length;
+            rows[i] = c with { Capture = cap };
+        }
+        var simulated = plan with { Cases = rows };
         if (number == 33 && simulated.Preset(33).Any(p => !simulated.Cases.Any(c => Matches(c,p))))
-            return simulated.SimulateMissing(33);
+            return simulated.SimulateMissing(33,token,progress);
         return simulated;
+    }
+
+    // Replace only complete, untouched sets from the old catalog. Leave hand-authored rows and point bindings alone.
+    internal PcsPlan UpdatePresets(PcsPlan next)
+    {
+        next.Validate();
+        var sets = new Dictionary<int,PcsCase[]>();
+        foreach (var group in Cases.GroupBy(c => c.Item))
+        {
+            if (group.Any(c => c.Capture != null || c.Input != null || c.Rules.Length > 0)) continue;
+            var old = Preset(group.Key);
+            if (old.Length != group.Count() || group.Zip(old).Any(pair => !pair.First.Events.SequenceEqual(pair.Second.Events) ||
+                pair.First with { Events = pair.Second.Events, Rules = pair.Second.Rules } != pair.Second)) continue;
+            sets[group.Key] = next.Preset(group.Key);
+        }
+        var updated = new List<PcsCase>();
+        foreach (var row in Cases)
+        {
+            if (!sets.TryGetValue(row.Item,out var replacement)) updated.Add(row);
+            else if (replacement.Length > 0)
+            {
+                updated.AddRange(replacement);
+                sets[row.Item] = [];
+            }
+        }
+        return next with { Cases = updated.ToArray() };
     }
 
     internal PcsCapture Simulate(PcsCase c)

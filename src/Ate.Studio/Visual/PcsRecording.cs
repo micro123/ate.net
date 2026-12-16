@@ -133,32 +133,12 @@ public sealed partial class VisualDesk
     private void AcquireRecord(PcsPlan plan, PcsCase c, Func<CancellationToken,Task<PcsCapture>> read)
     {
         if (c.Capture != null) throw new InvalidDataException("请先移除原记录");
-        var token = (_stop = new()).Token;
-        Status = $"正在读取 {c.Id}，可点击停止";
-        Transport();
-        Shell.Find<Button>("Pause").IsEnabled = false;
-        Pending = Task.Run(async () =>
+        PcsWork("正在读取 " + c.Id, read, capture =>
         {
-            PcsCapture? capture = null;
-            string? error = null;
-            try { capture = await read(token); }
-            catch (OperationCanceledException) { }
-            catch (Exception ex) { error = ex.Message; }
-            _dispatcher.TryPost(() =>
-            {
-                _stop?.Dispose();
-                _stop = null;
-                Transport();
-                Guard(() =>
-                {
-                    if (token.IsCancellationRequested) { Status = "已取消采集"; return; }
-                    if (error != null || capture == null) throw new InvalidDataException(error ?? "未取得采集记录");
-                    _csvDraft = null;
-                    SetCase(plan, c, c with { Capture = capture });
-                    Status = $"{c.Id} · {capture.Source} · 已记录 {c.Count} 组数据";
-                    Log.Write("记录", Status);
-                });
-            });
+            _csvDraft = null;
+            SetCase(plan, c, c with { Capture = capture });
+            Status = $"{c.Id} · {capture.Source} · 已记录 {c.Count} 组数据";
+            Log.Write("记录", Status);
         });
     }
 }

@@ -157,6 +157,8 @@ internal static partial class VisualChecks
         app.Choose("Inspector", "移除当前记录");
         Check(Rows()[0].Capture == null, "remove record " + desk.Status);
         app.Choose("Tools", "仿真缺失工况");
+        Check(desk.Pending.Wait(15000), "fill missing case");
+        app.Ui.WaitForIdle();
         Check(Rows()[0].Capture != null, "simulate again " + desk.Status);
         app.Panel("Tools").Children.OfType<ComboBox>().First().SelectedIndex = 1;
         app.Ui.WaitForIdle();
@@ -276,5 +278,6 @@ internal static partial class VisualChecks
         Check(desk.Project.Pcs.Evidence.Length == 0, "undo evidence");
         AcquisitionUi(app,root,args);
         PcsReportUi(app,root,args);
+        PcsBulkUi(app,args);
     }
 }

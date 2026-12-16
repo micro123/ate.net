@@ -166,6 +166,8 @@ public sealed partial class VisualDesk
     internal void Edit(VisualProject next, string? selected = null)
     {
         next.Validate();
+        if (next.Pcs != null && next.Bytes().Length > 64_000_000)
+            throw new InvalidDataException("工程超过 64 MB，修改未写入，请减少附件或按项目拆分");
         _undo.Push(Project); _redo.Clear();
         Project = next;
         Selected = selected ?? Selected;

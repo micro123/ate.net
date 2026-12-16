@@ -29,14 +29,14 @@ public sealed partial record PcsPlan
             else if (n == 31)
             {
                 foreach (double f in new[] { 46.45,46.55,47.5,48.45,48.55,49.5,50.45,50.55,51,51.45,51.55 })
-                    yield return Step($"{f:G} Hz", 50, f, f is >= 48.5 and <= 50.5 ? 10 : 1);
+                    yield return Step(FormattableString.Invariant($"{f:G} Hz"), 50, f, f is >= 48.5 and <= 50.5 ? 10 : 1);
             }
             else
             {
                 foreach (double rate in new[] { 1.95, 2.05 })
                 {
                     double ramp = 1900 / rate;
-                    yield return new("", n, mode + $" {rate:G} Hz/s", 0, power, 182000, 20,
+                    yield return new("", n, FormattableString.Invariant($"{mode} {rate:G} Hz/s"), 0, power, 182000, 20,
                         [new(60000, 48.55, ramp), new(120000+ramp, 50.45, ramp)]) { Initial = 50.45, TargetChannel = "F" };
                 }
             }

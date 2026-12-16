@@ -20,7 +20,7 @@ public sealed partial class VisualDesk
         {
             var next = plan with { UnbalancedFault = (string)fault.SelectedItem!, FaultGapMs = int.Parse(gap.Text),
                 IqCapacityPercent = Number(limit), HighRideDcV = Number(lower) };
-            Edit(Project with { Pcs = next });
+            Edit(Project with { Pcs = plan.UpdatePresets(next) });
         })), Hint("更改前请核对已有工况。预设均对应 1 ms 步进的 20 ms 滑窗仪表数据。"));
     }
 
@@ -47,10 +47,7 @@ public sealed partial class VisualDesk
                 var next = plan with { Regulation = changed };
                 if (plan.Cases.Any(c => c.Item is 12 or 13 && c.Capture != null && changed != r))
                     throw new InvalidDataException("请先移除一次调频和惯量响应的已存记录");
-                var cases = plan.Cases.Select(c => c.Item is 12 or 13 && c.Mode is "充电" or "放电" &&
-                    (c.Level == r.LowPercent || c.Level == r.HighPercent)
-                    ? c with { Level = c.Level == r.LowPercent ? changed.LowPercent : changed.HighPercent } : c);
-                Edit(Project with { Pcs = next with { Cases = cases.ToArray() } });
+                Edit(Project with { Pcs = plan.UpdatePresets(next) });
             }))),
             Hint("功率 10–30% 和 70–100%，调差率 0.5–3%，限幅至少 20%。试验共同范围取死区 0.03–0.05 Hz、惯性常数 4–12 s、窗口 100–200 ms。"));
     }
@@ -71,7 +68,7 @@ public sealed partial class VisualDesk
         if (preset.Length != 0)
         {
             tools.Add(Row("补齐标准工况", () => Guard(() => Edit(Project with { Pcs = plan.AddPreset(item.Number) }))),
-                Row("仿真缺失工况", () => Guard(() => Edit(Project with { Pcs = plan.SimulateMissing(item.Number) }))));
+                Row("仿真缺失工况", () => Guard(() => SimulatePcsCases(plan,[item.Number]))));
         }
         tools.Add(Row("＋  自定义工况", () => Guard(() =>
         {

@@ -13,8 +13,12 @@ internal static partial class VisualChecks
         var complete = PcsExamples.Complete();
         var power = PcsExamples.Power();
         var control = PcsExamples.Control();
+        var plan = complete.Pcs!;
+        foreach (var item in plan.Cases.Select(c => c.Item).Distinct()) plan = plan.SimulateMissing(item);
+        var demo = complete with { Name = "PCS-Simulation", Pcs = plan };
+        Check(plan.Cases.Length == 418 && plan.Cases.All(c => c.Capture?.Source == "仿真"), "all automatic simulations");
         Check(complete.Blocks.Length == 60 && complete.Pcs!.Cases.All(c => c.Capture == null), "empty full template");
-        foreach (var project in new[] { complete,power,control })
+        foreach (var project in new[] { complete,power,control,demo })
         {
             string temp = Path.Combine(root,"deliver",project.Name);
             Directory.CreateDirectory(temp);
@@ -34,7 +38,7 @@ internal static partial class VisualChecks
                 process.WaitForExit();
                 throw new TimeoutException("PCS CLI timeout");
             }
-            Check(process.ExitCode == (project == complete ? 3 : 0), project.Name + " CLI result " + process.ExitCode);
+            Check(process.ExitCode == (project == complete || project == demo ? 3 : 0), project.Name + " CLI result " + process.ExitCode);
             var archive = new RunArchive(storage);
             var index = archive.SearchAsync("PCS-SIM-01").GetAwaiter().GetResult();
             Check(index.Rows is [{Station:"A",State:TestRunState.Completed,Complete:true}], project.Name + " archive");
@@ -45,6 +49,9 @@ internal static partial class VisualChecks
                 "source and clause coverage");
             if (project == complete)
                 Check(report.Pcs.Chapters.All(ch => ch.Status == "待复核"),"unrecorded cases must not pass");
+            if (project == demo)
+                Check(report.Pcs.Chapters.Any(ch => ch.Status == "合格") && report.Pcs.Chapters.Any(ch => ch.Status == "待复核"),
+                    "automatic and manual simulation outcomes must remain distinct");
             string summary = Path.Combine(storage,key.Batch.ToString("N"),"reports","A","summary.html");
             Check(File.ReadAllText(summary) == report.Html(), "delivered report");
             foreach (var path in new[] { source,package }) File.Copy(path,Path.Combine(output,Path.GetFileName(path)),true);
