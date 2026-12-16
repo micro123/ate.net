@@ -129,6 +129,9 @@ public sealed partial record PcsPlan
     private static PcsFinding Pending(string name, string reason) =>
         new(name, "复核工况与证据", TestVerdict.Indeterminate, Text: reason);
 
+    private static PcsFinding External(string name, string reason) =>
+        Pending(name, reason) with { Reviewable = true };
+
     private static PcsFinding Limit(string name, string rule, double value, string unit, bool passed) =>
         double.IsFinite(value) ? new(name, rule, passed ? TestVerdict.Pass : TestVerdict.Fail, value, unit)
             : Pending(name, "计算结果无效");

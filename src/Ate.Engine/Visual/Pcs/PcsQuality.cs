@@ -77,7 +77,7 @@ public sealed partial record PcsPlan
         if (total < highest || Enumerable.Range(2, 49).Any(n => !observed.Contains(n)))
             throw new InvalidDataException("需提供总量与 2 至 50 次记录，且总量不小于各次值");
         rows.Add(Limit(c.Id + " 总谐波电流", "8.1.7.1 ≤ 5%", total / RatedA * 100, "% In", total <= .05 * RatedA));
-        if (c.Capture!.Source != "仿真") rows.Add(Pending(c.Id, "核对 GB/T 14549 方法、测量带宽及电网背景剔除"));
+        if (c.Capture!.Source != "仿真") rows.Add(External(c.Id, "核对 GB/T 14549 方法、测量带宽及电网背景剔除"));
     }
 
     private void AnalyzeInterharmonics(List<PcsFinding> rows, PcsSeries data)
@@ -94,7 +94,7 @@ public sealed partial record PcsPlan
             string rule = f > 800 ? "超出表 1 频带" : $"PCC 参考 {bound:G}% · " + (rate > bound ? "偏离" : "以内");
             rows.Add(Metric($"{c.Id} · {f:G7} Hz", rule, rate, "%"));
         }
-        rows.Add(Pending(c.Id, "核对 GB/T 24337 测点、单用户分配与测量方法"));
+        rows.Add(External(c.Id, "核对 GB/T 24337 测点、单用户分配与测量方法"));
     }
 
     private void AnalyzeQuality(List<PcsFinding> rows, PcsSeries data)
@@ -115,7 +115,7 @@ public sealed partial record PcsPlan
                     double? bound = RatedV switch { 380 => 5, 6000 or 10000 => 4, 35000 => 3, _ => null };
                     rows.Add(Metric(id+"总谐波畸变率", bound.HasValue ? $"PCC 参考 {bound}% · " + (thd > bound ? "偏离" : "以内")
                         : "核对接入电压等级", thd, "%"));
-                    rows.Add(Pending(id, "按 GB/T 14549 核对测点和各次含量"));
+                    rows.Add(External(id, "按 GB/T 14549 核对测点和各次含量"));
                 }
                 break;
             case 22:
@@ -135,7 +135,7 @@ public sealed partial record PcsPlan
                 else
                 {
                     rows.Add(Metric(id+"电压偏差绝对值", "GB/T 12325", deviation, "%"));
-                    rows.Add(Pending(id, "按供电电压等级、接线和测量依据复核"));
+                    rows.Add(External(id, "按供电电压等级、接线和测量依据复核"));
                 }
                 break;
             case 24:
@@ -146,7 +146,7 @@ public sealed partial record PcsPlan
                     : Metric(id+"不平衡度 P95", "3 s · 最近秩", p95, "%"));
                 rows.Add(island ? Limit(id+"最大不平衡度", "短时 ≤ 4%", peak, "%", peak <= 4)
                     : Metric(id+"最大不平衡度", "3 s · 200 点", peak, "%"));
-                if (!island) rows.Add(Pending(id, "按 GB/T 15543 核对并网统计周期和接入点"));
+                if (!island) rows.Add(External(id, "按 GB/T 15543 核对并网统计周期和接入点"));
                 break;
             case 26:
                 double Worst(double start, double end)

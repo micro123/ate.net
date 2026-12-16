@@ -117,6 +117,6 @@ public sealed partial record PcsPlan
             var step = data.Step("Pac", e.AtMs, e.AtMs + 120000, e.Target, RatedKW, 60000);
             ResponseRows(rows, $"{c.Id} {e.Target:G5} kW ", step, advisory, 1, "kW", "末 60 s");
         }
-        if (advisory) rows.Add(Pending(c.Id, "8.1.1.2 c) 推荐值，需复核产品要求"));
+        if (advisory) rows.Add(External(c.Id, "8.1.1.2 c) 推荐值，需复核产品要求"));
     }
 }

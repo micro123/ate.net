@@ -28,6 +28,6 @@ public sealed partial record PcsPlan
             bool stable = Array.IndexOf(run, 0d, data.Index(start), data.Index(end)-data.Index(start)) < 0;
             rows.Add(new(caption+" 状态", "10.2.1", stable ? TestVerdict.Pass : TestVerdict.Fail, Text: stable ? "持续运行" : "运行中断"));
         }
-        if (Category != "B3") rows.Add(Pending(c.Id+" 10.2.2", "请关联故障穿越期间辅助供电稳定性证据"));
+        if (Category != "B3") rows.Add(External(c.Id+" 10.2.2", "请关联故障穿越期间辅助供电稳定性证据"));
     }
 }

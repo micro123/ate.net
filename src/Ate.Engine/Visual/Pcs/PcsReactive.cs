@@ -103,8 +103,8 @@ public sealed partial record PcsPlan
                 rows.Add(Timed(name + "偏差", step.ErrorPercent, deviation, advisory, "%"));
             else ResponseRows(rows, name, step, advisory, deviation, "kvar", "末 60 s");
         }
-        if (advisory) rows.Add(Pending(c.Id, "8.1.1.5 d) 推荐参数，需复核产品要求"));
+        if (advisory) rows.Add(External(c.Id, "8.1.1.5 d) 推荐参数，需复核产品要求"));
         if (online && c.Capture!.Source != "仿真")
-            rows.Add(Pending(c.Id, "核对控制模式在线切换操作及状态记录"));
+            rows.Add(External(c.Id, "核对控制模式在线切换操作及状态记录"));
     }
 }

@@ -81,7 +81,7 @@ public sealed partial record PcsPlan
         bool ok = !data.Flag("Run").Contains(0d) && !data.Flag("Trip").Contains(1d);
         rows.Add(new(c.Id + " 过载运行", "9.6 运行及保护", ok ? TestVerdict.Pass : TestVerdict.Fail,
             Text: ok ? "持续运行" : "停机或保护动作"));
-        if (data.Flag("Alarm").Contains(1d)) rows.Add(Pending(c.Id, "过载期间有报警，核对报警记录"));
+        if (data.Flag("Alarm").Contains(1d)) rows.Add(External(c.Id, "过载期间有报警，核对报警记录"));
     }
 
     private void AnalyzeReversal(List<PcsFinding> rows, PcsSeries data)

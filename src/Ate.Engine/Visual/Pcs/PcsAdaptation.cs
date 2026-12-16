@@ -112,7 +112,7 @@ public sealed partial record PcsPlan
         {
             int forbidden = Enumerable.Range(start, end-start).Count(i => run[i] == 1 && required.Direction * p[i] < 0);
             if (forbidden > 0) rows.Add(Pending(c.Id, $"检测到受限方向运行 {forbidden*20} ms，请复核状态切换"));
-            if (gridDecision) rows.Add(Pending(c.Id, "需核对调度要求和设备允许的频率边界"));
+            if (gridDecision) rows.Add(External(c.Id, "需核对调度要求和设备允许的频率边界"));
             else
             {
                 int stop = Array.IndexOf(run, 0d, start, end-start);
@@ -126,7 +126,7 @@ public sealed partial record PcsPlan
             int detached = Array.IndexOf(run, 0d, start, end-start);
             if (c.Item == 31 && detached >= 0 && detached < first && (detached-start)*20 <= 200)
             {
-                rows.Add(Pending(c.Id, "200 ms 内脱网，核对无法反向运行等特殊情形"));
+                rows.Add(External(c.Id, "200 ms 内脱网，核对无法反向运行等特殊情形"));
                 return;
             }
             rows.Add(Timed(c.Id+(required.Stop ? " 停机" : " 反向"), first == end ? null : (first-start)*20, 200));

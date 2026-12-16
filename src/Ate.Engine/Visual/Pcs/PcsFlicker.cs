@@ -41,6 +41,6 @@ public sealed partial record PcsPlan
             if ((i+1)%12 == 0)
                 rows.Add(Metric($"{c.Id} Plt {(i+1)/12}", "GB/T 12326 · 12 个 Pst", LongFlicker(pst.AsSpan(i-11, 12)), "1"));
         }
-        rows.Add(Pending(c.Id, "请核对闪变仪、背景及接入点限值与统计周期"));
+        rows.Add(External(c.Id, "请核对闪变仪、背景及接入点限值与统计周期"));
     }
 }

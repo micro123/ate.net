@@ -5,6 +5,7 @@ namespace Ate.Visual;
 internal sealed record PcsFinding(string Name, string Rule, TestVerdict Verdict = TestVerdict.NotEvaluated,
     double? Value = null, string Unit = "", string Text = "")
 {
+    internal bool Reviewable { get; init; }
     internal string Status => Verdict switch
     {
         TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", TestVerdict.Indeterminate => "待复核", _ => "仅记录"
@@ -65,10 +66,7 @@ public sealed partial record PcsPlan
 
     internal PcsFinding[] Evaluate(PcsItem item, CancellationToken token)
     {
-        var rows = Calculate(item, token);
-        if (!Cases.Any(c => c.Item == item.Number && c.Capture is { Source: not "仿真" })) return rows;
-        if (LabIssues([item.Number]).FirstOrDefault() is not { } issue) return rows;
-        return [..rows, Pending("4–6 试验条件", issue)];
+        return Review(item, Calculate(item, token));
     }
 
     internal PcsFinding[] Calculate(PcsItem item, CancellationToken token)

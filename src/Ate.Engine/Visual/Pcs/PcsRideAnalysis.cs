@@ -34,7 +34,7 @@ public sealed partial record PcsPlan
             catch (InvalidDataException ex) { rows.Add(Pending(target.Id, ex.Message)); }
         }
         if (Cases.Any(c => c.Item == expected[0].Item && c.Capture != null && c.Capture.Source != "仿真"))
-            rows.Add(Pending("穿越条件", "待核对 20 ms 滑窗、采样率、序分量及限流能力证据"));
+            rows.Add(External("穿越条件", "待核对 20 ms 滑窗、采样率、序分量及限流能力证据"));
     }
 
     private void CheckRideProfile(PcsSeries data)
@@ -78,7 +78,7 @@ public sealed partial record PcsPlan
         double k = c.Ride!.Gain;
         if (asym && (u < .6 || u > LowBoundary))
         {
-            rows.Add(Pending(title, "正序电压超出式 (6)/(7) 区间，需核对不平衡度抑制"));
+            rows.Add(External(title, "正序电压超出式 (6)/(7) 区间，需核对不平衡度抑制"));
             return;
         }
         double after = index+2 < c.Events.Length ? c.Events[index+2].AtMs : c.DurationMs;

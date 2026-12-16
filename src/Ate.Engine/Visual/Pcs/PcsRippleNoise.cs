@@ -49,7 +49,7 @@ public sealed partial record PcsPlan
         }, (title, v) =>
         {
             rows.Add(Metric("最大实测声级", "1 m · A 计权", raw, "dB(A)"));
-            return v > 70 ? new(title, "8.1.13 需检查保护听力标志", TestVerdict.Indeterminate, v, "dB(A)")
+            return v > 70 ? new PcsFinding(title, "8.1.13 需检查保护听力标志", TestVerdict.Indeterminate, v, "dB(A)") { Reviewable = true }
                 : Limit(title, "8.1.13 未触发标志要求", v, "dB(A)", true);
         });
     }
