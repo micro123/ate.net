@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--long-waves")) { VisualChecks.LongWaves(root); return 0; }
         if (args.Contains("--designer")) { VisualChecks.DesignPages(root,args); return 0; }
         if (args.Contains("--pages")) { VisualChecks.Pages(root, args); return 0; }
         if (args.Contains("--outputs")) { VisualChecks.Outputs(root, args); return 0; }

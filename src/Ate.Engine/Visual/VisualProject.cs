@@ -16,12 +16,28 @@ public enum BlockKind
 }
 
 public sealed record DiagramPosition(int X, int Y);
+
+public sealed record WaveSampling(int Count, double PeriodMs, double Hertz)
+{
+    public static readonly WaveSampling Original = new(64,1000d/64,4);
+    public const int Maximum = 1_000_000;
+
+    public void Validate()
+    {
+        if (Count is < 2 or > Maximum || !double.IsFinite(PeriodMs) || PeriodMs is < 0.000001 or > 86400000 ||
+            !double.IsFinite(Hertz) || Hertz <= 0 || Hertz * PeriodMs >= 500)
+            throw new InvalidDataException("采样点数应为 2 至 1000000，周期须为正且采样率须高于信号频率的两倍");
+    }
+}
+
 public sealed record Block(string Id, BlockKind Kind, string Title, string Parent = "", string Input = "",
     double Value = 0, double Low = 0, double High = 0, string Unit = "", string Values = "",
     string Device = "", string Spec = "", string Code = "", int X = 0, int Y = 0)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiagramPosition? DataPosition { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WaveSampling? Sampling { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InputB { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -64,7 +80,9 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ViewDesign? Display { get; init; }
     [JsonIgnore] public OperatorPlan Operation => Pcs == null ? Operator : Operator.PcsLayout();
-    public VisualProject WithDisplay(ViewDesign? design) => this with { Schema = design == null ? 1 : 2, Display = design };
+    public VisualProject WithDisplay(ViewDesign? design) => (this with { Display = design }).WithSchema();
+    internal VisualProject WithSchema() => this with { Schema = RequiresNewReader ? 2 : 1 };
+    private bool RequiresNewReader => Display != null || Blocks?.Any(b => b?.Sampling != null) == true;
 
     internal static readonly JsonSerializerOptions Json = new(RunPackage.Strict) { IgnoreReadOnlyProperties = true, MaxDepth = 48 };
     public byte[] Bytes() => JsonSerializer.SerializeToUtf8Bytes(this, Json);
@@ -113,7 +131,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public void Validate()
     {
         ScriptRelease.ValidName(Name);
-        if (Schema != (Display == null ? 1 : 2) || Blocks is not { Length: <= 512 } || Devices == null || Specs == null ||
+        if (Schema != (RequiresNewReader ? 2 : 1) || Blocks is not { Length: <= 512 } || Devices == null || Specs == null ||
             Dashboard == null || Report == null || Operator == null || !double.IsFinite(Nominal) ||
             !double.IsFinite(Resistance) || Resistance < 0 || FaultStation is not ("" or "A" or "B" or "C" or "D"))
             throw new InvalidDataException("工程版本、模型或规模无效");
@@ -134,6 +152,11 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
                 b.Input == null || b.Device == null || b.Code == null || b.Values == null || b.Spec == null || b.Unit == null ||
                 !double.IsFinite(b.Value) || !double.IsFinite(b.Low) || !double.IsFinite(b.High))
                 throw new InvalidDataException("节点字段无效");
+            if (b.Sampling != null)
+            {
+                if (b.Kind != BlockKind.Capture || b.Unit != "V") throw new InvalidDataException("仅仿真正弦电压源支持采样配置");
+                b.Sampling.Validate();
+            }
             int level = stack.IndexOf(b.Parent);
             if (b.Kind == BlockKind.Inspection)
             {

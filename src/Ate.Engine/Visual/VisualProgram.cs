@@ -25,6 +25,7 @@ public static partial class VisualRun
         if ((b.Judge || b.Condition) && b.Low > b.High) throw new InvalidDataException("下限不能高于上限");
         if (b.Kind == BlockKind.Window && (b.Low < 0 || b.Low >= b.High))
             throw new InvalidDataException("截取区间应从非负时刻开始，终点须大于起点");
+        b.Sampling?.Validate();
         if (b.Kind == BlockKind.ErrorPercent && b.Value == 0) throw new InvalidDataException("参考值不能为零");
         if (b.Kind == BlockKind.Wait && b.Value is < 0 or > 86400000)
             throw new InvalidDataException("等待时长应为 0 至 86400000 ms");
@@ -113,6 +114,8 @@ public static partial class VisualRun
             return instruction;
         }
         Emit("", null);
+        if (program.Where(i => i.Node.Kind == BlockKind.Capture).Sum(i => (long)(i.Node.Sampling?.Count ?? 64)) > 4_000_000)
+            throw new InvalidDataException("每工位的仿真采集展开后不得超过 400 万点");
         if (!program.Any(i => i.Node.Judge || i.Node.Kind is BlockKind.Report or BlockKind.Inspection))
             throw new InvalidDataException("至少添加一项判定或报告数值");
         return [..program];

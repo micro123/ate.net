@@ -107,7 +107,7 @@ public static partial class VisualRun
                     // Channel sources are already in the frozen project. Only new acquisitions need an artifact.
                     if (b.Kind == BlockKind.Capture)
                     {
-                        capture = await RunData.WriteWaveAsync(context, wave.Values, wave.PeriodMs / 1000, b.Id, wave.Unit, token);
+                        capture = await RunData.WriteWaveAsync(context, wave.Values, wave.PeriodMs / 1000, b.Id, wave.Unit, token, sampling: b.Sampling);
                         if (monitored)
                             trace = new(Guid.Parse(capture.Text!), wave.Values, wave.PeriodMs / 1000, wave.Unit, b.Id,
                                 Run: context.Invocation.StationRunId, Label: b.Title);

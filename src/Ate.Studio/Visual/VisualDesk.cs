@@ -174,6 +174,7 @@ public sealed partial class VisualDesk
 
     internal void Edit(VisualProject next, string? selected = null)
     {
+        next = next.WithSchema();
         next.Validate();
         if (next.Pcs != null && next.Bytes().Length > 64_000_000)
             throw new InvalidDataException("工程超过 64 MB，修改未写入，请减少附件或按项目拆分");
@@ -417,7 +418,18 @@ public sealed partial class VisualDesk
         var value = b.Kind == BlockKind.Repeat ? Field(panel, "重复次数", N(b.Value)) :
             b.Kind == BlockKind.Constant ? Field(panel, "常量值", N(b.Value)) :
             b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture or BlockKind.Probe
-            ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "4 Hz 正弦峰值 (V)", BlockKind.Gain => "增益倍数", BlockKind.Probe => Project.Model == "Converter" ? "负载 (A)" : "通道", _ => "参考值" }, N(b.Value)) : null;
+            ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "正弦峰值 (V)", BlockKind.Gain => "增益倍数", BlockKind.Probe => Project.Model == "Converter" ? "负载 (A)" : "通道", _ => "参考值" }, N(b.Value)) : null;
+        var sampling = b.Sampling ?? WaveSampling.Original;
+        var sampleCount = b.Kind == BlockKind.Capture ? Field(panel,"采样点数",sampling.Count.ToString()) : null;
+        var samplePeriod = b.Kind == BlockKind.Capture ? Field(panel,"采样周期 (ms)",N(sampling.PeriodMs)) : null;
+        var frequency = b.Kind == BlockKind.Capture ? Field(panel,"正弦频率 (Hz)",N(sampling.Hertz)) : null;
+        WaveSampling? Sampling()
+        {
+            if (sampleCount == null) return null;
+            if (!int.TryParse(sampleCount.Text,out int n)) throw new InvalidDataException("采样点数应为整数");
+            var next = new WaveSampling(n,Number(samplePeriod!),Number(frequency!));
+            return next == WaveSampling.Original ? null : next;
+        }
         var code = b.Kind == BlockKind.Script ? Field(panel, "可信 JS 表达式（输入 input）", b.Code) : null;
         var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script or BlockKind.Report
             or BlockKind.Constant or BlockKind.Absolute or BlockKind.IfInside or BlockKind.IfOutside ? Field(panel, "单位", b.Unit) : null;
@@ -446,6 +458,7 @@ public sealed partial class VisualDesk
         Block Read() => ScalarMath.Connect(b with
         {
             Kind = Operator(),
+            Sampling = Sampling(),
             Code = code?.Text ?? b.Code,
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
             Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",

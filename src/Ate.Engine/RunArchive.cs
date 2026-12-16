@@ -79,7 +79,7 @@ public sealed class RunArchive(string storage)
             problems.Add(run.PlanId == "script-bench" ? "脚本快照" : "工程快照");
         }
         Trace[] traces = [];
-        try { traces = RunData.ReadTraces(data, run).ToArray(); }
+        try { traces = RunData.ReadTraces(data, run, source).ToArray(); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("原始波形"); }
         bool verified = new TestReportService(data).Jobs(key.Run).Any(TestReports.VerifyDelivery);
         string evidence = problems.Count > 0 ? "缺失或损坏  " + string.Join("、", problems.Distinct())

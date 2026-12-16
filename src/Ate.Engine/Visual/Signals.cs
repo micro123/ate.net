@@ -48,7 +48,19 @@ public static class Signals
     internal static Signal Wave(VisualProject project, Block b, Signal? input = null, CancellationToken token = default)
     {
         if (b.Kind == BlockKind.Capture)
-            return new(Enumerable.Range(0, 64).Select(i => b.Value * Math.Sin(Math.Tau * 4 * i / 64)).ToArray(), 1000d / 64, "V");
+        {
+            if (b.Sampling is not { } sampling)
+                return new(Enumerable.Range(0, 64).Select(i => b.Value * Math.Sin(Math.Tau * 4 * i / 64)).ToArray(), 1000d / 64, "V");
+            sampling.Validate();
+            double[] values = new double[sampling.Count];
+            double omega = Math.Tau * sampling.Hertz * sampling.PeriodMs / 1000;
+            for (int i = 0; i < values.Length; i++)
+            {
+                if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+                values[i] = b.Value * Math.Sin(omega * i);
+            }
+            return new(values,sampling.PeriodMs,"V");
+        }
         if (b.Kind == BlockKind.Channel)
         {
             string[] key = b.Values.Split('/');

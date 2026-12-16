@@ -26,16 +26,22 @@ internal static class RunData
             throw new ArgumentException("请检查工位及序列号。");
     }
 
+    private const string ConfiguredWave = "VisualFloat64LE/v2";
+    private const int ChunkSamples = 4096;
     private const string VisualWave = "VisualFloat64LE/v1", ScriptWave = "ScriptFloat64LE/v1";
 
     internal static async Task<TestValue> WriteWaveAsync(TestStepContext context, double[] samples, double period,
         string channel, string unit, CancellationToken token, TestArtifactDeviceSource? device = null,
-        string? clock = null, int firstSample = 0)
+        string? clock = null, int firstSample = 0, Visual.WaveSampling? sampling = null)
     {
-        if (samples.Length is < 2 or > 1024 || !double.IsFinite(period) || period <= 0 ||
-            samples.Any(s => !double.IsFinite(s))) throw new InvalidDataException("波形格式无效。");
-        var bytes = new byte[samples.Length * sizeof(double)];
-        for (int i = 0; i < samples.Length; i++) BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(i * 8), samples[i]);
+        token.ThrowIfCancellationRequested();
+        sampling?.Validate();
+        if (samples.Length < 2 || !double.IsFinite(period) || period <= 0 ||
+            (sampling == null ? samples.Length > 1024 :
+                device != null || clock != null || firstSample != 0 || sampling.Count != samples.Length ||
+                unit != "V" || sampling.PeriodMs / 1000 != period))
+            throw new InvalidDataException("波形格式无效。");
+        var bytes = new byte[Math.Min(samples.Length,ChunkSamples) * sizeof(double)];
         var metadata = new Dictionary<string, TestValue>
         {
             ["channel"] = TestValue.String(channel), ["unit"] = TestValue.String(unit),
@@ -47,9 +53,20 @@ internal static class RunData
             metadata["firstSample"] = TestValue.Numeric(firstSample, "count");
         }
         await using var writer = context.Data.Begin(TestDataKind.RawDevice, device == null ? "visual-wave" : "script-wave", "application/x-float64-le",
-            bytes.Length, true, source: device == null ? VisualWave : ScriptWave, metadata: metadata,
-            deviceSource: device);
-        await writer.WriteAsync(bytes, token);
+            samples.Length * sizeof(double), true, source: sampling != null ? ConfiguredWave :
+                device == null ? VisualWave : ScriptWave, metadata: metadata, deviceSource: device);
+        for (int offset = 0; offset < samples.Length; offset += ChunkSamples)
+        {
+            token.ThrowIfCancellationRequested();
+            int length = Math.Min(samples.Length - offset,ChunkSamples);
+            for (int i = 0; i < length; i++)
+            {
+                double sample = samples[offset+i];
+                if (!double.IsFinite(sample)) throw new InvalidDataException("波形采样值无效");
+                BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(i * sizeof(double)),sample);
+            }
+            await writer.WriteAsync(bytes.AsMemory(0,length * sizeof(double)), token);
+        }
         var receipt = await writer.CommitAsync(cancellationToken: token);
         context.Data.Attach(receipt.ArtifactId);
         return TestValue.Artifact(receipt.ArtifactId.ToString());
@@ -57,7 +74,7 @@ internal static class RunData
 
     internal static Trace? ReadTrace(TestDataStore data, TestRunResult result) => ReadTraces(data, result).FirstOrDefault();
 
-    internal static IEnumerable<Trace> ReadTraces(TestDataStore data, TestRunResult result)
+    internal static IEnumerable<Trace> ReadTraces(TestDataStore data, TestRunResult result, Visual.VisualProject? snapshot = null)
     {
         string format = result.PlanId switch
         {
@@ -66,12 +83,13 @@ internal static class RunData
         foreach (var step in result.Steps)
         {
             var raw = step.Outputs.GetValueOrDefault(format is VisualWave or ScriptWave ? "wave" : "raw");
-            if (raw?.Kind == TestValueKind.Artifact)
-                yield return ReadCapture(data, result, step, format, Guid.Parse(raw.Text!));
+            if (raw?.Kind != TestValueKind.Artifact) continue;
+            var sampling = format == VisualWave ? snapshot?.Blocks.SingleOrDefault(b => b.Id == step.Outputs["node"].Text)?.Sampling : null;
+            yield return ReadCapture(data,result,step,sampling == null ? format : ConfiguredWave,Guid.Parse(raw.Text!),sampling);
         }
     }
 
-    private static Trace ReadCapture(TestDataStore data, TestRunResult result, TestStepResult step, string format, Guid source)
+    private static Trace ReadCapture(TestDataStore data, TestRunResult result, TestStepResult step, string format, Guid source, Visual.WaveSampling? sampling)
     {
         using var reader = data.OpenArtifact(source);
         var descriptor = reader.Artifact.Descriptor;
@@ -86,12 +104,15 @@ internal static class RunData
             VisualWave => count == 64 && meta["samplePeriod"].Number == 1d / 64 && meta["unit"].Text == "V" &&
                 descriptor.Invocation?.InvocationId == step.Invocation.InvocationId &&
                 meta["channel"].Text == step.Outputs["node"].Text,
+            ConfiguredWave => sampling != null && count == sampling.Count &&
+                meta["samplePeriod"].Number == sampling.PeriodMs / 1000 && meta["unit"].Text == "V" &&
+                descriptor.Invocation?.InvocationId == step.Invocation.InvocationId && !meta.ContainsKey("clock") &&
+                meta["channel"].Text == step.Outputs["node"].Text,
             ScriptWave => count is >= 2 and <= 1024,
             _ => count == 256 && meta["unit"].Text == "V"
         };
         if (!valid) throw new InvalidDataException("波形元数据与步骤不符。");
-        string label = step.Outputs.GetValueOrDefault(format == VisualWave ? "title" : "label")?.Text ?? "";
-        using var binary = new BinaryReader(reader.Stream);
+        string label = step.Outputs.GetValueOrDefault(format is VisualWave or ConfiguredWave ? "title" : "label")?.Text ?? "";
         string? clock = meta.GetValueOrDefault("clock")?.Text;
         double first = meta.GetValueOrDefault("firstSample")?.Number ?? 0;
         if (!double.IsFinite(meta["samplePeriod"].Number) || !double.IsInteger(meta["sampleCount"].Number) ||
@@ -100,10 +121,17 @@ internal static class RunData
             clock == null && meta.ContainsKey("firstSample"))
             throw new InvalidDataException("波形采样元数据不完整。");
         var values = new double[(int)meta["sampleCount"].Number];
-        for (int i = 0; i < values.Length; i++)
+        var buffer = new byte[Math.Min(values.Length,ChunkSamples) * sizeof(double)];
+        for (int offset = 0; offset < values.Length; offset += ChunkSamples)
         {
-            values[i] = binary.ReadDouble();
-            if (!double.IsFinite(values[i])) throw new InvalidDataException("采样值无效。");
+            int length = Math.Min(values.Length-offset,ChunkSamples);
+            reader.Stream.ReadExactly(buffer.AsSpan(0,length * sizeof(double)));
+            for (int i = 0; i < length; i++)
+            {
+                double sample = BinaryPrimitives.ReadDoubleLittleEndian(buffer.AsSpan(i * sizeof(double)));
+                if (!double.IsFinite(sample)) throw new InvalidDataException("采样值无效。");
+                values[offset+i] = sample;
+            }
         }
         return new(source, values, meta["samplePeriod"].Number, meta["unit"].Text!,
             meta.GetValueOrDefault("channel")?.Text ?? "", clock, (int)first, result.StationRunId, label);
