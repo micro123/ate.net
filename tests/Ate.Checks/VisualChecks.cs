@@ -133,6 +133,7 @@ internal static partial class VisualChecks
         Check(invalid.Visual != null && VisualRun.Execute(root, invalid.Visual, [inputs[0]], default).Result.Results.Single().State == TestRunState.Error, "worker error");
         var dashboardPackage = Workspace(root, args);
         CheckDashboard(root, dashboardPackage);
+        CheckFavorites(root);
         if (!args.Contains("--workspace-only")) Acceptance(root, args).GetAwaiter().GetResult();
         Console.WriteLine("Visual checks passed");
     }

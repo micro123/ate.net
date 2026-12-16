@@ -8,6 +8,27 @@ using SimpleSharp.Gui.Dsl;
 
 internal static partial class VisualChecks
 {
+    private static void CheckFavorites(string root)
+    {
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            VisualDesk desk = null!;
+            using var ui = TestSession.Start("Favorites", () =>
+            {
+                desk = new(root, Application.Current!.Dispatcher);
+                return desk.Shell.Root;
+            }, 1440, 900, backend: BackendKind.Offscreen, initialize: app => app.Theme = ConsoleBindings.StudioTheme());
+            Button[] Groups() => ((Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!).Children
+                .OfType<Button>().Where(b => b.Visible && b.Text == "子流程").ToArray();
+            Check(Groups().Length == pass + 1, "initial favorite count");
+            var box = Groups()[0].WindowBounds;
+            ui.ClickAt(box.X + 24, box.Y + 12, PointerButton.Right);
+            ui.PressKey(Key.Enter);
+            ui.WaitForIdle();
+            Check(Groups().Length == 2 - pass && desk.Project.Blocks.Length == 0, "toggle favorite " + desk.Status);
+        }
+    }
+
     private static string Workspace(string root, string[] args)
     {
         string recovery = Path.Combine(root, "visual", "recovery");

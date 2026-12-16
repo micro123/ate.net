@@ -96,10 +96,10 @@ public sealed partial class VisualDesk
         });
         Bind("Undo", () => Restore(_undo, _redo));
         Bind("Redo", () => Restore(_redo, _undo));
+        LoadFavorites();
         Replace(Project, null);
         RecentProjects();
         RecoveryMenu();
-        LoadFavorites();
     }
 
     internal void Guard(Action? action = null)
