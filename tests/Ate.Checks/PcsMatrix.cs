@@ -6,6 +6,7 @@ internal static partial class VisualChecks
 {
     private static void PcsMatrix(string root)
     {
+        MeasurementMatrix(root);
         int combinations = 0;
         foreach (string category in PcsCatalog.Categories)
         {
@@ -52,5 +53,46 @@ internal static partial class VisualChecks
         }
         Check(combinations == 30, "selection coverage");
         Console.WriteLine($"{combinations} selection combinations verified");
+    }
+
+    private static void MeasurementMatrix(string root)
+    {
+        var specs = PcsPlan.Measures.Values.ToArray();
+        int[] items = specs.Select(s => s.Item).Distinct().Order().ToArray();
+        Check(items.SequenceEqual([2, ..Enumerable.Range(37,19)]), "specialist catalog");
+        var readings = specs.Select(s => new PcsMeasurement(s.Code,"POINT-" + s.Code,"SIM-" + s.Code,
+            s.Fields.Select(f => f.Choices != null ? f.Max : Math.Clamp(1d,f.Min,f.Max)).ToArray())).ToArray();
+        var plan = Laboratory() with { Measurements = readings };
+        foreach (var row in readings)
+        {
+            Reject(() => (row with { Values = row.Values[..^1] }).Validate());
+            foreach (var (field,i) in row.Spec.Fields.Select((f,i) => (f,i)))
+            {
+                double[] invalid = [..row.Values];
+                invalid[i] = field.Choices != null ? field.Max + 1 : double.NaN;
+                Reject(() => (row with { Values = invalid }).Validate());
+            }
+            foreach (var category in PcsCatalog.Categories)
+            {
+                var result = row.Read(plan with { Category = category });
+                Check(result.Length > 0 && result.All(r => r.Value == null || double.IsFinite(r.Value.Value)),
+                    category + " " + row.Code);
+            }
+        }
+        var project = plan.Create("SpecialistMatrix",items);
+        var package = RunPackage.Open(RunPackage.Publish(root,project));
+        Check(package.Visual!.Digest() == project.Digest(), "specialist package");
+        var batch = package.RunAsync(root,[new("A", plan.Session.Serial)],default,_ => {}).GetAwaiter().GetResult();
+        var run = batch.Results.Single();
+        Check(run.State == TestRunState.Completed && run.EvidenceComplete, "specialist run " + string.Join(" / ",run.Errors));
+        var key = new RunKey(batch.Id,run.StationRunId);
+        var record = new RunArchive(root).ReadAsync(key).GetAwaiter().GetResult();
+        var report = HistoryReport.Build(project.Template!,key,record);
+        var html = report.Html();
+        Check(record.ReportVerified && record.IntegrityVerified && report.Pcs!.Chapters.Length == items.Length &&
+            report.Pcs.Chapters.All(c => c.Status != "合格" && c.Measurements.Length > 0) &&
+            readings.All(m => html.Contains(m.Location) && html.Contains(m.Reference)) &&
+            File.ReadAllText(Path.Combine(batch.Directory,"reports","A","summary.html")) == html, "specialist report");
+        Console.WriteLine($"Specialist report covers {items.Length} items, {specs.Length} forms and {specs.Sum(s => s.Fields.Length)} fields");
     }
 }
