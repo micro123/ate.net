@@ -41,6 +41,7 @@ component RunnerWindow {
                     ColumnSpec: "*"
                     RowSpacing: 8
                     ColumnSpacing: 8
+                    TextBlock PcsProfile { Grid.Row: 1; Text: PcsSummary; Wrap: true; Visible: false; Foreground: theme.MutedForeground }
                     Grid SlotA {
                         Grid.Row: 0
                         ColumnSpec: "44,*,122"

@@ -11,6 +11,13 @@ public sealed record OperatorPlan(int Schema, string Caption, string Layout, str
 {
     public static OperatorPlan Default { get; } = new(1, "四工位仿真", "rows", "ABCD", "", false, [], false, "启动四工位");
 
+    public OperatorPlan PcsLayout() => this with
+    {
+        Caption = Caption == Default.Caption ? "单台 PCS · 仿真与记录复算" : Caption,
+        StartLabel = StartLabel == Default.StartLabel ? "开始复算" : StartLabel,
+        Order = "A", Layout = "rows"
+    };
+
     public void Validate()
     {
         static bool Label(string? s, int max) => !string.IsNullOrWhiteSpace(s) && s.Length <= max &&
@@ -27,7 +34,7 @@ public sealed record OperatorPlan(int Schema, string Caption, string Layout, str
 
     public void ValidateSerials(StationInput[] inputs)
     {
-        RunData.Validate(inputs);
+        RunData.Validate(inputs, Order == "A");
         if (inputs.Any(input => !input.Serial.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("每件序列号必须以 " + Prefix + " 开头。");
     }

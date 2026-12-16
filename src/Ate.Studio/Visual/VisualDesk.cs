@@ -240,6 +240,8 @@ public sealed partial class VisualDesk
     };
     internal void Refresh()
     {
+        if (Project.Pcs != null) Station = "A";
+        Shell.Find<Button>("Target").IsEnabled = Project.Pcs == null;
         _draft = null;
         _treeBinding?.Dispose();
         _treeBinding = null;
@@ -497,7 +499,8 @@ public sealed partial class VisualDesk
             string level, message;
             try
             {
-                var batch = await VisualRun.Execute(_storage, source, [new(station, "SIM-" + station)], token, observe: Observe);
+                var serial = source.Pcs?.Session.Serial is { Length: > 0 } known ? known : "SIM-" + station;
+                var batch = await VisualRun.Execute(_storage, source, [new(station, serial)], token, observe: Observe);
                 result = batch.Results.Single();
                 if (source.Template != null && result.State == TestRunState.Completed && result.EvidenceComplete)
                 {

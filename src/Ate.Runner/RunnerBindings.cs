@@ -122,7 +122,9 @@ public sealed class RunnerBindings : IDisposable
         var plan = _model.Operation;
         bool tiles = plan.Layout == "tiles";
         var cards = _view.Find<Grid>("Cards");
-        cards.RowSpec = tiles ? "*,*" : "*,*,*,*";
+        cards.RowSpec = _model.Single ? "64,*" : tiles ? "*,*" : "*,*,*,*";
+        foreach (char station in "BCD") _view.Find<Grid>("Slot" + station).Visible = !_model.Single;
+        _view.Find<TextBlock>("PcsProfile").Visible = _model.Single;
         cards.ColumnSpec = tiles ? "*,*" : "*";
         for (int i = 0; i < plan.Order.Length; i++)
         {

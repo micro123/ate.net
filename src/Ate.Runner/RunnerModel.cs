@@ -28,6 +28,8 @@ public sealed partial class RunnerModel : ObservableObject
 
     internal RunPackage? Package => _package;
     public OperatorPlan Operation => _package?.Operation ?? OperatorPlan.Default;
+    internal bool Single => _package?.Visual?.Pcs != null;
+    [Observable] private string _pcsSummary = "";
     public string? LastDirectory { get; private set; }
     public int Confirmed { get; private set; }
     public event Action? LayoutChanged;
@@ -83,6 +85,7 @@ public sealed partial class RunnerModel : ObservableObject
         LastDirectory = _reports = null;
         Title = "尚未装载运行包";
         Info = Details = "";
+        PcsSummary = "";
         StateA = StateB = StateC = StateD = "等待";
         SummaryA = SummaryB = SummaryC = SummaryD = "";
         try
@@ -95,7 +98,19 @@ public sealed partial class RunnerModel : ObservableObject
                 ? $"可视化仿真   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
                 : release.Release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程";
             Loaded = true;
-            Status = "请确认工程版本，输入四个不同的序列号。";
+            if (release.Visual?.Pcs is { } pcs)
+            {
+                var sources = pcs.Cases.Where(c => c.Capture != null).GroupBy(c => c.Capture!.Source)
+                    .Select(g => $"{g.Key} {g.Count()} 组");
+                PcsSummary = string.Join("\n", new[]
+                {
+                    $"{pcs.Category}  ·  {pcs.Mode}  ·  {pcs.RatedKW:G6} kW",
+                    $"工况 {pcs.Cases.Length} 组    检查记录 {pcs.Evidence.Length} 条",
+                    string.Join("   ", sources), "仅复算已保存记录，不控制现场设备。"
+                });
+                Status = pcs.Session.Serial.Length == 0 ? "请核对单台 PCS 序列号和记录来源。" : "请录入与试验记录一致的 PCS 序列号。";
+            }
+            else Status = "请确认工程版本，输入四个不同的序列号。";
         }
         catch (Exception error) { _package = null; Status = "装载失败    " + error.Message; }
         Caption = Operation.Caption;
@@ -107,7 +122,8 @@ public sealed partial class RunnerModel : ObservableObject
         LayoutChanged?.Invoke();
     }
 
-    private StationInput[] Inputs() => [new("A", SerialA), new("B", SerialB), new("C", SerialC), new("D", SerialD)];
+    private StationInput[] Inputs() => Single ? [new("A", SerialA)] :
+        [new("A", SerialA), new("B", SerialB), new("C", SerialC), new("D", SerialD)];
 
     private void ResetChecks()
     {
@@ -125,7 +141,7 @@ public sealed partial class RunnerModel : ObservableObject
     {
         if (!NeedsCheck || Running || Finished) return;
         EditingDone?.Invoke();
-        try { Operation.ValidateSerials(Inputs()); }
+        try { _package!.ValidateInputs(Inputs()); }
         catch (ArgumentException e) { Status = e.Message; return; }
         Confirmed++;
         UpdatePrompt();
@@ -170,7 +186,7 @@ public sealed partial class RunnerModel : ObservableObject
         SummaryA = SummaryB = SummaryC = SummaryD = "";
         Finished = CanReport = false;
         LastDirectory = _reports = null;
-        Status = "请录入下一批四个不同的序列号。";
+        Status = Single ? "请重新核对设备序列号与记录。" : "请录入下一批四个不同的序列号。";
         Details = "";
         ResetChecks();
     }
@@ -180,7 +196,7 @@ public sealed partial class RunnerModel : ObservableObject
         if (_package is not { } package || Running || Finished) return;
         EditingDone?.Invoke();
         var inputs = Inputs();
-        try { Operation.ValidateSerials(inputs); }
+        try { package.ValidateInputs(inputs); }
         catch (ArgumentException e) { Status = e.Message; return; }
         if (NeedsCheck) { Status = "请先按顺序核对准备步骤。"; return; }
         var confirmed = Operation.Checks.Take(Confirmed).ToArray();
@@ -188,7 +204,7 @@ public sealed partial class RunnerModel : ObservableObject
         CanReport = false;
         StateA = StateB = StateC = StateD = "运行中";
         SummaryA = SummaryB = SummaryC = SummaryD = "执行仿真序列…";
-        Status = "正在执行四工位仿真…";
+        Status = Single ? "正在复算 PCS 记录…" : "正在执行四工位仿真…";
         Details = "";
         _stop = new();
         var token = _stop.Token;

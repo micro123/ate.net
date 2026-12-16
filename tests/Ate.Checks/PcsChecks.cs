@@ -24,6 +24,7 @@ internal static partial class VisualChecks
         {
             CalculatorUi(root);
             SelectionUi(root, args);
+            PcsRunner(root, args);
         }
         Console.WriteLine("PCS checks passed");
     }

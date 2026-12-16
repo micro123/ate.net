@@ -27,7 +27,7 @@ public sealed class RunPackage
     private RunPackage(VisualEnvelope file)
     {
         Visual = file.Project;
-        Operation = Visual.Operator;
+        Operation = Visual.Pcs == null ? Visual.Operator : Visual.Operator.PcsLayout();
         Version = file.Version;
         Digest = Visual.Digest();
         _designed = true;
@@ -98,11 +98,18 @@ public sealed class RunPackage
         return new(r, plan?.Operator);
     }
 
+    public void ValidateInputs(StationInput[] inputs)
+    {
+        Operation.ValidateSerials(inputs);
+        if (Visual?.Pcs?.Session.Serial is { Length: > 0 } serial && inputs[0].Serial != serial)
+            throw new ArgumentException("序列号与本包冻结的 PCS 试验记录不一致。");
+    }
+
     public Task<BatchResult> RunAsync(string storage, StationInput[] inputs, CancellationToken token,
         Action<SimpleSharp.TestEngine.TestRunResult>? completed = null, IReadOnlyList<string>? confirmed = null)
     {
         var snapshot = inputs.ToArray();
-        Operation.ValidateSerials(snapshot);
+        ValidateInputs(snapshot);
         var checks = confirmed?.ToArray() ?? [];
         if (!checks.SequenceEqual(Operation.Checks))
             throw new InvalidOperationException("必须按操作台流程逐项确认后再启动。");

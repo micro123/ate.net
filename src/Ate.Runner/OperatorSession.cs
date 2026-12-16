@@ -41,9 +41,10 @@ internal static class OperatorSession
                 case "load" when !model.Running && !model.ReceiptPending:
                     model.Load(request.Path!);
                     return model.Loaded;
-                case "scan" when idle && request.Serials is { Length: 4 } ids && ids.All(id => id != null):
-                    model.Operation.ValidateSerials([new("A", ids[0]), new("B", ids[1]), new("C", ids[2]), new("D", ids[3])]);
-                    (model.SerialA, model.SerialB, model.SerialC, model.SerialD) = (ids[0], ids[1], ids[2], ids[3]);
+                case "scan" when idle && request.Serials is { } ids && ids.Length == model.Operation.Order.Length && ids.All(id => id != null):
+                    model.Package!.ValidateInputs(ids.Select((id,i) => new StationInput("ABCD"[i].ToString(), id)).ToArray());
+                    model.SerialA = ids[0];
+                    if (!model.Single) (model.SerialB, model.SerialC, model.SerialD) = (ids[1], ids[2], ids[3]);
                     return true;
                 case "confirm" when idle && model.NeedsCheck:
                     int before = model.Confirmed;
@@ -93,8 +94,8 @@ internal static class OperatorSession
                     model.NeedsCheck, model.Prompt, model.Title, model.Status, model.LastDirectory,
                     model.Operation.Order, model.Operation.Layout, model.Operation.Prefix, model.Operation.Unique,
                     Digest = model.Package?.Digest,
-                    Serials = new[] { model.SerialA, model.SerialB, model.SerialC, model.SerialD },
-                    States = new[] { model.StateA, model.StateB, model.StateC, model.StateD }
+                    Serials = new[] { model.SerialA, model.SerialB, model.SerialC, model.SerialD }.Take(model.Operation.Order.Length),
+                    States = new[] { model.StateA, model.StateB, model.StateC, model.StateD }.Take(model.Operation.Order.Length)
                 }));
             }
             return 0;

@@ -16,9 +16,9 @@ public sealed record BatchResult(Guid Id, string Directory, IReadOnlyList<TestRu
 
 internal static class RunData
 {
-    internal static void Validate(IReadOnlyList<StationInput> inputs)
+    internal static void Validate(IReadOnlyList<StationInput> inputs, bool single = false)
     {
-        if (!inputs.Select(input => input.Id).SequenceEqual(new[] { "A", "B", "C", "D" }) ||
+        if (!inputs.Select(input => input.Id).SequenceEqual(single ? ["A"] : new[] { "A", "B", "C", "D" }) ||
             inputs.Any(input => string.IsNullOrWhiteSpace(input.Serial) || input.Serial.Length > 48 ||
                 input.Serial != input.Serial.Trim() || input.Serial.Any(char.IsControl)) ||
             inputs.Select(input => input.Serial).Distinct(StringComparer.OrdinalIgnoreCase).Count() != inputs.Count)

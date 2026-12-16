@@ -97,6 +97,8 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         Operator.Validate();
         Pcs?.Validate();
         DashboardLayout.Validate(Dashboard);
+        if (Pcs != null && Dashboard.Any(t => t.Field != "文本" && !t.Field.EndsWith(" A")))
+            throw new InvalidDataException("单台 PCS 仅使用 A 工位，请先调整操作台信息卡绑定");
         Template?.Validate();
         var stack = new List<string> { "" };
         var seen = new Dictionary<string, Block>();
