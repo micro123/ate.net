@@ -1,4 +1,6 @@
+using Ate;
 using Ate.Visual;
+using SimpleSharp.Gui;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
@@ -135,6 +137,7 @@ internal static partial class VisualChecks
         app.Button("Undo");
         Check(desk.Project == initial, "undo batch");
         app.Button("Redo");
+        CheckPlanUi(app);
         app.Button("Run");
         Check(desk.Pending.Wait(90000),"full recalc");
         app.Ui.WaitForIdle();
@@ -157,5 +160,59 @@ internal static partial class VisualChecks
         app.Ui.WaitForIdle();
         Check(desk.Page == "检测方案" && app.Panel("Board").Children.OfType<TextBlock>().First().Text == "检测准备清单"
             && desk.Log.Lines.Count == 0 && !desk.Busy && original.SequenceEqual(File.ReadAllBytes(launch)), "open without execution");
+        var changed = PcsExamples.Control();
+        changed.Save(launch);
+        app.Button("Publish");
+        WaitForPlan(desk,app.Ui);
+        Check(desk.LastPackage == null && desk.Status.Contains("外部修改") &&
+            VisualProject.Read(launch).Digest() == changed.Digest(), "protect externally changed project " + desk.Status);
+    }
+
+    private static void CheckPlanUi(PcsWorkspace app)
+    {
+        var desk = app.Desk;
+        var snapshot = desk.Project;
+        void CancelAtFirstRecord(string command)
+        {
+            // Pause the worker after its first progress post so the race does not depend on machine speed.
+            using var first = new ManualResetEventSlim();
+            using var resume = new ManualResetEventSlim();
+            app.Dispatcher.AfterWorkerPost = () =>
+            {
+                first.Set();
+                Check(resume.Wait(10000), "worker held too long");
+            };
+            try
+            {
+                app.Button(command);
+                Check(first.Wait(5000), "missing background progress " + desk.Status);
+                app.Ui.WaitForIdle();
+                Check(desk.Busy && desk.Status.Contains("1 / 418 组") && desk.Shell.Find<Button>("Stop").IsEnabled &&
+                    !desk.Shell.Find<Button>("Pause").IsEnabled && !desk.Shell.Find<MenuItem>("CheckMenu").IsEnabled &&
+                    !desk.Shell.Find<Button>("Publish").IsEnabled, "checking remains interruptible " + desk.Status);
+                var work = desk.Pending;
+                app.Ui.PressKey(Key.F6);
+                app.Ui.PressKey(Key.F8);
+                Check(desk.Pending == work && !desk.Paused, "no second check or debugger pause during validation");
+                app.Button("Stop");
+            }
+            finally
+            {
+                app.Dispatcher.AfterWorkerPost = null;
+                resume.Set();
+                WaitForPlan(desk,app.Ui);
+            }
+        }
+        CancelAtFirstRecord("Check");
+        Check(desk.Status.Contains("已取消检查") && desk.Project == snapshot, "cancel check " + desk.Status);
+        app.Ui.PressKey(Key.F6);
+        WaitForPlan(desk,app.Ui);
+        Check(desk.Status.Contains("检查通过") && desk.Project == snapshot, "F6 retry " + desk.Status);
+        CancelAtFirstRecord("Publish");
+        Check(desk.LastPackage == null && desk.Status.Contains("取消发布"), "cancel package " + desk.Status);
+        app.Button("Publish");
+        WaitForPlan(desk,app.Ui);
+        Check(desk.LastPackage != null && RunPackage.Open(desk.LastPackage).Visual!.Digest() == snapshot.Digest(),
+            "checked package " + desk.Status);
     }
 }

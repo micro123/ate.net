@@ -16,7 +16,7 @@ public sealed partial class VisualDesk
     private void RememberDocument()
     {
         if (_path == null || !_openFiles.Contains(_path)) return;
-        _documents[_path] = new(Project.Digest(), Page == "工程文件" ? _lastEditor : Page, Selected,
+        _documents[_path] = new(ProjectDigest, Page == "工程文件" ? _lastEditor : Page, Selected,
             _undo.Reverse().ToArray(), _redo.Reverse().ToArray());
     }
 

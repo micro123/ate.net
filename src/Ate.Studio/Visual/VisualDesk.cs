@@ -22,6 +22,7 @@ public sealed partial class VisualDesk
     private readonly Stack<VisualProject> _undo = [], _redo = [];
     private string? _path, _saved;
     private CancellationTokenSource? _stop;
+    private bool _running;
     internal Task Pending = Task.CompletedTask;
     internal Func<string?>? Choose;
     internal Action? Scripts;
@@ -32,8 +33,9 @@ public sealed partial class VisualDesk
     internal bool Busy => _stop != null;
     private string Folder => Path.Combine(_storage, "visual");
     private VisualProject? _checkedSnapshot;
-    private string? _checkedDigest;
-    private bool Dirty
+    private string _checkedDigest = "";
+    private bool Dirty => _saved != ProjectDigest || Project.Name != Name.Text;
+    private string ProjectDigest
     {
         get
         {
@@ -42,7 +44,7 @@ public sealed partial class VisualDesk
                 _checkedDigest = Project.Digest();
                 _checkedSnapshot = Project;
             }
-            return _saved != _checkedDigest || Project.Name != Name.Text;
+            return _checkedDigest;
         }
     }
 
@@ -91,22 +93,14 @@ public sealed partial class VisualDesk
         bool teal = false;
         Shell.Find<MenuItem>("ThemeMenu").Click += (_, _) => Application.Current!.Theme = ConsoleBindings.StudioTheme(teal = !teal);
         Shell.Find<MenuItem>("GuideMenu").Click += (_, _) => Guard(() => { Page = "使用引导"; Refresh(); });
-        Bind("Check", () => { VisualRun.Check(Project); Status = "执行计划检查通过"; });
+        Bind("Check", () => CheckPlan(publish: false));
         Bind("New", () => Replace(new("Untitled", []), null));
         Bind("Open", () => { if (Choose?.Invoke() is { } path) OpenProject(path); });
         Bind("Example", () => Replace(VisualExamples.LoadSweep(), null));
         Bind("Scripts", () => Scripts?.Invoke());
         Bind("Save", Save);
         Shell.Find<MenuItem>("SaveAsMenu").Click += (_, _) => Guard(SaveAs);
-        Bind("Publish", () =>
-        {
-            VisualRun.Check(Project);
-            Save();
-            var file = RunPackage.Publish(Path.Combine(Folder, "packages"), Project);
-            LastPackage = file;
-            Log.Write("发布", file);
-            Status = "已发布    " + Path.GetFileName(file);
-        });
+        Bind("Publish", () => CheckPlan(publish: true));
         Bind("Undo", () => Restore(_undo, _redo));
         Bind("Redo", () => Restore(_redo, _undo));
         LoadFavorites();
@@ -133,7 +127,7 @@ public sealed partial class VisualDesk
         Project = project;
         Name.Text = project.Name;
         _path = path;
-        _saved = Project.Digest();
+        _saved = ProjectDigest;
         _breakpoints.Clear(); _watched.Clear(); _variables.Clear(); _preview = null;
         _copied = [];
         _channelIndex = 0;
@@ -478,7 +472,10 @@ public sealed partial class VisualDesk
     private void Transport()
     {
         Shell.Find<Button>("Pause").Text = Paused ? "继续" : "暂停";
-        Shell.Find<Button>("Pause").IsEnabled = Busy;
+        Shell.Find<Button>("Pause").IsEnabled = Shell.Find<MenuItem>("PauseMenu").IsEnabled = _running;
+        Shell.Find<Button>("Check").IsEnabled = Shell.Find<MenuItem>("CheckMenu").IsEnabled = !Busy;
+        Shell.Find<Button>("Publish").IsEnabled = Shell.Find<MenuItem>("PublishMenu").IsEnabled = !Busy;
+        Name.IsEnabled = !Busy;
         Shell.Find<Button>("Step").IsEnabled = !Busy || Paused;
         Shell.Find<ScrollViewer>("Inspector").IsEnabled = !Busy;
         Shell.Find<ScrollViewer>("Board").IsEnabled = !Busy || Page != "积木";
@@ -493,6 +490,7 @@ public sealed partial class VisualDesk
         _variables.Clear(); _preview = null;
         var source = Project;
         var station = Station;
+        _running = true;
         var token = (_stop = new()).Token;
         string operation = source.Pcs == null ? "仿真" : "复算";
         Status = $"正在{operation}…"; Transport();
@@ -526,7 +524,7 @@ public sealed partial class VisualDesk
             catch (Exception e) { level = "错误"; message = e.Message; }
             _dispatcher.TryPost(() =>
             {
-                _pause = false; _gate = null;
+                _running = false; _pause = false; _gate = null;
                 HighlightStep(Selected);
                 _stop?.Dispose();
                 _stop = null;

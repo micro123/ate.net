@@ -12,7 +12,6 @@ public sealed partial class VisualDesk
         var token = (_stop = new()).Token;
         Status = "正在核验原始记录与报告…";
         Transport();
-        Shell.Find<Button>("Pause").IsEnabled = false;
         Pending = Task.Run(async () =>
         {
             string message, level;

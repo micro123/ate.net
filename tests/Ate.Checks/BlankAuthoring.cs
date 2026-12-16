@@ -64,6 +64,7 @@ internal static partial class VisualChecks
             Command("Open");
             Check(desk.Project.Digest() == saved && desk.Project.Blocks.Length == expected, "reopen " + model.Name);
             Command("Publish");
+            WaitForPlan(desk, ui);
             Check(File.Exists(desk.LastPackage), "publish " + model.Name + " " + desk.Status);
         }
     }
@@ -148,6 +149,7 @@ internal static partial class VisualChecks
             lines.Any(x => x.Message.Contains("-1.6")) && lines.Count(x => x.Message.StartsWith("负载扫描")) == 2,
             "manual branch " + desk.Status);
         Command("Publish");
+        WaitForPlan(desk, ui);
         Check(File.Exists(desk.LastPackage), "manual release " + desk.Status);
     }
 }

@@ -39,6 +39,13 @@ public sealed class RunPackage
     public static string Publish(string directory, VisualProject project)
     {
         VisualRun.Check(project);
+        return PublishChecked(directory, project, default);
+    }
+
+    // The caller has checked this exact snapshot. Always verify the serialized package separately.
+    internal static string PublishChecked(string directory, VisualProject project, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(directory);
         using var locker = File.Open(Path.Combine(directory, ".visual-publish"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         var version = Directory.EnumerateFiles(directory, project.Name + "-v*.atepkg")
@@ -50,7 +57,8 @@ public sealed class RunPackage
         try
         {
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(release, VisualProject.Json));
-            _ = Open(temp);
+            _ = Open(temp, token);
+            token.ThrowIfCancellationRequested();
             File.Move(temp, path);
         }
         finally { File.Delete(temp); }
@@ -70,8 +78,11 @@ public sealed class RunPackage
     internal static string Checksum(ScriptRelease release) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Format, Release = release })));
 
-    public static RunPackage Open(string path)
+    public static RunPackage Open(string path) => Open(path, default);
+
+    private static RunPackage Open(string path, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         using var stream = File.OpenRead(path);
         if (stream.Length is < 1 or > 65_000_000) throw new InvalidDataException("运行包大小无效。");
         using var json = JsonDocument.Parse(stream, new() { MaxDepth = Strict.MaxDepth });
@@ -81,7 +92,7 @@ public sealed class RunPackage
             if (visual.Project?.Pcs == null && stream.Length > 5_000_000) throw new InvalidDataException("运行包大小无效");
             if (visual.Version < 1 || visual.Project == null || visual.Checksum != VisualChecksum(visual.Project, visual.Version))
                 throw new InvalidDataException("可视化运行包摘要或版本无效");
-            VisualRun.Check(visual.Project);
+            VisualRun.Check(visual.Project, token);
             return new(visual);
         }
         if (stream.Length > 5_000_000) throw new InvalidDataException("脚本运行包过大");

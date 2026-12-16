@@ -46,7 +46,7 @@ public sealed partial class VisualDesk
         Command("Stop", Stop);
         Command("Pause", () =>
         {
-            if (!Busy) return;
+            if (!_running) return;
             if (Paused) Resume(false);
             else { _pause = true; Status = "将在下一步前暂停"; }
         });

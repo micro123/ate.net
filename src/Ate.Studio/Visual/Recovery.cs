@@ -15,7 +15,7 @@ public sealed partial class VisualDesk
         var file = Path.Combine(RecoveryFolder, _session);
         try
         {
-            if (_saved != Project.Digest()) Project.Save(file);
+            if (_saved != ProjectDigest) Project.Save(file);
             else if (File.Exists(file)) File.Delete(file);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)

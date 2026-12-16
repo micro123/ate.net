@@ -1,5 +1,4 @@
 using Ate.Visual;
-using SimpleSharp.Gui.Controls;
 
 namespace Ate;
 
@@ -32,14 +31,15 @@ public sealed partial class VisualDesk
         });
     }
 
-    private Action<string,int> PcsProgress(CancellationToken token, string title)
+    private Action<string,int> PcsProgress(CancellationToken token, string title, int? total = null)
     {
         long last = -1;
         return (id,count) =>
         {
             if (Environment.TickCount64 - last < 120) return;
             last = Environment.TickCount64;
-            string text = $"{title} {id}    第 {count} 组    可点击停止";
+            string number = total == null ? $"第 {count} 组" : $"{count} / {total} 组";
+            string text = $"{title} {id}    {number}    可点击停止";
             _dispatcher.TryPost(() =>
             {
                 if (_stop?.Token == token && !token.IsCancellationRequested) Status = text;
@@ -72,7 +72,6 @@ public sealed partial class VisualDesk
         var token = (_stop = new()).Token;
         Status = title + "，可点击停止";
         Transport();
-        Shell.Find<Button>("Pause").IsEnabled = false;
         Pending = Task.Run(async () =>
         {
             T value = default!;

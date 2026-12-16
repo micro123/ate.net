@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -179,26 +180,42 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
 
     internal PcsSeries Unpack(PcsCase condition, CancellationToken token = default)
     {
-        Timing?.CheckSamples(condition, StartMs, token);
         var columns = new Dictionary<string, double[]>();
+        ReadSamples(condition, token, columns);
+        return new(condition, columns);
+    }
+
+    // Project checks consume the same bytes as analysis without allocating each channel.
+    internal void ReadSamples(PcsCase condition, CancellationToken token, Dictionary<string, double[]>? columns = null)
+    {
+        Timing?.CheckSamples(condition, StartMs, token);
         using var stream = new MemoryStream(Data, writable: false);
         using var zip = new ZLibStream(stream, CompressionMode.Decompress);
-        using var binary = new BinaryReader(zip);
+        int points = condition.Count;
+        const int block = 1024;
+        Span<byte> buffer = stackalloc byte[block * sizeof(double)];
         try
         {
             foreach (var m in Mapping)
             {
-                var samples = columns[m.Channel] = new double[condition.Count];
-                for (int i = 0; i < samples.Length; i++)
+                double[]? samples = null;
+                if (columns != null) columns[m.Channel] = samples = new double[points];
+                for (int start = 0; start < points; start += block)
                 {
-                    if (i % 4096 == 0) token.ThrowIfCancellationRequested();
-                    if (!double.IsFinite(samples[i] = binary.ReadDouble())) throw new InvalidDataException("记录含无效数值");
+                    token.ThrowIfCancellationRequested();
+                    int size = Math.Min(block, points - start);
+                    zip.ReadExactly(buffer[..(size * sizeof(double))]);
+                    for (int i = 0; i < size; i++)
+                    {
+                        double value = BinaryPrimitives.ReadDoubleLittleEndian(buffer[(i * sizeof(double))..]);
+                        if (!double.IsFinite(value)) throw new InvalidDataException("记录含无效数值");
+                        if (samples != null) samples[start + i] = value;
+                    }
                 }
             }
             if (zip.ReadByte() >= 0) throw new InvalidDataException("记录超出预定样本数");
         }
         catch (EndOfStreamException ex) { throw new InvalidDataException("采集记录不完整", ex); }
-        return new(condition, columns);
     }
 }
 

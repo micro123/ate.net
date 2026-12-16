@@ -1,11 +1,13 @@
 using Ate;
 using Ate.Visual;
+using System.IO.Compression;
 using System.Security.Cryptography;
 
 internal static partial class VisualChecks
 {
     private static void SyncRecords(string root)
     {
+        CheckRecordingBlocks();
         var profile = new PcsPlan();
         var row = new PcsCase("CH_MAX", 34, "充电", 900, 100, 800, 200,
             [new(100, 40, 200), new(400, 100)]) { Initial = 20 };
@@ -62,5 +64,47 @@ internal static partial class VisualChecks
         Check(preview.PeriodMs == 200 && preview.StartMs == 200 && preview.Values.Length == 2 &&
             Ate.Scripts.ScriptBench.Readings(Simulate(root, visual)).Single().Value == 96.5, "window preview and run");
         Reject(() => (visual with { Pcs = new() }).Validate());
+    }
+
+    private static void CheckRecordingBlocks()
+    {
+        var project = PcsExamples.Power();
+        var plan = project.Pcs!;
+        var row = plan.Cases[0];
+        var capture = row.Capture!;
+        int length = capture.Mapping.Length * row.Count;
+        PcsCapture Payload(int n, double last)
+        {
+            using var data = new MemoryStream();
+            using (var zip = new ZLibStream(data, CompressionLevel.Fastest, true))
+            using (var writer = new BinaryWriter(zip))
+            {
+                for (int i = 0; i < n - 1; ++i) writer.Write(i + .5);
+                writer.Write(last);
+            }
+            byte[] bytes = data.ToArray();
+            return capture with { Data = bytes, Checksum = Convert.ToHexString(SHA256.HashData(bytes)) };
+        }
+        var valid = Payload(length,-1.5);
+        var read = valid.Unpack(row);
+        Check(read.Channel(capture.Mapping[0].Channel)[1024] == 1024.5 &&
+            read.Channel(capture.Mapping[1].Channel)[0] == row.Count + .5 &&
+            read.Channel(capture.Mapping[^1].Channel)[^1] == -1.5, "block and channel boundaries");
+        foreach (var bad in new[] { Payload(length - 1,0), Payload(length + 1,0),
+                     Payload(length,double.NaN), Payload(length,double.PositiveInfinity) })
+        {
+            var changed = project with { Pcs = plan with { Cases = [row with { Capture = bad }] } };
+            changed.Validate();
+            Reject(() => VisualRun.Check(changed));
+            Reject(() => bad.Unpack(row));
+        }
+        using var cancel = new CancellationTokenSource();
+        int count = 0;
+        try
+        {
+            VisualRun.Check(project, cancel.Token, (_,i) => { count = i; cancel.Cancel(); });
+            throw new Exception("expected check cancellation");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested && count == 1) { }
     }
 }

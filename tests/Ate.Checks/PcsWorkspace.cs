@@ -4,19 +4,36 @@ using SimpleSharp.Gui;
 using SimpleSharp.Gui.Automation;
 using SimpleSharp.Gui.Charts;
 using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Core;
 using SimpleSharp.Gui.Dsl;
 
 internal static partial class VisualChecks
 {
+    private sealed class TestDispatcher(IUiDispatcher ui) : IUiDispatcher
+    {
+        internal Action? AfterWorkerPost;
+        public bool CheckAccess() => ui.CheckAccess();
+        public void VerifyAccess() => ui.VerifyAccess();
+        public Task<T> InvokeAsync<T>(Func<T> action) => ui.InvokeAsync(action);
+        public bool TryPost(Action action)
+        {
+            bool posted = ui.TryPost(action);
+            if (posted && !ui.CheckAccess()) AfterWorkerPost?.Invoke();
+            return posted;
+        }
+    }
+
     private sealed class PcsWorkspace : IDisposable
     {
         internal VisualDesk Desk = null!;
+        internal TestDispatcher Dispatcher = null!;
         internal TestSession Ui;
         internal PcsWorkspace(string root)
         {
             Ui = TestSession.Start("PCS", () =>
             {
-                Desk = new(root, Application.Current!.Dispatcher);
+                Dispatcher = new(Application.Current!.Dispatcher);
+                Desk = new(root, Dispatcher);
                 return Desk.Shell.Root;
             }, 1440, 900, backend: BackendKind.Offscreen, initialize: app => app.Theme = ConsoleBindings.StudioTheme());
         }

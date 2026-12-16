@@ -63,16 +63,34 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     internal static readonly JsonSerializerOptions Json = new(RunPackage.Strict) { IgnoreReadOnlyProperties = true };
     public byte[] Bytes() => JsonSerializer.SerializeToUtf8Bytes(this, Json);
     public string Digest() => Convert.ToHexString(SHA256.HashData(Bytes()));
-    public static VisualProject Read(string path)
+    public static VisualProject Read(string path) => Read(path, default);
+
+    internal static VisualProject Read(string path, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         using var file = File.OpenRead(path);
         if (file.Length > 64_000_000) throw new InvalidDataException("工程过大");
         var project = JsonSerializer.Deserialize<VisualProject>(file, Json) ?? throw new InvalidDataException("空工程");
         project.Validate();
         if (project.Pcs == null && file.Length > 4_000_000) throw new InvalidDataException("工程过大");
-        foreach (var row in project.Pcs?.Cases ?? []) row.Capture?.Unpack(row);
+        project.CheckRecordings(token);
         return project;
     }
+
+    internal void CheckRecordings(CancellationToken token, Action<string,int>? progress = null)
+    {
+        int done = 0;
+        foreach (var row in Pcs?.Cases ?? [])
+        {
+            token.ThrowIfCancellationRequested();
+            if (row.Capture == null) continue;
+            try { row.Capture.ReadSamples(row, token); }
+            catch (InvalidDataException e) { throw new InvalidDataException($"{row.Id}  {e.Message}", e); }
+            progress?.Invoke(row.Id, ++done);
+        }
+        token.ThrowIfCancellationRequested();
+    }
+
     public void Save(string path, bool overwrite = true)
     {
         Validate();

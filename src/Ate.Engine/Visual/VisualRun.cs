@@ -178,10 +178,13 @@ public static partial class VisualRun
         return (registry, plan);
     }
 
-    public static void Check(VisualProject project)
+    public static void Check(VisualProject project) => Check(project, default);
+
+    internal static void Check(VisualProject project, CancellationToken token, Action<string,int>? progress = null)
     {
+        token.ThrowIfCancellationRequested();
         Build(project, 1, [], null);
-        foreach (var row in project.Pcs?.Cases ?? []) row.Capture?.Unpack(row);
+        project.CheckRecordings(token, progress);
     }
 
     internal static async Task<BatchResult> Execute(string storage, VisualProject project, StationInput[] inputs,

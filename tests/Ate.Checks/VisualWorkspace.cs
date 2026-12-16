@@ -8,6 +8,15 @@ using SimpleSharp.Gui.Dsl;
 
 internal static partial class VisualChecks
 {
+    private static void WaitForPlan(VisualDesk desk, TestSession ui)
+    {
+        Check(desk.Pending.Wait(30000), "background plan timeout " + desk.Status);
+        ui.WaitForIdle();
+        Check(!desk.Busy && desk.Shell.Find<Button>("Check").IsEnabled &&
+            desk.Shell.Find<MenuItem>("PublishMenu").IsEnabled && !desk.Shell.Find<Button>("Stop").IsEnabled,
+            "plan commands restored " + desk.Status);
+    }
+
     private static void CheckFavorites(string root)
     {
         for (int pass = 0; pass < 2; ++pass)
@@ -74,10 +83,15 @@ internal static partial class VisualChecks
         string path = Path.Combine(root,"visual","LoadSweep.atevis");
         Check(File.Exists(path), desk.Status);
         Key("Publish");
+        WaitForPlan(desk, ui);
         Check(File.Exists(desk.LastPackage), desk.Status);
         desk.Choose = () => path;
         Key("New");
         Check(desk.Project.Blocks.Length == 0, "blank");
+        Key("Check");
+        WaitForPlan(desk, ui);
+        Check(desk.Status.Contains("至少添加一项判定") && desk.Log.Lines.Last().Level == "错误",
+            "invalid project check " + desk.Status);
         Key("Open");
         Check(desk.Project.Blocks.Length == 8, desk.Status);
         TreeDataGrid<string> Table() => (TreeDataGrid<string>)desk.Shell.Find<ScrollViewer>("Board").Content!;
@@ -621,6 +635,7 @@ internal static partial class VisualChecks
         Check(Cards().Width == 750, "scale dashboard");
         Click(Tool("返回工位布局"));
         Key("Publish");
+        WaitForPlan(desk, ui);
         var op = RunPackage.Open(desk.LastPackage!).Operation;
         Check(op.Order == "CBAD" && op.Layout == "tiles", "frozen operator " + desk.Status);
         Check(RunPackage.Open(desk.LastPackage!).Visual!.Dashboard.Single().Field == "状态 D", "frozen card");
@@ -634,6 +649,7 @@ internal static partial class VisualChecks
             Click(templates.Children.OfType<Button>().Single(b => b.Text.StartsWith(model.Name)));
             Check(desk.Project.Model == model.Id, "template " + desk.Status);
             Key("Publish");
+            WaitForPlan(desk, ui);
             Check(File.Exists(desk.LastPackage), "publish " + desk.Status);
         }
         AuthorProducts(ui, desk, root, Click, Page, Tool);
@@ -780,6 +796,7 @@ internal static partial class VisualChecks
         Check(desk.Project.Blocks[0].Value == 5.01, "restore document undo history");
         Page("测试序列");
         ui.PressKey(SimpleSharp.Gui.Key.F6);
+        WaitForPlan(desk, ui);
         Check(desk.Status.Contains("检查通过"), "check shortcut " + desk.Status);
         ui.PressKey(SimpleSharp.Gui.Key.F1);
         ui.WaitForIdle();
