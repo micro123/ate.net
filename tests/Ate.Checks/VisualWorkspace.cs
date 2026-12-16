@@ -192,5 +192,13 @@ internal static partial class VisualChecks
         Check(desk.Project.Blocks[4].Input == "supply", "input wire " + desk.Status);
         Key("Undo");
         Check(desk.Project.Blocks[4].Input == "meter", "input undo");
+        Page("操作台");
+        Click(Tool("四宫格"));
+        var slots = ((Panel)desk.Shell.Find<ScrollViewer>("Board").Content!).Children.OfType<Grid>().Single();
+        Drag(Center(slots.Children[0]), Center(slots.Children[2]));
+        Check(desk.Project.Operator.Order == "CBAD", desk.Status);
+        Key("Publish");
+        var op = RunPackage.Open(desk.LastPackage!).Operation;
+        Check(op.Order == "CBAD" && op.Layout == "tiles", "frozen operator " + desk.Status);
     }
 }
