@@ -32,7 +32,7 @@ public sealed record PcsMeasurement(string Code, string Location, string Referen
 }
 
 internal sealed record PcsMeasureField(string Name, string Unit = "", double Min = 0,
-    double Max = double.MaxValue, bool Integer = false, bool Parameter = false)
+    double Max = double.MaxValue, bool Integer = false, bool Parameter = false, string[]? Choices = null)
 {
     internal string Label => Unit.Length == 0 ? Name : $"{Name} ({Unit})";
 }
@@ -46,7 +46,7 @@ public sealed partial record PcsPlan
     public PcsMeasurement[]? Measurements { get; init; }
 
     internal static readonly IReadOnlyDictionary<string,PcsMeasureSpec> Measures =
-        ElectricalMeasures().ToDictionary(s => s.Code);
+        ElectricalMeasures().Concat(WithstandMeasures()).ToDictionary(s => s.Code);
 
     internal IEnumerable<PcsMeasurement> MeasurementsFor(int item) =>
         (Measurements ?? []).Where(reading => reading.Spec.Item == item);

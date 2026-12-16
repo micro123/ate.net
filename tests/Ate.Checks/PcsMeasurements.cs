@@ -43,6 +43,15 @@ internal static partial class VisualChecks
             Result(Measured("residual",6,5)) == TestVerdict.Pass &&
             Result(Measured("residual",5.1,6)) == TestVerdict.Indeterminate,"alternative provisions");
         var project = failure.Create("InspectionPoints",[41]);
+        Check(Result(Measured("powerFrequency0",49,1250,60,0)) == TestVerdict.Pass &&
+            Result(Measured("powerFrequency3",600,2550,1,0),p with { Factory=true }) == TestVerdict.Pass &&
+            Result(Measured("powerFrequency2",100,1600,60,0)) == TestVerdict.Indeterminate &&
+            Result(Measured("powerFrequency2",380,3600,60,0)) == TestVerdict.Indeterminate &&
+            Result(Measured("powerFrequency3",600,5090,60,1)) == TestVerdict.Fail, "power-frequency tiers");
+        Check(Result(Measured("impulse1",900,6000,3,3,30,0)) == TestVerdict.Pass &&
+            Result(Measured("impulse2",900,6000,3,3,30,0)) == TestVerdict.Indeterminate &&
+            Result(Measured("impulse3",600,8000,3,3,29.99,0)) == TestVerdict.Indeterminate &&
+            Result(Measured("impulse3",36000,145000,3,3,30,1)) == TestVerdict.Fail,"port-specific impulse tiers");
         var restored = RunPackage.Open(RunPackage.Publish(root,project)).Visual!;
         var run = VisualRun.Execute(root,restored,[new("A",p.Session.Serial)],default).GetAwaiter().GetResult();
         var html = File.ReadAllText(Path.Combine(run.Directory,"reports","A","summary.html"));

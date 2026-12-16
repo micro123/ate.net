@@ -176,7 +176,8 @@ internal sealed partial record PcsReport
                 Table(b,"专项测点","读数类型","原始值","报告编号");
                 foreach (var row in ch.Measurements)
                     Row(b,row.Location,row.Spec.Label,
-                        string.Join("　",row.Spec.Fields.Select((f,i) => f.Name + " " + N(row.Values[i],f.Unit))),row.Reference);
+                        string.Join("　",row.Spec.Fields.Select((f,i) => f.Name + " " +
+                            (f.Choices?[(int)row.Values[i]] ?? N(row.Values[i],f.Unit)))),row.Reference);
                 b.Append("</tbody></table>");
             }
             Table(b,"检查项","结论 / 实测","检查与复核","材料编号 / 观测");
