@@ -151,7 +151,7 @@ public sealed partial class VisualDesk
     }
     internal static double Number(TextBox box) => double.Parse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static string N(double d) => d.ToString("G", CultureInfo.InvariantCulture);
-    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架", "规格库"];
+    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架", "规格库", "数据流"];
     internal static Button Row(string text, Action click, bool active = false)
     {
         var button = Key(text, click);
@@ -173,7 +173,8 @@ public sealed partial class VisualDesk
         BlockKind.IfPass => "如果合格", BlockKind.Break => "跳出循环", BlockKind.Supply => "设置电源",
         BlockKind.Load => "设置负载", BlockKind.Read => "测量电压", BlockKind.Check => "上下限判定",
         BlockKind.ErrorPercent => "偏差复核", BlockKind.Wait => "等待 (ms)", BlockKind.Note => "记录值",
-        BlockKind.Retest => "重新测量", _ => kind.ToString()
+        BlockKind.Retest => "重新测量", BlockKind.Capture => "采集正弦波", BlockKind.Filter => "三点平均",
+        BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", _ => kind.ToString()
     };
     internal void Refresh()
     {
@@ -205,8 +206,9 @@ public sealed partial class VisualDesk
     private void Flow(Panel tools, ScrollViewer board, Panel props)
     {
         var palette = new Dictionary<Button, BlockKind>();
-        foreach (var kind in Enum.GetValues<BlockKind>().Where(k => k <= BlockKind.Retest))
+        foreach (var kind in Enum.GetValues<BlockKind>().Where(k => k <= BlockKind.Gain))
         {
+            if (kind == BlockKind.Capture) tools.Add(Section("信号分析"));
             if (kind == BlockKind.Group) tools.Add(Section("流程控制"));
             if (kind == BlockKind.Supply) tools.Add(Section("仪器操作"));
             if (kind == BlockKind.Check) tools.Add(Section("测试与判定"));
@@ -216,16 +218,16 @@ public sealed partial class VisualDesk
         }
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        board.Content = Page switch { "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board), _ => SequenceTable() };
+        board.Content = Page switch { "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board), _ => SequenceTable() };
         if (Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node) Properties(props, node);
     }
     internal void Select(string id) { Selected = id; Refresh(); }
     private Block NewBlock(BlockKind kind)
     {
         var id = "n" + Enumerable.Range(1, 513).First(i => Project.Blocks.All(b => b.Id != "n" + i));
-        return new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, _ => 0 },
+        return new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Capture or BlockKind.Gain => 1, BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, _ => 0 },
             Low: kind == BlockKind.ErrorPercent ? -1 : 4.95, High: kind == BlockKind.ErrorPercent ? 1 : 5.05,
-            Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", _ => "V" },
+            Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", BlockKind.Spectrum => "Hz", _ => "V" },
             Values: kind == BlockKind.Sweep ? "0,0.5,1" : "");
     }
     internal void Add(BlockKind kind)
@@ -242,11 +244,11 @@ public sealed partial class VisualDesk
         var device = devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
         var prior = Project.Blocks.TakeWhile(x => x.Id != b.Id).ToArray();
         var choices = new[] { "" }.Concat(prior.Select(x => x.Id)).ToArray();
-        var input = b.Kind is BlockKind.Sweep or BlockKind.Group or BlockKind.Break or BlockKind.Read or BlockKind.Wait or BlockKind.Retest ? null : Options(panel, "输入变量", ["固定值", ..prior.Select(x => x.Title + " · " + x.Id)],
+        var input = !Signals.HasInput(b.Kind) ? null : Options(panel, "输入变量", ["未连接 / 固定值", ..prior.Select(x => x.Title + " · " + x.Id)],
             prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? source.Title + " · " + source.Id : "固定值");
-        var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note
-            ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", _ => "参考值" }, N(b.Value)) : null;
-        var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep ? Field(panel, "单位", b.Unit) : null;
+        var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture
+            ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "4 Hz 正弦峰值 (V)", BlockKind.Gain => "增益倍数", _ => "参考值" }, N(b.Value)) : null;
+        var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain ? Field(panel, "单位", b.Unit) : null;
         string[] specs = ["手动限值", ..Project.Specs.Where(s => s.Model == "" || s.Model == Project.Model).Select(s => s.Name).Distinct()];
         var binding = b.Judge && specs.Length > 1 ? Options(panel, "绑定规格", specs, b.Spec) : null;
         var low = b.Judge && b.Spec == "" ? Field(panel, "下限", N(b.Low)) : null;

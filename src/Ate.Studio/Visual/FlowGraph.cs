@@ -41,7 +41,7 @@ public sealed partial class VisualDesk
         return graph;
     }
 
-    private NodeGraph FlowGraph(Panel tools)
+    private NodeGraph FlowGraph(Panel tools, bool data = false)
     {
         tools.Add(Row("自动布局", () => Guard(() => Edit(Project with
         {
@@ -60,12 +60,24 @@ public sealed partial class VisualDesk
             {
                 BlockKind.Sweep => "每轮", BlockKind.Group => "子流程", BlockKind.IfFail => "超限", _ => "合格"
             }, true));
+            if (data)
+            {
+                ports.Clear();
+                if (Signals.HasInput(b.Kind)) ports.Add(new("in", Signals.WaveInput(b.Kind) ? "波形" : "输入", false));
+                if (b.Kind is not (BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Break))
+                    ports.Add(new("out", b.Wave ? "波形" : "数值", true));
+            }
             int col = i / 3 % 2 == 0 ? i % 3 : 2 - i % 3;
             var position = b.X == 0 && b.Y == 0 ? new Point(30 + col * 228, 30 + i / 3 * 152) : new Point(b.X, b.Y);
             nodes.Add(new(b.Id, $"{i+1:00}  {b.Title}", position, ports)
             {
                 AccentColor = Color.FromRgb(b.Container ? 0x7453AAu : b.Judge ? 0x087B62u : 0x176BBCu)
             });
+            if (data)
+            {
+                if (b.Input != "") edges.Add(new(b.Id, new(b.Input, "out"), new(b.Id, "in")));
+                continue;
+            }
             if (last.TryGetValue(b.Parent, out string? prior))
                 edges.Add(new(b.Id, new(prior, "next"), new(b.Id, "in")));
             else if (b.Parent != "") edges.Add(new(b.Id, new(b.Parent, "body"), new(b.Id, "in")));
@@ -84,9 +96,19 @@ public sealed partial class VisualDesk
         graph.ConnectionRequested += (_, e) => Guard(() =>
         {
             var (source, dest) = e.From.PortId == "in" ? (e.To, e.From) : (e.From, e.To);
+            if (data)
+            {
+                var b = blocks.Single(b => b.Id == dest.NodeId);
+                var input = blocks.Single(b => b.Id == source.NodeId);
+                Signals.Check(b, input, false);
+                ReplaceBlock(b with { Input = input.Id });
+                return;
+            }
             MoveStep(dest.NodeId, source.NodeId, source.PortId == "body");
         });
-        Status = "拖动标题移动节点，连接出口调整顺序，连接每轮或条件端口插入子步骤。";
+        if (data) graph.DisconnectRequested += (_, e) => Guard(() =>
+            ReplaceBlock(blocks.Single(b => b.Id == e.Edge.To.NodeId) with { Input = "" }));
+        Status = data ? "从上游输出连到输入，波形与数值使用不同端口。" : "拖动标题移动节点，连接出口调整顺序，连接每轮或条件端口插入子步骤。";
         return graph;
     }
 }

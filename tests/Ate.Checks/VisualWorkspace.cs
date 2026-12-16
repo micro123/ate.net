@@ -187,5 +187,10 @@ internal static partial class VisualChecks
         Page("台架");
         Drag(At("dut", 146, 78), At("device:电压表1", 0, 38));
         Check(desk.Project.Devices.Single().Port == "VOUT", "wire meter " + desk.Status);
+        Page("数据流");
+        Drag(At("supply", 146, 38), At("test", 0, 38));
+        Check(desk.Project.Blocks[4].Input == "supply", "input wire " + desk.Status);
+        Key("Undo");
+        Check(desk.Project.Blocks[4].Input == "meter", "input undo");
     }
 }

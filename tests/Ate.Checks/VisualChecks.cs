@@ -68,6 +68,17 @@ internal static partial class VisualChecks
         rated.Specs[1] = limits with { High = 6, Model = "DC5" };
         Check(fixedPlan.RunAsync(root, inputs, default).Result.Results.First().Verdict == TestVerdict.Fail &&
             VisualRun.Execute(root, rated, [inputs[0]], default).Result.Results.Single().Verdict == TestVerdict.Pass, "frozen model limits");
+        var signals = new VisualProject("Signal", [
+            new("wave", BlockKind.Capture, "模拟信号", Value: 2, Unit: "V"),
+            new("avg", BlockKind.Filter, "滤波", Input: "wave", Unit: "V"),
+            new("freq", BlockKind.Spectrum, "频谱", Input: "avg", Unit: "Hz"),
+            new("rms", BlockKind.Rms, "有效值", Input: "wave", Unit: "V"),
+            new("span", BlockKind.Span, "峰峰值", Input: "wave", Unit: "V"),
+            new("c", BlockKind.Check, "频率判定", Input: "freq", Unit: "Hz", Low: 4, High: 4)]);
+        var values = VisualRun.Execute(root, signals, [inputs[0]], default).Result.Results.Single();
+        Check(values.Verdict == TestVerdict.Pass && Math.Abs(values.Steps[3].Outputs["value"].Number - Math.Sqrt(2)) < 1e-8
+            && values.Steps[4].Outputs["value"].Number == 4, "signal calibration");
+        Reject(() => VisualRun.Check(signals with { Blocks = [signals.Blocks[0], signals.Blocks[^1] with { Input = "wave" }] }));
         Workspace(root, args);
         Console.WriteLine("Visual checks passed");
     }

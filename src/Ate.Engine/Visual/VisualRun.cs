@@ -13,6 +13,7 @@ public static partial class VisualRun
         public readonly VisualProject Project = project;
         public readonly StationInput Station = station;
         public readonly Dictionary<string, double> Numbers = [];
+        public readonly Dictionary<string, double[]> Waves = [];
         public readonly Dictionary<string, bool> Passed = [];
         public int Next;
         public double Load;
@@ -49,6 +50,20 @@ public static partial class VisualRun
                 case BlockKind.Retest:
                 case BlockKind.Read: value = ConvertReading(device?.Port switch { "GND" => 0, "VIN" => frame.Supply, _ => frame.Voltage }); break;
                 case BlockKind.Wait: await Task.Delay(TimeSpan.FromMilliseconds(input), token); break;
+                case BlockKind.Capture:
+                    frame.Waves[b.Id] = Signals.Capture(input);
+                    break;
+                case BlockKind.Filter:
+                    var filtered = frame.Waves[b.Id] = Signals.Filter(frame.Waves[b.Input]);
+                    value = filtered.Max(Math.Abs);
+                    break;
+                case BlockKind.Rms: value = Math.Sqrt(frame.Waves[b.Input].Average(x => x * x)); break;
+                case BlockKind.Span:
+                    var wave = frame.Waves[b.Input];
+                    value = wave.Max() - wave.Min();
+                    break;
+                case BlockKind.Spectrum: value = Signals.PeakFrequency(frame.Waves[b.Input]); break;
+                case BlockKind.Gain: value = input * b.Value; break;
                 case BlockKind.Check:
                 case BlockKind.Note: break;
                 default: throw new InvalidDataException("未知步骤");

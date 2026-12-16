@@ -33,7 +33,8 @@ public static partial class VisualRun
                 if (b.Input != "" && (blocks[b.Input].Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Break ||
                     blocks[b.Input].Kind == BlockKind.Sweep && !Inside(b, b.Input)))
                     throw new InvalidDataException($"{b.Title} 引用了不可用的输出");
-                if (b.Kind > BlockKind.Retest) throw new InvalidDataException($"{b.Title} 不支持的操作");
+                Signals.Check(b, blocks.GetValueOrDefault(b.Input), true);
+                if (b.Kind > BlockKind.Gain) throw new InvalidDataException($"{b.Title} 不支持的操作");
                 if (b.Kind == BlockKind.Sweep)
                 {
                     int start = program.Count;
