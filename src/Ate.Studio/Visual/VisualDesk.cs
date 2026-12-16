@@ -290,6 +290,7 @@ public sealed partial class VisualDesk
         apply.HoverColor = Color.FromRgb(0x004986);
         apply.Foreground = Color.White;
         panel.Add(apply, discard, Row(b.Container ? "删除节点及子步骤" : "删除节点", () => Guard(DeleteSelected)));
+        panel.Add(Row(b.Disabled ? "启用步骤" : "禁用步骤", () => Guard(ToggleDisabled)));
         DebugProperties(panel, b);
     }
     internal void ReplaceBlock(Block b) => Edit(Project with { Blocks = Project.Blocks.Select(n => n.Id == b.Id ? b : n).ToArray() }, b.Id);

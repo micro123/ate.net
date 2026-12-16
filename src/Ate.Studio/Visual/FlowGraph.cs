@@ -26,6 +26,7 @@ public sealed partial class VisualDesk
                 : b with { X = Snap(p.X), Y = Snap(p.Y) };
         }
         var blocks = Project.Blocks;
+        var disabled = Project.DisabledSteps();
         var nodes = new List<NodeGraphNode>();
         var edges = new List<NodeGraphEdge>();
         var last = new Dictionary<string, string>();
@@ -51,7 +52,7 @@ public sealed partial class VisualDesk
             if (!data && (b.X != 0 || b.Y != 0)) position = new(b.X, b.Y);
             nodes.Add(new(b.Id, $"{i+1:00}  {b.Title}", position, ports)
             {
-                AccentColor = Color.FromRgb(b.Container ? 0x7453AAu : b.Judge ? 0x087B62u : 0x176BBCu)
+                AccentColor = Color.FromRgb(disabled.Contains(b.Id) ? 0x888888u : b.Container ? 0x7453AAu : b.Judge ? 0x087B62u : 0x176BBCu)
             });
             if (data)
             {

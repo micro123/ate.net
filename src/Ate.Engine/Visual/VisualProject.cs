@@ -19,6 +19,8 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiagramPosition? DataPosition { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Disabled { get; init; }
     public bool Container => Kind is BlockKind.Group or BlockKind.Sweep or BlockKind.IfFail or BlockKind.IfPass;
     public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter;
     public bool Judge => Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
@@ -100,6 +102,14 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
                 !double.IsFinite(spec.Low) || !double.IsFinite(spec.High) || spec.Low > spec.High || !specs.Add((spec.Name, spec.Model)))
                 throw new InvalidDataException("规格名称、型号、单位或范围无效");
         foreach (var b in Blocks.Where(b => b.Spec != "")) Resolve(b);
+    }
+
+    public HashSet<string> DisabledSteps()
+    {
+        var ids = new HashSet<string>();
+        foreach (var b in Blocks)
+            if (b.Disabled || ids.Contains(b.Parent)) ids.Add(b.Id);
+        return ids;
     }
 
     public Block Resolve(Block b)

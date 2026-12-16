@@ -14,7 +14,11 @@ public static partial class VisualRun
     {
         project.Validate();
         foreach (var d in project.Devices) SimDriver.CheckPort(d, true);
-        var groups = project.Blocks.Select(project.Resolve).ToLookup(b => b.Parent);
+        var disabled = project.DisabledSteps();
+        var active = project.Blocks.Where(b => !disabled.Contains(b.Id)).ToArray();
+        foreach (var b in active)
+            if (disabled.Contains(b.Input)) throw new InvalidDataException($"“{b.Title}”依赖已禁用的步骤 {b.Input}");
+        var groups = active.Select(project.Resolve).ToLookup(b => b.Parent);
         var program = new List<Instruction>();
         void Emit(string parent, int? loop)
         {

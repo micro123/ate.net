@@ -160,6 +160,11 @@ internal static partial class VisualChecks
             ui.PressKey(key, KeyModifiers.Ctrl);
             ui.WaitForIdle();
         }
+        Shortcut(SimpleSharp.Gui.Key.D);
+        Check(desk.Project.DisabledSteps().Count == 7 && ((TextBlock)Row(7).Children[0]).Text.Contains("停用"), "disable inherited");
+        Reject(() => VisualRun.Check(desk.Project));
+        Shortcut(SimpleSharp.Gui.Key.D);
+        Check(desk.Project.DisabledSteps().Count == 0, "restore inherited");
         Shortcut(SimpleSharp.Gui.Key.C);
         Shortcut(SimpleSharp.Gui.Key.V);
         var copies = desk.Project.Blocks[8..];

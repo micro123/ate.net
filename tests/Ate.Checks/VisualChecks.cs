@@ -43,6 +43,11 @@ internal static partial class VisualChecks
         var outside = new Block("outside", BlockKind.Load, "外部", Unit: "A");
         Check(Signals.Candidates(sweep, outside).Length == 0, "loop variable escaped");
         Reject(() => (sweep with { Blocks = [..sweep.Blocks, outside with { Input = "amps" }] }).Validate());
+        Reject(() => VisualRun.Check(p with { Blocks = [p.Blocks[0] with { Disabled = true }, p.Blocks[1]] }));
+        var noReview = sweep with { Blocks = sweep.Blocks.Select(b => b.Id == "fail" ? b with { Disabled = true } : b).ToArray() };
+        var noReviewRun = VisualRun.Execute(root, noReview, [inputs[3]], default).Result.Results.Single();
+        Check(noReviewRun.Verdict == TestVerdict.Fail && noReviewRun.Steps.All(s =>
+            s.Outputs.GetValueOrDefault("node")?.Text is not ("verify" or "leave" or "fail")), "disabled branch");
         var scan = VisualRun.Execute(root, sweep, inputs, default).Result;
         foreach (var r in scan.Results)
         {

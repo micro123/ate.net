@@ -11,6 +11,7 @@ public sealed partial class VisualDesk
     {
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         var stack = new Panel { Padding = new(12), Spacing = 4 };
+        var disabled = Project.DisabledSteps();
         var rows = new Dictionary<Button, Block>();
         var levels = new Dictionary<string, int> { [""] = -1 };
         Status = "拖到积木上半部插在之前，下半部插在之后。拖到容器中间放入内部。";
@@ -47,7 +48,7 @@ public sealed partial class VisualDesk
             row.HorizontalContentAlignment = Alignment.Stretch;
             row.BorderColor = Color.FromRgb(b.Container ? 0x7553A6u : b.Judge ? 0x087B62u : 0x6294C2u);
             var grid = new Grid { ColumnSpec = "128,*,*" };
-            string[] cells = [Label(b.Kind), b.Title, Summary(Project.Resolve(b))];
+            string[] cells = [Label(b.Kind), (disabled.Contains(b.Id) ? "[停用] " : "") + b.Title, Summary(Project.Resolve(b))];
             for (int i = 0; i < cells.Length; i++)
             {
                 var text = new TextBlock { Text = cells[i], Wrap = false, ScrollOnOverflow = true,

@@ -85,6 +85,12 @@ public sealed partial class VisualDesk
         Edit(Project with { Blocks = [..nodes] }, copies[0].Id);
     }
 
+    private void ToggleDisabled()
+    {
+        var current = Project.Blocks.FirstOrDefault(x => x.Id == Selected);
+        if (current != null) ReplaceBlock(current with { Disabled = !current.Disabled });
+    }
+
     private void DeleteSelected()
     {
         var removed = SelectedForest().Select(x => x.Id).ToHashSet();
@@ -110,6 +116,7 @@ public sealed partial class VisualDesk
             new MenuAction("上移一步    Ctrl+↑", () => Guard(() => Shift(-1))),
             new MenuAction("下移一步    Ctrl+↓", () => Guard(() => Shift(1))),
             new MenuSeparator(),
+            new MenuAction("启用或禁用当前步骤    Ctrl+D", () => Guard(ToggleDisabled)),
             new MenuAction("删除所选及子步骤    Del", () => Guard(DeleteSelected)),
             new MenuAction("撤销    Ctrl+Z", () => Guard(() => Restore(_undo, _redo)))
         ]);
@@ -122,6 +129,7 @@ public sealed partial class VisualDesk
                 (InputKey.V, KeyModifiers.Ctrl) => PasteSteps,
                 (InputKey.Up, KeyModifiers.Ctrl) => () => Shift(-1),
                 (InputKey.Down, KeyModifiers.Ctrl) => () => Shift(1),
+                (InputKey.D, KeyModifiers.Ctrl) => ToggleDisabled,
                 (InputKey.Delete, KeyModifiers.None) => DeleteSelected,
                 (InputKey.Z, KeyModifiers.Ctrl) => () => Restore(_undo, _redo),
                 (InputKey.Y, KeyModifiers.Ctrl) => () => Restore(_redo, _undo),

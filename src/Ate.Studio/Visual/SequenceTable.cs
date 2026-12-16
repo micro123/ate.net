@@ -29,6 +29,7 @@ public sealed partial class VisualDesk
         if (Project.Blocks.Length == 0)
             return new TextBlock { Text = "从节点工具箱添加第一步，或在工具栏载入示例。", Margin = new(18), VerticalAlignment = Alignment.Start };
 
+        var disabled = Project.DisabledSteps();
         var nodes = Project.Blocks.ToDictionary(b => b.Id);
         var children = Project.Blocks.ToLookup(b => b.Parent);
         var numbers = Project.Blocks.Select((b, i) => (b.Id, Number: (i + 1).ToString("D2"))).ToDictionary(x => x.Id, x => x.Number);
@@ -64,7 +65,7 @@ public sealed partial class VisualDesk
                 cell.Text = value;
                 cell.ToolTipText = value;
             }
-            Cell(0, numbers[b.Id] + "   " + b.Title);
+            Cell(0, numbers[b.Id] + "   " + (disabled.Contains(b.Id) ? "[停用] " : "") + b.Title);
             Cell(1, nodes.GetValueOrDefault(b.Input)?.Title ?? "—");
             Cell(2, Summary(Project.Resolve(b)));
             Cell(3, b.Id);
