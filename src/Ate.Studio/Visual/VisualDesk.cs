@@ -221,6 +221,7 @@ public sealed partial class VisualDesk
         BlockKind.Call => "调用已有流程", BlockKind.Repeat => "重复执行", BlockKind.Continue => "跳过本轮",
         BlockKind.Parallel => "并行执行", BlockKind.Cleanup => "结束与异常收尾",
         BlockKind.Inspection => "PCS 检测项目",
+        BlockKind.Channel => "记录通道", BlockKind.Window => "截取时间窗",
         BlockKind.IfInside => "如果在区间内", BlockKind.IfOutside => "如果在区间外",
         BlockKind.IfPass => "如果合格", BlockKind.Break => "跳出循环", BlockKind.Supply => "设置电源",
         BlockKind.Load => "设置负载", BlockKind.Read => "测量电压", BlockKind.Check => "上下限判定",
@@ -317,7 +318,8 @@ public sealed partial class VisualDesk
     {
         var id = "n" + Enumerable.Range(1, 514).First(i => reserved != "n" + i && Project.Blocks.All(b => b.Id != "n" + i));
         return new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Capture or BlockKind.Gain => 1, BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, BlockKind.Repeat => 3, _ => 0 },
-            Low: kind == BlockKind.ErrorPercent ? -1 : 4.95, High: kind == BlockKind.ErrorPercent ? 1 : 5.05,
+            Low: kind == BlockKind.Window ? 0 : kind == BlockKind.ErrorPercent ? -1 : 4.95,
+            High: kind == BlockKind.Window ? 1000 : kind == BlockKind.ErrorPercent ? 1 : 5.05,
             Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", BlockKind.Spectrum => "Hz", BlockKind.Repeat => "次", _ => "V" },
             Code: kind == BlockKind.Script ? "input" : "",
             Values: kind == BlockKind.Sweep ? "0,0.5,1" : "");
@@ -327,6 +329,10 @@ public sealed partial class VisualDesk
         panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = "常规    " + Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
         WatchValues(panel);
         var title = Field(panel, "显示名称", b.Title);
+        var channels = b.Kind == BlockKind.Channel ? Signals.Sources(Project).ToArray() : [];
+        var channel = b.Kind != BlockKind.Channel ? null : Options(panel, "工况 / 通道",
+            ["请选择已采集的通道", ..channels.Select(c => c.Key)], b.Values);
+        if (channel != null && channels.Length == 0) panel.Add(Hint("在检测方案中添加工况并导入记录。"));
         if (b.Kind == BlockKind.Inspection)
         {
             var item = PcsCatalog.Resolve(b);
@@ -379,8 +385,9 @@ public sealed partial class VisualDesk
         if (b.Condition) panel.Add(Section("条件区间（含两端）"));
         string[] specs = ["手动限值", ..Project.Specs.Where(s => s.Model == "" || s.Model == Project.Model).Select(s => s.Name).Distinct()];
         var binding = b.Judge && specs.Length > 1 ? Options(panel, "绑定规格", specs, b.Spec) : null;
-        var low = (b.Judge || b.Condition) && b.Spec == "" ? Field(panel, "下限", N(b.Low)) : null;
-        var high = (b.Judge || b.Condition) && b.Spec == "" ? Field(panel, "上限", N(b.High)) : null;
+        bool window = b.Kind == BlockKind.Window;
+        var low = (b.Judge || b.Condition || window) && b.Spec == "" ? Field(panel, window ? "起点 (ms)" : "下限", N(b.Low)) : null;
+        var high = (b.Judge || b.Condition || window) && b.Spec == "" ? Field(panel, window ? "终点 (ms，不含)" : "上限", N(b.High)) : null;
         if (b.Spec != "") panel.Add(Section(Summary(Project.Resolve(b))));
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
         BlockKind Operator() => operation is { SelectedIndex: >= 0 } ? operators[operation.SelectedIndex] : b.Kind;
@@ -392,10 +399,11 @@ public sealed partial class VisualDesk
             Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",
             Title = binary && title.Text == Label(b.Kind) ? Label(Operator()) : title.Text,
             Value = value == null ? b.Value : Number(value),
-            Unit = OutputUnit(),
-            Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values
+            Unit = channel is { SelectedIndex: > 0 } ? channels[channel.SelectedIndex - 1].Unit : OutputUnit(),
+            Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high),
+            Values = channel == null ? points?.Text ?? b.Values : channel.SelectedIndex > 0 ? channels[channel.SelectedIndex - 1].Key : ""
         }, SourceId(), inputB is { SelectedIndex: > 0 } ? prior[inputB.SelectedIndex - 1].Id : null, prior);
-        ParameterEditor(panel, points, low, high);
+        if (!window) ParameterEditor(panel, points, low, high);
         var updatePreview = SignalPreview(panel, b);
         var apply = Key("应用参数", () => Guard());
         var discard = Row("放弃本次输入", () => { Inspect(b); Status = "已放弃本次输入"; });
@@ -438,7 +446,7 @@ public sealed partial class VisualDesk
         panel.Add(Section("调试"));
         DebugProperties(panel, b);
         if (Page != "积木") return null;
-        if (low != null && high != null) return BrickFields(("下限", low), ("上限", high));
+        if (low != null && high != null) return BrickFields((window ? "起点" : "下限", low), (window ? "终点" : "上限", high));
         if (points != null) return BrickFields(("遍历值", points));
         if (value != null && (b.Input == "" || b.Kind is BlockKind.ErrorPercent or BlockKind.Probe or BlockKind.Gain))
             return BrickFields((b.Kind switch { BlockKind.ErrorPercent => "参考值", BlockKind.Gain => "倍数",

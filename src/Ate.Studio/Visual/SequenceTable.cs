@@ -20,6 +20,8 @@ public sealed partial class VisualDesk
         BlockKind.IfPass => "合格时执行",
         BlockKind.Repeat => $"重复 {N(b.Value)} 次",
         BlockKind.Call => "重新执行子流程",
+        BlockKind.Channel => b.Values == "" ? "未选通道" : b.Values + "  " + b.Unit,
+        BlockKind.Window => $"[{N(b.Low)}, {N(b.High)}) ms",
         BlockKind.Inspection => $"§{PcsCatalog.Resolve(b).Method}   /   §{PcsCatalog.Resolve(b).Requirement}",
         BlockKind.Parallel => "并发执行，等待全部完成",
         BlockKind.Cleanup => "完成、取消或出错后执行",

@@ -14,6 +14,11 @@ public sealed partial class VisualDesk
         panel.Add(caption, scope);
         void Show(Block? node)
         {
+            try { Render(node); }
+            catch (InvalidDataException error) { scope.Visible = false; caption.Text = error.Message; }
+        }
+        void Render(Block? node)
+        {
             if (node == null || Signals.Preview(Project, node) is not { } samples)
             {
                 scope.Visible = false;
@@ -21,10 +26,11 @@ public sealed partial class VisualDesk
                 return;
             }
             scope.Visible = true;
-            scope.Data = new([new ChartSeries("wave", "预览", new SampledData(samples, step: 1000d / 64), "V")], "ms");
+            scope.Data = new([new ChartSeries("wave", "预览",
+                new SampledData(samples.Values, samples.StartMs, samples.PeriodMs), samples.Unit)], "ms");
             scope.ActiveSeriesId = "wave";
             scope.FitChannel("wave");
-            caption.Text = node.Wave ? $"预览    峰峰值 {Signals.Measure(BlockKind.Span, samples):G6} V"
+            caption.Text = node.Wave ? $"预览    峰峰值 {Signals.Measure(BlockKind.Span, samples):G6} {samples.Unit}"
                 : $"预览    {Label(node.Kind)} {Signals.Measure(node.Kind, samples):G6} {node.Unit}";
         }
         Show(selected);

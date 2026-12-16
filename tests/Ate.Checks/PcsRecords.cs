@@ -51,5 +51,15 @@ internal static partial class VisualChecks
         File.Delete(output);
         var frozen = RunPackage.Open(package).Visual!;
         Check(frozen.Pcs!.Cases[0].Capture!.Unpack(row).Channel("Pac").SequenceEqual(data.Channel("Pac")), "self-contained replay");
+        var visual = frozen with { Blocks = [
+            new("p", BlockKind.Channel, "有功功率", Unit: "kW", Values: "CH_MAX/Pdc"),
+            new("win", BlockKind.Window, "窗口", Input: "p", Low: 200, High: 600, Unit: "kW"),
+            new("mean", BlockKind.Mean, "均值", Input: "win", Unit: "kW"),
+            new("out", BlockKind.Report, "功率", Input: "mean", Unit: "kW")
+        ] };
+        var preview = Signals.Preview(visual, visual.Blocks[2])!;
+        Check(preview.PeriodMs == 200 && preview.StartMs == 200 && preview.Values.Length == 2 &&
+            Ate.Scripts.ScriptBench.Readings(Simulate(root, visual)).Single().Value == 96.5, "window preview and run");
+        Reject(() => (visual with { Pcs = new() }).Validate());
     }
 }

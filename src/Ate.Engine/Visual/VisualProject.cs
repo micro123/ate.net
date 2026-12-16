@@ -11,7 +11,7 @@ public enum BlockKind
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
     Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit,
-    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection
+    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection, Channel, Window
 }
 
 public sealed record DiagramPosition(int X, int Y);
@@ -29,7 +29,7 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     public bool Condition => Kind is BlockKind.IfInside or BlockKind.IfOutside;
     public bool Container => Loop || Condition || Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Parallel or BlockKind.Cleanup;
     public bool HasOutput => Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call or BlockKind.Inspection);
-    public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter;
+    public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter or BlockKind.Channel or BlockKind.Window;
     public bool Judge => Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
 }
 
@@ -119,6 +119,10 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
                 throw new InvalidDataException($"{b.Title} 输入必须来自同层或外层的上游节点");
             if (b.Input != "" && !Signals.Accepts(b, seen[b.Input], stack))
                 throw new InvalidDataException($"{b.Title} 输入类型、单位或遍历范围不匹配");
+            if (b.Kind == BlockKind.Channel && b.Values != "" && !Signals.Sources(this).Contains((b.Values, b.Unit)))
+                throw new InvalidDataException($"{b.Title} 缺少原始通道，请先解除引用");
+            if (b.Input != "" && Signals.WaveInput(b.Kind) && b.Unit != (b.Kind == BlockKind.Spectrum ? "Hz" : seen[b.Input].Unit))
+                throw new InvalidDataException($"{b.Title} 输出单位不匹配");
             if (b.InputB is { } second)
             {
                 if (!ScalarMath.Binary(b.Kind) || !seen.TryGetValue(second, out var other) || !Signals.Accepts(b, other, stack))

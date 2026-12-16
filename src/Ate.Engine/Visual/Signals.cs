@@ -1,12 +1,15 @@
+using System.Numerics;
+using SimpleSharp.SignalProcessing;
+
 namespace Ate.Visual;
 
 public static class Signals
 {
-    public static bool WaveInput(BlockKind kind) => kind is BlockKind.Filter or BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum
+    public static bool WaveInput(BlockKind kind) => kind is BlockKind.Filter or BlockKind.Window or BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum
         or BlockKind.Mean or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev;
     public static bool HasInput(BlockKind kind) => kind is not (BlockKind.Capture or BlockKind.Group or BlockKind.Break or
         BlockKind.Wait or BlockKind.Read or BlockKind.Sweep or BlockKind.Retest or BlockKind.Constant or BlockKind.Continue or BlockKind.Repeat
-        or BlockKind.Parallel or BlockKind.Cleanup or BlockKind.Inspection);
+        or BlockKind.Parallel or BlockKind.Cleanup or BlockKind.Inspection or BlockKind.Channel);
 
     // Both the inspector and the compiler see only the current scope and its enclosing containers.
     public static bool Accepts(Block b, Block input, IReadOnlyCollection<string> scope)
@@ -33,15 +36,44 @@ public static class Signals
         return prior.Where(b => Accepts(target, b, scope)).ToArray();
     }
 
-    // One second at 64 Hz, four full periods. The capture amplitude is in volts.
-    internal static double[] Capture(double amplitude) =>
-        Enumerable.Range(0, 64).Select(i => amplitude * Math.Sin(Math.Tau * 4 * i / 64)).ToArray();
+    internal sealed record Signal(double[] Values, double PeriodMs, string Unit, double StartMs = 0);
 
-    internal static double[] Filter(double[] values) => values.Select((x, i) =>
-        (values[(i + values.Length - 1) % values.Length] + x + values[(i + 1) % values.Length]) / 3).ToArray();
-
-    internal static double Measure(BlockKind kind, double[] samples)
+    public static IEnumerable<(string Key, string Unit)> Sources(VisualProject project)
     {
+        foreach (var row in project.Pcs?.Cases ?? [])
+            foreach (var m in row.Capture?.Mapping ?? [])
+                yield return (row.Id + "/" + m.Channel, PcsCapture.Channels[m.Channel]);
+    }
+
+    internal static Signal Wave(VisualProject project, Block b, Signal? input = null, CancellationToken token = default)
+    {
+        if (b.Kind == BlockKind.Capture)
+            return new(Enumerable.Range(0, 64).Select(i => b.Value * Math.Sin(Math.Tau * 4 * i / 64)).ToArray(), 1000d / 64, "V");
+        if (b.Kind == BlockKind.Channel)
+        {
+            string[] key = b.Values.Split('/');
+            var row = project.Pcs?.Cases.FirstOrDefault(r => r.Id == key[0]);
+            if (key.Length != 2 || row?.Capture == null) throw new InvalidDataException("请先选择已有数据的工况与通道");
+            return new(row.Capture.Unpack(row, token).Channel(key[1]), row.PeriodMs, b.Unit);
+        }
+        if (input == null) throw new InvalidDataException("请连接波形源");
+        var samples = input.Values;
+        if (b.Kind == BlockKind.Window)
+        {
+            int start = (int)Math.Ceiling(b.Low / input.PeriodMs - 1e-9);
+            int end = (int)Math.Ceiling(b.High / input.PeriodMs - 1e-9);
+            if (start < 0 || end > samples.Length || end <= start)
+                throw new InvalidDataException("截取范围超出上游波形或不含采样点");
+            return input with { Values = samples[start..end], StartMs = input.StartMs + start * input.PeriodMs };
+        }
+        if (b.Kind != BlockKind.Filter) throw new InvalidDataException("未知波形操作");
+        return input with { Values = samples.Select((x, i) =>
+            (samples[(i + samples.Length - 1) % samples.Length] + x + samples[(i + 1) % samples.Length]) / 3).ToArray() };
+    }
+
+    internal static double Measure(BlockKind kind, Signal signal, CancellationToken token = default)
+    {
+        var samples = signal.Values;
         if (kind == BlockKind.StdDev)
         {
             double mean = samples.Average();
@@ -51,46 +83,41 @@ public static class Signals
         {
             BlockKind.Rms => Math.Sqrt(samples.Average(x => x * x)),
             BlockKind.Span => samples.Max() - samples.Min(),
-            BlockKind.Spectrum => PeakFrequency(samples),
+            BlockKind.Spectrum => PeakFrequency(signal, token),
             BlockKind.Minimum => samples.Min(), BlockKind.Maximum => samples.Max(),
-            BlockKind.Mean => samples.Average(),
+            BlockKind.Mean => PcsSeries.Mean(samples),
             _ => throw new InvalidDataException("不支持的波形分析")
         };
     }
 
-    internal static double[]? Preview(VisualProject project, Block selected)
+    internal static Signal? Preview(VisualProject project, Block selected)
     {
-        int filters = 0;
+        var chain = new Stack<Block>();
         var node = selected;
         var disabled = project.DisabledSteps();
-        while (node.Kind != BlockKind.Capture)
+        while (true)
         {
-            if (disabled.Contains(node.Id) || !WaveInput(node.Kind) || node.Input == "") return null;
-            if (node.Kind == BlockKind.Filter) filters++;
+            if (disabled.Contains(node.Id)) return null;
+            if (node.Wave) chain.Push(node);
+            if (node.Kind is BlockKind.Channel or BlockKind.Capture) break;
+            if (!WaveInput(node.Kind) || node.Input == "") return null;
             node = project.Blocks.Single(x => x.Id == node.Input);
         }
-        if (disabled.Contains(node.Id)) return null;
-        var samples = Capture(node.Value);
-        for (int i = 0; i < filters; ++i) samples = Filter(samples);
-        return samples;
+        Signal? signal = null;
+        foreach (var b in chain) signal = Wave(project, b, signal);
+        return signal;
     }
 
-    internal static double PeakFrequency(double[] values)
+    private static double PeakFrequency(Signal signal, CancellationToken token)
     {
-        double peak = 0;
+        if (signal.Values.Length < FourierSpectrum.MinimumSamples) throw new InvalidDataException("频谱分析至少需要 8 点");
+        int size = Math.Min(FourierSpectrum.MaximumSamples, 1 << BitOperations.Log2((uint)signal.Values.Length));
+        var spectrum = FourierSpectrum.Analyze(signal.Values.AsSpan(0, size), 1000 / signal.PeriodMs, SpectrumWindow.Rectangular, token: token);
+        var amplitudes = spectrum.Amplitudes.Span;
         int bin = 0;
-        for (int k = 1; k <= values.Length / 2; k++)
-        {
-            double x = 0, y = 0;
-            for (int i = 0; i < values.Length; i++)
-            {
-                double angle = Math.Tau * k * i / values.Length;
-                x += values[i] * Math.Cos(angle);
-                y += values[i] * Math.Sin(angle);
-            }
-            double power = x * x + y * y;
-            if (power > peak) { peak = power; bin = k; }
-        }
-        return bin;
+        double peak = 0;
+        for (int i = 1; i < amplitudes.Length; i++)
+            if (amplitudes[i] > peak) { peak = amplitudes[i]; bin = i; }
+        return bin * spectrum.Resolution;
     }
 }

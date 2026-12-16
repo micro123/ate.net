@@ -19,7 +19,7 @@ public static partial class VisualRun
         public readonly VisualProject Project = project;
         public readonly StationInput Station = station;
         public readonly ConcurrentDictionary<string, double> Numbers = new();
-        public readonly ConcurrentDictionary<string, double[]> Waves = new();
+        public readonly ConcurrentDictionary<string, Signals.Signal> Waves = new();
         public readonly ConcurrentDictionary<string, bool> Passed = new();
         public int Next;
         public double Load;
@@ -79,16 +79,13 @@ public static partial class VisualRun
                 case BlockKind.Retest:
                 case BlockKind.Read: value = ConvertReading(device?.Port switch { "GND" => 0, "VIN" => frame.Supply, _ => frame.Voltage }); break;
                 case BlockKind.Wait: await Task.Delay(TimeSpan.FromMilliseconds(input), token); break;
-                case BlockKind.Capture:
-                    frame.Waves[b.Id] = Signals.Capture(input);
-                    break;
-                case BlockKind.Filter:
-                    var filtered = frame.Waves[b.Id] = Signals.Filter(frame.Waves[b.Input]);
-                    value = filtered.Max(Math.Abs);
+                case BlockKind.Capture or BlockKind.Filter or BlockKind.Channel or BlockKind.Window:
+                    var wave = frame.Waves[b.Id] = Signals.Wave(frame.Project, b, frame.Waves.GetValueOrDefault(b.Input), token);
+                    if (b.Kind != BlockKind.Capture) value = wave.Values.Max(Math.Abs);
                     break;
                 case BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum or BlockKind.Mean
                     or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev:
-                    value = Signals.Measure(b.Kind, frame.Waves[b.Input]);
+                    value = Signals.Measure(b.Kind, frame.Waves[b.Input], token);
                     break;
                 case BlockKind.Probe:
                     value = ProductModels.Resolve(frame.Project.Model, b).Read(input, b.Value, frame.Station.Id == frame.Project.FaultStation);

@@ -99,7 +99,7 @@ public sealed partial class VisualDesk
         Group("仪器操作", "instrument", [BlockKind.Supply, BlockKind.Load, BlockKind.Read]);
         Group("测试与判定", "check", [BlockKind.Check, BlockKind.ErrorPercent, BlockKind.Wait, BlockKind.Note, BlockKind.Retest, BlockKind.Report]);
         Group("信号分析", "signal", [BlockKind.Capture, BlockKind.Filter, BlockKind.Rms, BlockKind.Span, BlockKind.Spectrum,
-            BlockKind.Mean, BlockKind.Minimum, BlockKind.Maximum, BlockKind.StdDev, BlockKind.Gain]);
+            BlockKind.Mean, BlockKind.Minimum, BlockKind.Maximum, BlockKind.StdDev, BlockKind.Gain, BlockKind.Channel, BlockKind.Window]);
         Group("公式与运算", "limits", [BlockKind.Constant, BlockKind.Add, BlockKind.Subtract, BlockKind.Multiply,
             BlockKind.Divide, BlockKind.Ratio, BlockKind.Absolute, BlockKind.Lesser, BlockKind.Greater, BlockKind.ConvertUnit]);
         Group("条件与循环", "flow", [BlockKind.Repeat, BlockKind.Continue, BlockKind.IfInside, BlockKind.IfOutside, BlockKind.Call,

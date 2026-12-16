@@ -23,6 +23,8 @@ public static partial class VisualRun
         if (!double.IsFinite(b.Value) || !double.IsFinite(b.Low) || !double.IsFinite(b.High))
             throw new InvalidDataException("请填写有限数值");
         if ((b.Judge || b.Condition) && b.Low > b.High) throw new InvalidDataException("下限不能高于上限");
+        if (b.Kind == BlockKind.Window && (b.Low < 0 || b.Low >= b.High))
+            throw new InvalidDataException("截取区间应从非负时刻开始，终点须大于起点");
         if (b.Kind == BlockKind.ErrorPercent && b.Value == 0) throw new InvalidDataException("参考值不能为零");
         if (b.Kind == BlockKind.Wait && b.Value is < 0 or > 86400000)
             throw new InvalidDataException("等待时长应为 0 至 86400000 ms");
@@ -63,6 +65,7 @@ public static partial class VisualRun
             foreach (var b in groups[parent])
             {
                 var values = CheckParameters(b);
+                if (b.Kind == BlockKind.Channel && b.Values == "") throw new InvalidDataException("请先选择记录通道");
                 if (ScalarMath.Binary(b.Kind) && (b.Input == "" || b.InputB == null))
                     throw new InvalidDataException($"{b.Title} 请连接输入 A 和输入 B");
                 bool jump = b.Kind is BlockKind.Break or BlockKind.Continue;
