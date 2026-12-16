@@ -155,6 +155,7 @@ public sealed partial class VisualDesk
         _pcsQuery = "";
         _designCards = false; _card = -1;
         ResetDesigner();
+        ResetLibraries();
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
@@ -239,6 +240,7 @@ public sealed partial class VisualDesk
         BlockKind.Group => "子流程", BlockKind.Sweep => "遍历数值", BlockKind.IfFail => "如果超限",
         BlockKind.Call => "调用已有流程", BlockKind.Repeat => "重复执行", BlockKind.Continue => "跳过本轮",
         BlockKind.Parallel => "并行执行", BlockKind.Cleanup => "结束与异常收尾",
+        BlockKind.Component => "组合节点",
         BlockKind.Inspection => "PCS 检测项目",
         BlockKind.Channel => "记录通道", BlockKind.Window => "截取时间窗",
         BlockKind.IfInside => "如果在区间内", BlockKind.IfOutside => "如果在区间外",
@@ -306,6 +308,7 @@ public sealed partial class VisualDesk
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         if (Page == "使用引导") { Guide(board); return; }
+        if (Page == "工程引用") { LibrariesPage(tools,board,props); return; }
         if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
         if (Page == "运行历史") { History(tools, board, props); return; }
         if (Page == "数值监视") { Monitor(tools, board, props); return; }
@@ -372,6 +375,7 @@ public sealed partial class VisualDesk
         panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = "常规    " + Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
         WatchValues(panel);
         var title = Field(panel, "显示名称", b.Title);
+        if (b.Component != null) return ComponentProperties(panel,b,title);
         var channels = b.Kind == BlockKind.Channel ? Signals.Sources(Project).ToArray() : [];
         var channel = b.Kind != BlockKind.Channel ? null : Options(panel, "工况 / 通道",
             ["请选择已采集的通道", ..channels.Select(c => c.Key)], b.Values);
@@ -508,6 +512,8 @@ public sealed partial class VisualDesk
         apply.Foreground = Color.White;
         panel.Add(error, apply, discard, Row(b.Container ? "删除节点及子步骤" : "删除节点", () => Guard(DeleteSelected)));
         panel.Add(Row(b.Disabled ? "启用步骤" : "禁用步骤", () => Guard(ToggleDisabled)));
+        if (Components.ComponentRules.Supported(b.Kind))
+            panel.Add(Row("提取为组合节点",() => Guard(ExtractSelected)));
         panel.Add(Section("调试"));
         DebugProperties(panel, b);
         if (Page != "积木") return null;

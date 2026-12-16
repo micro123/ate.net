@@ -1,5 +1,6 @@
 using SimpleSharp.Gui.Dsl;
 using Ate.Visual;
+using Ate.Components;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Charts;
 using SimpleSharp.Gui.Controls;
@@ -25,14 +26,14 @@ public sealed partial class VisualDesk
             : b with { X = Snap(p.X), Y = Snap(p.Y) };
     }
 
-    private void DropOnGraph(NodeGraph graph, BlockKind kind, Point point)
+    private void DropOnGraph(NodeGraph graph, PaletteEntry kind, Point point)
     {
         var view = graph.CaptureViewState();
         var area = graph.WindowBounds;
-        if (view.RootCamera is not { } camera) { Add(kind); return; }
+        if (view.RootCamera is not { } camera) { AddTool(kind); return; }
         var p = new Point(camera.Center.X + (point.X - area.X - area.Width / 2) / camera.Zoom - 72,
                           camera.Center.Y + (point.Y - area.Y - area.Height / 2) / camera.Zoom - 14);
-        var block = Position(NewBlock(kind), p, Page == "数据流");
+        var block = Position(NewTool(kind), p, Page == "数据流");
         Add(block);
         var current = (NodeGraph)Shell.Find<ScrollViewer>("Board").Content!;
         current.TryRestoreViewState(view with { SelectedNodeId = block.Id, SelectedNodeIds = [block.Id], SelectedEdgeId = null });
@@ -63,6 +64,14 @@ public sealed partial class VisualDesk
                 bool binary = ScalarMath.Binary(b.Kind);
                 if (Signals.HasInput(b.Kind)) ports.Add(new("in", Signals.WaveInput(b.Kind) ? "波形" : binary ? "输入 A" : "输入", false));
                 if (binary) ports.Add(new("inB", "输入 B", false));
+                if (b.Component is { } call)
+                {
+                    var component = Project.ResolveComponent(call);
+                    foreach (var input in component.Inputs.Where(i => i.Default == null))
+                        ports.Add(new("pin_" + input.Key,input.Title,false));
+                    foreach (var output in component.Outputs)
+                        ports.Add(new("port_" + output.Key,output.Title,true));
+                }
                 if (b.Kind == BlockKind.Group) ports.Add(new("out", "子流程", true));
                 if (b.HasOutput)
                     ports.Add(new("out", b.Wave ? "波形" : "数值", true));
@@ -77,6 +86,10 @@ public sealed partial class VisualDesk
             });
             if (data)
             {
+                foreach (var link in b.Component?.Inputs ?? [])
+                    if (link.Source != "" && nodes.Any(n => n.Id == link.Source))
+                        edges.Add(new(b.Id + ":" + link.Key,new(link.Source,link.Output == "" ? "out" : "port_" + link.Output),
+                            new(b.Id,"pin_" + link.Key)));
                 if (b.Input != "") edges.Add(new(b.Id, new(b.Input, "out"), new(b.Id, "in")));
                 if (b.InputB is { } second) edges.Add(new(b.Id + ":B", new(second, "out"), new(b.Id, "inB")));
                 continue;
@@ -106,9 +119,24 @@ public sealed partial class VisualDesk
             Status = graph.ExtendSelection ? "从空白处拖动框选，退出框选后拖动标题可整体移动" : "拖动任意选中节点的标题移动所选节点";
         };
         tools.Add(Row("自动布局", Arrange), box);
-        Block Connect(string id, string port, string source)
+        Block Connect(string id, string port, string source, string output="out")
         {
             var target = Project.Blocks.Single(b => b.Id == id);
+            if (target.Component is { } call && port.StartsWith("pin_",StringComparison.Ordinal))
+            {
+                string key = port[4..];
+                var input = Project.ResolveComponent(call).Inputs.Single(i => i.Key == key);
+                string name = output.StartsWith("port_",StringComparison.Ordinal) ? output[5..] : "";
+                var pins = call.Inputs.Where(i => i.Key != key).ToList();
+                if (source != "")
+                {
+                    if (!ComponentRules.Candidates(Project,target,input).Any(p => p.Instance == source && p.Output == name))
+                        throw new InvalidDataException($"{input.Title} 需要上游 {input.Type.Identity} {input.Type.Unit}");
+                    pins.Add(new(key,source,name));
+                }
+                return target with { Component=call with { Inputs=pins.ToArray() } };
+            }
+            if (output != "out") throw new InvalidDataException("请连接组合节点的命名输入或使用其数值端口");
             return port == "inB"
                 ? ScalarMath.Connect(target, target.Input, source == "" ? null : source, Project.Blocks)
                 : ScalarMath.Connect(target, source, target.InputB, Project.Blocks);
@@ -119,7 +147,8 @@ public sealed partial class VisualDesk
             {
                 if (data)
                 {
-                    var target = Connect(dest.NodeId, dest.PortId, source.NodeId);
+                    var target = Connect(dest.NodeId, dest.PortId, source.NodeId, source.PortId);
+                    if (target.Component != null) return null;
                     return Signals.Candidates(Project, target).Any(b => b.Id == source.NodeId)
                         ? null : "输入必须来自作用域内类型和单位匹配的上游步骤";
                 }
@@ -137,10 +166,10 @@ public sealed partial class VisualDesk
         });
         graph.ConnectionRequested += (_, e) => Guard(() =>
         {
-            var (source, dest) = e.From.PortId is "in" or "inB" ? (e.To, e.From) : (e.From, e.To);
+            var (source, dest) = e.From.PortId is "in" or "inB" || e.From.PortId.StartsWith("pin_",StringComparison.Ordinal) ? (e.To, e.From) : (e.From, e.To);
             if (data)
             {
-                ReplaceBlock(Connect(dest.NodeId, dest.PortId, source.NodeId));
+                ReplaceBlock(Connect(dest.NodeId, dest.PortId, source.NodeId, source.PortId));
                 return;
             }
             MoveStep(dest.NodeId, source.NodeId, source.PortId == "body");

@@ -47,6 +47,9 @@ return DesktopThread.Run(() =>
         if (runnerData != null) desk.RunnerStorage = runnerData;
         desk.Choose = () => platform.Files.OpenFile(window, new() { Title = "打开可视化工程", Filters = [new("可视化工程", "*.atevis")] }).Paths.FirstOrDefault();
         desk.ChooseProjects = () => platform.Files.OpenFile(window, new() { Title = "添加到工程树", AllowMultiple = true, Filters = [new("可视化工程", "*.atevis")] }).Paths.ToArray();
+        desk.ChooseLibraries = () => platform.Files.OpenFile(window,new() { Title="选择组件包及依赖",AllowMultiple=true,
+            Filters=[new("组件包","*.atelib")] }).Paths.ToArray();
+        desk.ExportLibrary = name => PickVisualFile("导出组件包",name,"atelib","组件包");
         desk.ChooseSavePath = name => PickVisualFile("另存为新工程", name, "atevis", "可视化工程");
         desk.ChooseSpecFile = save => save ? PickVisualFile("导出规格", "规格.xlsx", "xlsx", "Excel 工作簿")
             : platform.Files.OpenFile(window, new() { Title = "导入规格", Filters = [new("Excel 工作簿", "*.xlsx")] }).Paths.FirstOrDefault();

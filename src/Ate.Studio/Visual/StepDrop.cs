@@ -31,12 +31,12 @@ public sealed partial class VisualDesk
         Edit(next, id);
     }
 
-    private void DropAt(string? source, BlockKind kind, Block target, Rect area, Point point, bool commit)
+    private void DropAt(string? source, PaletteEntry kind, Block target, Rect area, Point point, bool commit)
     {
         float y = (point.Y - area.Y) / area.Height;
         bool inside = target.Container && y is >= .23f and <= .77f;
         bool before = y < .5f;
-        var addition = source == null ? NewBlock(kind) : null;
+        var addition = source == null ? NewTool(kind) : null;
         string id = source ?? addition!.Id;
         if (commit)
         {

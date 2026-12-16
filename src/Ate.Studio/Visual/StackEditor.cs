@@ -48,7 +48,7 @@ public sealed partial class VisualDesk
         return grid;
     }
 
-    private Panel StackEditor(Dictionary<Button, BlockKind> palette, ScrollViewer board, Grid? fields)
+    private Panel StackEditor(Dictionary<Button, PaletteEntry> palette, ScrollViewer board, Grid? fields)
     {
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         var stack = new BrickStack { Padding = new(12), Spacing = 4 };
@@ -56,7 +56,7 @@ public sealed partial class VisualDesk
         var rows = new Dictionary<Control, Block>();
         var levels = new Dictionary<string, int> { [""] = -1 };
         Status = "拖到积木上半部插在之前，下半部插在之后。拖到容器中间放入内部。";
-        void EnableDrop(Button source, Block? existing, BlockKind kind)
+        void EnableDrop(Button source, Block? existing, PaletteEntry kind)
         {
             void Drag(Point point, bool commit)
             {
@@ -70,7 +70,7 @@ public sealed partial class VisualDesk
                 if (row != null) DropAt(existing?.Id, kind, target, row.WindowBounds, point, commit);
                 else if (existing == null && rows.Count == 0)
                 {
-                    if (commit) Guard(() => Add(kind));
+                    if (commit) Guard(() => AddTool(kind));
                     else Status = "松开以添加第一步";
                 }
                 else Status = "请拖到目标积木上";
@@ -103,7 +103,7 @@ public sealed partial class VisualDesk
                 grid.Add(text);
             }
             row.Content = grid;
-            EnableDrop(row, b, b.Kind);
+            EnableDrop(row, b, new(b.Kind));
             Control brick = b.Id == Selected && fields != null ? new Panel().Add(row, fields) : row;
             brick.Margin = new(level * 22, 0, 0, 0);
             rows[brick] = b;

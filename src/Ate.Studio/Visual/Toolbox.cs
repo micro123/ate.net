@@ -1,4 +1,5 @@
 using Ate.Visual;
+using Ate.Components;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Dsl;
@@ -19,16 +20,28 @@ public sealed partial class VisualDesk
         {
             if (!File.Exists(FavoritesPath)) return;
             foreach (string line in File.ReadLines(FavoritesPath))
-                if (Enum.TryParse<BlockKind>(line, out var kind) && Enum.IsDefined(kind) && kind != BlockKind.Probe)
+                if (Enum.TryParse<BlockKind>(line, out var kind) && Enum.IsDefined(kind) && kind is not (BlockKind.Probe or BlockKind.Component))
                     _favorites.Add(kind);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("错误", e.Message); }
     }
 
 
-    private Dictionary<Button, BlockKind> Toolbox(Panel tools)
+    private readonly record struct PaletteEntry(BlockKind Kind, string Package = "", string Key = "");
+    private Block NewTool(PaletteEntry item)
     {
-        var palette = new Dictionary<Button, BlockKind>();
+        var block = NewBlock(item.Kind);
+        return item.Kind == BlockKind.Component
+            ? ComponentAuthor.Instance(Project,item.Package,item.Key,block.Id) : block;
+    }
+    private void AddTool(PaletteEntry item)
+    {
+        if (item.Kind == BlockKind.Component) Add(NewTool(item)); else Add(item.Kind);
+    }
+
+    private Dictionary<Button, PaletteEntry> Toolbox(Panel tools)
+    {
+        var palette = new Dictionary<Button, PaletteEntry>();
         var groups = new List<(string Title, Button Header, List<Button> Buttons)>();
         var search = new TextBox { Height = 30, Text = _toolQuery, ToolTipText = "搜索节点或分类，Esc 清除" };
         var searchBar = new Grid { ColumnSpec = "40,*", Height = 30 };
@@ -52,7 +65,7 @@ public sealed partial class VisualDesk
                     bool match = title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                         button.Text.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                         palette[button].ToString().Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                        ScalarMath.Binary(palette[button]) && ScalarMath.Formula(palette[button]).Contains(query, StringComparison.OrdinalIgnoreCase);
+                        ScalarMath.Binary(palette[button].Kind) && ScalarMath.Formula(palette[button].Kind).Contains(query, StringComparison.OrdinalIgnoreCase);
                     button.Visible = expanded && match;
                     any |= match;
                 }
@@ -91,7 +104,23 @@ public sealed partial class VisualDesk
                 }))]);
                 tools.Add(button);
                 buttons.Add(button);
-                palette[button] = kind;
+                palette[button] = new(kind);
+            }
+        }
+        foreach (var library in Project.Libraries ?? [])
+        {
+            string heading = library.Pin.ToString();
+            Group(heading,"templates",[]);
+            var group = groups[^1];
+            foreach (var node in library.Content.Nodes.Where(n => n.Public))
+            {
+                var item = new PaletteEntry(BlockKind.Component,library.Pin.Id,node.Key);
+                var button = Row(node.Title,() => Guard(() => AddTool(item)));
+                Decorate(button,"templates",true);
+                button.ToolTipText = library.Pin + " / " + node.Key + "    单击或拖入流程";
+                group.Buttons.Add(button);
+                tools.Add(button);
+                palette[button] = item;
             }
         }
         Group("收藏", "templates", _favorites.Order());

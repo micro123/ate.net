@@ -1,0 +1,191 @@
+using Ate.Components;
+using Ate.Controls;
+using Ate.Outputs;
+using Ate.Visual;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Charts;
+using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Rendering;
+
+namespace Ate;
+
+public sealed partial class VisualDesk
+{
+    internal Func<string[]?>? ChooseLibraries;
+    internal Func<string,string?>? ExportLibrary;
+    private string _libraryId = "", _libraryNode = "";
+    private ComponentLibrary[]? _candidate;
+    private Extraction? _extract;
+    private string _extractedFrom = "";
+
+    private void ResetLibraries()
+    {
+        _libraryId = _libraryNode = _extractedFrom = "";
+        _candidate = null;
+        _extract = null;
+    }
+
+    private void ShowLibrary(string id,string key = "")
+    {
+        ResetLibraries();
+        _libraryId = id;
+        _libraryNode = key;
+        Page = "工程引用";
+        Refresh();
+    }
+
+    private void ExtractSelected()
+    {
+        var selection = SelectedForest();
+        if (selection.Length == 0) throw new InvalidDataException("请先在序列中选择一段计算或判定步骤");
+        var block = selection[^1];
+        var prefix = FreeKey("local.package",(Project.Libraries ?? []).Select(l => l.Pin.Id));
+        var pending = ComponentAuthor.Extract(Project,selection.Select(b => b.Id),prefix,1,"check",block.Title);
+        BeginLibraryEdit(pending);
+    }
+
+    private void BeginLibraryEdit(Extraction draft)
+    {
+        ResetLibraries();
+        _extract = draft;
+        _extractedFrom = ProjectDigest;
+        Page = "工程引用";
+        Refresh();
+    }
+
+    private void LoadLibraries()
+    {
+        if (ChooseLibraries?.Invoke() is not { Length:>0 } files) return;
+        var items = files.Select(ComponentLibrary.Read).ToArray();
+        if (items.Select(l => l.Id).Distinct().Count() != items.Length)
+            throw new InvalidDataException("每个包标识请选择一个版本");
+        if (items.Any(i => Project.Libraries?.Any(l => l.Pin.Id == i.Id && l.Pin != i.Pin()) == true))
+        {
+            ResetLibraries();
+            _candidate = items;
+            Refresh();
+            return;
+        }
+        var next = Project.Reference(items);
+        ResetLibraries();
+        _libraryId = items[0].Id;
+        if (next.Digest() == ProjectDigest) Refresh();
+        else Edit(next);
+        Status = $"已锁定 {items.Length} 个组件包，可从节点工具箱拖入";
+    }
+
+    private bool SaveLibrary(ComponentLibrary library)
+    {
+        string name = library.Id + "-v" + library.Version + ".atelib";
+        if (ExportLibrary?.Invoke(name) is not { Length:>0 } path) return false;
+        if (!path.EndsWith(".atelib",StringComparison.OrdinalIgnoreCase)) path += ".atelib";
+        library.Save(path);
+        Status = "已导出    " + Path.GetFileName(path);
+        return true;
+    }
+
+    private void LibrariesPage(Panel tools,ScrollViewer board,Panel props)
+    {
+        var list = new Panel { Padding=new(16),Spacing=7 };
+        board.Content = list;
+        var locks = Project.Libraries ?? [];
+        tools.Add(Key("添加引用",() => Guard(LoadLibraries)),Row("返回测试序列",() => Guard(() => { Page="测试序列"; Refresh(); })));
+        if (_extract != null || _candidate != null)
+            tools.Add(Row("取消本次编辑",() => Guard(() => ShowLibrary(_libraryId))));
+        tools.Add(Section($"已锁定    {locks.Length}"));
+        var selected = locks.FirstOrDefault(l => l.Pin.Id == _libraryId) ?? locks.FirstOrDefault();
+        foreach (var item in locks)
+        {
+            var button = Row(item.Pin.ToString(),() => Guard(() => ShowLibrary(item.Pin.Id)),
+                item == selected && _candidate == null && _extract == null);
+            Decorate(button,"templates",true);
+            button.ToolTipText = item.Content.Title;
+            tools.Add(button);
+        }
+        if (_candidate != null) { ReviewLibraries(list,props,_candidate); return; }
+        if (_extract != null) { EditLibrary(list,props,_extract); return; }
+        if (selected == null)
+        {
+            list.Add(new TextBlock { Text="从测试步骤制作组件包",FontSize=22 },
+                Hint("在测试序列选中同层的计算和判定步骤，右键选择“提取为组合节点”。输入连线将转换为公开端口。"),
+                Section("已有组件包"), Hint("点“添加引用”选择 .atelib 及依赖。每个实例独立配置，工程保留锁定的完整定义。"));
+            if (Project.Blocks.FirstOrDefault(b => b.Id == Selected) is { } step && ComponentRules.Supported(step.Kind))
+                props.Add(Key("提取当前步骤",() => Guard(ExtractSelected)));
+            props.Add(Row("打开负载扫描示例",() => Guard(() =>
+            {
+                Replace(VisualExamples.LoadSweep(),null);
+                LocateStep("test");
+            })));
+            Status = "未添加组件包   ·   浏览与引用不会执行算法";
+            return;
+        }
+        var library = selected.Content;
+        _libraryId = library.Id;
+        var available = library.Nodes.Where(n => n.Public).ToArray();
+        var node = available.FirstOrDefault(n => n.Key == _libraryNode) ?? available[0];
+        tools.Add(Section("公开节点"));
+        foreach (var n in available)
+            tools.Add(Row(n.Title,() => Guard(() => ShowLibrary(library.Id,n.Key)),n == node));
+        PresentNode(list,library,node);
+        var impact = Project.Affected(library.Id);
+        var pin = Hint($"{selected.Pin}\nSHA-256   {selected.Pin.Digest[..16]}…");
+        pin.ToolTipText = selected.Pin.Digest;
+        props.Add(Section("版本与来源"),pin);
+        foreach (var dependency in library.Dependencies) props.Add(Hint("依赖  " + dependency));
+        props.Add(Key("添加到序列",() => Guard(() =>
+        {
+            var item = new PaletteEntry(BlockKind.Component,library.Id,node.Key);
+            var block = NewTool(item);
+            Page="测试序列";
+            Add(block);
+        })),Row("导出锁定版本",() => Guard(() => SaveLibrary(library))));
+        if (node.Steps.Length != 0)
+            props.Add(Row("另存为本地组件",() => Guard(() =>
+            {
+                string name = FreeKey("local.copy",locks.Select(l => l.Pin.Id));
+                BeginLibraryEdit(new(new(name,1,library.Title,[node]),[],[],""));
+            })));
+        props.Add(Section($"引用位置   {impact.Length}"));
+        foreach (var block in Project.Blocks.Where(b => b.Component?.Package == library.Id))
+            props.Add(Row(block.Title + " · " + block.Id,() => Guard(() => LocateStep(block.Id))));
+        foreach (string link in impact.Where(s => !s.StartsWith("实例 "))) props.Add(Hint(link));
+        props.Add(Row("移除引用",() => Guard(() => Edit(Project.RemoveLibrary(library.Id)))));
+        Status = "已锁定    " + selected.Pin + "    选择其他版本可预览差异，原发布包保持不变";
+    }
+
+    private void ReviewLibraries(Panel list,Panel props,ComponentLibrary[] incoming)
+    {
+        list.Add(new TextBlock { Text="核对组件版本",FontSize=21 });
+        foreach (var lib in incoming)
+        {
+            if (Project.Libraries?.Any(l => l.Pin.Id == lib.Id) != true)
+            {
+                list.Add(Section("新增  " + lib.Pin()));
+                continue;
+            }
+            var review = Project.Review(lib);
+            list.Add(Section($"{review.Before}   →   {review.After}"),
+                Hint($"SHA-256   {review.Before.Digest[..16]}…   →   {review.After.Digest[..16]}…"));
+            foreach (string change in review.Changes) list.Add(Hint(change));
+            props.Add(Section($"引用位置   {review.Affected.Length}"));
+            foreach (string location in review.Affected) props.Add(Hint(location));
+        }
+        try
+        {
+            var next = Project.ReplaceLibraries(incoming);
+            list.Add(Key("确认切换版本",() => Guard(() =>
+            {
+                ResetLibraries();
+                _libraryId = incoming[0].Id;
+                Edit(next);
+                Status = "版本已切换，可撤销";
+            })));
+        }
+        catch (InvalidDataException error)
+        {
+            list.Add(new TextBlock { Text=error.Message,Wrap=true,Foreground=Color.FromRgb(0xa22f24) },
+                Hint("请先在原工程调整引用或解除冲突，再重新选择。"));
+        }
+        Status = "当前工程尚未改变    仅通过绑定检查后可整体切换";
+    }
+}

@@ -89,6 +89,8 @@ public sealed partial class VisualDesk
         {
             Id = names[b.Id], Parent = names.GetValueOrDefault(b.Parent, parent),
             Input = names.GetValueOrDefault(b.Input, b.Input), X = 0, Y = 0, DataPosition = null,
+            Component = b.Component is not { } call ? null : call with
+                { Inputs = call.Inputs.Select(i => i with { Source=names.GetValueOrDefault(i.Source,i.Source) }).ToArray() },
             InputB = b.InputB is { } second ? names.GetValueOrDefault(second, second) : null
         }).ToArray();
         nodes.InsertRange(insert, copies);
@@ -108,7 +110,8 @@ public sealed partial class VisualDesk
         var nodes = Project.Blocks.ToList();
         int start = nodes.FindIndex(b => removed.Contains(b.Id));
         nodes.RemoveAll(b => removed.Contains(b.Id));
-        if (nodes.FirstOrDefault(n => removed.Contains(n.Input) || n.InputB != null && removed.Contains(n.InputB)) is { } user)
+        if (nodes.FirstOrDefault(n => removed.Contains(n.Input) || n.InputB != null && removed.Contains(n.InputB) ||
+            n.Component?.Inputs.Any(i => removed.Contains(i.Source)) == true) is { } user)
             throw new InvalidDataException($"“{user.Title}”仍使用该步骤的输出，请先更改输入");
         Edit(Project with { Blocks = [..nodes] }, nodes.Count == 0 ? "" : nodes[Math.Min(start, nodes.Count - 1)].Id);
         _collapsed.ExceptWith(removed);
@@ -125,6 +128,7 @@ public sealed partial class VisualDesk
         tree.SelectionMode = SelectionMode.Multiple;
         tree.ContextMenu = new([
             new MenuAction("重命名    F2", () => Guard(Rename)),
+            new MenuAction("提取为组合节点", () => Guard(ExtractSelected)),
             new MenuAction("复制所选及子步骤    Ctrl+C", () => Guard(CopySteps)),
             new MenuAction("粘贴到同级    Ctrl+V", () => Guard(PasteSteps)),
             new MenuSeparator(),
@@ -164,7 +168,7 @@ public sealed partial class VisualDesk
         };
     }
 
-    private void TreeDrop(TreeDataGrid<string> tree, Point point, string? id, BlockKind kind, bool commit)
+    private void TreeDrop(TreeDataGrid<string> tree, Point point, string? id, PaletteEntry kind, bool commit)
     {
         if (Busy || !tree.WindowBounds.Contains(point)) return;
         for (int i = tree.FirstRealizedIndex; i < tree.FirstRealizedIndex + tree.RealizedCount; i++)
@@ -178,7 +182,7 @@ public sealed partial class VisualDesk
         Status = "请拖到目标行";
     }
 
-    private void EnableToolDrops(Dictionary<Button, BlockKind> tools, Control table)
+    private void EnableToolDrops(Dictionary<Button, PaletteEntry> tools, Control table)
     {
         foreach (var (button, kind) in tools)
         {
@@ -187,7 +191,7 @@ public sealed partial class VisualDesk
                 if (!button.IsPressed || !table.WindowBounds.Contains(point)) return;
                 if (table is TreeDataGrid<string> tree) TreeDrop(tree, point, null, kind, commit);
                 else if (table is NodeGraph graph && commit) Guard(() => DropOnGraph(graph, kind, point));
-                else if (commit) Guard(() => Add(kind));
+                else if (commit) Guard(() => AddTool(kind));
             }
             button.PointerMove += (_, e) => Drag(e.WindowPosition, false);
             button.PointerUp += (_, e) => Drag(e.WindowPosition, true);

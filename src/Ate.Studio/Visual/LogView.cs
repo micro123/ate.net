@@ -255,9 +255,14 @@ internal sealed class LogView : ListView<long>
 
     internal void WriteFindings(NodeEvent e)
     {
-        if (e.Findings.Length == 0) return;
+        if (e.Findings.Length == 0 && e.Component?.Lines.Length is not > 0) return;
         _limit = 20000;
         string time = DateTime.Now.ToString("HH:mm:ss.fff");
+        foreach (var line in e.Component?.Lines ?? [])
+        {
+            var text = $"{e.Block.Title}    {line.Name}    {line.Reading}    {line.Rule}".ReplaceLineEndings("  ");
+            _lines.Add(new(++_id,time,e.Station,line.Verdict == TestVerdict.NotEvaluated ? "记录" : line.Status,text,e.Block));
+        }
         foreach (var row in e.Findings)
         {
             var text = $"{row.Name}    {row.Reading}    {row.Rule}".ReplaceLineEndings("  ");

@@ -11,6 +11,7 @@ public sealed partial class VisualDesk
     {
         BlockKind.Probe => b.Values + " · " + N(b.Value),
         BlockKind.Script => b.Code,
+        BlockKind.Component => $"{b.Component!.Package} / {b.Component.Node}",
         BlockKind.Report => "仅记录   " + b.Unit,
         _ when ScalarMath.Binary(b.Kind) => ScalarMath.Formula(b.Kind) + (b.Input == "" || b.InputB == null ? "   未连接" : "   " + b.Unit),
         BlockKind.Absolute => "|A|   " + b.Unit,
@@ -81,6 +82,11 @@ public sealed partial class VisualDesk
             }
             Cell(0, numbers[b.Id] + "   " + (disabled.Contains(b.Id) ? "[停用] " : "") + b.Title);
             string source = nodes.GetValueOrDefault(b.Input)?.Title ?? "—";
+            if (b.Component != null)
+            {
+                var sources = b.Component.Inputs.Where(i => i.Source != "").Select(i => nodes.GetValueOrDefault(i.Source)?.Title ?? "缺少 " + i.Source);
+                source = string.Join(" / ",sources.DefaultIfEmpty("实例参数"));
+            }
             Cell(1, ScalarMath.Binary(b.Kind) ? $"{source}  /  {nodes.GetValueOrDefault(b.InputB ?? "")?.Title ?? "—"}" : source);
             Cell(2, Summary(Project.Resolve(b)));
             Cell(3, b.Id);

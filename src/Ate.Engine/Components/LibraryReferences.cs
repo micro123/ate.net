@@ -118,9 +118,26 @@ public static class LibraryReferences
         {
             if (!a.TryGetValue(key,out var old)) { changes.Add("新增 " + key); continue; }
             if (!b.TryGetValue(key,out var next)) { changes.Add("移除 " + key); continue; }
-            if ((old.Public,old.Title,old.Stations) != (next.Public,next.Title,next.Stations)) changes.Add(key + " 公开接口");
-            Diff(key + " 输入与参数",old.Inputs,next.Inputs);
-            Diff(key + " 输出类型",old.Outputs,next.Outputs);
+            if (old.Title != next.Title) changes.Add($"{key} 名称    {old.Title} → {next.Title}");
+            if (old.Public != next.Public) changes.Add($"{key} 公开状态    {old.Public} → {next.Public}");
+            if (old.Stations != next.Stations) changes.Add($"{key} 限制工位数    {old.Stations} → {next.Stations}");
+            static string Type(OutputType p) => $"{p.Identity} {p.Unit}".TrimEnd();
+            static string Input(Inlet? p) => p == null ? "无" : $"{p.Title}  {Type(p.Type)}  {p.Default}".TrimEnd();
+            static string Output(Outlet? p) => p == null ? "无" : $"{p.Title}  {Type(p.Type)}  {p.Type.Limits?.Describe(p.Type.Unit)}".TrimEnd();
+            foreach (string pin in old.Inputs.Select(p => p.Key).Union(next.Inputs.Select(p => p.Key)))
+            {
+                var left = old.Inputs.FirstOrDefault(p => p.Key == pin);
+                var right = next.Inputs.FirstOrDefault(p => p.Key == pin);
+                string difference = Input(left) == Input(right) ? "字段或约束已改变" : $"{Input(left)} → {Input(right)}";
+                Diff($"{key} 输入 {pin}    {difference}",left,right);
+            }
+            foreach (string pin in old.Outputs.Select(p => p.Key).Union(next.Outputs.Select(p => p.Key)))
+            {
+                var left = old.Outputs.FirstOrDefault(p => p.Key == pin);
+                var right = next.Outputs.FirstOrDefault(p => p.Key == pin);
+                string difference = Output(left) == Output(right) ? "字段或来源已改变" : $"{Output(left)} → {Output(right)}";
+                Diff($"{key} 输出 {pin}    {difference}",left,right);
+            }
             Diff(key + " 视图模板",old.View,next.View);
             Diff(key + " 报告",old.Report,next.Report);
             Diff(key + " 流程与判据",old with { Title=next.Title,Public=next.Public,Stations=next.Stations,

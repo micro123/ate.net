@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--library-ui")) { VisualChecks.LibraryWorkspace(root,args); return 0; }
         if (args.Contains("--components")) { VisualChecks.Components(root); return 0; }
         if (args.Contains("--long-waves")) { VisualChecks.LongWaves(root); return 0; }
         if (args.Contains("--designer")) { VisualChecks.DesignPages(root,args); return 0; }
