@@ -21,6 +21,8 @@ public sealed partial record PcsPlan
         24 => ["Unbalance"],
         25 => ["Pst"],
         26 => ["Vac"],
+        30 => ["Vac","Pac","Qac","Run","Alarm"],
+        31 or 32 => ["F","Pac","Qac","Run","Alarm"],
         57 => ["F","InterV","FundV"],
         34 or 35 => ["Pdc", "Pac", "Paux"],
         36 => ["Noise", "Background"],
@@ -41,6 +43,7 @@ public sealed partial record PcsPlan
             >= 20 and <= 24 or 26 or 57 => QualityCases(number),
             25 => FlickerCases(),
             27 or 28 or 29 => RideCases(number),
+            30 or 31 or 32 => AdaptationCases(number),
             34 or 35 => PowerCases(number),
             36 => new[] { "放电", "充电" }.Select(mode => new PcsCase("", 36, mode, 0, 100, 4, 1, [])),
             _ => []
@@ -96,6 +99,7 @@ public sealed partial record PcsPlan
             >= 20 and <= 24 or 26 or 57 => QualitySignals(c),
             25 => new() { ["Pst"] = Samples(c, t => .1 + .01 * (t / c.PeriodMs)) },
             27 or 28 or 29 => RideSignals(c),
+            30 or 31 or 32 => AdaptationSignals(c),
             18 or 19 => new()
             {
                 ["Iripple"] = Samples(c, t => MaxDcA * (.01 + .002 * Math.Sin(t / 5000))),

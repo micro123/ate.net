@@ -33,5 +33,12 @@ internal static partial class VisualChecks
         var bad = Findings(Distort(0, "Vac", 3060, 380), 28);
         Check(bad.Count(f => f.Text.Contains("空载曲线")) == 16, "invalid no-load profile blocks all repeated conditions");
         Reject(() => (plan with { FaultGapMs = 100 }).Validate());
+        var voltage = new PcsPlan { Category = "B3" }.SimulateMissing(30);
+        Check(voltage.Cases.Length == 34 && State(voltage, 30) == TestVerdict.Pass &&
+            Findings(voltage, 30).Count(f => f.Name.EndsWith("停机") && f.Value == 100) == 10, "B3 operation regions");
+        var freq = plan.SimulateMissing(31).SimulateMissing(32);
+        Check(freq.Cases.Length == 26 && State(freq, 31) == TestVerdict.Indeterminate &&
+            Findings(freq, 31).Count(f => f.Name.EndsWith("反向") && f.Value == 100) == 6, "frequency zones");
+        Check(State(freq, 32) == TestVerdict.Pass && Findings(freq, 32).Count(f => f.Rule.Contains("超过 2")) == 2, "500 ms rate limit");
     }
 }
