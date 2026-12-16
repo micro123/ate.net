@@ -1,9 +1,13 @@
+using System.Diagnostics;
 using SimpleSharp.TestEngine;
 using Ate.Scripts;
 
 namespace Ate.Visual;
 
-public sealed record NodeEvent(string Station, Block Block, bool Before, double Value, TestVerdict Verdict);
+public sealed record NodeEvent(string Station, Block Block, bool Before, double Value, TestVerdict Verdict)
+{
+    public TimeSpan Elapsed { get; init; }
+}
 
 public static partial class VisualRun
 {
@@ -32,6 +36,7 @@ public static partial class VisualRun
             double input = b.Input == "" ? op.Argument : frame.Numbers[b.Input];
             if (observe != null) await observe(new(frame.Station.Id, b, true, input, TestVerdict.NotEvaluated), token);
             token.ThrowIfCancellationRequested();
+            long started = observe == null ? 0 : Stopwatch.GetTimestamp();
             var device = b.Device == "" ? null : frame.Project.Devices.Single(d => d.Id == b.Device);
             double ConvertReading(double raw) => device == null ? raw : SimDriver.ConvertValue(device, raw);
             double value = input;
@@ -88,7 +93,8 @@ public static partial class VisualRun
                 output["low"] = TestValue.Numeric(b.Low);
                 output["high"] = TestValue.Numeric(b.High);
             }
-            if (observe != null) await observe(new(frame.Station.Id, b, false, value, verdict), token);
+            if (observe != null) await observe(new(frame.Station.Id, b, false, value, verdict)
+                { Elapsed = Stopwatch.GetElapsedTime(started) }, token);
             return new(output, verdict);
         }
     }

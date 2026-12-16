@@ -405,7 +405,7 @@ public sealed partial class VisualDesk
             string value = b.Kind is BlockKind.Group or BlockKind.Break or BlockKind.IfPass or BlockKind.IfFail
                 ? "" : $"    {e.Value:G7} {b.Unit}";
             string limits = b.Judge ? $"    [{N(b.Low)}, {N(b.High)}]" : "";
-            Log.Write(level, b.Title + value + limits, e.Station, b);
+            Log.Write(level, b.Title + value + limits + $"    {e.Elapsed.TotalMilliseconds:F2} ms", e.Station, b);
         });
         return Task.CompletedTask;
     }

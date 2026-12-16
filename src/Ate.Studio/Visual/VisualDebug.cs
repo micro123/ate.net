@@ -37,6 +37,18 @@ public sealed partial class VisualDesk
         gate?.TrySetResult();
     }
 
+    private string StepPath(Block step)
+    {
+        var names = new Stack<string>();
+        names.Push(step.Title);
+        while (step.Parent != "")
+        {
+            step = Project.Blocks.Single(b => b.Id == step.Parent);
+            names.Push(step.Title);
+        }
+        return string.Join(" › ", names);
+    }
+
     private Task Before(NodeEvent e, CancellationToken token)
     {
         if (!_pause && !_breakpoints.Contains(e.Block.Id)) return Task.CompletedTask;
@@ -54,8 +66,9 @@ public sealed partial class VisualDesk
             }
             Inspect(e.Block);
             Transport();
-            Status = $"工位 {e.Station}    已暂停    {e.Block.Title}    输入 {e.Value:G7}";
-            Log.Write("暂停", e.Block.Title, e.Station, e.Block);
+            string path = StepPath(e.Block);
+            Status = $"工位 {e.Station}    已暂停    {path}    输入 {e.Value:G7}";
+            Log.Write("暂停", path, e.Station, e.Block);
         })) gate.TrySetCanceled();
         return gate.Task.WaitAsync(token);
     }

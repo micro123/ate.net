@@ -390,6 +390,11 @@ internal static partial class VisualChecks
         WaitPause("supply");
         Key("Step");
         WaitPause("amps");
+        Check(desk.Log.Lines[^2] is { Step.Id: "supply", Level: "执行" } completed && completed.Message.EndsWith(" ms"),
+            "step duration");
+        Key("Step");
+        WaitPause("load");
+        Check(desk.Status.Contains("负载扫描 › 负载设定") && desk.Log.Lines[^1].Step?.Id == "load", "scope path " + desk.Status);
         Key("Stop");
         Check(desk.Pending.Wait(10000), "stop paused");
         ui.WaitForIdle();
