@@ -89,13 +89,16 @@ public sealed partial class VisualDesk
         };
         tree.SelectionChanged += (_, _) =>
         {
-            if (tree.SelectedKey is { } key && nodes.TryGetValue(key, out var b)) Inspect(b);
+            if (tree.SelectedKey is { } key && key != Selected && nodes.TryGetValue(key, out var b))
+                SwitchSelection(b, () => tree.SelectedKey = Selected);
         };
         return tree;
     }
 
     private void Inspect(Block b)
     {
+        _draft = null;
+        UpdateHeader();
         Selected = b.Id;
         var props = new Panel { Spacing = 8, Padding = new(12) };
         Properties(props, b);

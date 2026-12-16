@@ -22,7 +22,7 @@ public sealed partial class VisualDesk
         };
         Shell.Find<Button>("Step").Click += (_, _) =>
         {
-            if (!Busy) { _pause = true; Guard(Start); }
+            if (!Busy) Guard(() => { _pause = true; Start(); });
             else Resume(true);
         };
     }
@@ -65,7 +65,7 @@ public sealed partial class VisualDesk
         panel.Add(Row(_breakpoints.Contains(b.Id) ? "●  移除断点" : "○  设置断点", () => Guard(() =>
         {
             if (!_breakpoints.Remove(b.Id)) _breakpoints.Add(b.Id);
-            Inspect(b);
+            Inspect(Project.Blocks.Single(x => x.Id == b.Id));
         })));
         if (_variables.Count == 0) return;
         panel.Add(Section("工位 " + Station + "   最近值"));

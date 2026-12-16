@@ -43,7 +43,7 @@ public sealed partial class VisualDesk
         foreach (var b in Project.Blocks)
         {
             int level = levels[b.Id] = levels[b.Parent] + 1;
-            var row = Row("", () => Select(b.Id), Selected == b.Id);
+            var row = Row("", () => Guard(() => Select(b.Id)), Selected == b.Id);
             rows[row] = b;
             row.Height = 44;
             row.Margin = new(level * 22, 0, 0, 0);

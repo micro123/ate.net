@@ -41,6 +41,7 @@ public sealed partial class VisualDesk
         Log = new LogView(Shell.Find<TextBox>("LogSearch"), Shell.Find<ComboBox>("LogStation"),
             Shell.Find<ComboBox>("LogLevel"), Shell.Find<TextBlock>("LogCount"), Shell.Find<Button>("LogReset"));
         Shell.Find<Border>("Output").Child = Log;
+        Name.Observe(TextBox.TextProperty, _ => UpdateHeader());
         DebugControls();
         ToolbarIcons();
         void Bind(string key, Action action)
@@ -72,9 +73,14 @@ public sealed partial class VisualDesk
         Replace(Project, null);
     }
 
-    internal void Guard(Action action)
+    internal void Guard(Action? action = null)
     {
-        try { if (!Busy) action(); else Status = "请先停止仿真"; }
+        try
+        {
+            if (Busy) { Status = "请先停止仿真"; return; }
+            CommitDraft();
+            action?.Invoke();
+        }
         catch (Exception error) { Status = error.Message; Log.Write("错误", error.Message); }
     }
 
@@ -106,12 +112,13 @@ public sealed partial class VisualDesk
         Project = snapshot;
         Name.Text = snapshot.Name;
         _saved = Project.Digest(); _path = path;
+        UpdateHeader();
         Status = "已保存    " + path;
     }
     internal bool CanClose()
     {
         if (Busy) { Stop(); Status = "正在停止，请稍后关闭"; return false; }
-        try { if (Dirty) Save(); return true; }
+        try { CommitDraft(); if (Dirty) Save(); return true; }
         catch (Exception e) { Status = e.Message; return false; }
     }
 
@@ -181,6 +188,7 @@ public sealed partial class VisualDesk
     };
     internal void Refresh()
     {
+        _draft = null;
         _treeBinding?.Dispose();
         _treeBinding = null;
         var tabs = new Panel { Padding = new(6), Spacing = 1 };
@@ -191,7 +199,7 @@ public sealed partial class VisualDesk
             tabs.Add(tab);
         }
         Shell.Find<DockItem>("FlowDocument").Title = Page;
-        Shell.Find<TextBlock>("Header").Text = $"{Project.Name}   /   {Project.Model}    ·    仅仿真";
+        UpdateHeader();
         Shell.Find<ScrollViewer>("Tabs").Content = tabs;
         var tools = new Panel { Spacing = 4, Padding = new(6) };
         var props = new Panel { Spacing = 8, Padding = new(12) };
@@ -276,18 +284,29 @@ public sealed partial class VisualDesk
         var high = b.Judge && b.Spec == "" ? Field(panel, "上限", N(b.High)) : null;
         if (b.Spec != "") panel.Add(Section(Summary(Project.Resolve(b))));
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
-        var apply = Key("应用参数", () => Guard(() => ReplaceBlock(b with
+        Block Read() => b with
         {
             Code = code?.Text ?? b.Code,
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
             Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",
             Title = title.Text, Input = input == null ? b.Input : choices[input.SelectedIndex], Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values
-        })));
+        };
+        var apply = Key("应用参数", () => Guard());
+        var discard = Row("放弃本次输入", () => { Inspect(b); Status = "已放弃本次输入"; });
+        discard.Visible = false;
+        void Changed()
+        {
+            _draft = Read;
+            discard.Visible = true;
+            UpdateHeader();
+        }
+        foreach (var box in panel.Children.OfType<TextBox>()) box.Observe(TextBox.TextProperty, _ => Changed());
+        foreach (var combo in panel.Children.OfType<ComboBox>()) combo.SelectionChanged += (_, _) => Changed();
         apply.NormalColor = apply.BorderColor = Color.FromRgb(0x075FAB);
         apply.HoverColor = Color.FromRgb(0x004986);
         apply.Foreground = Color.White;
-        panel.Add(apply, Row("删除节点", () => Guard(() => Edit(Project with { Blocks = Project.Blocks.Where(n => n != b).ToArray() }, ""))));
+        panel.Add(apply, discard, Row("删除节点", () => Guard(() => Edit(Project with { Blocks = Project.Blocks.Where(n => n.Id != b.Id).ToArray() }, ""))));
         DebugProperties(panel, b);
     }
     internal void ReplaceBlock(Block b) => Edit(Project with { Blocks = Project.Blocks.Select(n => n.Id == b.Id ? b : n).ToArray() }, b.Id);
@@ -297,6 +316,7 @@ public sealed partial class VisualDesk
         Shell.Find<Button>("Pause").Text = Paused ? "继续" : "暂停";
         Shell.Find<Button>("Pause").IsEnabled = Busy;
         Shell.Find<Button>("Step").IsEnabled = !Busy || Paused;
+        Shell.Find<ScrollViewer>("Inspector").IsEnabled = !Busy;
         Shell.Find<Button>("Target").Text = "工位  " + Station;
         Shell.Find<Button>("Run").IsEnabled = !Busy;
         Shell.Find<Button>("Stop").IsEnabled = Busy;

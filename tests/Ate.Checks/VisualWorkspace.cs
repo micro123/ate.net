@@ -49,6 +49,34 @@ internal static partial class VisualChecks
         ui.ClickAt(arrow.X + 10, arrow.Y + 16);
         ui.WaitForIdle();
         Check(table.ItemCount == 8, "expand sweep");
+        Panel Inspector() => (Panel)desk.Shell.Find<ScrollViewer>("Inspector").Content!;
+        TextBox Input(int i) => Inspector().Children.OfType<TextBox>().ElementAt(i);
+        void Type(TextBox input, string value)
+        {
+            Click(input);
+            input.Select(0, input.Text.Length);
+            ui.CommitText(value);
+            ui.WaitForIdle();
+        }
+        Click(Row(0));
+        Type(Input(1), "5.02");
+        Check(desk.Shell.Find<TextBlock>("Header").Text.Contains("待应用"), "pending property");
+        Click(Row(4));
+        Check(desk.Project.Blocks[0].Value == 5.02 && desk.Selected == "test", "auto apply on selection " + desk.Status);
+        Key("Undo");
+        Check(desk.Project.Blocks[0].Value == 5.01, "undo property");
+        Click(Row(0));
+        Type(Input(1), "invalid");
+        Click(Row(4));
+        Check(desk.Selected == "supply" && Table().SelectedKey == "supply" && Input(1).Text == "invalid" &&
+            !desk.CanClose(), "protect invalid draft " + desk.Status);
+        Click(Inspector().Children.OfType<Button>().Single(b => b.Text == "放弃本次输入"));
+        Check(Input(1).Text == "5.01", "discard draft");
+        Type(Input(0), "电源输入");
+        Key("Save");
+        Check(VisualProject.Read(path).Blocks[0].Title == "电源输入", "save uncommitted property");
+        Key("Undo");
+        Key("Save");
         Click(Row(4));
         Check(desk.Selected == "test", "select voltage limits");
         Check(desk.Log.ItemCount == 0, "fresh output");

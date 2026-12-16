@@ -85,21 +85,22 @@ public sealed partial class VisualDesk
         }
         var graph = Diagram(new(nodes, edges), moves => Guard(() => Edit(Project with
         {
-            Blocks = blocks.Select(b => moves.TryGetValue(b.Id, out var p)
+            Blocks = Project.Blocks.Select(b => moves.TryGetValue(b.Id, out var p)
                 ? b with { X = (int)Math.Round(p.X), Y = (int)Math.Round(p.Y) } : b).ToArray()
         })));
         if (blocks.Any(b => b.Id == Selected)) graph.SelectedNodeId = Selected;
         graph.Observe(NodeGraph.SelectedNodeIdProperty, e =>
         {
-            if (blocks.FirstOrDefault(b => b.Id == e.NewValue) is { } b) Inspect(b);
+            if (e.NewValue != Selected && blocks.FirstOrDefault(b => b.Id == e.NewValue) is { } b)
+                SwitchSelection(b, () => graph.SelectedNodeId = Selected);
         });
         graph.ConnectionRequested += (_, e) => Guard(() =>
         {
             var (source, dest) = e.From.PortId == "in" ? (e.To, e.From) : (e.From, e.To);
             if (data)
             {
-                var b = blocks.Single(b => b.Id == dest.NodeId);
-                var input = blocks.Single(b => b.Id == source.NodeId);
+                var b = Project.Blocks.Single(b => b.Id == dest.NodeId);
+                var input = Project.Blocks.Single(b => b.Id == source.NodeId);
                 Signals.Check(b, input, false);
                 ReplaceBlock(b with { Input = input.Id });
                 return;
@@ -107,7 +108,7 @@ public sealed partial class VisualDesk
             MoveStep(dest.NodeId, source.NodeId, source.PortId == "body");
         });
         if (data) graph.DisconnectRequested += (_, e) => Guard(() =>
-            ReplaceBlock(blocks.Single(b => b.Id == e.Edge.To.NodeId) with { Input = "" }));
+            ReplaceBlock(Project.Blocks.Single(b => b.Id == e.Edge.To.NodeId) with { Input = "" }));
         Status = data ? "从上游输出连到输入，波形与数值使用不同端口。" : "拖动标题移动节点，连接出口调整顺序，连接每轮或条件端口插入子步骤。";
         return graph;
     }
