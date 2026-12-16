@@ -82,6 +82,7 @@ public sealed partial record PcsPlan
                 case 17: AnalyzeTransfer(report, expected); break;
                 case 18 or 19: AnalyzeRipple(report, expected); break;
                 case >= 20 and <= 24 or 26 or 57: AnalyzeRecords(report, expected, token, AnalyzeQuality); break;
+                case 25: AnalyzeRecords(report, expected, token, AnalyzeFlicker); break;
                 case 34 or 35: AnalyzePower(report, expected); break;
                 case 36: AnalyzeNoise(report, expected); break;
             }

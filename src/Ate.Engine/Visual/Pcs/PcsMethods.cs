@@ -19,6 +19,7 @@ public sealed partial record PcsPlan
         22 => ["Ioffset"],
         23 => ["Udev","Phase"],
         24 => ["Unbalance"],
+        25 => ["Pst"],
         26 => ["Vac"],
         57 => ["F","InterV","FundV"],
         34 or 35 => ["Pdc", "Pac", "Paux"],
@@ -38,6 +39,7 @@ public sealed partial record PcsPlan
             18 or 19 => new[] { MaxDcV, MinDcV, DcPoints[1] }
                 .Select(v => new PcsCase("", number, "充电", v, 100, 120000, 200, [])),
             >= 20 and <= 24 or 26 or 57 => QualityCases(number),
+            25 => FlickerCases(),
             34 or 35 => PowerCases(number),
             36 => new[] { "放电", "充电" }.Select(mode => new PcsCase("", 36, mode, 0, 100, 4, 1, [])),
             _ => []
@@ -91,6 +93,7 @@ public sealed partial record PcsPlan
             14 => ReactiveSignals(c),
             15 or 16 or 17 => TransferSignals(c),
             >= 20 and <= 24 or 26 or 57 => QualitySignals(c),
+            25 => new() { ["Pst"] = Samples(c, t => .1 + .01 * (t / c.PeriodMs)) },
             18 or 19 => new()
             {
                 ["Iripple"] = Samples(c, t => MaxDcA * (.01 + .002 * Math.Sin(t / 5000))),

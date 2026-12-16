@@ -34,5 +34,12 @@ internal static partial class VisualChecks
             PcsCsv.Import(grid, sweep, file, "index", "序号", "analyzer", sweep.Capture!.Mapping)
                 is { TimeUnit: "序号", Checksum: var sum } && sum == sweep.Capture.Checksum, "ordinal CSV");
         File.Delete(file);
+        var flicker = new PcsPlan().SimulateMissing(25);
+        Check(Findings(flicker, 25).Count(f => f.Name.Contains("Plt")) == 6 &&
+            Findings(flicker, 25).Count(f => f.Name.Contains("Pst")) == 72 &&
+            State(flicker, 25) == TestVerdict.Indeterminate, "flicker summary and external limit");
+        Check(Math.Abs(PcsPlan.LongFlicker([1,1,1,1,1,1,2,2,2,2,2,2])-Math.Cbrt(4.5)) < 1e-9, "cubic aggregation");
+        Reject(() => PcsPlan.LongFlicker([1,2]));
+        Reject(() => PcsPlan.LongFlicker([-1,1,1,1,1,1,2,2,2,2,2,2]));
     }
 }
