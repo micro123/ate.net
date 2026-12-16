@@ -151,7 +151,7 @@ public sealed partial class VisualDesk
     }
     internal static double Number(TextBox box) => double.Parse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static string N(double d) => d.ToString("G", CultureInfo.InvariantCulture);
-    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架"];
+    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架", "规格库"];
     internal static Button Row(string text, Action click, bool active = false)
     {
         var button = Key(text, click);
@@ -198,6 +198,7 @@ public sealed partial class VisualDesk
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         if (Page == "仪器") Instruments(tools, board, props);
         else if (Page == "台架") Bench(tools, board, props);
+        else if (Page == "规格库") Specifications(tools, board, props);
         else Flow(tools, board, props);
     }
 
@@ -246,11 +247,15 @@ public sealed partial class VisualDesk
         var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note
             ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", _ => "参考值" }, N(b.Value)) : null;
         var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep ? Field(panel, "单位", b.Unit) : null;
-        var low = b.Judge ? Field(panel, "下限", N(b.Low)) : null;
-        var high = b.Judge ? Field(panel, "上限", N(b.High)) : null;
+        string[] specs = ["手动限值", ..Project.Specs.Where(s => s.Model == "" || s.Model == Project.Model).Select(s => s.Name).Distinct()];
+        var binding = b.Judge && specs.Length > 1 ? Options(panel, "绑定规格", specs, b.Spec) : null;
+        var low = b.Judge && b.Spec == "" ? Field(panel, "下限", N(b.Low)) : null;
+        var high = b.Judge && b.Spec == "" ? Field(panel, "上限", N(b.High)) : null;
+        if (b.Spec != "") panel.Add(Section(Summary(Project.Resolve(b))));
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
         var apply = Key("应用参数", () => Guard(() => ReplaceBlock(b with
         {
+            Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
             Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",
             Title = title.Text, Input = input == null ? b.Input : choices[input.SelectedIndex], Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values

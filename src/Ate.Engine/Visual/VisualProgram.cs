@@ -15,7 +15,7 @@ public static partial class VisualRun
         project.Validate();
         foreach (var d in project.Devices) SimDriver.CheckPort(d, true);
         var blocks = project.Blocks.ToDictionary(b => b.Id);
-        var groups = project.Blocks.ToLookup(b => b.Parent);
+        var groups = project.Blocks.Select(project.Resolve).ToLookup(b => b.Parent);
         var program = new List<Instruction>();
         void Emit(string parent, int? loop)
         {

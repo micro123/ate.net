@@ -59,6 +59,15 @@ internal static partial class VisualChecks
         Reject(() => VisualRun.Check(wired with { Devices = [meter with { Port = "LOAD" }] }));
         var grounded = wired with { Devices = [meter with { Offset = 0, Port = "GND" }] };
         Check(Ate.Scripts.ScriptBench.Measurements(VisualRun.Execute(root, grounded, [inputs[0]], default).Result.Results.Single())[0].Value == 0, "rewired meter");
+        Spec limits = new("output", "V", 4.95, 5.05);
+        var rated = p with { Specs = [limits, limits with { Model = "DC5", High = 5 }],
+            Blocks = [p.Blocks[0], p.Blocks[1] with { Spec = "output" }] };
+        Reject(() => (rated with { Specs = [limits with { Low = 6 }] }).Validate());
+        Reject(() => (rated with { Specs = [limits with { Unit = "A" }] }).Validate());
+        var fixedPlan = RunPackage.Open(RunPackage.Publish(root, rated));
+        rated.Specs[1] = limits with { High = 6, Model = "DC5" };
+        Check(fixedPlan.RunAsync(root, inputs, default).Result.Results.First().Verdict == TestVerdict.Fail &&
+            VisualRun.Execute(root, rated, [inputs[0]], default).Result.Results.Single().Verdict == TestVerdict.Pass, "frozen model limits");
         Workspace(root, args);
         Console.WriteLine("Visual checks passed");
     }

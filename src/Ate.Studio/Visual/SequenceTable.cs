@@ -63,7 +63,7 @@ public sealed partial class VisualDesk
             }
             Cell(0, numbers[b.Id] + "   " + b.Title);
             Cell(1, nodes.GetValueOrDefault(b.Input)?.Title ?? "—");
-            Cell(2, Summary(b));
+            Cell(2, Summary(Project.Resolve(b)));
             Cell(3, b.Id);
         }
         _treeBinding = tree.Connect(children[""], b => b.Id, b => children[b.Id], b =>

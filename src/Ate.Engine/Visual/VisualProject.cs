@@ -86,5 +86,21 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
             if (b.Container) stack.Add(b.Id);
         }
         SimDriver.Validate(this);
+        var specs = new HashSet<(string, string)>();
+        foreach (var spec in Specs)
+            if (spec == null || string.IsNullOrWhiteSpace(spec.Name) || spec.Model == null || string.IsNullOrWhiteSpace(spec.Unit) ||
+                !double.IsFinite(spec.Low) || !double.IsFinite(spec.High) || spec.Low > spec.High || !specs.Add((spec.Name, spec.Model)))
+                throw new InvalidDataException("规格名称、型号、单位或范围无效");
+        foreach (var b in Blocks.Where(b => b.Spec != "")) Resolve(b);
+    }
+
+    public Block Resolve(Block b)
+    {
+        if (b.Spec == "") return b;
+        var spec = Specs.FirstOrDefault(s => s.Name == b.Spec && s.Model == Model)
+            ?? Specs.FirstOrDefault(s => s.Name == b.Spec && s.Model == "");
+        if (spec == null || !b.Judge || spec.Unit != b.Unit)
+            throw new InvalidDataException(b.Title + " 规格缺失或单位不匹配");
+        return b with { Low = spec.Low, High = spec.High };
     }
 }

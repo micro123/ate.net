@@ -50,7 +50,7 @@ public sealed partial class VisualDesk
             row.HorizontalContentAlignment = Alignment.Stretch;
             row.BorderColor = Color.FromRgb(b.Container ? 0x7553A6u : b.Judge ? 0x087B62u : 0x6294C2u);
             var grid = new Grid { ColumnSpec = "128,*,*" };
-            string[] cells = [Label(b.Kind), b.Title, Summary(b)];
+            string[] cells = [Label(b.Kind), b.Title, Summary(Project.Resolve(b))];
             for (int i = 0; i < cells.Length; i++)
             {
                 var text = new TextBlock { Text = cells[i], Wrap = false, ScrollOnOverflow = true,
