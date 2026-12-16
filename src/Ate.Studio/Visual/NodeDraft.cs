@@ -12,7 +12,9 @@ public sealed partial class VisualDesk
     {
         var state = _draft != null ? "属性待应用" : Dirty ? "已修改" : "";
         string mode = Project.Pcs == null ? "仅仿真" : Page == "检测方案" && _pcsPage == "设备采集" ? "只读采集" : "记录复算";
-        Shell.Find<TextBlock>("Header").Text = $"{Name.Text}   /   {Project.Model}    ·    {mode}    {state}";
+        var title = Shell.Find<TextBlock>("HeaderProject");
+        title.Text = title.ToolTipText = $"{Name.Text} / {Project.Model}";
+        Shell.Find<TextBlock>("Header").Text = state.Length == 0 ? mode : $"{mode}  ·  {state}";
         Shell.Find<Button>("Undo").IsEnabled = _draft != null || _undo.Count > 0;
     }
 

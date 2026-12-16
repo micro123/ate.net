@@ -99,6 +99,7 @@ internal static partial class VisualChecks
         }
         Load(files);
         Check(desk.Project == initial && desk.Status.Contains("T36-01"), "reject whole set " + desk.Status);
+        desk.Log.ClearLog();
         Load(files[..6]);
         Check(desk.Project.Pcs!.Cases.Count(c => c.Capture?.Source == "文件回放") == 6, "import batch " + desk.Status);
         app.Button("Undo");

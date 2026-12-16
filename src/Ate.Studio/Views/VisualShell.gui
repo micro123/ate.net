@@ -52,7 +52,14 @@ component VisualShell {
                     MenuItem PublishMenu { Text: "生成独立运行包"; Shortcut: "Ctrl+Shift+B" }
                 }
             }
-            TextBlock Header { Wrap: false; ScrollOnOverflow: true; Grid.Column: 2; Margin: "16,0"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+            Grid {
+                Grid.Column: 2
+                ColumnSpec: "*,auto"
+                ColumnSpacing: 8
+                Margin: "10,0"
+                TextBlock HeaderProject { Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                TextBlock Header { Grid.Column: 1; Wrap: false; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+            }
         }
         Toolbar {
             Grid.Row: 1

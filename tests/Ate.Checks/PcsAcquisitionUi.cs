@@ -10,7 +10,7 @@ internal static partial class VisualChecks
         PcsCase sample = new("group1", 6, "遥测", 0, 0, 300, 100, []);
         string project = Path.Combine(root,"read.atevis");
         var plan = new PcsPlan { Cases = [sample, sample with { Id = "group2" }] };
-        plan.Create("Read", [6]).Save(project);
+        plan.Create("ReadTelemetryWithAnExtendedProjectName", [6]).Save(project);
         app.Open(project);
         var desk = app.Desk;
         PcsCase Row(int i = 0) => desk.Project.Pcs!.Cases[i];
@@ -21,6 +21,7 @@ internal static partial class VisualChecks
         app.Ui.WaitForIdle();
         app.Choose("Inspector","应用点表");
         Check(Row().Input == null, "no guessed register addresses");
+        desk.Log.ClearLog();
         protocol.SelectedIndex = 0;
         app.Ui.WaitForIdle();
         var panel = (Panel)app.Panel("Board").Children.OfType<Border>().Single().Child!;
@@ -43,6 +44,8 @@ internal static partial class VisualChecks
         app.Button("Undo");
         Check(Row(1).Input == null, "undo reuse");
         app.Section("设备采集");
+        var status = desk.Shell.Find<TextBlock>("Header");
+        Check(status.Text.Contains("只读采集"), "read-only indicator " + status.Text);
         using var server = new TcpListener(IPAddress.Loopback,0);
         server.Start();
         var endpoint = (IPEndPoint)server.LocalEndpoint;
@@ -51,6 +54,7 @@ internal static partial class VisualChecks
         host[1].Text = endpoint.Port.ToString();
         app.Choose("Inspector","开始只读采集");
         Check(!desk.Busy && desk.Status.Contains("核对"), "no auto connect");
+        desk.Log.ClearLog();
         if (args.Contains("--capture")) app.Capture("pcs-device");
         void Start()
         {
@@ -89,6 +93,12 @@ internal static partial class VisualChecks
         app.Ui.Window.RequestResize(1024, 640);
         app.Ui.WaitForIdle();
         app.Section("点表映射");
+        var title = desk.Shell.Find<TextBlock>("HeaderProject");
+        Check(status.Text.Contains("记录复算") && status.Text.Contains("已修改") &&
+            title.ToolTipText == title.Text && title.Text.Contains(desk.Project.Name) &&
+            title.WindowBounds.Width > 80 && title.WindowBounds.Right < status.WindowBounds.X &&
+            status.WindowBounds.Width >= 120 && status.WindowBounds.Right <= 1024,
+            $"compact heading {title.WindowBounds} {status.WindowBounds} {status.Text}");
         if (args.Contains("--capture")) app.Capture("pcs-points-small");
         app.Ui.Window.RequestResize(1440, 900);
         app.Ui.WaitForIdle();
