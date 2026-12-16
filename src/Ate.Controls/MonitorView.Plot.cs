@@ -45,6 +45,7 @@ public sealed partial class MonitorView
     public void Seek(int index)
     {
         if (Selected == null || (uint)index >= Selected.Count) return;
+        _autoSelect = false;
         StopPlaying();
         if (Live && !Frozen) ToggleFreeze();
         SetCursor(index);

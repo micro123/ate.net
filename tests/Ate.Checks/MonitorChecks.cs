@@ -13,6 +13,15 @@ internal static partial class VisualChecks
 {
     internal static void Monitor(string root, string[] args)
     {
+        var arrival = new MonitorView();
+        var setup = new MeasurementSeries("setup","设定","V",[5]);
+        var rated = new MeasurementSeries("check","电压","V",[5],limits:new(4.95,5.05));
+        arrival.Show([setup],live:true,reset:true);
+        arrival.Show([setup,rated],live:true);
+        Check(arrival.Selected == rated, "late arrival of first judged measurement");
+        arrival.Channels.SelectedKey = "setup";
+        arrival.Show([setup,rated]);
+        Check(arrival.Selected == setup, "manual selection wins after run");
         var range = new LimitRange(-2, 3);
         Check(range.Compare(-2) == ReadingState.Pass && range.Compare(3) == ReadingState.Pass &&
             range.Compare(3.01) == ReadingState.High && range.Compare(-2.01) == ReadingState.Low &&
@@ -287,7 +296,7 @@ internal static partial class VisualChecks
         Until(() => !model.Running);
         Check(monitor.Frozen && monitor.Selected == frozen && model.Finished && model.StateD.StartsWith("超限"), "freeze without pausing");
         Click(monitor.Freeze);
-        Check(!monitor.Frozen && !monitor.Live && monitor.Selected is { Count: 3, Failures: 0 }, "thaw after run");
+        Check(!monitor.Frozen && !monitor.Live && monitor.Selected is { Count: 3, Failures: 0 }, $"thaw after run {monitor.Frozen} {monitor.Live} {monitor.Selected?.Key} {monitor.Selected?.Count} {monitor.Selected?.Failures} {model.Status}");
         window.Find<ComboBox>("MonitorStation").SelectedIndex = 3;
         ui.WaitForIdle();
         Check(monitor.Selected is { Count: 2, Failures: 1 } && monitor.Readout.State.Text.Contains("偏低") &&

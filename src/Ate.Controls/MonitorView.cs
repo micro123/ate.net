@@ -15,6 +15,7 @@ public sealed partial class MonitorView : ContainerControl
     private MeasurementSeries[]? _deferred;
     private Func<MeasurementSeries[]>? _refresh;
     private bool _queued;
+    private bool _autoSelect;
     private bool _binding, _onlyAlerts, _listMode, _compact;
     private static readonly StyledProperty<ChannelRow[]> RowsProperty = GuiProperty.Register<MonitorView, ChannelRow[]>(
         nameof(Rows), new(Array.Empty<ChannelRow>()));
@@ -40,6 +41,7 @@ public sealed partial class MonitorView : ContainerControl
         {
             if (_binding || (uint)Channels.SelectedIndex >= _rows.Length ||
                 _rows[Channels.SelectedIndex].Key != Channels.SelectedKey) return;
+            _autoSelect = false;
             Select(_rows[Channels.SelectedIndex]);
             _listMode = false;
             ArrangePanes();
@@ -121,7 +123,8 @@ public sealed partial class MonitorView : ContainerControl
         try
         {
             Rows = _rows.Select(Summary).ToArray();
-            var keep = preferred ?? (reset ? null : Selected?.Key);
+            // An early unjudged setup value must not pin the live view after results arrive.
+            var keep = preferred ?? (reset || _autoSelect ? null : Selected?.Key);
             var chosen = _rows.FirstOrDefault(s => s.Key == keep) ??
                 _rows.FirstOrDefault(s => s.HasAlert) ?? _rows.FirstOrDefault(s => s.Limits != null) ?? _rows.FirstOrDefault();
             Select(chosen);
@@ -165,6 +168,7 @@ public sealed partial class MonitorView : ContainerControl
         _refresh = null;
         if (reset)
         {
+            _autoSelect = live;
             Frozen = _onlyAlerts = _listMode = false;
             Alerts.Text = "仅异常";
             Alerts.Foreground = Ink;
@@ -176,7 +180,9 @@ public sealed partial class MonitorView : ContainerControl
         Freeze.Text = Frozen ? (live ? "继续显示" : "显示结果") : "冻结显示";
         if (Frozen) { _deferred = series; return; }
         _all = series;
+        if (preferred != null) _autoSelect = false;
         Bind(preferred, reset);
+        if (!live) _autoSelect = false;
     }
 
     private void ToggleFreeze()
