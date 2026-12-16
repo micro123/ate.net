@@ -71,7 +71,7 @@ public sealed partial class VisualDesk
         }
         _treeBinding = tree.Connect(children[""], b => b.Id, b => children[b.Id], b =>
         {
-            var row = new StepRow(tree);
+            var row = new StepRow(this, tree);
             for (int i = 0; i < 4; i++)
                 row.Add(new TextBlock { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center });
             Display(row, b);

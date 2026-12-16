@@ -250,6 +250,13 @@ internal static partial class VisualChecks
             ui.Drag(a.X, a.Y, b.X, b.Y, steps: 10);
             ui.WaitForIdle();
         }
+        Drag(Center(Row(1)), Center(Row(0), .2f));
+        Check(desk.Project.Blocks[0].Id == "amps" && desk.Project.Blocks[7].Id == "supply", "drag tree " + desk.Status);
+        Key("Undo");
+        var treeTools = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;
+        Drag(Center(treeTools.Children.OfType<Button>().Single(b => b.Text == "子流程")), Center(Row(5)));
+        Check(desk.Project.Blocks[6] is { Parent: "fail", Kind: BlockKind.Group }, "drop into tree " + desk.Status);
+        Key("Undo");
         Page("流程图");
         Check(Graph().Data!.Edges.Count == 7, "flow edges");
         var pos = At("meter", 70, 14);

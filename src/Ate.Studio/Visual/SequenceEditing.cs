@@ -135,9 +135,70 @@ public sealed partial class VisualDesk
         };
     }
 
-    private sealed class StepRow(TreeDataGrid<string> tree) : DataGridRow
+    private void TreeDrop(TreeDataGrid<string> tree, Point point, string? id, BlockKind kind, bool commit)
+    {
+        if (Busy || !tree.WindowBounds.Contains(point)) return;
+        for (int i = tree.FirstRealizedIndex; i < tree.FirstRealizedIndex + tree.RealizedCount; i++)
+        {
+            if (tree.GetRealizedItem(i) is not ContainerControl item || !item.WindowBounds.Contains(point) ||
+                item.Children[0] is not StepRow row) continue;
+            var target = Project.Blocks.Single(b => b.Id == row.Id);
+            DropAt(id, kind, target, item.WindowBounds, point, commit);
+            return;
+        }
+        Status = "请拖到目标行";
+    }
+
+    private void EnableToolDrops(Dictionary<Button, BlockKind> tools, Control table)
+    {
+        foreach (var (button, kind) in tools)
+        {
+            void Drag(Point point, bool commit)
+            {
+                if (!button.IsPressed || !table.WindowBounds.Contains(point)) return;
+                if (table is TreeDataGrid<string> tree) TreeDrop(tree, point, null, kind, commit);
+                else if (commit) Guard(() => Add(kind));
+            }
+            button.PointerMove += (_, e) => Drag(e.WindowPosition, false);
+            button.PointerUp += (_, e) => Drag(e.WindowPosition, true);
+        }
+    }
+
+    private sealed class StepRow(VisualDesk desk, TreeDataGrid<string> tree) : DataGridRow
     {
         internal string Id = "";
+        private Point? _start;
+        private bool _dragging;
+        protected override void OnPointerDown(PointerEventArgs e)
+        {
+            base.OnPointerDown(e);
+            if (!desk.Busy && e.Button == PointerButton.Left && e.Modifiers == 0 && !e.IsTouch && TryCapturePointer())
+                _start = e.WindowPosition;
+        }
+        protected override void OnPointerMove(PointerEventArgs e)
+        {
+            base.OnPointerMove(e);
+            if (_start is not { } start || !_dragging && Math.Abs(e.WindowPosition.Y - start.Y) < 5) return;
+            _dragging = true;
+            desk.TreeDrop(tree, e.WindowPosition, Id, default, false);
+        }
+        protected override void OnPointerUp(PointerEventArgs e)
+        {
+            base.OnPointerUp(e);
+            if (_start == null) return;
+            bool commit = _dragging;
+            _start = null;
+            _dragging = false;
+            ReleasePointerCapture();
+            if (commit) desk.TreeDrop(tree, e.WindowPosition, Id, default, true);
+        }
+        protected override void OnPointerCaptureLost()
+        {
+            _start = null;
+            _dragging = false;
+            base.OnPointerCaptureLost();
+        }
+
         protected override void OnContextMenuRequested(ContextMenuRequestEventArgs e)
         {
             if (e.Trigger == ContextMenuTrigger.Pointer && !tree.SelectedKeys.Contains(Id)) tree.SelectedKey = Id;
