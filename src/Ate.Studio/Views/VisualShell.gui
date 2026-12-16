@@ -75,7 +75,7 @@ component VisualShell {
                 [second] DockSplitLayout {
                     SplitId: "right"; Orientation: Horizontal; Ratio: 0.746
                     [first] DockSplitLayout {
-                        SplitId: "content"; Orientation: Vertical; Ratio: 0.82
+                        SplitId: "content"; Orientation: Vertical; Ratio: 0.75
                         [first] DockGroupLayout { GroupId: "editor"; Items: ["flow"] }
                         [second] DockGroupLayout { GroupId: "results"; Items: ["output"] }
                     }
@@ -107,7 +107,23 @@ component VisualShell {
             }
             DockItem {
                 ItemId: "output"; Title: "运行输出"; CanClose: false
-                Border Output { BackgroundColor: theme.Surface }
+                Grid {
+                    RowSpec: "36,*"
+                    Border {
+                        BackgroundColor: theme.WindowBackground
+                        Padding: "10,3"
+                        Grid LogBar {
+                            ColumnSpec: "42,*,114,114,100,60"
+                            TextBlock { Text: "搜索"; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+                            TextBox LogSearch { Grid.Column: 1; ToolTipText: "搜索时间、工位、类型和内容。Enter 下一条，Shift+Enter 上一条，Esc 清除关键词" }
+                            ComboBox LogStation { Grid.Column: 2; Margin: "6,0,0,0"; ToolTipText: "按工位或工程筛选" }
+                            ComboBox LogLevel { Grid.Column: 3; Margin: "6,0,0,0"; ToolTipText: "按类型筛选。仅异常包含超限、错误和失败" }
+                            TextBlock LogCount { Grid.Column: 4; VerticalAlignment: Center; HorizontalAlignment: Center; Wrap: false; Foreground: theme.MutedForeground; ToolTipText: "匹配条数 / 保留条数" }
+                            Button LogReset { Grid.Column: 5; Text: "重置"; ToolTipText: "清除所有搜索和筛选条件" }
+                        }
+                    }
+                    Border Output { Grid.Row: 1; BackgroundColor: theme.Surface }
+                }
             }
         }
         Border {

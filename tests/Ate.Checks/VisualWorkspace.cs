@@ -103,6 +103,15 @@ internal static partial class VisualChecks
                         $"cell bounds {width} {i}");
                 }
             }
+            var bar = desk.Shell.Find<Grid>("LogBar");
+            float edge = bar.WindowBounds.X;
+            foreach (var control in bar.Children)
+            {
+                var bounds = control.WindowBounds;
+                Check(bounds.X >= edge - 1 && bounds.Right <= bar.WindowBounds.Right + 1 && bounds.Width > 0,
+                    $"log filters {width} {bounds}");
+                edge = bounds.Right;
+            }
             var output = desk.Log.WindowBounds;
             var last = desk.Log.GetRealizedItem(desk.Log.ItemCount - 1)!.WindowBounds;
             Check(last.Bottom <= output.Bottom + 1 && last.Y >= output.Y, $"last output line {width} {last} {output}");
@@ -117,6 +126,7 @@ internal static partial class VisualChecks
         }
         ui.Window.RequestResize(1440, 900);
         ui.WaitForIdle();
+        LogFilters(ui, desk, Click, args.Contains("--capture"));
         void Page(string page)
         {
             var tabs = (Panel)desk.Shell.Find<ScrollViewer>("Tabs").Content!;

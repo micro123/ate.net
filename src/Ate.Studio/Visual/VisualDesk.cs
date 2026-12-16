@@ -27,7 +27,7 @@ public sealed partial class VisualDesk
     internal Action? Scripts;
     private TextBox Name => Shell.Find<TextBox>("ProjectName");
     internal string Status { get => Shell.Find<TextBlock>("Message").Text; set => Shell.Find<TextBlock>("Message").Text = value; }
-    internal LogView Log { get; } = new();
+    internal LogView Log { get; }
     internal string? LastPackage { get; private set; }
     internal bool Busy => _stop != null;
     private string Folder => Path.Combine(_storage, "visual");
@@ -38,6 +38,8 @@ public sealed partial class VisualDesk
         _storage = storage;
         _dispatcher = dispatcher;
         Shell = new(this);
+        Log = new LogView(Shell.Find<TextBox>("LogSearch"), Shell.Find<ComboBox>("LogStation"),
+            Shell.Find<ComboBox>("LogLevel"), Shell.Find<TextBlock>("LogCount"), Shell.Find<Button>("LogReset"));
         Shell.Find<Border>("Output").Child = Log;
         DebugControls();
         ToolbarIcons();
@@ -89,6 +91,7 @@ public sealed partial class VisualDesk
         Page = "测试序列";
         LastPackage = null;
         Log.ClearLog();
+        Log.ResetFilters();
         Refresh();
     }
 
