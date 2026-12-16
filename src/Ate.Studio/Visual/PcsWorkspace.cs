@@ -96,7 +96,7 @@ public sealed partial class VisualDesk
         }
 
         tools.Add(Section("储能变流器"));
-        string[] pages = ["项目清单", "工况表", "采集记录", "时序曲线", "判据", "试验条件", "仪器清单"];
+        string[] pages = ["项目清单", "工况表", "采集记录", "时序曲线", "判据", "试验条件", "仪器清单", "检查证据"];
         foreach (var pair in pages.Chunk(2))
             tools.Add(PcsLine("*,*", pair.Select(page => Row(page, () => Guard(() => ShowPcs(page)), page == _pcsPage)).ToArray()));
         if (_pcsPage == "项目清单") { PcsSelection(plan, tools, list, props); return; }
@@ -125,6 +125,7 @@ public sealed partial class VisualDesk
         list.Add(PcsTitle($"{item.Method}   {item.Title}   /   {_pcsPage}"));
         if (!Project.Blocks.Any(b => b.Kind == BlockKind.Inspection && PcsCatalog.Resolve(b).Number == _pcsNumber))
             list.Add(Hint("此项目已从序列中移除。数据仍保留，重新选入后才能运行。"));
+        if (_pcsPage == "检查证据") { PcsEvidenceEditor(plan, item, list, props); return; }
         if (_pcsPage != "工况表" && current != null)
         {
             var choose = Options(tools, "当前工况", cases.Select(c => c.Id).ToArray(), current.Id);

@@ -54,6 +54,10 @@ return DesktopThread.Run(() =>
         desk.ChooseRecording = name => name == null
             ? platform.Files.OpenFile(window, new() { Title = "打开同步记录", Filters = [new("采集记录", "*.csv")] }).Paths.FirstOrDefault()
             : PickVisualFile("导出同步记录", name, "csv", "采集记录");
+        desk.ChooseEvidence = name => name == null
+            ? platform.Files.OpenFile(window, new() { Title = "选择检查附件", Filters =
+                [new("检查材料", "*.png;*.jpg;*.jpeg;*.pdf;*.csv;*.txt;*.xlsx")] }).Paths.FirstOrDefault()
+            : PickVisualFile("保存附件副本", name, Path.GetExtension(name).TrimStart('.'), "检查材料");
         desk.Log.ChooseExportPath = () => PickVisualFile("导出筛选日志", $"log-{DateTime.Now:yyyyMMdd-HHmmss}", "txt", "文本文件");
         string? PickVisualFile(string title, string name, string extension, string label)
         {

@@ -258,5 +258,21 @@ internal static partial class VisualChecks
         Check(desk.Project.Pcs.Instruments.Single().Serial == "M01", "instrument " + desk.Status);
         app.Button("Undo");
         Check(desk.Project.Pcs.Instruments.Length == 0, "undo instrument");
+        app.Section("检查证据");
+        app.Panel("Board").Children.OfType<TextBox>().First().Text = "校核空载检测";
+        app.Panel("Inspector").Children.OfType<ComboBox>().Single().SelectedIndex = 1;
+        var proof = Path.Combine(root, "test-evidence.txt");
+        File.WriteAllText(proof, "test");
+        desk.ChooseEvidence = _ => proof;
+        var attach = app.Panel("Board").Children.OfType<Grid>().SelectMany(g => g.Children)
+            .OfType<Button>().Single(b => b.Text == "选择附件");
+        app.View("Board").BringIntoView(attach);
+        app.Click(attach);
+        app.Choose("Inspector", "保存检查记录");
+        Check(desk.Project.Pcs.Evidence.Single() is { CheckId: "C27-01", Attachment.Content.Length: 4 }, "inspection " + desk.Status);
+        File.Delete(proof);
+        if (args.Contains("--capture")) app.Capture("pcs-evidence");
+        app.Button("Undo");
+        Check(desk.Project.Pcs.Evidence.Length == 0, "undo evidence");
     }
 }

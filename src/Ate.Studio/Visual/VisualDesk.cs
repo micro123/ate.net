@@ -349,6 +349,11 @@ public sealed partial class VisualDesk
                 _pcsNumber = PcsCatalog.Resolve(b).Number;
                 ShowPcs("工况表");
             })));
+            panel.Add(Row("填写检查证据", () => Guard(() =>
+            {
+                _pcsNumber = item.Number;
+                ShowPcs("检查证据");
+            })));
         }
         var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
         if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Loop || b.Kind is BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)
