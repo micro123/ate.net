@@ -8,12 +8,16 @@ internal static partial class VisualChecks
     public static void Pcs(string root, string[] args)
     {
         RecordOnly(root);
+        SyncRecords(root);
         Arithmetic(root);
         Iterations(root);
         ParallelAndCleanup(root);
-        CalculatorUi(root);
         InspectionSelection(root);
-        SelectionUi(root, args);
+        if (!args.Contains("--model-only"))
+        {
+            CalculatorUi(root);
+            SelectionUi(root, args);
+        }
         Console.WriteLine("PCS checks passed");
     }
 

@@ -1,0 +1,55 @@
+using Ate;
+using Ate.Visual;
+using System.Security.Cryptography;
+
+internal static partial class VisualChecks
+{
+    private static void SyncRecords(string root)
+    {
+        var profile = new PcsPlan();
+        var row = new PcsCase("CH_MAX", 34, "充电", 900, 100, 800, 200,
+            [new(100, 40, 200), new(400, 100)]) { Initial = 20 };
+        string path = Path.Combine(root, "capture.csv");
+        const string valid = "t,AC,DC,辅助\n1,100000,-95,1\n1.2,101000,-96,1\n1.4,101000,-97,1\n1.6,100000,-96,1\n";
+        PcsMapping[] maps = [new("DC", "Pdc", "kW", -1), new("AC", "Pac", "W"), new("辅助", "Paux", "kW")];
+        PcsCapture Parse(string csv, PcsMapping[]? mapping = null)
+        {
+            File.WriteAllText(path, csv);
+            return PcsCsv.Import(profile, row, path, "t", "s", "shared", mapping ?? maps);
+        }
+        var capture = Parse(valid);
+        var bytes = File.ReadAllBytes(path);
+        Check(capture.SourceHash == Convert.ToHexString(SHA256.HashData(bytes)) && capture.StartMs == 1000, "raw fingerprint");
+        var data = capture.Unpack(row);
+        Check(PcsSeries.Mean(data.Window("Pdc")) == 96 && PcsSeries.Mean(data.Window("Pac", 200, 600)) == 101 &&
+            row.Setpoint(80) == 20 && row.Setpoint(200) == 30 && row.Setpoint(400) == 100, "time base and mapping");
+        Reject(() => data.Channel("Vac"));
+        Reject(() => data.Window("Pdc", 800));
+        Reject(() => Parse(valid.Replace("1.2,", "1.4,")));
+        Reject(() => Parse(valid.Replace("1.6,", "1.6007,")));
+        Reject(() => Parse(valid.Replace("-95,", "NaN,")));
+        Reject(() => Parse(valid.Replace("1.6,100000,-96,1\n", "")));
+        Reject(() => Parse(valid + "1.8,0,0,0\n"));
+        Reject(() => Parse(valid, [maps[0], maps[0]]));
+        Reject(() => Parse(valid, [maps[1] with { Unit = "kV" }]));
+        Reject(() => Parse(valid.Replace("t,AC", "AC,AC")));
+        var condition = row with { Capture = capture };
+        profile = profile with { Cases = [condition] };
+        var project = profile.Create("Captured", [34]);
+        Reject(() => (profile with { RatedKW = 5 }).Validate());
+        Reject(() => (profile with { Cases = [condition with { Level = 20 }] }).Validate());
+        Reject(() => (profile with { Cases = [condition, condition] }).Validate());
+        Reject(() => (profile with { Cases = [condition with { Capture = capture with { Data = [0] } }] }).Validate());
+        Reject(() => (row with { Events = [new(100, 10, 300), new(200, 90)] }).Validate(profile));
+        string output = Path.Combine(root, "normalized.csv");
+        PcsCsv.Export(output, condition);
+        var copy = PcsCsv.Import(profile, row, output, "time_ms", "ms", "copy",
+            [new("Pdc", "Pdc", "kW"), new("Pac", "Pac", "kW")]);
+        Check(copy.Unpack(row).Channel("Pdc").SequenceEqual(data.Channel("Pdc")), "csv roundtrip");
+        var package = RunPackage.Publish(root, project);
+        File.Delete(path);
+        File.Delete(output);
+        var frozen = RunPackage.Open(package).Visual!;
+        Check(frozen.Pcs!.Cases[0].Capture!.Unpack(row).Channel("Pac").SequenceEqual(data.Channel("Pac")), "self-contained replay");
+    }
+}

@@ -1,0 +1,186 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Ate.Visual;
+
+public sealed record PcsEvent(double AtMs, double Target, double RampMs = 0);
+
+public sealed record PcsCase(string Id, int Item, string Mode, double DcV, double Level, double DurationMs,
+    double PeriodMs, PcsEvent[] Events)
+{
+    public PcsCapture? Capture { get; init; }
+    public double Initial { get; init; }
+    public string Description => $"{Mode}   {DcV:G} V   {Level:G}%";
+
+    public int Count
+    {
+        get
+        {
+            double count = DurationMs / PeriodMs;
+            if (!double.IsFinite(count) || count < 2 || count > 2_000_000 || Math.Abs(count - Math.Round(count)) > 1e-6)
+                throw new InvalidDataException($"{Id} 时长须为记录周期的整数倍，允许 2 至 2000000 点");
+            return (int)Math.Round(count);
+        }
+    }
+
+    internal void Validate(PcsPlan plan)
+    {
+        PcsCatalog.Item(Item);
+        if (string.IsNullOrWhiteSpace(Id) || Id.Length > 48 || !Id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ||
+            string.IsNullOrWhiteSpace(Mode) || Mode.Length > 32 || Mode.Any(char.IsControl) || !double.IsFinite(Initial) ||
+            !double.IsFinite(Level) || !double.IsFinite(DcV) || DcV < 0 || DurationMs is <= 0 or > 86400000 ||
+            PeriodMs < .001 || Events is not { Length: <= 256 })
+            throw new InvalidDataException("工况编号、模式、设定值或采样参数无效");
+        _ = Count;
+        double previous = -1, end = 0;
+        foreach (var e in Events)
+        {
+            if (e == null || !double.IsFinite(e.AtMs) || !double.IsFinite(e.RampMs) || !double.IsFinite(e.Target) ||
+                e.AtMs <= previous || e.AtMs < end || e.RampMs < 0 || e.AtMs >= DurationMs || e.AtMs + e.RampMs > DurationMs)
+                throw new InvalidDataException($"{Id} 事件需按时刻递增，斜坡不可重叠或超出窗口");
+            previous = e.AtMs;
+            end = previous + e.RampMs;
+        }
+        Capture?.Validate(plan, this);
+    }
+
+    internal string Fingerprint(PcsPlan plan) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        Id, Item, Mode, DcV, Level, DurationMs, PeriodMs, Events, Initial,
+        plan.Category, GridMode = plan.Mode, plan.RatedKW, plan.RatedV, plan.RatedA,
+        plan.MinDcV, plan.MaxDcV, plan.MaxDcA, plan.MinimumKW
+    })));
+
+    public double Setpoint(double time)
+    {
+        double value = Initial;
+        foreach (var change in Events)
+        {
+            if (time < change.AtMs) break;
+            if (time < change.AtMs + change.RampMs)
+                return double.Lerp(value, change.Target, (time - change.AtMs) / change.RampMs);
+            value = change.Target;
+        }
+        return value;
+    }
+}
+
+public sealed record PcsMapping(string Source, string Channel, string Unit, double Scale = 1, double Offset = 0);
+
+public sealed record PcsCapture(string Source, string Clock, double StartMs, string SourceHash,
+    string ConditionHash, PcsMapping[] Mapping, byte[] Data, string Checksum)
+{
+    public static readonly IReadOnlyDictionary<string, string> Channels = new Dictionary<string, string>
+    {
+        ["Pdc"]="kW", ["Pac"]="kW", ["Paux"]="kW", ["Qac"]="kvar", ["Vac"]="V", ["Vdc"]="V", ["Vload"]="V",
+        ["Iac"]="A", ["Idc"]="A", ["Igrid"]="A", ["F"]="Hz", ["PF"]="1", ["Run"]="1", ["Alarm"]="1",
+        ["Vripple"]="V", ["Iripple"]="A", ["Id"]="A", ["Iq"]="A", ["Ineg"]="A", ["Vneg"]="V",
+        ["THD"]="%", ["Unbalance"]="%", ["Phase"]="deg", ["Pst"]="1", ["Plt"]="1", ["Noise"]="dB",
+        ["Background"]="dB", ["Temp"]="°C", ["Sync"]="1", ["Iharm"]="A", ["Uaux"]="V", ["Trip"]="1"
+    };
+
+    internal const int MaxValues = 4_000_000;
+
+    internal void Validate(PcsPlan plan, PcsCase condition)
+    {
+        if (Source is not ("仿真" or "文件回放" or "回环" or "设备记录") ||
+            string.IsNullOrWhiteSpace(Clock) || Clock.Length > 64 || Clock.Any(char.IsControl) ||
+            !double.IsFinite(StartMs) || SourceHash is not { Length: 64 } || !SourceHash.All(char.IsAsciiHexDigit) ||
+            Mapping is not { Length: >= 1 and <= 48 } || Mapping.Length * (long)condition.Count > MaxValues ||
+            Data is not { Length: > 0 } || Checksum != Convert.ToHexString(SHA256.HashData(Data)))
+            throw new InvalidDataException($"{condition.Id} 记录来源、时基或摘要无效");
+        ValidateMapping(Mapping);
+        if (condition.Fingerprint(plan) != ConditionHash)
+            throw new InvalidDataException($"{condition.Id} 参数已改变，请先移除原记录再修改");
+    }
+
+    internal static void ValidateMapping(PcsMapping[] maps)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var targets = new HashSet<string>();
+        foreach (var m in maps)
+            if (m == null || string.IsNullOrWhiteSpace(m.Source) || m.Source.Length > 96 || m.Source.Any(char.IsControl) ||
+                !used.Add(m.Source) || string.IsNullOrWhiteSpace(m.Channel) || !targets.Add(m.Channel) ||
+                !Channels.TryGetValue(m.Channel, out var unit) || unit != m.Unit && ScalarMath.Factor(m.Unit, unit) == null ||
+                !double.IsFinite(m.Scale) || m.Scale == 0 || !double.IsFinite(m.Offset))
+                throw new InvalidDataException("通道、列名、换算比例或单位不匹配，列与通道均不能重复");
+    }
+
+    internal static PcsCapture Pack(PcsPlan plan, PcsCase condition, string source, string clock,
+        double start, PcsMapping[] mapping, double[][] columns, string? originalHash = null)
+    {
+        if (columns.Length != mapping.Length || columns.Length * (long)condition.Count > MaxValues ||
+            columns.Any(col => col.Length != condition.Count))
+            throw new InvalidDataException("通道点数或记录规模不匹配");
+        using var stream = new MemoryStream();
+        using (var zip = new ZLibStream(stream, CompressionLevel.Fastest, leaveOpen: true))
+        using (var writer = new BinaryWriter(zip))
+            foreach (var column in columns)
+                foreach (var value in column)
+                {
+                    if (!double.IsFinite(value)) throw new InvalidDataException("记录中含无效数值");
+                    writer.Write(value);
+                }
+        var data = stream.ToArray();
+        string digest = Convert.ToHexString(SHA256.HashData(data));
+        var capture = new PcsCapture(source, clock, start, originalHash ?? digest, condition.Fingerprint(plan), mapping, data, digest);
+        capture.Validate(plan, condition);
+        return capture;
+    }
+
+    internal PcsSeries Unpack(PcsCase condition, CancellationToken token = default)
+    {
+        var columns = new Dictionary<string, double[]>();
+        using var stream = new MemoryStream(Data, writable: false);
+        using var zip = new ZLibStream(stream, CompressionMode.Decompress);
+        using var binary = new BinaryReader(zip);
+        try
+        {
+            foreach (var m in Mapping)
+            {
+                var samples = columns[m.Channel] = new double[condition.Count];
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    if (i % 4096 == 0) token.ThrowIfCancellationRequested();
+                    if (!double.IsFinite(samples[i] = binary.ReadDouble())) throw new InvalidDataException("记录含无效数值");
+                }
+            }
+            if (zip.ReadByte() >= 0) throw new InvalidDataException("记录超出预定样本数");
+        }
+        catch (EndOfStreamException ex) { throw new InvalidDataException("采集记录不完整", ex); }
+        return new(condition, columns);
+    }
+}
+
+internal sealed class PcsSeries(PcsCase condition, IReadOnlyDictionary<string, double[]> columns)
+{
+    internal PcsCase Condition => condition;
+    internal IReadOnlyDictionary<string, double[]> Columns => columns;
+
+    internal double[] Channel(string name) => columns.TryGetValue(name, out var data) ? data
+        : throw new InvalidDataException($"{condition.Id} 缺少 {name} 通道");
+
+    internal int Index(double ms) => (int)Math.Ceiling(ms / condition.PeriodMs - 1e-9);
+
+    internal ReadOnlySpan<double> Window(string name, double fromMs = 0, double? endMs = null)
+    {
+        double end = endMs ?? condition.DurationMs;
+        if (!double.IsFinite(fromMs) || !double.IsFinite(end) || fromMs < 0 || end > condition.DurationMs ||
+            Index(fromMs) >= Index(end)) throw new InvalidDataException($"{condition.Id} 统计区间无效");
+        return Channel(name).AsSpan(Index(fromMs), Index(end) - Index(fromMs));
+    }
+
+    internal static double Mean(ReadOnlySpan<double> values)
+    {
+        double sum = 0, correction = 0;
+        foreach (double value in values)
+        {
+            double y = value - correction, next = sum + y;
+            correction = (next - sum) - y;
+            sum = next;
+        }
+        if (values.IsEmpty || !double.IsFinite(sum)) throw new InvalidDataException("无法计算有效均值");
+        return sum / values.Length;
+    }
+}

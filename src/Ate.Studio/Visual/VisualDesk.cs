@@ -31,7 +31,20 @@ public sealed partial class VisualDesk
     internal string? LastPackage { get; private set; }
     internal bool Busy => _stop != null;
     private string Folder => Path.Combine(_storage, "visual");
-    private bool Dirty => _saved != Project.Digest() || Project.Name != Name.Text;
+    private VisualProject? _checkedSnapshot;
+    private string? _checkedDigest;
+    private bool Dirty
+    {
+        get
+        {
+            if (!ReferenceEquals(Project, _checkedSnapshot))
+            {
+                _checkedDigest = Project.Digest();
+                _checkedSnapshot = Project;
+            }
+            return _saved != _checkedDigest || Project.Name != Name.Text;
+        }
+    }
 
     public VisualDesk(string storage, IUiDispatcher dispatcher)
     {

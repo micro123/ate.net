@@ -178,7 +178,11 @@ public static partial class VisualRun
         return (registry, plan);
     }
 
-    public static void Check(VisualProject project) => Build(project, 1, [], null);
+    public static void Check(VisualProject project)
+    {
+        Build(project, 1, [], null);
+        foreach (var row in project.Pcs?.Cases ?? []) row.Capture?.Unpack(row);
+    }
 
     internal static async Task<BatchResult> Execute(string storage, VisualProject project, StationInput[] inputs,
         CancellationToken token, int version = 0, Action<TestRunResult>? completed = null,

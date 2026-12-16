@@ -91,6 +91,7 @@ public sealed partial record PcsPlan
     public double MaxDcV { get; init; } = 900;
     public double MaxDcA { get; init; } = 200;
     public double MinimumKW { get; init; } = 1;
+    public PcsCase[] Cases { get; init; } = [];
 
     public double[] DcPoints => [MaxDcV, (MaxDcV + MinDcV) / 2, MinDcV];
     public IEnumerable<PcsItem> Listed => PcsCatalog.All.Where(i => i.Listed(Mode, Factory));
@@ -103,5 +104,15 @@ public sealed partial record PcsPlan
         if (parameters.Any(x => !double.IsFinite(x) || x <= 0) || RatedV > 35000 ||
             MinDcV >= MaxDcV || !double.IsFinite(MaxDcV + MinDcV) || MinimumKW > RatedKW)
             throw new InvalidDataException("请检查额定参数、最小功率和直流电压范围");
+        if (Cases is not { Length: <= 512 }) throw new InvalidDataException("工况不能超过 512 组");
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long values = 0;
+        foreach (var condition in Cases)
+        {
+            if (condition == null || !ids.Add(condition.Id)) throw new InvalidDataException("工况编号缺失或重复");
+            condition.Validate(this);
+            if (condition.Capture != null) values += (long)condition.Count * condition.Capture.Mapping.Length;
+        }
+        if (values > 12_000_000) throw new InvalidDataException("单个工程最多保留 1200 万个通道数值，请分批归档");
     }
 }

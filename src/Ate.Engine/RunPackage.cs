@@ -73,16 +73,18 @@ public sealed class RunPackage
     public static RunPackage Open(string path)
     {
         using var stream = File.OpenRead(path);
-        if (stream.Length is < 1 or > 5_000_000) throw new InvalidDataException("运行包大小无效。");
+        if (stream.Length is < 1 or > 65_000_000) throw new InvalidDataException("运行包大小无效。");
         using var json = JsonDocument.Parse(stream, new() { MaxDepth = Strict.MaxDepth });
         if (json.RootElement.TryGetProperty("Format", out var format) && format.GetString() == VisualFormat)
         {
             var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
+            if (visual.Project?.Pcs == null && stream.Length > 5_000_000) throw new InvalidDataException("运行包大小无效");
             if (visual.Version < 1 || visual.Project == null || visual.Checksum != VisualChecksum(visual.Project, visual.Version))
                 throw new InvalidDataException("可视化运行包摘要或版本无效");
             VisualRun.Check(visual.Project);
             return new(visual);
         }
+        if (stream.Length > 5_000_000) throw new InvalidDataException("脚本运行包过大");
         var file = json.RootElement.Deserialize<Envelope>(Strict);
         if (file?.Format != Format) throw new InvalidDataException("运行包格式或版本不受支持。");
         var r = file.Release;

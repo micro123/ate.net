@@ -66,16 +66,19 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public static VisualProject Read(string path)
     {
         using var file = File.OpenRead(path);
-        if (file.Length > 4_000_000) throw new InvalidDataException("工程过大");
+        if (file.Length > 64_000_000) throw new InvalidDataException("工程过大");
         var project = JsonSerializer.Deserialize<VisualProject>(file, Json) ?? throw new InvalidDataException("空工程");
         project.Validate();
+        if (project.Pcs == null && file.Length > 4_000_000) throw new InvalidDataException("工程过大");
+        foreach (var row in project.Pcs?.Cases ?? []) row.Capture?.Unpack(row);
         return project;
     }
     public void Save(string path, bool overwrite = true)
     {
         Validate();
         var bytes = Bytes();
-        if (bytes.Length > 4_000_000) throw new InvalidDataException("工程过大");
+        if (bytes.Length > (Pcs == null ? 4_000_000 : 64_000_000))
+            throw new InvalidDataException("工程过大，请减少记录或按项目拆分");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { File.WriteAllBytes(temp, bytes); File.Move(temp, path, overwrite); }
