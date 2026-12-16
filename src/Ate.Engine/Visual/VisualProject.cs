@@ -46,6 +46,8 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? TimeoutMinutes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PcsPlan? Pcs { get; init; }
     public Instrument[] Devices { get; init; } = [];
     public Spec[] Specs { get; init; } = [];
     public string Model { get; init; } = "DC5";
@@ -90,6 +92,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
             throw new InvalidDataException("工程版本、模型或规模无效");
         if (TimeoutMinutes is < 1 or > 1440) throw new InvalidDataException("运行时限应为 1 至 1440 分钟");
         Operator.Validate();
+        Pcs?.Validate();
         DashboardLayout.Validate(Dashboard);
         Template?.Validate();
         var stack = new List<string> { "" };

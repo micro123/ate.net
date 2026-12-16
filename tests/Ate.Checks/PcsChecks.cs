@@ -12,6 +12,7 @@ internal static partial class VisualChecks
         Iterations(root);
         ParallelAndCleanup(root);
         CalculatorUi(root);
+        InspectionSelection(root);
         Console.WriteLine("PCS checks passed");
     }
 
@@ -132,5 +133,25 @@ internal static partial class VisualChecks
                 html.Contains("端口读数") && html.Contains("5.01") && (mixed ? html.Contains("1 / 1</p>") :
                 html.Contains("待复核") && !html.Contains("<meter")), "report summary for unjudged values");
         }
+    }
+
+    private static void InspectionSelection(string root)
+    {
+        var p = new PcsPlan();
+        Check(PcsCatalog.All.Select(i => i.Number).SequenceEqual(Enumerable.Range(1, 60)), "catalog IDs");
+        Check(p.Listed.Count() == 56 && p.DcPoints.SequenceEqual([900d,750,600]), "hybrid selection");
+        foreach (string mode in PcsCatalog.Modes)
+        {
+            var plan = p with { Mode = mode };
+            Check((plan with { Factory = true }).Listed.Select(i => i.Number).SequenceEqual([1,3,6,11,38,39,41]),
+                "factory list " + mode);
+            Check(plan.Listed.Count() == (mode == "并网型" ? 52 : mode == "离网型" ? 41 : 56), "type list " + mode + " " + plan.Listed.Count());
+        }
+        var project = VisualExamples.LoadSweep() with { Pcs = p };
+        string path = Path.Combine(root, "pcs.atevis");
+        project.Save(path);
+        Check(VisualProject.Read(path).Digest() == project.Digest(), "plan persistence");
+        Reject(() => (project with { Pcs = p with { Category = "A3" } }).Validate());
+        Reject(() => (project with { Pcs = p with { MinDcV = p.MaxDcV } }).Validate());
     }
 }
