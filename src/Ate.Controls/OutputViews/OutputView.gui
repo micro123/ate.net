@@ -51,6 +51,7 @@ layout for OutputView {
                 }
                 TextBlock Empty { use MonitorText; Wrap: true; HorizontalAlignment: Center; Margin: "4,14,4,0" }
             }
+            Button Grip { Grid.RowSpan: 2; HorizontalAlignment: Start; VerticalAlignment: Start; Margin: "0,2,0,0"; use MonitorButton; Text: "⠿"; Width: 25; Height: 25; Visible: false; AccessibleName: "移动视图"; ToolTipText: "拖动或用方向键移动，Shift 加方向键调整大小" }
             TextBlock Footnote { use MonitorText; Grid.Row: 2; FontSize: 13 }
         }
     }

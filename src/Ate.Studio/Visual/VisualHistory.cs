@@ -1,5 +1,6 @@
 using Ate.Views;
 using Ate.Visual;
+using Ate.Outputs;
 using Ate.Scripts;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
@@ -189,7 +190,16 @@ public sealed partial class VisualDesk
                         (record.ReportVerified ? "    报告校验通过" : "    报告未核验")));
                 if (record.IntegrityVerified)
                     lines.Add(Row("回放测量数据", () => Guard(() => OpenMonitor(record))));
-                lines.Add(Row("查看过程记录", () => Guard(() => ShowJournal(board, record))));
+                if (record is { IntegrityVerified:true,Snapshot.Display.Pages.Length: > 0 })
+                {
+                    void Replay(bool raw) => Guard(() => Read(async () =>
+                    {
+                        var fresh = await archive.ReadAsync(row.Key);
+                        return (Record:fresh,Frame:VisualOutputs.History(fresh));
+                    },x => ShowArchivedPages(x.Record,x.Frame,raw)));
+                    lines.Add(Row("回放冻结页面",() => Replay(false)),Row("查看原始结果",() => Replay(true)));
+                }
+                lines.Add(Row("查看过程记录", () => Guard(() => { LeaveDesigner(); ShowJournal(board, record); })));
                 if (record.IntegrityVerified && record.Run.PlanId == VisualRun.PlanId && record.Run.State == TestRunState.Completed)
                 {
                     lines.Add(Row("设为比较基准", () =>
@@ -249,6 +259,7 @@ public sealed partial class VisualDesk
 
         void Search()
         {
+            LeaveDesigner();
             clear.Visible = baseline != null;
             string origin = (string)source.SelectedItem!;
             string storage = source.SelectedIndex == 1 ? RunnerStorage : _storage;

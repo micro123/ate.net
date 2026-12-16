@@ -26,6 +26,17 @@ public sealed partial class OutputView : ContainerControl
     public string Filter { get => Search.Text; set => Search.Text = value; }
     public string Text => string.Join("   ", new[] { Heading.Text, Tag.Text, Reading.Visible ? Reading.Text : "",
         Empty.Visible ? Empty.Text : "", Footnote.Text }.Where(s => s.Length > 0));
+    public Button DesignHandle => Grip;
+    private bool _design;
+    public bool Designing
+    {
+        set { _design = value; PlaceHandle(); }
+    }
+    private void PlaceHandle()
+    {
+        Grip.Visible = _design && _parents.Count == 0;
+        Heading.Margin = Instrument.Margin = new(Grip.Visible ? 28 : 0,0,0,0);
+    }
     public bool Highlighted
     {
         set => Frame.BorderColor = value ? Blue : Color.FromRgb(0xCADAE6);
@@ -77,6 +88,7 @@ public sealed partial class OutputView : ContainerControl
         Reading.Visible = Instrument.Visible = Dial.Visible = Linear.Visible = Chart.Visible = Table.Visible =
             Search.Visible = Completed.Visible = OpenItem.Visible = Previous.Visible = Following.Visible = false;
         BackItem.Visible = _parents.Count > 0;
+        PlaceHandle();
         Heading.Text = Tag.Text = Footnote.Text = "";
         Tag.Foreground = Blue;
         Footnote.Foreground = Muted;

@@ -1,6 +1,6 @@
 # 用基础视图组合测试界面
 
-2026-12-16　设计评审稿 · 基线 `ff9b20f` · 尚未实施
+2026-12-16　设计评审稿 · 基线 `ff9b20f` · 当前实现与操作见[实施记录](data-view-acceptance.md)
 
 参见[工程数据类型与视图绑定设计](data-view-design.md)。三张界面稿分别演示整条记录、选中行的功率通道和筛选后的异常复核。
 
@@ -104,4 +104,4 @@
 2. **组合页面。** 加入模板、多页、状态、进度和异常联动。同一工程验证四工位总览、单工位详情和历史回放。离屏检查 Studio 1024×600、1440×900 和 Runner 800×480、1080×680。小窗口可滚动查看，操作区常驻，数值与单位保持完整。
 3. **跨领域复用。** 用 PCS 效率模板验证工况通道与结果键，再用普通工程验证无 PCS 依赖。测试模板缺少输入、跨批切换和旧归档，确保图表没有反向改变判据、测试结果或原始记录。
 
-计划扩展 [VisualDashboard](../tests/Ate.Checks/VisualDashboard.cs) 和 [MonitorChecks](../tests/Ate.Checks/MonitorChecks.cs)。现有控件已做[离屏组合与局部展示验证](engine-controls-assessment.md)。新类型目录、默认匹配和工程视图设计器尚未实现。
+设计评审时计划扩展 [VisualDashboard](../tests/Ate.Checks/VisualDashboard.cs) 和 [MonitorChecks](../tests/Ate.Checks/MonitorChecks.cs)。现有控件已做[离屏组合与局部展示验证](engine-controls-assessment.md)。后续实现的验证结果单独记录。

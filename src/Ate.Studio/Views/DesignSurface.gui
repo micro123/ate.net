@@ -1,0 +1,51 @@
+namespace Ate.Views
+
+style DesignAction for Button {
+    FontSize: 14
+    Padding: "9,0"
+    CornerRadius: 3
+    Foreground: Color.FromRgb(0x124E7C)
+    NormalColor: Color.FromRgb(0xFFFFFF)
+    BorderColor: Color.FromRgb(0xBACDDD)
+    HoverColor: Color.FromRgb(0xDFEEFC)
+    PressedColor: Color.FromRgb(0xCEE4F8)
+}
+
+layout for DesignSurface {
+    Grid {
+        RowSpec: "44,*,29"
+        Border {
+            BackgroundColor: Color.FromRgb(0xF1F6FA)
+            Padding: "6,5"
+            Grid {
+                ColumnSpec: "1.2*,auto,*,auto,auto"
+                ColumnSpacing: 6
+                ComboBox Pages { AccessibleName: "编辑页面" }
+                Button AddPage { use DesignAction; Grid.Column: 1; Text: "＋ 页"; ToolTipText: "新建一个空白页面" }
+                ComboBox Preview { Grid.Column: 2; AccessibleName: "预览来源" }
+                Button Group { use DesignAction; Grid.Column: 3; Text: "组合模板" }
+                Button Validate { use DesignAction; Grid.Column: 4; Text: "检查绑定"; NormalColor: Color.FromRgb(0x075FAB); Foreground: Color.FromRgb(0xFFFFFF); HoverColor: Color.FromRgb(0x075599); PressedColor: Color.FromRgb(0x06477F) }
+            }
+        }
+        Border {
+            Grid.Row: 1
+            BackgroundColor: Color.FromRgb(0xE6EFF6)
+            ScrollViewer Workspace {
+                Margin: "6"
+                AutoHideScrollBars: false
+                HorizontalScrollBarVisibility: Auto
+                VerticalScrollBarVisibility: Auto
+            }
+        }
+        Border {
+            Grid.Row: 2
+            Padding: "8,0"
+            BackgroundColor: Color.FromRgb(0xEAF4FC)
+            Grid {
+                ColumnSpec: "*,auto"
+                TextBlock Summary { VerticalAlignment: Center; FontSize: 14; Wrap: false; ScrollOnOverflow: true; Foreground: Color.FromRgb(0x174E78) }
+                TextBlock Source { Grid.Column: 1; VerticalAlignment: Center; FontSize: 13; Foreground: Color.FromRgb(0x42627B) }
+            }
+        }
+    }
+}

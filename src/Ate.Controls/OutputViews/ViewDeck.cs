@@ -28,7 +28,13 @@ public sealed partial class ViewDeck : ContainerControl
     {
         InitializeLayout();
         Area.Observe(BoundsProperty,_ => Fit());
-        Pages.SelectionChanged += (_,_) => { if (!_binding) Open(); };
+        Pages.SelectionChanged += (_,_) =>
+        {
+            if (_binding) return;
+            var pages = _pages;
+            if (Dispatcher is not { } ui) Open();
+            else ui.TryPost(() => { if (pages == _pages) Open(); });
+        };
         Stations.SelectionChanged += (_,_) => { if (!_binding) Refresh(true); };
         Calls.SelectionChanged += (_,_) => { if (!_binding) ChooseCall(); };
         Locate.Visible = Freeze.Visible = false;

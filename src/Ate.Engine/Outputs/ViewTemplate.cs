@@ -5,6 +5,10 @@ namespace Ate.Outputs;
 public sealed record TemplateInput(string Key, OutputType Type)
 {
     public OutputPort Port => new(Key,"value",Key,Type);
+    public bool Accepts(OutputType other) => ValueSignature.Of(Type) == ValueSignature.Of(other) &&
+        (Type.Limits?.Low == null || other.Limits?.Low != null) &&
+        (Type.Limits?.High == null || other.Limits?.High != null) &&
+        (Type.DisplayRange == null || other.DisplayRange != null);
 }
 
 // A template can be distributed without any project instance, station, row selection or measured value.
@@ -72,7 +76,7 @@ public sealed record ViewTemplate(string Key, string Name, int Version, Template
         foreach (var input in Inputs)
         {
             if (!addresses.TryGetValue(input.Key,out var a) || a == null ||
-                a.Owner != input.Type.Owner || a.Type != input.Type.Key || a.Version != input.Type.Version)
+                !ports.Any(p => p.Address(a.Station) == a && input.Accepts(p.Type)))
                 throw new InvalidDataException($"模板 {Name} 输入 {input.Key} 需要 {input.Type.Identity}");
         }
         PageView Bind(PageView view)
