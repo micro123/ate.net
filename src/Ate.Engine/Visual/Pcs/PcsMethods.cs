@@ -23,6 +23,7 @@ public sealed partial record PcsPlan
         26 => ["Vac"],
         30 => ["Vac","Pac","Qac","Run","Alarm"],
         31 or 32 => ["F","Pac","Qac","Run","Alarm"],
+        33 => ["Grid","Auto","Vac","Iac","Pac","Qac","Igrid","PL","QL","QC"],
         57 => ["F","InterV","FundV"],
         34 or 35 => ["Pdc", "Pac", "Paux"],
         36 => ["Noise", "Background"],
@@ -44,6 +45,7 @@ public sealed partial record PcsPlan
             25 => FlickerCases(),
             27 or 28 or 29 => RideCases(number),
             30 or 31 or 32 => AdaptationCases(number),
+            33 => IslandCases(),
             34 or 35 => PowerCases(number),
             36 => new[] { "放电", "充电" }.Select(mode => new PcsCase("", 36, mode, 0, 100, 4, 1, [])),
             _ => []
@@ -52,7 +54,7 @@ public sealed partial record PcsPlan
     }
 
     private static bool Matches(PcsCase a, PcsCase b) =>
-        a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level && a.Ride == b.Ride &&
+        a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level && a.Ride == b.Ride && a.Load == b.Load &&
         (a.Item is 21 or 23 || a.PeriodMs == b.PeriodMs) && a.Initial == b.Initial && a.TargetChannel == b.TargetChannel &&
         (a.Item == 3 ? a.Events.Length == 2 && a.Events[0].Target == b.Events[0].Target &&
             a.Events[1].Target == 0 && a.Events.All(e => e.RampMs == 0) &&
@@ -80,11 +82,14 @@ public sealed partial record PcsPlan
     {
         var plan = AddPreset(number);
         var preset = Preset(number);
-        return plan with
+        var simulated = plan with
         {
             Cases = plan.Cases.Select(c => c.Item == number && c.Capture == null && preset.Any(p => Matches(c, p))
                 ? c with { Capture = Simulate(c) } : c).ToArray()
         };
+        if (number == 33 && simulated.Preset(33).Any(p => !simulated.Cases.Any(c => Matches(c,p))))
+            return simulated.SimulateMissing(33);
+        return simulated;
     }
 
     internal PcsCapture Simulate(PcsCase c)
@@ -100,6 +105,7 @@ public sealed partial record PcsPlan
             25 => new() { ["Pst"] = Samples(c, t => .1 + .01 * (t / c.PeriodMs)) },
             27 or 28 or 29 => RideSignals(c),
             30 or 31 or 32 => AdaptationSignals(c),
+            33 => IslandSignals(c),
             18 or 19 => new()
             {
                 ["Iripple"] = Samples(c, t => MaxDcA * (.01 + .002 * Math.Sin(t / 5000))),

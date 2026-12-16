@@ -12,6 +12,7 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
     public PcsCapture? Capture { get; init; }
     public PcsRule[] Rules { get; init; } = [];
     public PcsRide? Ride { get; init; }
+    public PcsLoad? Load { get; init; }
     public double Initial { get; init; }
     public string TargetChannel { get; init; } = "Pac";
     public bool Ordinal => Item is 20 or 36 or 57;
@@ -54,6 +55,8 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
         if (Ride is { } fault && (Item is < 27 or > 29 || string.IsNullOrWhiteSpace(fault.Fault) ||
             fault.Fault.Length > 12 || fault.Repeat is < 0 or > 2 || !double.IsFinite(fault.Gain) || fault.Gain is < 0 or > 3))
             throw new InvalidDataException("故障类型、增益或轮次无效");
+        if (Load is { } load && (Item != 33 || load.ActiveOffset is < -10 or > 10 || load.ReactiveOffset is < -99 or > 99))
+            throw new InvalidDataException("请核对防孤岛工况的负载偏差");
         double previous = -1, end = 0;
         foreach (var e in Events)
         {
@@ -70,7 +73,7 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
     {
         Id, Item, Mode, DcV, Level, DurationMs, PeriodMs, Events, Initial, TargetChannel, Lines,
         Regulation = Item is 12 or 13 ? plan.Regulation : null,
-        Ride, Capacity = Ride != null ? plan.IqCapacityPercent : 0,
+        Ride, Load, Capacity = Ride != null ? plan.IqCapacityPercent : 0,
         plan.Category, GridMode = plan.Mode, plan.RatedKW, plan.RatedV, plan.RatedA,
         plan.MinDcV, plan.MaxDcV, plan.MaxDcA, plan.MinimumKW
     })));
@@ -103,7 +106,8 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
         ["Vripple"]="V", ["Iripple"]="A", ["Id"]="A", ["Iq"]="A", ["Ineg"]="A", ["Vneg"]="V",
         ["THD"]="%", ["Unbalance"]="%", ["Phase"]="deg", ["Pst"]="1", ["Plt"]="1", ["Noise"]="dB",
         ["Background"]="dB", ["Temp"]="°C", ["Sync"]="1", ["Iharm"]="A", ["Uaux"]="V", ["Trip"]="1",
-        ["Grid"]="1", ["Order"]="1", ["Ioffset"]="A", ["Udev"]="%", ["InterV"]="V", ["FundV"]="V", ["Vpos"]="V"
+        ["Grid"]="1", ["Order"]="1", ["Ioffset"]="A", ["Udev"]="%", ["InterV"]="V", ["FundV"]="V", ["Vpos"]="V",
+        ["PL"]="kW", ["QL"]="kvar", ["QC"]="kvar", ["Auto"]="1"
     };
 
     internal const int MaxValues = 4_000_000;

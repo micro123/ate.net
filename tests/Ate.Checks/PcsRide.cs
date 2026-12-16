@@ -40,5 +40,19 @@ internal static partial class VisualChecks
         Check(freq.Cases.Length == 26 && State(freq, 31) == TestVerdict.Indeterminate &&
             Findings(freq, 31).Count(f => f.Name.EndsWith("反向") && f.Value == 100) == 6, "frequency zones");
         Check(State(freq, 32) == TestVerdict.Pass && Findings(freq, 32).Count(f => f.Rule.Contains("超过 2")) == 2, "500 ms rate limit");
+        var basic = new PcsPlan();
+        Check(basic.Preset(33).Length == 31, "table 7");
+        var island = basic.SimulateMissing(33);
+        var conditions = island.Preset(33);
+        Check(conditions.Count(c => c.Level == 100) == 25 && conditions.Count(c => c.Level == 33) == 13 &&
+            conditions.Length == 51 && island.Cases.Length == 51 && State(island, 33) == TestVerdict.Pass, "adaptive island extensions");
+        var missing = island with { Cases = island.Cases[..31] };
+        Check(State(missing, 33) == TestVerdict.Indeterminate && missing.AddPreset(33).Cases.Length == 51, "extensions required");
+        var edge = island.Cases[0];
+        var capture = edge.Capture!;
+        var signals = capture.Unpack(edge);
+        signals.Channel("Iac")[150] = basic.RatedA*.01;
+        var slow = edge with { Capture = PcsCapture.Pack(basic, edge, "仿真", capture.Clock, 0, capture.Mapping, signals.Columns.Values.ToArray()) };
+        Check(State(island with { Cases = [slow,..island.Cases[1..]] }, 33) == TestVerdict.Fail, "strict sustained current after open");
     }
 }
