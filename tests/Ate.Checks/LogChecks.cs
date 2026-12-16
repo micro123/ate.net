@@ -6,7 +6,7 @@ using SimpleSharp.Gui.Dsl;
 
 internal static partial class VisualChecks
 {
-    private static void LogFilters(TestSession ui, VisualDesk desk, Action<Control> click, bool capture)
+    private static void LogFilters(TestSession ui, VisualDesk desk, string root, Action<Control> click, bool capture)
     {
         var search = desk.Shell.Find<TextBox>("LogSearch");
         var station = desk.Shell.Find<ComboBox>("LogStation");
@@ -48,6 +48,25 @@ internal static partial class VisualChecks
             using var file = File.Create("build/validation/log-filter.png");
             PngImage.Write(file, 1440, 900, ui.Screenshot());
         }
+        var detail = log.Lines.Single(l => l.Problem && l.Station == "D" && l.Message.Contains("4.92")).Detail;
+        string path = Path.Combine(root, "filtered.txt");
+        log.ChooseExportPath = () => path;
+        click(log.GetRealizedItem(0)!);
+        ui.PressKey(Key.E, KeyModifiers.Ctrl);
+        Check(File.Exists(path) && File.ReadAllText(path) == detail && detail.Contains("[test]"), "export match " + desk.Status);
+        File.WriteAllText(path, "keep");
+        ui.PressKey(Key.E, KeyModifiers.Ctrl);
+        Check(File.ReadAllText(path) == "keep" && desk.Status.StartsWith("日志导出失败"), "log export collision");
+        ui.PressKey(Key.C, KeyModifiers.Ctrl);
+        ui.PressKey(Key.Enter);
+        ui.WaitForIdle();
+        Check(desk.Selected == "test" && desk.Status == detail, "locate " + desk.Status);
+        click(search);
+        search.Select(0, search.Text.Length);
+        ui.PressKey(Key.V, KeyModifiers.Ctrl);
+        Check(search.Text == detail, "copy filtered row");
+        search.Text = "4.92";
+        search.Select(4, 0);
         ui.CommitText("0");
         Check(log.ItemCount == 0, "no matches");
         log.Write("错误", "4.920", "A");

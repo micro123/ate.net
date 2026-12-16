@@ -45,17 +45,19 @@ return DesktopThread.Run(() =>
     {
         var desk = new VisualDesk(storage, app.Dispatcher);
         desk.Choose = () => platform.Files.OpenFile(window, new() { Title = "打开可视化工程", Filters = [new("可视化工程", "*.atevis")] }).Paths.FirstOrDefault();
-        desk.ChooseSavePath = name =>
+        desk.ChooseSavePath = name => PickVisualFile("另存为新工程", name, "atevis", "可视化工程");
+        desk.Log.ChooseExportPath = () => PickVisualFile("导出筛选日志", $"log-{DateTime.Now:yyyyMMdd-HHmmss}", "txt", "文本文件");
+        string? PickVisualFile(string title, string name, string extension, string label)
         {
             var file = platform.Files.SaveFile(window, new()
             {
-                Title = "另存为新工程", DefaultName = name, DefaultExtension = "atevis",
-                Filters = [new("可视化工程", "*.atevis")]
+                Title = title, DefaultName = name, DefaultExtension = extension,
+                Filters = [new(label, "*." + extension)]
             });
             if (file.Outcome == FileDialogOutcome.Cancelled) return null;
             if (!file.Succeeded) throw new IOException("选择保存位置失败，" + file.Outcome);
             return file.Paths.Single();
-        };
+        }
         desk.Scripts = () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ate.Studio.exe" : "Ate.Studio")) { ArgumentList = { "--data-root", storage, "--scripts" } });
         window.Mount(desk.Shell);
         window.Closing += (_, e) => { if (!e.Cancel) e.Cancel = !desk.CanClose(); };

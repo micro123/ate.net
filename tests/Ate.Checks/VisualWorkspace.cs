@@ -242,7 +242,7 @@ internal static partial class VisualChecks
         }
         ui.Window.RequestResize(1440, 900);
         ui.WaitForIdle();
-        LogFilters(ui, desk, Click, args.Contains("--capture"));
+        LogFilters(ui, desk, root, Click, args.Contains("--capture"));
         void Page(string page)
         {
             var tabs = (Panel)desk.Shell.Find<ScrollViewer>("Tabs").Content!;

@@ -1,3 +1,5 @@
+using Ate.Visual;
+using SimpleSharp.Gui.Text;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using SimpleSharp.Gui;
@@ -8,10 +10,38 @@ namespace Ate;
 
 internal sealed class LogView : ListView<long>
 {
-    internal sealed record Line(long Id, string Time, string Station, string Level, string Message)
+    internal sealed record Line(long Id, string Time, string Station, string Level, string Message, Block? Step)
     {
         internal string Source => Station == "" ? "工程" : "工位 " + Station;
+        internal string Detail => $"{Time}    {Source}    {Level}    " + (Step == null ? "" : $"[{Step.Id}]    ") + Message;
         internal bool Problem => Level is "错误" or "超限" or "失败";
+    }
+
+    private sealed class ResultRow(LogView owner) : Grid
+    {
+        internal long Id;
+        protected override void OnContextMenuRequested(ContextMenuRequestEventArgs e)
+        {
+            if (e.Trigger == ContextMenuTrigger.Pointer) owner.SelectedKey = Id;
+            base.OnContextMenuRequested(e);
+        }
+    }
+
+    private sealed class ResultCell(LogView owner) : TextBlock
+    {
+        protected override void RenderText(RenderContext draw, TextLayout layout, Point origin)
+        {
+            var query = owner._query;
+            for (int start = 0; query.Length > 0; start += query.Length)
+            {
+                start = layout.Text.IndexOf(query, start, StringComparison.OrdinalIgnoreCase);
+                if (start < 0) break;
+                foreach (var line in layout.Lines)
+                    foreach (var (left, right) in line.SelectionSpans(start, start + query.Length))
+                        draw.FillRect(new(origin.X + left, origin.Y + line.Y, right - left, line.Height), Color.FromRgb(0xFFE493));
+            }
+            base.RenderText(draw, layout, origin);
+        }
     }
 
     // Refresh the virtualized list once per query.
@@ -39,6 +69,10 @@ internal sealed class LogView : ListView<long>
     private bool _follow = true;
     internal IReadOnlyList<Line> Lines => _lines;
 
+    internal Func<string?>? ChooseExportPath;
+    internal Action<Line>? Locate;
+    internal Action<string>? Feedback;
+
     public LogView(TextBox search, ComboBox station, ComboBox level, TextBlock count, Button reset)
     {
         (_search, _station, _level, _count, _reset) = (search, station, level, count, reset);
@@ -50,21 +84,30 @@ internal sealed class LogView : ListView<long>
         search.Observe(TextBox.TextProperty, _ => Filter());
         search.KeyDown += SearchKey;
         reset.Click += (_, _) => ResetFilters();
+        ItemActivated += (_, _) => Activate();
         KeyDown += (_, e) =>
         {
-            if (!e.IsDown || e.Key != (int)Key.F || e.Modifiers != (uint)KeyModifiers.Ctrl) return;
-            search.Context?.TryFocus(search);
-            search.Select(0, search.Text.Length);
+            if (!e.IsDown || e.Handled) return;
+            if (e.Key == (int)Key.C && e.Modifiers == (uint)(KeyModifiers.Ctrl | KeyModifiers.Shift)) Copy(true);
+            else if (e.Modifiers != (uint)KeyModifiers.Ctrl) return;
+            else if (e.Key == (int)Key.C) Copy(false);
+            else if (e.Key == (int)Key.E) Export();
+            else if (e.Key == (int)Key.F)
+            {
+                search.Context?.TryFocus(search);
+                search.Select(0, search.Text.Length);
+            }
+            else return;
             e.Handled = true;
         };
         ItemHeight = 26;
         AlternatingRowBackground = Color.FromRgb(0xF5F8FB);
         Connect(_visible, line => line.Id, line =>
         {
-            var row = new Grid { ColumnSpec = "119,66,60,*", Margin = new(10, 0) };
+            var row = new ResultRow(this) { ColumnSpec = "119,66,60,*", Margin = new(10, 0) };
             for (int i = 0; i < 4; i++)
             {
-                var text = new TextBlock { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
+                var text = new ResultCell(this) { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
                 Grid.SetColumn(text, i);
                 row.Add(text);
             }
@@ -72,11 +115,45 @@ internal sealed class LogView : ListView<long>
             return row;
         }, Display);
         ContextMenu = new([
+            new MenuAction("查看详情并定位步骤    Enter", Activate),
+            new MenuAction("复制当前行    Ctrl+C", () => Copy(false)),
+            new MenuAction("复制筛选结果    Ctrl+Shift+C", () => Copy(true)),
+            new MenuAction("导出筛选结果    Ctrl+E", Export),
+            new MenuSeparator(),
             new MenuAction("暂停滚动", () => _follow = false),
             new MenuAction("跟随最新", () => { _follow = true; Follow(); }),
             new MenuSeparator(),
             new MenuAction("清空输出", ClearLog)
         ]);
+    }
+
+    private Line? Current => SelectedIndex >= 0 ? _visible[SelectedIndex] : null;
+    private string FilteredText() => string.Join(Environment.NewLine, _visible.Select(l => l.Detail));
+
+    private void Activate()
+    {
+        if (Current is { } line) Locate?.Invoke(line);
+        else Feedback?.Invoke("请先选择一条日志");
+    }
+
+    private void Copy(bool all)
+    {
+        var text = all ? FilteredText() : Current?.Detail;
+        Feedback?.Invoke(string.IsNullOrEmpty(text) ? "没有可复制的日志" :
+            TryCopyText(text) ? "日志已复制" : "无法写入剪贴板");
+    }
+
+    private void Export()
+    {
+        if (_visible.Count == 0) { Feedback?.Invoke("没有可导出的日志"); return; }
+        var text = FilteredText();
+        try
+        {
+            if (ChooseExportPath?.Invoke() is not { } path) return;
+            ReportTemplate.WriteNew(path, System.Text.Encoding.UTF8.GetBytes(text));
+            Feedback?.Invoke("已导出日志    " + path);
+        }
+        catch (Exception error) { Feedback?.Invoke("日志导出失败    " + error.Message); }
     }
 
     protected override void OnArrange(Size finalSize)
@@ -94,13 +171,16 @@ internal sealed class LogView : ListView<long>
 
     private static void Display(Control view, Line line)
     {
-        var cells = ((Grid)view).Children;
+        var row = (ResultRow)view;
+        row.Id = line.Id;
+        var cells = row.Children;
         void Cell(int column, string text, uint color)
         {
             var label = (TextBlock)cells[column];
             label.Text = text;
             label.Foreground = Color.FromRgb(color);
-            label.ToolTipText = text;
+            label.ToolTipText = line.Detail;
+            label.InvalidateVisual();
         }
         Cell(0, line.Time, 0x52667A);
         Cell(1, line.Source, 0x354D63);
@@ -163,14 +243,14 @@ internal sealed class LogView : ListView<long>
         UpdateCount();
     }
 
-    internal void Write(string level, string message, string station = "")
+    internal void Write(string level, string message, string station = "", Block? step = null)
     {
         if (_lines.Count == 2000)
         {
             if (_visible.Count > 0 && _visible[0].Id == _lines[0].Id) _visible.RemoveAt(0);
             _lines.RemoveAt(0);
         }
-        var line = new Line(++_id, DateTime.Now.ToString("HH:mm:ss.fff"), station, level, message.ReplaceLineEndings("  "));
+        var line = new Line(++_id, DateTime.Now.ToString("HH:mm:ss.fff"), station, level, message.ReplaceLineEndings("  "), step);
         _lines.Add(line);
         if (Matches(line))
         {

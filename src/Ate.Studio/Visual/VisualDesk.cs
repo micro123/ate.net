@@ -40,6 +40,30 @@ public sealed partial class VisualDesk
         Shell = new(this);
         Log = new LogView(Shell.Find<TextBox>("LogSearch"), Shell.Find<ComboBox>("LogStation"),
             Shell.Find<ComboBox>("LogLevel"), Shell.Find<TextBlock>("LogCount"), Shell.Find<Button>("LogReset"));
+        Log.Feedback = text => Status = text;
+        Log.Locate = line =>
+        {
+            if (line.Step is not { } step || Busy) { Status = line.Detail; return; }
+            Guard(() =>
+            {
+                var node = Project.Blocks.FirstOrDefault(b => b.Id == step.Id);
+                if (node == null || Project.Resolve(node) != step)
+                {
+                    Status = "原步骤已变更    " + line.Detail;
+                    return;
+                }
+                while (node.Parent != "")
+                {
+                    _collapsed.Remove(node.Parent);
+                    node = Project.Blocks.Single(b => b.Id == node.Parent);
+                }
+                Page = "测试序列";
+                Select(step.Id);
+                var tree = (TreeDataGrid<string>)Shell.Find<ScrollViewer>("Board").Content!;
+                if (tree.SelectedIndex >= 0) tree.ScrollIntoView(tree.SelectedIndex);
+                Status = line.Detail;
+            });
+        };
         Shell.Find<Border>("Output").Child = Log;
         Name.Observe(TextBox.TextProperty, _ => UpdateHeader());
         DebugControls();
@@ -365,7 +389,7 @@ public sealed partial class VisualDesk
             string value = b.Kind is BlockKind.Group or BlockKind.Break or BlockKind.IfPass or BlockKind.IfFail
                 ? "" : $"    {e.Value:G7} {b.Unit}";
             string limits = b.Judge ? $"    [{N(b.Low)}, {N(b.High)}]" : "";
-            Log.Write(level, b.Title + value + limits, e.Station);
+            Log.Write(level, b.Title + value + limits, e.Station, b);
         });
         return Task.CompletedTask;
     }

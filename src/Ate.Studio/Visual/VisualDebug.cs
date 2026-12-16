@@ -55,7 +55,7 @@ public sealed partial class VisualDesk
             Inspect(e.Block);
             Transport();
             Status = $"工位 {e.Station}    已暂停    {e.Block.Title}    输入 {e.Value:G7}";
-            Log.Write("暂停", e.Block.Title, e.Station);
+            Log.Write("暂停", e.Block.Title, e.Station, e.Block);
         })) gate.TrySetCanceled();
         return gate.Task.WaitAsync(token);
     }
