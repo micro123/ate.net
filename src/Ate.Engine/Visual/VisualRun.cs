@@ -129,17 +129,31 @@ public static partial class VisualRun
         string folder = Path.Combine(storage, id.ToString("N"));
         project.Save(Path.Combine(folder, "source.atevis"));
         admission?.Save(folder);
-        await using var data = new TestDataStore(Path.Combine(folder, "data"));
-        await using var host = new TestEngineHost(registry, data);
-        foreach (var s in stations) host.ConfigureStation(new(s.Id, []));
-        var runs = await Task.WhenAll(stations.Select(async s =>
+        TestRunResult[] runs;
+        await using (var data = new TestDataStore(Path.Combine(folder, "data")))
         {
-            var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
-                Report: new("visual", 1, project.Name), ReportDirectory: Path.Combine(folder, "reports", s.Id), ReportRequired: true);
-            var run = await host.Submit(s.Id, s.Serial, plan, cancellationToken: token, options: options).Completion;
-            completed?.Invoke(run);
-            return run;
-        }));
+            await using var host = new TestEngineHost(registry, data);
+            foreach (var s in stations) host.ConfigureStation(new(s.Id, []));
+            runs = await Task.WhenAll(stations.Select(async s =>
+            {
+                var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
+                    Report: new("visual", 1, project.Name), ReportDirectory: Path.Combine(folder, "reports", s.Id), ReportRequired: true);
+                var run = await host.Submit(s.Id, s.Serial, plan, cancellationToken: token, options: options).Completion;
+                completed?.Invoke(run);
+                return run;
+            }));
+        }
+        if (project.Template is { } template)
+        {
+            var archive = new RunArchive(storage);
+            foreach (var run in runs.Where(r => r.State == TestRunState.Completed && r.EvidenceComplete))
+            {
+                var key = new RunKey(id, run.StationRunId);
+                var report = HistoryReport.Build(template, key, await archive.ReadAsync(key));
+                var path = Path.Combine(folder, "reports", run.StationId, "summary.html");
+                ReportTemplate.WriteNew(path, System.Text.Encoding.UTF8.GetBytes(report.Html()));
+            }
+        }
         return new(id, folder, runs, new Dictionary<string, Trace>());
     }
 }

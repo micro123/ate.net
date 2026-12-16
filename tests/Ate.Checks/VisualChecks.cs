@@ -79,6 +79,12 @@ internal static partial class VisualChecks
         Check(values.Verdict == TestVerdict.Pass && Math.Abs(values.Steps[3].Outputs["value"].Number - Math.Sqrt(2)) < 1e-8
             && values.Steps[4].Outputs["value"].Number == 4, "signal calibration");
         Reject(() => VisualRun.Check(signals with { Blocks = [signals.Blocks[0], signals.Blocks[^1] with { Input = "wave" }] }));
+        var template = ReportTemplate.Default with { PageSize = 2, Title = "<test>" };
+        var report = VisualRun.Execute(root, sweep with { Template = template }, [inputs[3]], default).Result;
+        var key = new RunKey(report.Id, report.Results[0].StationRunId);
+        var html = File.ReadAllText(Path.Combine(report.Directory, "reports", "D", "summary.html"));
+        Check(html == HistoryReport.Build(template, key, new RunArchive(root).ReadAsync(key).Result).Html()
+            && html.Contains("第 2 / 2 页") && html.Contains("&lt;test&gt;") && html.Contains("4.92"), "report snapshot");
         Workspace(root, args);
         Console.WriteLine("Visual checks passed");
     }

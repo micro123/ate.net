@@ -48,7 +48,7 @@ public sealed record ProductProgram(string Product, int Version, decimal Limit, 
         }
         var nodesWithLimits = children.ToList();
         var exports = new Dictionary<string, TestExport>(baseline.Main.Exports);
-        Metric.Append(this, nodesWithLimits, exports);
+        Metric.Append(Limits, UsesLoad, Resistance, nodesWithLimits, exports);
         return baseline with
         {
             Id = Id, Title = Label, Version = Version,

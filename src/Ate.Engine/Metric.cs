@@ -20,18 +20,18 @@ public sealed record Metric(string Id, string Label, string Unit, decimal Low, d
     private static TestBinding Output(string step, string port) => new(TestBindingSource.Output, Name: port, Step: step);
     private static TestBinding Literal(decimal value, string unit) => new(TestBindingSource.Literal, TestValue.Numeric((double)value, unit));
 
-    public static void Append(ProductProgram program, List<TestStepDefinition> nodes, Dictionary<string, TestExport> exports)
+    public static void Append(MeasurementLimit[]? definitions, bool usesLoad, decimal resistance, List<TestStepDefinition> nodes, Dictionary<string, TestExport> exports)
     {
-        if (program.Limits is not { Length: > 0 } limits) return;
+        if (definitions is not { Length: > 0 } limits) return;
         if (limits.Length > All.Count || limits.Any(l => l == null || !All.Any(m => m.Id == l.Id)) ||
             limits.Select(l => l.Id).Distinct().Count() != limits.Length)
             throw new InvalidDataException("判定项未知或重复。");
-        if (program.UsesLoad)
+        if (usesLoad)
         {
-            if (program.Resistance is < 1 or > 10000) throw new InvalidDataException("负载阻值应为 1 至 10000 Ω。");
+            if (resistance is < 1 or > 10000) throw new InvalidDataException("负载阻值应为 1 至 10000 Ω。");
             nodes.Add(new() { Id = "load", TypeId = "ate.load", Title = "模拟阻性负载", DependsOn = ["statistics"],
                 Arguments = new Dictionary<string, TestBinding> { ["rms"] = Output("statistics", "rms"),
-                    ["resistance"] = Literal(program.Resistance, "Ohm") } });
+                    ["resistance"] = Literal(resistance, "Ohm") } });
         }
         foreach (var metric in All)
         {

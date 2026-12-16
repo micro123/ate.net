@@ -7,9 +7,9 @@ using SimpleSharp.TestEngine;
 
 namespace Ate;
 
-internal sealed record ReportField(string Key, bool Visible);
+public sealed record ReportField(string Key, bool Visible);
 
-internal sealed record ReportTemplate(int Format, string Title, int PageSize, int? Decimals, ReportField[] Fields)
+public sealed record ReportTemplate(int Format, string Title, int PageSize, int? Decimals, ReportField[] Fields)
 {
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -140,7 +140,13 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
                 builder.Append($"<tr><td>{line.Id}</td><td>{H(line.Name)}</td><td title=\"{H(line.Raw)}\">{H(line.Value)}</td>")
                     .Append($"<td>{H(line.Unit)}</td><td>{H(line.Limits)}</td><td>{H(line.Verdict)}</td></tr>");
             if (Pages[i].Length == 0) builder.Append("<tr><td colspan=\"6\">无测量结果</td></tr>");
-            builder.Append($"</tbody></table><footer>{H(Precision)}<b>第 {i + 1} / {Pages.Length} 页</b></footer>")
+            builder.Append("</tbody></table>");
+            if (Pages[i].Length > 0)
+            {
+                int passed = Pages[i].Count(x => x.Verdict == "合格");
+                builder.Append($"<p>本页合格　<meter min=0 max={Pages[i].Length} value={passed}></meter>　{passed} / {Pages[i].Length}</p>");
+            }
+            builder.Append($"<footer>{H(Precision)}<b>第 {i + 1} / {Pages.Length} 页</b></footer>")
                 .Append($"<small>{H(Reference)}</small></section>");
         }
         return builder.Append("</body></html>").ToString();

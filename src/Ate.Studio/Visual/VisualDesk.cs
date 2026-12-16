@@ -46,7 +46,7 @@ public sealed partial class VisualDesk
             Shell.Find<MenuItem>(key + "Menu").Click += (_, _) => Guard(action);
         }
         Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) => await Shell.Find<DockLayout>("Workspace").Workspace.ResetAsync();
-        Shell.Find<Button>("Target").Click += (_, _) => Guard(() => { Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString(); _variables.Clear(); Refresh(); });
+        Shell.Find<Button>("Target").Click += (_, _) => Guard(() => { Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString(); _variables.Clear(); _preview = null; Refresh(); });
         Shell.Find<Button>("Run").Click += (_, _) => Guard(Start);
         Shell.Find<Button>("Stop").Click += (_, _) => Stop();
         Shell.Find<Button>("Check").Click += (_, _) => Guard(() => { VisualRun.Check(Project); Status = "执行计划检查通过"; });
@@ -82,7 +82,7 @@ public sealed partial class VisualDesk
         Name.Text = project.Name;
         _path = path;
         _saved = Project.Digest();
-        _breakpoints.Clear(); _variables.Clear();
+        _breakpoints.Clear(); _variables.Clear(); _preview = null;
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
@@ -114,7 +114,7 @@ public sealed partial class VisualDesk
     internal void Edit(VisualProject next, string? selected = null)
     {
         next.Validate();
-        _variables.Clear();
+        _variables.Clear(); _preview = null;
         _undo.Push(Project); _redo.Clear();
         Project = next;
         Selected = selected ?? Selected;
@@ -123,7 +123,7 @@ public sealed partial class VisualDesk
     private void Restore(Stack<VisualProject> source, Stack<VisualProject> target)
     {
         if (!source.TryPop(out var snapshot)) return;
-        _variables.Clear();
+        _variables.Clear(); _preview = null;
         target.Push(Project);
         Project = snapshot with { Name = Project.Name };
         if (!Project.Blocks.Any(b => b.Id == Selected)) Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
@@ -151,7 +151,7 @@ public sealed partial class VisualDesk
     }
     internal static double Number(TextBox box) => double.Parse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static string N(double d) => d.ToString("G", CultureInfo.InvariantCulture);
-    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架", "规格库", "数据流", "操作台"];
+    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架", "规格库", "数据流", "操作台", "报告"];
     internal static Button Row(string text, Action click, bool active = false)
     {
         var button = Key(text, click);
@@ -201,6 +201,7 @@ public sealed partial class VisualDesk
         else if (Page == "台架") Bench(tools, board, props);
         else if (Page == "规格库") Specifications(tools, board, props);
         else if (Page == "操作台") OperatorEditor(tools, board, props);
+        else if (Page == "报告") ReportEditor(tools, board, props);
         else Flow(tools, board, props);
     }
 
@@ -283,7 +284,7 @@ public sealed partial class VisualDesk
     private void Stop() => _stop?.Cancel();
     internal void Start()
     {
-        _variables.Clear();
+        _variables.Clear(); _preview = null;
         var source = Project;
         var station = Station;
         var token = (_stop = new()).Token;
@@ -291,12 +292,18 @@ public sealed partial class VisualDesk
         Log.Write("开始", source.Name + "    草稿仿真", station);
         Pending = Task.Run(async () =>
         {
+            HistoryReport? preview = null;
             TestRunResult? result = null;
             string level, message;
             try
             {
                 var batch = await VisualRun.Execute(_storage, source, [new(station, "SIM-" + station)], token, observe: Observe);
                 result = batch.Results.Single();
+                if (source.Template != null && result.State == TestRunState.Completed && result.EvidenceComplete)
+                {
+                    var key = new RunKey(batch.Id, result.StationRunId);
+                    preview = HistoryReport.Build(source.Template, key, await new RunArchive(_storage).ReadAsync(key));
+                }
                 level = result.State switch
                 {
                     TestRunState.Cancelled => "停止",
@@ -313,7 +320,8 @@ public sealed partial class VisualDesk
                 _pause = false; _gate = null;
                 _stop?.Dispose();
                 _stop = null;
-                Transport();
+                _preview = preview;
+                if (Page == "报告") Refresh(); else Transport();
                 if (result != null)
                     foreach (string error in result.Errors) Log.Write("错误", error, station);
                 Log.Write(level, message, station);

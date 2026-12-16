@@ -35,6 +35,8 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public string FaultStation { get; init; } = "D";
     public OperatorPlan Operator { get; init; } = OperatorPlan.Default;
     public Tile[] Dashboard { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReportTemplate? Template { get; init; }
     public Tile[] Report { get; init; } = [];
 
     internal static readonly JsonSerializerOptions Json = new(RunPackage.Strict) { IgnoreReadOnlyProperties = true };
@@ -68,6 +70,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
             !double.IsFinite(Resistance) || Resistance < 0 || FaultStation is not ("" or "A" or "B" or "C" or "D"))
             throw new InvalidDataException("工程版本、模型或规模无效");
         Operator.Validate();
+        Template?.Validate();
         var stack = new List<string> { "" };
         var seen = new Dictionary<string, Block>();
         foreach (var b in Blocks)
