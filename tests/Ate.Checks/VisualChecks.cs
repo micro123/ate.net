@@ -131,7 +131,8 @@ internal static partial class VisualChecks
         Check(extension.Verdict == TestVerdict.Pass && extension.Steps[1].Outputs["value"].Number == 10.02, "JS extension");
         var invalid = RunPackage.Open(RunPackage.Publish(root, Script("NaN")));
         Check(invalid.Visual != null && VisualRun.Execute(root, invalid.Visual, [inputs[0]], default).Result.Results.Single().State == TestRunState.Error, "worker error");
-        Workspace(root, args);
+        var dashboardPackage = Workspace(root, args);
+        CheckDashboard(root, dashboardPackage);
         if (!args.Contains("--workspace-only")) Acceptance(root, args).GetAwaiter().GetResult();
         Console.WriteLine("Visual checks passed");
     }

@@ -1,3 +1,4 @@
+using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 
@@ -44,6 +45,8 @@ public sealed class RunnerBindings : IDisposable
 
     private void UpdateVerdict(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
     {
+        if (change.PropertyName?.StartsWith("State") == true || change.PropertyName?.StartsWith("Serial") == true ||
+            change.PropertyName?.StartsWith("Summary") == true) UpdateCards();
         if (change.PropertyName is not ("StateA" or "StateB" or "StateC" or "StateD")) return;
         var (id, value) = change.PropertyName switch
         {
@@ -69,8 +72,53 @@ public sealed class RunnerBindings : IDisposable
         Apply();
     }
 
+    private readonly List<(Tile Tile, TextBlock View)> _cards = [];
+
+    private void UpdateCards()
+    {
+        foreach (var (tile, view) in _cards)
+            view.ToolTipText = view.Text = DashboardLayout.Display(tile, c => c switch
+            {
+                'A' => (_model.SerialA, _model.StateA, _model.SummaryA),
+                'B' => (_model.SerialB, _model.StateB, _model.SummaryB),
+                'C' => (_model.SerialC, _model.StateC, _model.SummaryC),
+                _ => (_model.SerialD, _model.StateD, _model.SummaryD)
+            });
+    }
+
+    private void BindCards()
+    {
+        var host = _view.Find<Border>("Dashboard");
+        _cards.Clear();
+        host.Child = null;
+        host.Visible = _model.Package?.Visual?.Dashboard.Length > 0;
+        if (!host.Visible) return;
+        var tiles = _model.Package!.Visual!.Dashboard;
+        int rows = tiles.Max(t => t.Y + t.Height);
+        var grid = new Grid
+        {
+            Height = rows * 36, RowSpec = string.Join(",", Enumerable.Repeat("*", rows)),
+            ColumnSpec = string.Join(",", Enumerable.Repeat("*", DashboardLayout.Columns))
+        };
+        foreach (var tile in tiles)
+        {
+            var value = new TextBlock { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
+            var card = new Border { Margin = new(2), Padding = new(5), Child = value,
+                BackgroundColor = Color.FromRgb(0xE7F1FA) };
+            Grid.SetColumn(card, tile.X);
+            Grid.SetRow(card, tile.Y);
+            Grid.SetColumnSpan(card, tile.Width);
+            Grid.SetRowSpan(card, tile.Height);
+            grid.Add(card);
+            _cards.Add((tile, value));
+        }
+        host.Child = grid;
+        UpdateCards();
+    }
+
     private void Apply()
     {
+        BindCards();
         var plan = _model.Operation;
         bool tiles = plan.Layout == "tiles";
         var cards = _view.Find<Grid>("Cards");

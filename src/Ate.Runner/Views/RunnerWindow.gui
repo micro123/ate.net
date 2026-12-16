@@ -94,7 +94,13 @@ component RunnerWindow {
                         Visible: NeedsCheck
                         TextBlock { Text: Prompt; Wrap: true; FontSize: 16 }
                     }
-                    ScrollViewer { Grid.Row: 2; TextBlock { Text: Details; Wrap: true; FontSize: 15 } }
+                    ScrollViewer {
+                        Grid.Row: 2
+                        Panel {
+                            Border Dashboard { Visible: false }
+                            TextBlock { Text: Details; Wrap: true; FontSize: 15 }
+                        }
+                    }
                 }
             }
         }

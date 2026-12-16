@@ -8,7 +8,7 @@ using SimpleSharp.Gui.Dsl;
 
 internal static partial class VisualChecks
 {
-    private static void Workspace(string root, string[] args)
+    private static string Workspace(string root, string[] args)
     {
         string recovery = Path.Combine(root, "visual", "recovery");
         string orphan = Path.Combine(recovery, "2147483647-draft.atevis");
@@ -578,9 +578,26 @@ internal static partial class VisualChecks
         var slots = ((Panel)desk.Shell.Find<ScrollViewer>("Board").Content!).Children.OfType<Grid>().Single();
         Drag(Center(slots.Children[0]), Center(slots.Children[2]));
         Check(desk.Project.Operator.Order == "CBAD", desk.Status);
+        Click(Tool("设计信息卡"));
+        Grid Cards() => (Grid)desk.Shell.Find<ScrollViewer>("Board").Content!;
+        Drag(Center(Tool("添加状态")), Center(Cards(), .22f));
+        Check(desk.Project.Dashboard.Length == 1, "drag dashboard " + desk.Status);
+        Advance(Inspector().Children.OfType<ComboBox>().First(), 3);
+        Type(Input(0), "复核 D");
+        Type(Input(1), "8");
+        Check(Cards().Children.OfType<Button>().Single().Text.Contains("复核 D    超限"), "preview field");
+        InspectClick("应用信息卡");
+        Check(desk.Project.Dashboard.Single() is { Width: 8, Field: "状态 D" }, desk.Status);
+        Drag(Center(Cards().Children.OfType<Button>().Single()), Center(Cards(), .73f));
+        Check(desk.Project.Dashboard[0].Y >= 4, "move dashboard " + desk.Status);
+        Click(Tool("放大"));
+        Check(Cards().Width == 750, "scale dashboard");
+        Click(Tool("返回工位布局"));
         Key("Publish");
         var op = RunPackage.Open(desk.LastPackage!).Operation;
         Check(op.Order == "CBAD" && op.Layout == "tiles", "frozen operator " + desk.Status);
+        Check(RunPackage.Open(desk.LastPackage!).Visual!.Dashboard.Single().Field == "状态 D", "frozen card");
+        string dashboardPackage = desk.LastPackage!;
         foreach (var model in ProductModels.All)
         {
             Key("New");
@@ -696,5 +713,6 @@ internal static partial class VisualChecks
         ui.WaitForIdle();
         Check(desk.Log.Lines[^1].Message.Contains("无法恢复停靠布局") &&
             Math.Abs(desk.Log.WindowBounds.Height - outputHeight) < 2, "invalid layout preserves active workspace");
+        return dashboardPackage;
     }
 }

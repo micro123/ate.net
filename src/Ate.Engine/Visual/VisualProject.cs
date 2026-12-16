@@ -80,6 +80,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
             !double.IsFinite(Resistance) || Resistance < 0 || FaultStation is not ("" or "A" or "B" or "C" or "D"))
             throw new InvalidDataException("工程版本、模型或规模无效");
         Operator.Validate();
+        DashboardLayout.Validate(Dashboard);
         Template?.Validate();
         var stack = new List<string> { "" };
         var seen = new Dictionary<string, Block>();

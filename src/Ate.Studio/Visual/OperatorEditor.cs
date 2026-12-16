@@ -8,6 +8,8 @@ public sealed partial class VisualDesk
 {
     private void OperatorEditor(Panel tools, ScrollViewer board, Panel props)
     {
+        if (_designCards) { DashboardEditor(tools, board, props); return; }
+        tools.Add(Row("设计信息卡", () => Guard(() => { _designCards = true; Refresh(); })));
         var plan = Project.Operator;
         bool tiled = plan.Layout == "tiles";
         void Layout(string layout) => Edit(Project with { Operator = plan with { Layout = layout } });

@@ -122,6 +122,7 @@ public sealed partial class VisualDesk
         _breakpoints.Clear(); _watched.Clear(); _variables.Clear(); _preview = null;
         _copied = [];
         _channelIndex = 0;
+        _designCards = false; _card = -1;
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
