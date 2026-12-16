@@ -75,5 +75,52 @@ internal static partial class VisualChecks
         string points = Path.Combine(root,"PCS-Power-points.json");
         stream.Export(points,power.Pcs.Cases.First());
         File.Copy(points,Path.Combine(folder,Path.GetFileName(points)),true);
+        VerifyCsvDelivery(root, folder, power.Pcs);
+    }
+
+    private static void VerifyCsvDelivery(string root, string folder, PcsPlan example)
+    {
+        string[] files = example.Cases.Select(c => Path.Combine(folder,c.Id + ".csv")).ToArray();
+        var plan = Laboratory().AddPreset(34).AddPreset(35);
+        var recorded = PcsCsv.ImportBatch(plan,[34,35],files);
+        Check(recorded.Cases.All(c => c.Capture?.Source == "文件回放" &&
+            c.Capture.Checksum == example.Cases.Single(x => x.Id == c.Id).Capture!.Checksum), "normalized power recordings");
+        PcsPlan Review(PcsPlan p) => p with { Evidence = [..Confirmed(p,34).Evidence, ..Confirmed(p,35).Evidence] };
+        void Verify(PcsPlan p, string name, TestVerdict verdict, string charge, string idle)
+        {
+            var project = p.Create(name,[34,35]);
+            var release = RunPackage.Open(RunPackage.Publish(root,project));
+            var batch = release.RunAsync(root,[new("A", p.Session.Serial)],default,_ => {}).GetAwaiter().GetResult();
+            var run = batch.Results.Single();
+            var key = new RunKey(batch.Id, run.StationRunId);
+            var archive = new RunArchive(root).ReadAsync(key).GetAwaiter().GetResult();
+            var report = HistoryReport.Build(project.Template!, key, archive);
+            var html = report.Html();
+            Check(run.State == TestRunState.Completed && run.Verdict == verdict && archive.IntegrityVerified &&
+                archive.ReportVerified && report.Pcs!.Chapters.Select(c => c.Status).SequenceEqual([charge,idle]) &&
+                report.Pcs.Chapters.All(c => c.Sources == "文件回放") &&
+                p.Cases.All(c => html.Contains(c.Capture!.SourceHash) && html.Contains(c.Capture.Checksum)) &&
+                File.ReadAllText(Path.Combine(batch.Directory,"reports","A","summary.html")) == html,
+                name + " " + run.Verdict + " " + report.Pcs?.Summary);
+        }
+        Verify(recorded,"ReplayWithoutReview",TestVerdict.Indeterminate,"待复核","待复核");
+        var reviewed = Review(recorded);
+        Verify(reviewed,"ReplayWithReview",TestVerdict.Pass,"合格","合格");
+
+        // Keep deliberately failing data and test-only approvals outside the sample directory.
+        var temp = Directory.CreateDirectory(Path.Combine(root,"below-limit")).FullName;
+        var replaced = example.Cases.Select((c,i) =>
+        {
+            if (c.Mode != "充电") return files[i];
+            var path = Path.Combine(temp,c.Id + ".csv");
+            using var csv = File.CreateText(path);
+            csv.WriteLine("time_ms,Pac,Pdc,Paux");
+            for (int k = 0; k < c.Count; ++k) csv.WriteLine(FormattableString.Invariant($"{k * c.PeriodMs},99,94,1"));
+            return path;
+        }).ToArray();
+        var low = PcsCsv.ImportBatch(plan,[34,35],replaced);
+        Check(reviewed.ReviewScope(34) != low.ReviewScope(34) && reviewed.ReviewScope(35) == low.ReviewScope(35),
+            "recording changes invalidate only the affected checks");
+        Verify(Review(low),"ReplayBelowLimit",TestVerdict.Fail,"超限","合格");
     }
 }
