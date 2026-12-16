@@ -10,19 +10,24 @@ public sealed partial class VisualDesk
 
     private void UpdateHeader()
     {
-        var state = _draft != null ? "属性待应用" : Dirty ? "已修改" : "仅仿真";
-        Shell.Find<TextBlock>("Header").Text = $"{Name.Text}   /   {Project.Model}    ·    {state}";
+        var state = _draft != null ? "属性待应用" : Dirty ? "已修改" : "";
+        Shell.Find<TextBlock>("Header").Text = $"{Name.Text}   /   {Project.Model}    ·    仅仿真    {state}";
         Shell.Find<Button>("Undo").IsEnabled = _draft != null || _undo.Count > 0;
+    }
+
+    private Block ReadDraft()
+    {
+        Block next;
+        try { next = _draft!(); }
+        catch (FormatException) { throw new InvalidDataException("数值格式无效，请修正或放弃本次输入"); }
+        VisualRun.CheckParameters(Project.Resolve(next));
+        return next;
     }
 
     private void CommitDraft(string? selection = null)
     {
         if (_draft == null) return;
-        Block next;
-        try { next = _draft(); }
-        catch (FormatException) { throw new InvalidDataException("数值格式无效，请修正或放弃本次输入"); }
-        if (next.Judge && next.Spec == "" && next.Low > next.High)
-            throw new InvalidDataException("下限不能高于上限");
+        var next = ReadDraft();
         var current = Project.Blocks.Single(b => b.Id == next.Id);
         if (next == current)
         {

@@ -92,7 +92,12 @@ internal static partial class VisualChecks
         Key("Undo");
         Check(desk.Project.Blocks[0].Value == 5.01, "undo property");
         Click(Row(0));
+        bool Invalid(string hint) => !Inspector().Children.OfType<Button>().Single(b => b.Text == "应用参数").IsEnabled &&
+            Inspector().Children.OfType<TextBlock>().Any(t => t.Visible && t.Text.Contains(hint));
+        Type(Input(1), "NaN");
+        Check(Invalid("有限数值"), "reject non-finite");
         Type(Input(1), "invalid");
+        Check(Invalid("数值格式"), "inline validation");
         Click(Row(4));
         Check(desk.Selected == "supply" && Table().SelectedKey == "supply" && Input(1).Text == "invalid" &&
             !desk.CanClose(), "protect invalid draft " + desk.Status);
@@ -105,6 +110,15 @@ internal static partial class VisualChecks
         Key("Save");
         Click(Row(4));
         Check(desk.Selected == "test", "select voltage limits");
+        Type(Input(2), "5.10");
+        Check(Invalid("下限"), "reversed range");
+        Type(Input(2), "4.95");
+        Check(!Invalid("下限"), "clear range hint");
+        Click(Row(1));
+        Type(Input(2), "1，x");
+        Check(Invalid("第 2 个"), "bad sweep point");
+        Click(Inspector().Children.OfType<Button>().Single(b => b.Text == "放弃本次输入"));
+        Click(Row(4));
         var variable = Inspector().Children.OfType<ComboBox>().First();
         Check(variable.Items!.Cast<string>().SequenceEqual(new[] { "未连接 / 固定值", "电源设定 · supply", "读取电压 · meter" }), "voltage sources");
         Type(Input(1), "A");

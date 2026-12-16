@@ -301,11 +301,24 @@ public sealed partial class VisualDesk
         };
         var apply = Key("应用参数", () => Guard());
         var discard = Row("放弃本次输入", () => { Inspect(b); Status = "已放弃本次输入"; });
+        var error = new TextBlock { Wrap = true, Foreground = Color.FromRgb(0xB3271C), Visible = false };
         discard.Visible = false;
         void Changed()
         {
             _draft = Read;
             discard.Visible = true;
+            try
+            {
+                ReadDraft();
+                error.Visible = false;
+                apply.IsEnabled = true;
+            }
+            catch (InvalidDataException ex)
+            {
+                error.Text = ex.Message;
+                error.Visible = true;
+                apply.IsEnabled = false;
+            }
             UpdateHeader();
         }
         foreach (var box in panel.Children.OfType<TextBox>()) box.Observe(TextBox.TextProperty, _ => Changed());
@@ -313,7 +326,7 @@ public sealed partial class VisualDesk
         apply.NormalColor = apply.BorderColor = Color.FromRgb(0x075FAB);
         apply.HoverColor = Color.FromRgb(0x004986);
         apply.Foreground = Color.White;
-        panel.Add(apply, discard, Row(b.Container ? "删除节点及子步骤" : "删除节点", () => Guard(DeleteSelected)));
+        panel.Add(error, apply, discard, Row(b.Container ? "删除节点及子步骤" : "删除节点", () => Guard(DeleteSelected)));
         panel.Add(Row(b.Disabled ? "启用步骤" : "禁用步骤", () => Guard(ToggleDisabled)));
         DebugProperties(panel, b);
     }

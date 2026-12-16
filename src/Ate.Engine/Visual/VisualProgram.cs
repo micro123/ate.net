@@ -9,6 +9,27 @@ public static partial class VisualRun
         public int Exit { get; set; }
     }
 
+    // Local field constraints also apply while the editor is still assembling the graph.
+    internal static double[] CheckParameters(Block b)
+    {
+        if (string.IsNullOrWhiteSpace(b.Title) || b.Title.Length > 64)
+            throw new InvalidDataException("显示名称不能为空，最多 64 个字符");
+        if (!double.IsFinite(b.Value) || !double.IsFinite(b.Low) || !double.IsFinite(b.High))
+            throw new InvalidDataException("请填写有限数值");
+        if (b.Judge && b.Low > b.High) throw new InvalidDataException("下限不能高于上限");
+        if (b.Kind == BlockKind.ErrorPercent && b.Value == 0) throw new InvalidDataException("参考值不能为零");
+        if (b.Kind == BlockKind.Wait && b.Value is < 0 or > 30000)
+            throw new InvalidDataException("等待时长应为 0 至 30000 ms");
+        if (b.Kind != BlockKind.Sweep) return [];
+        var points = b.Values.Split([',','，'], StringSplitOptions.TrimEntries);
+        if (points.Length > 128) throw new InvalidDataException("单次遍历最多 128 点");
+        var values = new double[points.Length];
+        for (int i = 0; i < points.Length; i++)
+            if (!double.TryParse(points[i], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]) || !double.IsFinite(values[i]))
+                throw new InvalidDataException($"{b.Title} 第 {i + 1} 个遍历值无效");
+        return values;
+    }
+
     // Expand finite sweeps at publish time. A branch only jumps forward within its enclosing list.
     private static Instruction[] Compile(VisualProject project)
     {
@@ -24,14 +45,13 @@ public static partial class VisualRun
         {
             foreach (var b in groups[parent])
             {
+                var values = CheckParameters(b);
                 if (b.Kind == BlockKind.Break && groups[parent].Last() != b) throw new InvalidDataException("跳出循环必须放在当前分支末尾");
                 if (b.Container && !groups.Contains(b.Id)) throw new InvalidDataException($"{b.Title} 缺少子步骤");
                 if (b.Input == "" && (Signals.WaveInput(b.Kind) || b.Kind is BlockKind.Gain or BlockKind.IfFail or BlockKind.IfPass) ||
-                    b.Kind == BlockKind.Break && loop == null || b.Judge && b.Low > b.High ||
+                    b.Kind == BlockKind.Break && loop == null ||
                     b.Kind is BlockKind.Check or BlockKind.ErrorPercent && b.Input == "" ||
-                    b.Kind == BlockKind.ErrorPercent && b.Value == 0 ||
-                    b.Kind == BlockKind.Wait && (b.Input != "" || b.Value is < 0 or > 30000) ||
-                    b.Kind is BlockKind.Read or BlockKind.Retest && b.Input != "")
+                    b.Kind is BlockKind.Wait or BlockKind.Read or BlockKind.Retest && b.Input != "")
                     throw new InvalidDataException($"{b.Title} 输入、循环或范围无效");
                 if (b.Kind == BlockKind.Probe) ProductModels.Resolve(project.Model, b);
                 if (b.Kind == BlockKind.Script)
@@ -43,12 +63,8 @@ public static partial class VisualRun
                 if (b.Kind == BlockKind.Sweep)
                 {
                     int start = program.Count;
-                    var points = b.Values.Split([',','，'], StringSplitOptions.TrimEntries);
-                    if (points.Length > 128) throw new InvalidDataException("单次遍历最多 128 点");
-                    foreach (var text in points)
+                    foreach (double point in values)
                     {
-                        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double point) || !double.IsFinite(point))
-                            throw new InvalidDataException($"{b.Title} 遍历值无效");
                         Add(b, point);
                         Emit(b.Id, start);
                     }
