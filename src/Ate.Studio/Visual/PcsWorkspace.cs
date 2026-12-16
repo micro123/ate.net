@@ -232,12 +232,15 @@ public sealed partial class VisualDesk
         var high = Field(props, "最大直流电压 (V)", N(plan.MaxDcV));
         var max = Field(props, "最大直流电流 (A)", N(plan.MaxDcA));
         var minimum = Field(props, "最小运行功率 (kW)", N(plan.MinimumKW));
+        var charge = Field(props, "最大充电功率 (% Pn)", N(plan.ChargeLimitPercent));
+        var discharge = Field(props, "最大放电功率 (% Pn)", N(plan.DischargeLimitPercent));
         PcsPlan Read() => plan with
         {
             Factory = type.SelectedIndex == 1, Mode = PcsCatalog.Modes[mode.SelectedIndex],
             Category = PcsCatalog.Categories[category.SelectedIndex], Outdoor = outdoor.SelectedIndex == 1,
             RatedKW = Number(power), RatedV = Number(vac), RatedA = Number(amps),
-            MinDcV = Number(low), MaxDcV = Number(high), MaxDcA = Number(max), MinimumKW = Number(minimum)
+            MinDcV = Number(low), MaxDcV = Number(high), MaxDcA = Number(max), MinimumKW = Number(minimum),
+            ChargeLimitPercent = int.Parse(charge.Text), DischargeLimitPercent = int.Parse(discharge.Text)
         };
         props.Add(Key("应用参数并保留选项", () => Guard(() => Edit(Project with { Pcs = Read() }))),
             Row("按表 19 重新选项", () => Guard(() =>

@@ -33,6 +33,7 @@ public sealed partial class VisualDesk
             (preset.Length == 0 ? "自定义记录" : $"预设 {preset.Length} 组") + "    选择编号查看参数。仿真仅填充空白预设。"));
         string? note = item.Number switch
         {
+            10 => "负值充电，正值放电。核对无功方向，按图 11 感性为正、容性为负，图 2 实线以外仅记录。",
             34 => "充电   Pdc ÷ (Pac + Paux)      放电   Pac ÷ (Pdc + Paux)      先求均值，各取三组最大值。",
             35 => "(Pdc + Pac + Paux) ÷ Pn   流入为正。待机取三组最大值，空载合取六组最大值。",
             18 or 19 => "导入仪表测得的交流分量有效值。各工况取最大值，分别以最大直流电流、电压归一化。",
