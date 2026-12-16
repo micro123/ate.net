@@ -189,5 +189,31 @@ internal static partial class VisualChecks
         File.Delete(csv);
         app.Button("Undo");
         Check(Rows()[6].Capture == null, "undo file import");
+        string file = Path.Combine(root, "steps.atevis");
+        new PcsPlan { Category = "A1" }.SimulateMissing(11).Create("Steps", [11]).Save(file);
+        app.Open(file);
+        app.Page("检测方案");
+        app.Section("时序曲线");
+        Check(app.Panel("Board").Children.OfType<CartesianChart>().Single().Data!.Series.Count == 2, "compare step response");
+        if (args.Contains("--capture")) app.Capture("pcs-timeline");
+        app.Click(app.Panel("Board").Children.OfType<Grid>().First().Children[0]);
+        Check(app.Panel("Board").Children.OfType<CartesianChart>().Single().Viewport!.X.Span < 1, "inspect event");
+        if (args.Contains("--capture")) app.Capture("pcs-event");
+        app.Choose("Board", "返回完整时序");
+        app.Choose("Inspector", "复制并编辑时序");
+        var fields = app.Panel("Inspector").Children.OfType<TextBox>().ToArray();
+        fields[1].Text = "60000";
+        app.Choose("Inspector", "添加事件");
+        Check(Rows()[^1].Events.Length == 5 && desk.Status.Contains("递增"), "duplicate event " + desk.Status);
+        fields[1].Text = "600000";
+        fields[2].Text = "80";
+        fields[3].Text = "1000";
+        app.Choose("Inspector", "添加事件");
+        Check(Rows()[^1].Setpoint(600500) == 90 && Rows()[0].Events.Length == 5, "ramp " + desk.Status);
+        var delete = app.Panel("Board").Children.OfType<Grid>().Last().Children[0];
+        app.View("Board").BringIntoView(delete);
+        app.Click(delete);
+        app.Choose("Inspector", "删除事件");
+        Check(Rows()[^1].Events.Length == 5, "delete event");
     }
 }

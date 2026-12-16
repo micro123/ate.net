@@ -11,7 +11,8 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
 {
     public PcsCapture? Capture { get; init; }
     public double Initial { get; init; }
-    public string Description => $"{Mode}   {DcV:G} V   {Level:G}%";
+    public string TargetChannel { get; init; } = "Pac";
+    public string Description => Mode + (DcV == 0 ? "" : $"   {DcV:G6} V") + $"   {Level:G6}%";
 
     public int Count
     {
@@ -30,7 +31,8 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
         if (string.IsNullOrWhiteSpace(Id) || Id.Length > 48 || !Id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ||
             string.IsNullOrWhiteSpace(Mode) || Mode.Length > 32 || Mode.Any(char.IsControl) || !double.IsFinite(Initial) ||
             !double.IsFinite(Level) || !double.IsFinite(DcV) || DcV < 0 || DurationMs is <= 0 or > 86400000 ||
-            PeriodMs < .001 || Events is not { Length: <= 256 })
+            PeriodMs < .001 || Events is not { Length: <= 256 } ||
+            string.IsNullOrEmpty(TargetChannel) || !PcsCapture.Channels.ContainsKey(TargetChannel))
             throw new InvalidDataException("工况编号、模式、设定值或采样参数无效");
         _ = Count;
         double previous = -1, end = 0;
@@ -47,7 +49,7 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
 
     internal string Fingerprint(PcsPlan plan) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
     {
-        Id, Item, Mode, DcV, Level, DurationMs, PeriodMs, Events, Initial,
+        Id, Item, Mode, DcV, Level, DurationMs, PeriodMs, Events, Initial, TargetChannel,
         plan.Category, GridMode = plan.Mode, plan.RatedKW, plan.RatedV, plan.RatedA,
         plan.MinDcV, plan.MaxDcV, plan.MaxDcA, plan.MinimumKW
     })));

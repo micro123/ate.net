@@ -29,7 +29,7 @@ public sealed partial record PcsPlan
 
     private static bool Matches(PcsCase a, PcsCase b) =>
         a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level &&
-        a.PeriodMs == b.PeriodMs && a.Initial == b.Initial &&
+        a.PeriodMs == b.PeriodMs && a.Initial == b.Initial && a.TargetChannel == b.TargetChannel &&
         (a.Item == 3 ? a.Events.Length == 2 && a.Events[0].Target == b.Events[0].Target &&
             a.Events[1].Target == 0 && a.Events.All(e => e.RampMs == 0) &&
             a.Events[1].AtMs - a.Events[0].AtMs >= 120000 :
