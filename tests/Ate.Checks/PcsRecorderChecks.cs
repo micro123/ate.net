@@ -6,6 +6,7 @@ internal static partial class VisualChecks
 {
     private static void RecorderChecks(string root)
     {
+        CanRecordings(root);
         PcsInput input = new(PcsProtocol.TimedTcp, [new("Run", 0), new("Pac", 1, Scale: -.5, Offset: 3)])
         {
             Trigger = PcsTrigger.Rising, TriggerChannel = "Run", Threshold = 1, Before = 2, TolerancePercent = 1
@@ -55,5 +56,40 @@ internal static partial class VisualChecks
               new PcsPoint("Pac",0,"F32","CDAB").Decode([0,0,63,128]) == 1 &&
               new PcsPoint("Pac",0,"U32","BADC").Decode([0,0,4,0]) == 4 &&
               new PcsPoint("Run",0,"Bit", Bit: 7).Decode([1,128]) == 1, "register byte order, bit and types");
+    }
+
+    private static void CanRecordings(string root)
+    {
+        var row = new PcsCase("CAN",7,"遥测",0,0,40,20,[])
+        {
+            Input = new(PcsProtocol.SocketCan, [
+                new("Run",0,"Bit",CanId:0x080,Bit:1), new("Pac",2,"I16","BADC",Scale:.1,CanId:0x080),
+                new("Vdc",0,CanId:0x080,Extended:true)]) { TolerancePercent = 10 }
+        };
+        const string log = """
+            (90.0000) can1 080#0010
+            (90.0001) can0 081#FF
+            (90.0005) can0 080#0002CEFF
+            (90.0010) can0 00000080#0258
+            (90.0205) can0 00000080#025A
+            (90.0210) can0 080#00000A00
+            """;
+        string file = Path.Combine(root,"sample-can.log");
+        PcsCapture Replay(string text)
+        {
+            File.WriteAllText(file,text);
+            return PcsCan.Replay(new(),row,file,"can0",default).GetAwaiter().GetResult();
+        }
+        var cap = Replay(log);
+        var trace = cap.Unpack(row);
+        Check(cap.Source == "文件回放" && trace.Channel("Run").SequenceEqual([1d,0]) &&
+            trace.Channel("Pac").SequenceEqual([-5d,1]) && trace.Channel("Vdc").SequenceEqual([600d,602]),
+            "CAN shared frame, two identifier widths and receive time");
+        Reject(() => Replay(log.Replace("90.0010","90.0045")));
+        Reject(() => Replay(log.Replace("90.0010) can0","90.0010) can1")));
+        Reject(() => Replay(log.Replace("0258","R")));
+        Reject(() => Replay(log.Replace("0002CEFF","0101")));
+        Reject(() => Replay(log.Replace("0002CEFF","010203040506070809")));
+        Reject(() => Replay(log.Replace("00000080#0258","080#00020000")));
     }
 }

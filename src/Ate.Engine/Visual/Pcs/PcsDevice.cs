@@ -18,6 +18,7 @@ internal static partial class PcsDevice
         token.ThrowIfCancellationRequested();
         if (!PcsSession.Valid(endpoint) || string.IsNullOrWhiteSpace(endpoint))
             throw new InvalidDataException("请填写本次连接使用的端点");
+        if (input.Protocol == PcsProtocol.SocketCan) return await PcsCan.Acquire(plan, c, endpoint, token, progress);
         var registry = new CommunicationRegistry();
         string typeId, source = "设备记录";
         object options;
@@ -35,7 +36,6 @@ internal static partial class PcsDevice
         }
         else
         {
-            if (input.Protocol == PcsProtocol.SocketCan) throw new InvalidDataException("请选择 CAN 接口");
             if (!IPAddress.TryParse(endpoint, out var ip) || port is < 1 or > 65535)
                 throw new InvalidDataException("请填写设备 IP 地址和端口");
             if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
