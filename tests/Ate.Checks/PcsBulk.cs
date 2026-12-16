@@ -1,5 +1,7 @@
 using Ate.Visual;
 using System.Globalization;
+using System.IO.Compression;
+using System.Text.Json;
 
 internal static partial class VisualChecks
 {
@@ -31,11 +33,30 @@ internal static partial class VisualChecks
         try { initial.SimulateMissing(34,cts.Token,_ => cts.Cancel()); throw new Exception("cancellation expected"); }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
         var once = initial.SimulateMissing(34);
+        var noise = initial.SimulateMissing(36).Cases.First(c => c.Item == 36);
+        var samples = Directory.CreateDirectory(Path.Combine(root,"batch")).FullName;
+        string[] files = once.Cases.Where(c => c.Item == 34).Append(noise).Select(c =>
+        {
+            string file = Path.Combine(samples,c.Id + ".csv");
+            PcsCsv.Export(file,c);
+            return file;
+        }).ToArray();
+        var batch = PcsCsv.ImportBatch(initial,[34,36],files);
+        Check(batch.Cases.Count(c => c.Capture?.Source == "文件回放") == 7 &&
+            batch.Cases.First(c => c.Id == noise.Id).Capture?.Checksum == noise.Capture?.Checksum, "batch time + spectrum");
+        Reject(() => PcsCsv.ImportBatch(batch,[34,36],files));
+        Reject(() => PcsCsv.ImportBatch(initial,[34,36],[files[0],files[0]]));
+        Reject(() => PcsCsv.ImportBatch(initial,[35],files));
+        Reject(() => PcsCsv.ImportBatch(initial,[34],["unused.csv"]));
+        File.WriteAllText(files[^1],"index,Noise,Background\n1,1,1\n2,2,2\n3,3,3\n4,4,4\n");
+        Reject(() => PcsCsv.ImportBatch(initial,[34,36],files));
+        File.WriteAllText(files[^1],"index,Noise,Other\n0,1,1\n");
+        Reject(() => PcsCsv.ImportBatch(initial,[36],[files[^1]]));
         var again = once.SimulateMissing(34,progress: _ => throw new Exception("filled twice"));
         Check(once.Cases.SequenceEqual(again.Cases) && initial.Cases.All(c => c.Capture == null), "non destructive fill");
     }
 
-    private static void PcsBulkUi(PcsWorkspace app, string[] args)
+    private static void PcsBulkUi(PcsWorkspace app, string root, string[] args)
     {
         var desk = app.Desk;
         app.Button("New");
@@ -43,6 +64,33 @@ internal static partial class VisualChecks
         app.Choose("Board","PCS · 完整检测方案");
         var initial = desk.Project;
         Check(initial.Blocks.Length == 60 && initial.Pcs?.Cases.Length == 398, "select full project " + desk.Status);
+        string zip = Path.Combine(root,"templates.zip");
+        desk.ChooseCsvTemplates = () => zip;
+        app.Choose("Tools","导出工况模板 ZIP");
+        using (var archive = ZipFile.OpenRead(zip))
+        {
+            using var manifest = JsonDocument.Parse(archive.GetEntry("manifest.json")!.Open());
+            var entries = manifest.RootElement.GetProperty("Cases");
+            var first = entries.EnumerateArray().Single(e => e.GetProperty("File").GetString() == "T34-01.csv");
+            using var header = new StreamReader(archive.GetEntry("T34-01.csv")!.Open());
+            Check(archive.Entries.Count == 399 && entries.GetArrayLength() == 398 &&
+                first.GetProperty("Channels").GetProperty("Pdc").GetString() == "kW" &&
+                first.GetProperty("Count").GetInt32() == 3000 && header.ReadLine() == "time_ms,Pdc,Pac,Paux", "templates");
+        }
+        string[] files = Directory.GetFiles(Path.Combine(root,"batch"),"*.csv").Order().ToArray();
+        void Load(string[] selection)
+        {
+            desk.ChooseRecordings = () => selection;
+            app.Choose("Tools","批量导入 CSV");
+            Check(desk.Pending.Wait(15000),"batch import");
+            app.Ui.WaitForIdle();
+        }
+        Load(files);
+        Check(desk.Project == initial && desk.Status.Contains("T36-01"), "reject whole set " + desk.Status);
+        Load(files[..6]);
+        Check(desk.Project.Pcs!.Cases.Count(c => c.Capture?.Source == "文件回放") == 6, "import batch " + desk.Status);
+        app.Button("Undo");
+        Check(desk.Project == initial,"undo imported batch");
         app.Choose("Tools","仿真所选缺失工况");
         app.Button("Stop");
         Check(desk.Pending.Wait(30000),"cancel simulation");

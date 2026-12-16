@@ -56,6 +56,9 @@ return DesktopThread.Run(() =>
         desk.ChoosePointFile = name => name == null
             ? platform.Files.OpenFile(window, new() { Title = "导入点表", Filters = [new("点表", "*.json")] }).Paths.FirstOrDefault()
             : PickVisualFile("导出点表", name, "json", "点表");
+        desk.ChooseRecordings = () => platform.Files.OpenFile(window, new() { Title = "按工况编号导入归一化 CSV",
+            AllowMultiple = true, Filters = [new("采集记录", "*.csv")] }).Paths.ToArray();
+        desk.ChooseCsvTemplates = () => PickVisualFile("导出工况清单与 CSV 表头", "PCS-CSV.zip", "zip", "工况模板");
         desk.ChooseRecording = name => name == null
             ? platform.Files.OpenFile(window, new() { Title = "打开同步记录", Filters = [new("采集记录", "*.csv")] }).Paths.FirstOrDefault()
             : PickVisualFile("导出同步记录", name, "csv", "采集记录");

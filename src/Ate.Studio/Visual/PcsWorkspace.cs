@@ -169,7 +169,10 @@ public sealed partial class VisualDesk
             Row("补齐所选标准工况", () => Guard(() =>
                 Edit(Project with { Pcs = selectedItems.Aggregate(plan,(p,n) => p.AddPreset(n)) }))),
             Row("仿真所选缺失工况", () => Guard(() => SimulatePcsCases(plan,selectedItems))),
-            Hint("只补空白预设。现场数据和仿真来源分开核对。"));
+            Hint("只补空白预设。现场数据和仿真来源分开核对。"),
+            Row("导出工况模板 ZIP", () => Guard(() => ExportPcsTemplates(plan,selectedItems))),
+            Row("批量导入 CSV", () => Guard(() => ImportPcsRecordings(plan,selectedItems))),
+            Hint("按工况编号命名，如 T34-01.csv。仅勾选符合模板单位的文件，原记录不会被覆盖。"));
         void Change(PcsPlan next, HashSet<int> selected)
         {
             var blocks = Project.Blocks.ToList();

@@ -11,6 +11,9 @@ internal static partial class VisualChecks
         string host = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ate.Runner.exe" : "Ate.Runner");
         Directory.CreateDirectory(output);
         var complete = PcsExamples.Complete();
+        string zip = Path.Combine(root,"PCS-CSV.zip");
+        Check(PcsCsv.ExportTemplates(complete.Pcs!,PcsCatalog.All.Select(i => i.Number).ToArray(),zip) == 398, "complete CSV templates");
+        File.Copy(zip,Path.Combine(output,Path.GetFileName(zip)),true);
         var power = PcsExamples.Power();
         var control = PcsExamples.Control();
         var plan = complete.Pcs!;

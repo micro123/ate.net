@@ -5,7 +5,7 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace Ate.Visual;
 
-public static class PcsCsv
+public static partial class PcsCsv
 {
     private static TextFieldParser Parser(Stream stream)
     {
@@ -73,7 +73,11 @@ public static class PcsCsv
                 return v;
             }
             double ms = Number(time) * timeScale;
-            if (i == 0) start = ms;
+            if (i == 0)
+            {
+                if (condition.Ordinal && ms != 0) throw new InvalidDataException("测点序号须从 0 开始");
+                start = ms;
+            }
             if (!double.IsFinite(ms) || Math.Abs((ms - start) - i * condition.PeriodMs) > Math.Max(1e-6, condition.PeriodMs * 1e-6))
                 throw new InvalidDataException($"第 {i+2} 行时间错位，检查采样周期、丢点或重复点");
             for (int j = 0; j < mapping.Length; j++)
@@ -103,7 +107,7 @@ public static class PcsCsv
         if (names.Length == 0) throw new InvalidDataException("此项目请按实际通道编写表头");
         using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
         using var csv = new StreamWriter(stream, new UTF8Encoding(true));
-        csv.WriteLine((condition.Ordinal ? "index," : "time_ms,") + string.Join(",", names));
+        csv.WriteLine(HeaderLine(condition, names));
         if (series == null) return;
         for (int i = 0; i < condition.Count; i++)
         {

@@ -5,28 +5,58 @@ namespace Ate;
 
 public sealed partial class VisualDesk
 {
+    internal Func<string[]>? ChooseRecordings;
+    internal Func<string?>? ChooseCsvTemplates;
+
+    private void ExportPcsTemplates(PcsPlan plan, int[] selected)
+    {
+        if (ChooseCsvTemplates?.Invoke() is not { } path) return;
+        int count = PcsCsv.ExportTemplates(plan,selected,path);
+        Status = $"已导出 {count} 组模板及 manifest.json 工况清单";
+    }
+
+    private void ImportPcsRecordings(PcsPlan plan, int[] selected)
+    {
+        if (ChooseRecordings?.Invoke() is not { Length: > 0 } files) return;
+        PcsWork("正在批量导入 CSV", token =>
+        {
+            int done = 0;
+            var progress = PcsProgress(token,"正在导入");
+            return Task.FromResult(PcsCsv.ImportBatch(plan,selected,files,token,id => progress(id,++done)));
+        }, next =>
+        {
+            Edit(Project with { Pcs = next });
+            _csvDraft = null;
+            Status = $"已导入 {files.Length} 组回放记录，请复核方向和单位";
+            Log.Write("记录",Status);
+        });
+    }
+
+    private Action<string,int> PcsProgress(CancellationToken token, string title)
+    {
+        long last = -1;
+        return (id,count) =>
+        {
+            if (Environment.TickCount64 - last < 120) return;
+            last = Environment.TickCount64;
+            string text = $"{title} {id}    第 {count} 组    可点击停止";
+            _dispatcher.TryPost(() =>
+            {
+                if (_stop?.Token == token && !token.IsCancellationRequested) Status = text;
+            });
+        };
+    }
+
     private void SimulatePcsCases(PcsPlan plan, int[] selected)
     {
         if (selected.Length == 0) throw new InvalidDataException("尚未启用检测项目");
         PcsWork("正在生成仿真工况", token =>
         {
             var next = plan;
-            long last = -1;
             int done = 0;
+            var progress = PcsProgress(token,"正在生成");
             foreach (int n in selected)
-            {
-                next = next.SimulateMissing(n, token, id =>
-                {
-                    done++;
-                    if (Environment.TickCount64 - last < 120) return;
-                    last = Environment.TickCount64;
-                    string text = $"正在生成 {id}    第 {done} 组    可点击停止";
-                    _dispatcher.TryPost(() =>
-                    {
-                        if (_stop?.Token == token && !token.IsCancellationRequested) Status = text;
-                    });
-                });
-            }
+                next = next.SimulateMissing(n, token, id => progress(id,++done));
             return Task.FromResult((next,done));
         }, result =>
         {
@@ -49,7 +79,7 @@ public sealed partial class VisualDesk
             string? error = null;
             try { value = await task(token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            catch (Exception ex) { error = ex.GetBaseException().Message; }
+            catch (Exception ex) { error = ex.Message; }
             _dispatcher.TryPost(() =>
             {
                 _stop?.Dispose();
