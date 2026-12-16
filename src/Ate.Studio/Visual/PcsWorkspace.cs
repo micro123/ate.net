@@ -10,13 +10,27 @@ public sealed partial class VisualDesk
     private string _pcsPage = "项目清单";
     private string _pcsGroup = "全部项目";
     private string _pcsQuery = "";
+    private int _pcsNumber;
+    private string _caseId = "";
+
+    // Build the next controls after the selector has finished publishing property changes.
+    private void ChangePcsSelection(ComboBox select, Action<int> next)
+    {
+        var owner = Shell.Find<ScrollViewer>("Tools").Content;
+        select.SelectionChanged += (_, _) => _dispatcher.TryPost(() =>
+        {
+            if (select.SelectedIndex >= 0 && Shell.Find<ScrollViewer>("Tools").Content == owner)
+                Guard(() => next(select.SelectedIndex));
+        });
+    }
 
     private void ShowPcs(string page)
     {
         Page = "检测方案";
         _pcsPage = page;
         Refresh();
-        Shell.Find<ScrollViewer>("Board").VerticalOffset = 0;
+        foreach (string area in new[] { "Board", "Inspector", "Tools" })
+            Shell.Find<ScrollViewer>(area).VerticalOffset = 0;
     }
 
     private void NewPcs(VisualProject project)
@@ -31,6 +45,12 @@ public sealed partial class VisualDesk
         list.Add(Row("PCS · 型式检验", () => Guard(() => NewPcs(new PcsPlan().Create("PCS-Type")))),
             Row("PCS · 出厂检验", () => Guard(() => NewPcs(new PcsPlan { Factory = true }.Create("PCS-Factory")))),
             Row("PCS · 自选项目", () => Guard(() => NewPcs(new PcsPlan().Create("PCS-Custom", [])))));
+        list.Add(Row("PCS · 效率与损耗仿真", () => Guard(() =>
+        {
+            var plan = new PcsPlan().SimulateMissing(34).SimulateMissing(35);
+            Replace(plan.Create("PCS-Power", [34, 35]), null);
+            ShowPcs("工况表");
+        })));
     }
 
     private static TextBlock PcsTitle(string text) => new()
@@ -76,9 +96,48 @@ public sealed partial class VisualDesk
         }
 
         tools.Add(Section("储能变流器"));
-        foreach (string page in new[] { "项目清单" })
-            tools.Add(Row(page, () => Guard(() => ShowPcs(page)), page == _pcsPage));
-        PcsSelection(plan, tools, list, props);
+        string[] pages = ["项目清单", "工况表"];
+        foreach (var pair in pages.Chunk(2))
+            tools.Add(PcsLine("*,*", pair.Select(page => Row(page, () => Guard(() => ShowPcs(page)), page == _pcsPage)).ToArray()));
+        if (_pcsPage == "项目清单") { PcsSelection(plan, tools, list, props); return; }
+        var numbers = Project.Blocks.Where(b => b.Kind == BlockKind.Inspection).Select(b => PcsCatalog.Resolve(b).Number)
+            .Concat(plan.Cases.Select(c => c.Item)).Distinct().ToArray();
+        if (numbers.Length == 0)
+        {
+            list.Add(Hint("请在项目清单中点击序号，至少选择一个项目。"));
+            return;
+        }
+        if (!numbers.Contains(_pcsNumber)) _pcsNumber = numbers[0];
+        var names = numbers.Select(n => $"{n:00}  {PcsCatalog.Item(n).Title}").ToArray();
+        var selected = Options(tools, "检测项目", names, names[Array.IndexOf(numbers, _pcsNumber)]);
+        ChangePcsSelection(selected, index =>
+        {
+            _pcsNumber = numbers[index];
+            _findingsPage = 0;
+            ShowPcs(_pcsPage);
+        });
+        var item = PcsCatalog.Item(_pcsNumber);
+        var cases = plan.Cases.Where(c => c.Item == item.Number).ToArray();
+        var current = cases.FirstOrDefault(c => c.Id == _caseId) ?? cases.FirstOrDefault();
+        _caseId = current?.Id ?? "";
+        list.Add(PcsTitle($"{item.Method}   {item.Title}   /   {_pcsPage}"));
+        if (!Project.Blocks.Any(b => b.Kind == BlockKind.Inspection && PcsCatalog.Resolve(b).Number == _pcsNumber))
+            list.Add(Hint("此项目已从序列中移除。数据仍保留，重新选入后才能运行。"));
+        if (_pcsPage != "工况表" && current != null)
+        {
+            var choose = Options(tools, "当前工况", cases.Select(c => c.Id).ToArray(), current.Id);
+            ChangePcsSelection(choose, index =>
+            {
+                _caseId = cases[index].Id;
+                ShowPcs(_pcsPage);
+            });
+            tools.Add(Hint(current.Description));
+        }
+        switch (_pcsPage)
+        {
+            case "工况表": PcsCases(plan, item, cases, current, tools, list, props); break;
+            default: list.Add(Hint("请先在工况表中添加或选择工况。")); break;
+        }
     }
 
     private void PcsSelection(PcsPlan plan, Panel tools, Panel list, Panel props)

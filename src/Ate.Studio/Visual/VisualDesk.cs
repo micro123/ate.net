@@ -138,6 +138,10 @@ public sealed partial class VisualDesk
         _copied = [];
         _channelIndex = 0;
         _pcsPage = "项目清单";
+        _pcsNumber = 0;
+        _caseId = "";
+        _showFindings = false;
+        _findingsPage = 0;
         _pcsGroup = "全部项目";
         _pcsQuery = "";
         _designCards = false; _card = -1;
@@ -339,6 +343,11 @@ public sealed partial class VisualDesk
             panel.Add(Section($"检测方法  GB/T 34133  §{item.Method}"),
                 Section($"技术要求  GB/T 34120  §{item.Requirement}"));
             panel.Add(Row("打开检测方案", () => Guard(() => ShowPcs("项目清单"))));
+            panel.Add(Row("编辑工况表", () => Guard(() =>
+            {
+                _pcsNumber = PcsCatalog.Resolve(b).Number;
+                ShowPcs("工况表");
+            })));
         }
         var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
         if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Loop || b.Kind is BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)

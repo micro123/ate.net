@@ -1,0 +1,108 @@
+using Ate.Visual;
+using SimpleSharp.Gui.Controls;
+using SimpleSharp.TestEngine;
+
+namespace Ate;
+
+public sealed partial class VisualDesk
+{
+    private bool _showFindings;
+    private int _findingsPage;
+
+    private void SetCase(PcsPlan plan, PcsCase? old, PcsCase? value)
+    {
+        var cases = plan.Cases.ToList();
+        if (old == null) cases.Add(value!);
+        else if (value == null) cases.Remove(old);
+        else cases[cases.IndexOf(old)] = value;
+        _caseId = value?.Id ?? "";
+        Edit(Project with { Pcs = plan with { Cases = [..cases] } });
+    }
+
+    private void PcsCases(PcsPlan plan, PcsItem item, PcsCase[] cases, PcsCase? current, Panel tools, Panel list, Panel props)
+    {
+        var preset = plan.Preset(item.Number);
+        if (preset.Length != 0)
+        {
+            tools.Add(Row("补齐标准工况", () => Guard(() => Edit(Project with { Pcs = plan.AddPreset(item.Number) }))),
+                Row("仿真缺失工况", () => Guard(() => Edit(Project with { Pcs = plan.SimulateMissing(item.Number) }))));
+        }
+        tools.Add(Row("＋  自定义工况", () => Guard(() => SetCase(plan, null,
+            new(PcsPlan.FreeId("case" + item.Number, plan.Cases), item.Number, "自定义", plan.DcPoints[1], 100, 10000, 20, [])))));
+        list.Add(Hint($"记录 {cases.Count(c => c.Capture != null)} / {cases.Length} 组    " +
+            (preset.Length == 0 ? "自定义记录" : $"预设 {preset.Length} 组") + "    选择编号查看参数。仿真仅填充空白预设。"));
+        string? note = item.Number switch
+        {
+            34 => "充电   Pdc ÷ (Pac + Paux)      放电   Pac ÷ (Pdc + Paux)      先求均值，各取三组最大值。",
+            35 => "(Pdc + Pac + Paux) ÷ Pn   流入为正。待机取三组最大值，空载合取六组最大值。",
+            18 or 19 => "导入仪表测得的交流分量有效值。各工况取最大值，分别以最大直流电流、电压归一化。",
+            36 => "1 m，A 计权。按前、右、后、左填写实测与背景声级。四行按位置编号 0 至 3 排列。",
+            _ => item.Qualification(plan)
+        };
+        if (note != null) list.Add(Hint(note));
+        if (cases.Length == 0)
+        {
+            list.Add(Hint(preset.Length != 0 ? "点击左侧“补齐标准工况”，再导入采集记录或生成仿真数据。"
+                : "可新增自定义工况，或提供本项检查记录。"));
+            return;
+        }
+        bool positions = item.Number == 36;
+        const string cols = "1.15*,1.3*,*,0.9*,*,*,*";
+        list.Add(PcsBand(SpecLine(cols, ["编号", "模式", "直流 V", "功率 %", positions ? "位置数" : "时长 s", positions ? "序号步长" : "周期 ms", "记录"])));
+        foreach (var c in cases)
+        {
+            var select = Row(c.Id, () => Guard(() => { _caseId = c.Id; Refresh(); }), c == current);
+            select.ToolTipText = c.Id;
+            var line = PcsLine(cols, select, PcsCell(c.Mode), PcsCell(c.DcV == 0 ? "—" : N(c.DcV)), PcsCell($"{c.Level:G6}"),
+                PcsCell(N(c.DurationMs / (positions ? 1 : 1000))), PcsCell(N(c.PeriodMs)),
+                PcsCell(c.Capture?.Source ?? "缺记录", c.Capture == null ? 0x9F5200u : 0x00694Cu));
+            if (c == current) list.Add(PcsBand(line));
+            else list.Add(line);
+        }
+        list.Add(Row(_showFindings ? "收起复算结果" : "查看复算结果", () => Guard(() => { _showFindings = !_showFindings; Refresh(); })));
+        if (_showFindings)
+        {
+            var results = plan.Evaluate(item, default);
+            const string detail = "2*,1.4*,2*,0.8*";
+            const int size = 20;
+            int last = (results.Length - 1) / size;
+            _findingsPage = Math.Clamp(_findingsPage, 0, last);
+            if (last > 0)
+                list.Add(PcsLine("100,100,*",
+                    Key("上一页", () => Guard(() => { _findingsPage--; Refresh(); })),
+                    Key("下一页", () => Guard(() => { _findingsPage++; Refresh(); })),
+                    PcsCell($"第 {_findingsPage+1} / {last+1} 页，共 {results.Length} 条")));
+            list.Add(PcsBand(SpecLine(detail, ["结果", "读数", "依据 / 算式", "判定"])));
+            foreach (var f in results.OrderBy(f => f.Verdict == TestVerdict.NotEvaluated).Skip(_findingsPage * size).Take(size))
+                list.Add(PcsLine(detail, PcsCell(f.Name), PcsCell(f.Reading), PcsCell(f.Rule), PcsCell(f.Status, f.Verdict switch
+                {
+                    TestVerdict.Pass => 0x00694C, TestVerdict.Fail => 0xBA2735, TestVerdict.Indeterminate => 0x9F5200, _ => 0x516D89
+                })));
+        }
+        if (current == null) return;
+        props.Add(Section("当前工况    " + current.Id), Hint(current.Description + $"    {current.Count} 点"));
+        if (current.Capture is { } cap)
+        {
+            props.Add(Hint($"{cap.Source} · {cap.Clock}"), Hint(string.Join("   ", cap.Mapping.Select(m => m.Channel))),
+                Row("移除当前记录", () => Guard(() => SetCase(plan, current, current with { Capture = null }))),
+                Hint("修改工况前需先移除记录。复制工况仅保留参数。"));
+        }
+        else
+        {
+            var id = Field(props, "编号", current.Id);
+            var mode = Field(props, "运行模式", current.Mode);
+            var volts = Field(props, "直流电压 (V)", N(current.DcV));
+            var level = Field(props, "功率 (% Pn)", N(current.Level));
+            var duration = Field(props, positions ? "位置数" : "记录时长 (s)", N(current.DurationMs / (positions ? 1 : 1000)));
+            var period = Field(props, positions ? "序号步长" : "记录周期 (ms)", N(current.PeriodMs));
+            props.Add(Key("更新工况", () => Guard(() => SetCase(plan, current, current with
+            {
+                Id = id.Text.Trim(), Mode = mode.Text.Trim(), DcV = Number(volts), Level = Number(level),
+                DurationMs = Number(duration) * (positions ? 1 : 1000), PeriodMs = Number(period)
+            }))));
+        }
+        props.Add(Row("复制工况", () => Guard(() => SetCase(plan, null, current with
+            { Id = PcsPlan.FreeId(current.Id, plan.Cases), Capture = null }))));
+        if (current.Capture == null) props.Add(Row("删除工况", () => Guard(() => SetCase(plan, current, null))));
+    }
+}

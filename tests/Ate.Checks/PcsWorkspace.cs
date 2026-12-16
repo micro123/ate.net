@@ -42,6 +42,13 @@ internal static partial class VisualChecks
             Choose("Tabs", text);
             Check(Desk.Page == text, text + " " + Desk.Status);
         }
+        internal void Section(string text)
+        {
+            var button = Panel("Tools").Children.OfType<Grid>().SelectMany(g => g.Children)
+                .OfType<Button>().Single(b => b.Text == text);
+            View("Tools").BringIntoView(button);
+            Click(button);
+        }
         internal void Open(string path)
         {
             Desk.Choose = () => path;
@@ -131,5 +138,28 @@ internal static partial class VisualChecks
         app.Button("New");
         app.Open(Path.Combine(root, "visual", "PCS-Factory.atevis"));
         Check(desk.Project.Digest() == digest, "reopen edited plan");
+        app.Page("检测方案");
+        app.Section("工况表");
+        app.Choose("Tools", "＋  自定义工况");
+        Check(desk.Project.Pcs!.Cases.Length == 1, "custom case " + desk.Status);
+        app.Button("Undo");
+        app.Button("New");
+        app.Page("检测方案");
+        app.Choose("Board", "PCS · 效率与损耗仿真");
+        PcsCase[] Rows() => desk.Project.Pcs!.Cases;
+        Check(Rows().Length == 15 && Rows().All(c => c.Capture != null), "demo " + desk.Status);
+        app.Choose("Board", "查看复算结果");
+        if (args.Contains("--capture")) app.Capture("pcs-cases");
+        app.Choose("Inspector", "复制工况");
+        Check(Rows() is { Length: 16 } && Rows()[^1].Capture == null, "case clone");
+        app.Choose("Inspector", "删除工况");
+        Check(Rows().Length == 15, "remove copy " + desk.Status);
+        app.Choose("Inspector", "移除当前记录");
+        Check(Rows()[0].Capture == null, "remove record " + desk.Status);
+        app.Choose("Tools", "仿真缺失工况");
+        Check(Rows()[0].Capture != null, "simulate again " + desk.Status);
+        app.Panel("Tools").Children.OfType<ComboBox>().First().SelectedIndex = 1;
+        app.Ui.WaitForIdle();
+        Check(app.Panel("Board").Children.OfType<TextBlock>().First().Text.Contains("损耗"), "select item");
     }
 }
