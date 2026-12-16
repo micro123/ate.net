@@ -29,7 +29,7 @@ internal static partial class VisualChecks
         string path = Path.Combine(root,"visual","LoadSweep.atevis");
         Check(File.Exists(path), desk.Status);
         Key("Publish");
-        Check(File.Exists(desk.Log), desk.Status);
+        Check(File.Exists(desk.LastPackage), desk.Status);
         desk.Choose = () => path;
         Key("New");
         Check(desk.Project.Blocks.Length == 0, "blank");
@@ -50,6 +50,15 @@ internal static partial class VisualChecks
         Check(table.ItemCount == 8, "expand sweep");
         Click(Row(4));
         Check(desk.Selected == "test", "select voltage limits");
+        Check(desk.Log.ItemCount == 0, "fresh output");
+        for (int i = 0; i < 3; i++) Key("Target");
+        Key("Run");
+        Check(desk.Pending.Wait(TimeSpan.FromSeconds(15)), "simulation");
+        ui.WaitForIdle();
+        var lines = desk.Log.Lines;
+        Check(lines[0].Level == "开始" && lines[^1].Level == "失败" && lines.All(x => x.Station == "D") &&
+            lines.Any(x => x.Level == "超限" && x.Message.Contains("4.92")), desk.Status);
+        Check(desk.Log.GetRealizedItem(lines.Count - 1) != null, "follow last");
         if (args.Contains("--capture"))
         {
             using var file = File.Create("build/validation/visual.png");
@@ -83,7 +92,9 @@ internal static partial class VisualChecks
                         $"cell bounds {width} {i}");
                 }
             }
-            var output = desk.Shell.Find<TextBlock>("Log").WindowBounds;
+            var output = desk.Log.WindowBounds;
+            var last = desk.Log.GetRealizedItem(desk.Log.ItemCount - 1)!.WindowBounds;
+            Check(last.Bottom <= output.Bottom + 1 && last.Y >= output.Y, $"last output line {width} {last} {output}");
             var area = desk.Shell.Find<ScrollViewer>("Board").WindowBounds;
             Check(output.Y >= area.Y + area.Height && output.X >= area.X &&
                 output.X + output.Width <= area.X + area.Width + 1, $"output bounds {width}");

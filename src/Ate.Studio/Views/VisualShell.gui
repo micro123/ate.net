@@ -101,7 +101,7 @@ component VisualShell {
             }
             DockItem {
                 ItemId: "output"; Title: "运行输出"; CanClose: false
-                Border { BackgroundColor: theme.Surface; ScrollViewer Output { HorizontalScrollBarVisibility: Disabled; TextBlock Log { Margin: "14,10"; VerticalAlignment: Start; Wrap: true } } }
+                Border Output { BackgroundColor: theme.Surface }
             }
         }
         Border {

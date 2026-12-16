@@ -27,7 +27,8 @@ public sealed partial class VisualDesk
     internal Action? Scripts;
     private TextBox Name => Shell.Find<TextBox>("ProjectName");
     internal string Status { get => Shell.Find<TextBlock>("Message").Text; set => Shell.Find<TextBlock>("Message").Text = value; }
-    internal string Log { get => Shell.Find<TextBlock>("Log").Text; set => Shell.Find<TextBlock>("Log").Text = value; }
+    internal LogView Log { get; } = new();
+    internal string? LastPackage { get; private set; }
     internal bool Busy => _stop != null;
     private string Folder => Path.Combine(_storage, "visual");
     private bool Dirty => _saved != Project.Digest() || Project.Name != Name.Text;
@@ -37,6 +38,7 @@ public sealed partial class VisualDesk
         _storage = storage;
         _dispatcher = dispatcher;
         Shell = new(this);
+        Shell.Find<Border>("Output").Child = Log;
         void Bind(string key, Action action)
         {
             Shell.Find<Button>(key).Click += (_, _) => Guard(action);
@@ -57,7 +59,8 @@ public sealed partial class VisualDesk
             VisualRun.Check(Project);
             Save();
             var file = RunPackage.Publish(Path.Combine(Folder, "packages"), Project);
-            Log = file;
+            LastPackage = file;
+            Log.Write("发布", file);
             Status = "已发布    " + Path.GetFileName(file);
         });
         Bind("Undo", () => Restore(_undo, _redo));
@@ -68,7 +71,7 @@ public sealed partial class VisualDesk
     internal void Guard(Action action)
     {
         try { if (!Busy) action(); else Status = "请先停止仿真"; }
-        catch (Exception error) { Status = error.Message; }
+        catch (Exception error) { Status = error.Message; Log.Write("错误", error.Message); }
     }
 
     private void Replace(VisualProject project, string? path)
@@ -81,7 +84,8 @@ public sealed partial class VisualDesk
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
-        Log = "选择左侧节点加入流程，在右侧配置参数。示例可载入负载扫描。";
+        LastPackage = null;
+        Log.ClearLog();
         Refresh();
     }
 
@@ -250,19 +254,54 @@ public sealed partial class VisualDesk
     internal void Start()
     {
         var source = Project;
+        var station = Station;
         var token = (_stop = new()).Token;
         Status = "正在仿真…"; Transport();
+        Log.Write("开始", source.Name + "    草稿仿真", station);
         Pending = Task.Run(async () =>
         {
-            string text;
+            TestRunResult? result = null;
+            string level, message;
             try
             {
-                var batch = await VisualRun.Execute(_storage, source, [new(Station, "SIM-" + Station)], token);
-                var r = batch.Results.Single();
-                text = string.Join("\n", Ate.Scripts.ScriptBench.Describe(r));
+                var batch = await VisualRun.Execute(_storage, source, [new(station, "SIM-" + station)], token, observe: Observe);
+                result = batch.Results.Single();
+                level = result.State switch
+                {
+                    TestRunState.Cancelled => "停止",
+                    TestRunState.Completed when result.Verdict == TestVerdict.Fail => "失败",
+                    TestRunState.Completed when result.Verdict == TestVerdict.Pass && result.EvidenceComplete => "合格",
+                    _ => "错误"
+                };
+                message = $"{source.Name}    仿真结束    耗时 {(result.FinishedAt - result.StartedAt).TotalMilliseconds:F0} ms";
             }
-            catch (Exception e) { text = e.Message; }
-            _dispatcher.TryPost(() => { _stop?.Dispose(); _stop = null; Transport(); Log = text; Status = text.Split('\n')[0]; });
+            catch (OperationCanceledException) { level = "停止"; message = "已取消仿真"; }
+            catch (Exception e) { level = "错误"; message = e.Message; }
+            _dispatcher.TryPost(() =>
+            {
+                _stop?.Dispose();
+                _stop = null;
+                Transport();
+                if (result != null)
+                    foreach (string error in result.Errors) Log.Write("错误", error, station);
+                Log.Write(level, message, station);
+                Status = $"工位 {station}    {level}    {message}";
+            });
         });
+    }
+
+    private Task Observe(NodeEvent e, CancellationToken token)
+    {
+        if (e.Before) return Task.CompletedTask;
+        _dispatcher.TryPost(() =>
+        {
+            var b = e.Block;
+            string level = e.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "执行" };
+            string value = b.Kind is BlockKind.Group or BlockKind.Break or BlockKind.IfPass or BlockKind.IfFail
+                ? "" : $"    {e.Value:G7} {b.Unit}";
+            string limits = b.Judge ? $"    [{N(b.Low)}, {N(b.High)}]" : "";
+            Log.Write(level, b.Title + value + limits, e.Station);
+        });
+        return Task.CompletedTask;
     }
 }
