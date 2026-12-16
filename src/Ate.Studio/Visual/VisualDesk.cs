@@ -151,7 +151,7 @@ public sealed partial class VisualDesk
     }
     internal static double Number(TextBox box) => double.Parse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static string N(double d) => d.ToString("G", CultureInfo.InvariantCulture);
-    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架", "规格库", "数据流", "操作台", "报告"];
+    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架", "规格库", "数据流", "操作台", "报告", "产品模板"];
     internal static Button Row(string text, Action click, bool active = false)
     {
         var button = Key(text, click);
@@ -174,7 +174,7 @@ public sealed partial class VisualDesk
         BlockKind.Load => "设置负载", BlockKind.Read => "测量电压", BlockKind.Check => "上下限判定",
         BlockKind.ErrorPercent => "偏差复核", BlockKind.Wait => "等待 (ms)", BlockKind.Note => "记录值",
         BlockKind.Retest => "重新测量", BlockKind.Capture => "采集正弦波", BlockKind.Filter => "三点平均",
-        BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", BlockKind.Script => "JS 表达式", _ => kind.ToString()
+        BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", BlockKind.Script => "JS 表达式", BlockKind.Probe => "产品测项", _ => kind.ToString()
     };
     internal void Refresh()
     {
@@ -202,6 +202,14 @@ public sealed partial class VisualDesk
         else if (Page == "规格库") Specifications(tools, board, props);
         else if (Page == "操作台") OperatorEditor(tools, board, props);
         else if (Page == "报告") ReportEditor(tools, board, props);
+        else if (Page == "产品模板")
+        {
+            var list = new Panel { Padding = new(18), Spacing = 8 };
+            list.Add(Section("从模板新建仿真工程"));
+            foreach (var m in ProductModels.All)
+                list.Add(Row(m.Name + "     " + m.Points + " " + m.Unit, () => Guard(() => Replace(ProductModels.Create(m), null))));
+            board.Content = list;
+        }
         else Flow(tools, board, props);
     }
 
@@ -210,6 +218,7 @@ public sealed partial class VisualDesk
         var palette = new Dictionary<Button, BlockKind>();
         foreach (var kind in Enum.GetValues<BlockKind>())
         {
+            if (kind == BlockKind.Probe) continue;
             if (kind == BlockKind.Script) tools.Add(Section("高级扩展"));
             if (kind == BlockKind.Capture) tools.Add(Section("信号分析"));
             if (kind == BlockKind.Group) tools.Add(Section("流程控制"));
@@ -250,8 +259,8 @@ public sealed partial class VisualDesk
         var choices = new[] { "" }.Concat(prior.Select(x => x.Id)).ToArray();
         var input = !Signals.HasInput(b.Kind) ? null : Options(panel, "输入变量", ["未连接 / 固定值", ..prior.Select(x => x.Title + " · " + x.Id)],
             prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? source.Title + " · " + source.Id : "固定值");
-        var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture
-            ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "4 Hz 正弦峰值 (V)", BlockKind.Gain => "增益倍数", _ => "参考值" }, N(b.Value)) : null;
+        var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture or BlockKind.Probe
+            ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "4 Hz 正弦峰值 (V)", BlockKind.Gain => "增益倍数", BlockKind.Probe => Project.Model == "Converter" ? "负载 (A)" : "通道", _ => "参考值" }, N(b.Value)) : null;
         var code = b.Kind == BlockKind.Script ? Field(panel, "可信 JS 表达式（输入 input）", b.Code) : null;
         var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script ? Field(panel, "单位", b.Unit) : null;
         string[] specs = ["手动限值", ..Project.Specs.Where(s => s.Model == "" || s.Model == Project.Model).Select(s => s.Name).Distinct()];

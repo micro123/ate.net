@@ -9,6 +9,7 @@ public sealed partial class VisualDesk
 {
     internal static string Summary(Block b) => b.Kind switch
     {
+        BlockKind.Probe => b.Values + " · " + N(b.Value),
         BlockKind.Script => b.Code,
         BlockKind.Sweep => b.Values + " " + b.Unit,
         BlockKind.IfFail => "超限时执行",

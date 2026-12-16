@@ -95,6 +95,7 @@ internal static partial class VisualChecks
         var invalid = RunPackage.Open(RunPackage.Publish(root, Script("NaN")));
         Check(invalid.Visual != null && VisualRun.Execute(root, invalid.Visual, [inputs[0]], default).Result.Results.Single().State == TestRunState.Error, "worker error");
         Workspace(root, args);
+        Acceptance(root, args).GetAwaiter().GetResult();
         Console.WriteLine("Visual checks passed");
     }
 }

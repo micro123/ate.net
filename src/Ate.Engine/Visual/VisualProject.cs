@@ -9,7 +9,7 @@ namespace Ate.Visual;
 public enum BlockKind
 {
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
-    Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script
+    Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe
 }
 
 public sealed record Block(string Id, BlockKind Kind, string Title, string Parent = "", string Input = "",

@@ -200,5 +200,16 @@ internal static partial class VisualChecks
         Key("Publish");
         var op = RunPackage.Open(desk.LastPackage!).Operation;
         Check(op.Order == "CBAD" && op.Layout == "tiles", "frozen operator " + desk.Status);
+        foreach (var model in ProductModels.All)
+        {
+            Key("New");
+            Check(desk.Project.Blocks.Length == 0, "blank product");
+            Page("产品模板");
+            var templates = (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
+            Click(templates.Children.OfType<Button>().Single(b => b.Text.StartsWith(model.Name)));
+            Check(desk.Project.Model == model.Id, "template " + desk.Status);
+            Key("Publish");
+            Check(File.Exists(desk.LastPackage), "publish " + desk.Status);
+        }
     }
 }

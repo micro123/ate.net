@@ -34,6 +34,7 @@ public static partial class VisualRun
                     blocks[b.Input].Kind == BlockKind.Sweep && !Inside(b, b.Input)))
                     throw new InvalidDataException($"{b.Title} 引用了不可用的输出");
                 Signals.Check(b, blocks.GetValueOrDefault(b.Input), true);
+                if (b.Kind == BlockKind.Probe) ProductModels.Resolve(project.Model, b);
                 if (b.Kind == BlockKind.Script)
                 {
                     if (b.Input == "" || b.Code.Length is 0 or > 4096 || string.IsNullOrWhiteSpace(b.Unit))
