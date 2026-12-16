@@ -382,6 +382,7 @@ public sealed partial class VisualDesk
             _dispatcher.TryPost(() =>
             {
                 _pause = false; _gate = null;
+                HighlightStep(Selected);
                 _stop?.Dispose();
                 _stop = null;
                 _preview = preview;

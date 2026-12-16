@@ -1,3 +1,4 @@
+using SimpleSharp.Gui.Charts;
 using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
@@ -49,15 +50,26 @@ public sealed partial class VisualDesk
         return string.Join(" › ", names);
     }
 
+    private void HighlightStep(string id)
+    {
+        if (Page is "流程图" or "数据流" && Shell.Find<ScrollViewer>("Board").Content is NodeGraph graph)
+            graph.SelectedNodeId = id;
+    }
+
     private Task Before(NodeEvent e, CancellationToken token)
     {
-        if (!_pause && !_breakpoints.Contains(e.Block.Id)) return Task.CompletedTask;
+        if (!_pause && !_breakpoints.Contains(e.Block.Id))
+        {
+            if (Page is "流程图" or "数据流") _dispatcher.TryPost(() => HighlightStep(e.Block.Id));
+            return Task.CompletedTask;
+        }
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_dispatcher.TryPost(() =>
         {
             if (token.IsCancellationRequested) return;
             _gate = gate;
             Selected = e.Block.Id;
+            HighlightStep(Selected);
             if (Shell.Find<ScrollViewer>("Board").Content is TreeDataGrid<string> table)
             {
                 foreach (var b in Project.Blocks.Where(b => b.Container)) table.SetExpanded(b.Id, true);

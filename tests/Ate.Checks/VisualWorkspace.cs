@@ -399,6 +399,19 @@ internal static partial class VisualChecks
         Check(desk.Pending.Wait(10000), "stop paused");
         ui.WaitForIdle();
         Check(!desk.Busy && desk.Log.Lines[^1].Level == "停止", "stop debug " + desk.Status);
+        Page("流程图");
+        var cameraBefore = Graph().CaptureViewState().RootCamera;
+        Key("Step");
+        WaitPause("supply");
+        Check(Graph().SelectedNodeId == "supply", "highlight first node");
+        Key("Step");
+        WaitPause("amps");
+        Check(Graph().SelectedNodeId == "amps" && Graph().CaptureViewState().RootCamera == cameraBefore,
+            "highlight without reloading graph");
+        Key("Stop");
+        Check(desk.Pending.Wait(10000), "stop graph debug");
+        ui.WaitForIdle();
+        Page("测试序列");
         Click(Row(0));
         var props = (Panel)desk.Shell.Find<ScrollViewer>("Inspector").Content!;
         Click(props.Children.OfType<Button>().Single(b => b.Text.Contains("设置断点")));

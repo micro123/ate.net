@@ -95,7 +95,7 @@ public sealed partial class VisualDesk
         if (blocks.Any(b => b.Id == Selected)) graph.SelectedNodeId = Selected;
         graph.Observe(NodeGraph.SelectedNodeIdProperty, e =>
         {
-            if (e.NewValue != Selected && blocks.FirstOrDefault(b => b.Id == e.NewValue) is { } b)
+            if (!Busy && e.NewValue != Selected && blocks.FirstOrDefault(b => b.Id == e.NewValue) is { } b)
                 SwitchSelection(b, () => graph.SelectedNodeId = Selected);
         });
         graph.ConnectionRequested += (_, e) => Guard(() =>
