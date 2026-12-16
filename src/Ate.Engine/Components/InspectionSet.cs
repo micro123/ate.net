@@ -9,7 +9,7 @@ public sealed record InspectionCase(string Clause,string Row,JsonElement Setting
 public sealed record InspectionReading(string Form,string Location,string Reference,double[] Values);
 public sealed record InspectionFile(string Name,byte[] Content,string Hash);
 public sealed record InspectionEvidence(string Key,string Decision,string Observation,string Reference,
-    string Inspector,string Reviewer,DateOnly Date,string Scope,double? Reading,string Unit,InspectionFile? File);
+    string Inspector,string Reviewer,DateOnly Date,string Scope,double? Reading,string Unit,InspectionFile? File,string Rules);
 public sealed record InspectionScope(string Clause,string Table,string Basis,string Rules,JsonElement Expected);
 
 // Ordered arrays preserve the exact authoring order, including interleaved clauses. Samples are only in RecordSet.
@@ -62,7 +62,7 @@ public sealed record InspectionSet(string Package,string Serial,JsonElement Sett
         long total = 0;
         foreach (var evidence in Evidence)
         {
-            if (evidence == null || !checks.Remove(evidence.Key) || !SignalRecord.Hash(evidence.Scope))
+            if (evidence == null || !checks.Remove(evidence.Key) || !SignalRecord.Hash(evidence.Scope) || !SignalRecord.Hash(evidence.Rules))
                 throw new InvalidDataException("检查记录无效或重复");
             if (evidence.File is not { } f) continue;
             if (f.Content is not { Length:>=1 and <=8_000_000 } ||
@@ -86,11 +86,14 @@ public sealed record InspectionSet(string Package,string Serial,JsonElement Sett
         InspectionFormats.Resolve(catalog.Format).Validate(project);
     }
 
+    // The legacy-compatible serializer skips read-only properties, including those on anonymous objects.
+    // Use explicit persisted fields so an algorithm or rule change cannot retain its previous approval.
+    private sealed record RuleStamp(string Clause,ConditionProgram? Conditions,bool Checklist,Formula[] Steps,
+        ManagedCall? Managed,Inlet[] Inputs,Outlet[] Outputs,InspectionSection Section);
+
     internal static string Rules(ComponentDefinition node,InspectionSection section) =>
-        Convert.ToHexString(SHA256.HashData(LibraryFile.Encode(new
-        {
-            node.Clause,node.Conditions,node.Checklist,node.Steps,node.Managed,node.Inputs,node.Outputs,section
-        })));
+        Convert.ToHexString(SHA256.HashData(LibraryFile.Encode(new RuleStamp(
+            node.Clause,node.Conditions,node.Checklist,node.Steps,node.Managed,node.Inputs,node.Outputs,section))));
 
     internal static InspectionScope? Binding(VisualProject project,Block block)
     {

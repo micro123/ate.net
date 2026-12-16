@@ -17,22 +17,23 @@ internal sealed class PcsFiles : IInspectionFormat
         catch (JsonException e) { throw new InvalidDataException($"检测设置字段无效 {e.Path}",e); }
     }
 
-    internal static InspectionEvidence Evidence(PcsEvidence e) =>
+    internal static InspectionEvidence Evidence(PcsEvidence e,string rules) =>
         new(e.CheckId,e.Decision.ToString(),e.Observation,e.Reference,e.Inspector,e.Reviewer,e.Date,e.Scope,e.Reading,e.Unit,
-            e.Attachment is { } file ? new(file.Name,file.Content,file.Hash) : null);
+            e.Attachment is { } file ? new(file.Name,file.Content,file.Hash) : null,e.ApprovedRules ?? rules);
 
-    private static PcsEvidence Restore(InspectionEvidence e)
+    private static PcsEvidence Restore(InspectionEvidence e,string rules)
     {
         if (!Enum.TryParse<PcsDecision>(e.Decision,out var choice) || choice.ToString() != e.Decision)
             throw new InvalidDataException("检查结论无效 " + e.Key);
         return new(e.Key,choice,e.Observation,e.Reference,e.Inspector,e.Reviewer,e.Date,e.Scope)
         {
+            ApprovedRules=e.Rules,CurrentRules=rules,
             Reading=e.Reading,Unit=e.Unit,Attachment=e.File is { } file ? new(file.Name,file.Content,file.Hash) : null
         };
     }
 
     private static PcsPlan Restore(JsonElement settings,InspectionCase[] conditions,InspectionReading[] readings,
-        InspectionEvidence[] evidence,IEnumerable<SignalRecord> records)
+        InspectionEvidence[] evidence,IEnumerable<SignalRecord> records,Func<string,string> ruleFor)
     {
         var header = Read<PcsPlan>(settings);
         if (header.Cases is not { Length:0 } || header.Evidence is not { Length:0 } || header.Measurements?.Length > 0)
@@ -48,7 +49,7 @@ internal sealed class PcsFiles : IInspectionFormat
         if (samples.Count != 0) throw new InvalidDataException("采样记录未能关联到工况");
         return header with
         {
-            Cases=cases,Evidence=evidence.Select(Restore).ToArray(),
+            Cases=cases,Evidence=evidence.Select(e => Restore(e,ruleFor(e.Key))).ToArray(),
             Measurements=readings.Length == 0 ? header.Measurements :
                 readings.Select(r => new PcsMeasurement(r.Form,r.Location,r.Reference,r.Values)).ToArray()
         };
@@ -56,18 +57,28 @@ internal sealed class PcsFiles : IInspectionFormat
 
     internal static PcsPlan Open(InspectionInput input)
     {
-        var plan = Restore(input.Settings,input.Conditions,input.Readings,input.Evidence,input.Records);
+        var plan = Restore(input.Settings,input.Conditions,input.Readings,input.Evidence,input.Records,_ => input.Scope.Rules);
         int n = int.Parse(input.Scope.Clause);
         if (input.Scope.Basis != plan.ReviewScope(n) || !JsonElement.DeepEquals(input.Scope.Expected,Element(plan.Preset(n))))
             throw new InvalidDataException($"项目 {n} 的预期工况或复核依据与当前记录不一致");
         return plan;
     }
 
+    internal static Dictionary<string,string> RulesByCheck(ComponentLibrary library,IEnumerable<InspectionScope> scopes)
+    {
+        var byClause = scopes.ToDictionary(s => s.Clause,s => s.Rules);
+        var nodes = library.Nodes.ToDictionary(n => n.Key,n => n.Clause);
+        return library.Catalog!.Sections.SelectMany(s => s.Checks.Select(c => (c.Key,Rules:byClause[nodes[s.Node]])))
+            .ToDictionary(pair => pair.Key,pair => pair.Rules);
+    }
+
     private static PcsPlan Decode(VisualProject project)
     {
         var set = project.Inspections!;
         var tables = project.Tables!.ToDictionary(t => t.Key);
-        return Restore(set.Settings,set.Conditions,set.Readings,set.Evidence,set.Scopes.SelectMany(s => tables[s.Table].Records));
+        var rules = RulesByCheck(set.Library(project).Content,set.Scopes);
+        return Restore(set.Settings,set.Conditions,set.Readings,set.Evidence,
+            set.Scopes.SelectMany(s => tables[s.Table].Records),key => rules[key]);
     }
 
     internal static PcsPlan? Plan(VisualProject project) => project.Pcs ??

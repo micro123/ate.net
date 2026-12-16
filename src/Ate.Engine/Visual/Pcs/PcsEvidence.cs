@@ -44,6 +44,10 @@ public sealed record PcsAttachment(string Name, byte[] Content, string Hash)
 public sealed record PcsEvidence(string CheckId, PcsDecision Decision, string Observation, string Reference,
     string Inspector, string Reviewer, DateOnly Date, string Scope)
 {
+    // These stamps live on the new inspection record, never on the schema-1 wire format.
+    internal string? ApprovedRules { get; init; }
+    internal string? CurrentRules { get; init; }
+    internal bool Applies(string scope) => Scope == scope && ApprovedRules == CurrentRules;
     public PcsAttachment? Attachment { get; init; }
     public double? Reading { get; init; }
     public string Unit { get; init; } = "";
@@ -114,7 +118,7 @@ public sealed partial record PcsPlan
         {
             string title = check.Id + " " + check.Prompt;
             if (e == null) { manual.Add(Pending(title, "未填写检查记录")); continue; }
-            if (e.Scope != scope) { manual.Add(Pending(title, "试验依据已变更，请重新复核")); continue; }
+            if (!e.Applies(scope)) { manual.Add(Pending(title, "试验依据已变更，请重新复核")); continue; }
             if (Session.Date != null && e.Date < Session.Date) { manual.Add(Pending(title, "检查日期早于试验日期")); continue; }
             string rule = $"34120 §{check.Requirement} · {e.Label} · {e.Inspector} · {e.Reference}";
             var state = e.Decision switch

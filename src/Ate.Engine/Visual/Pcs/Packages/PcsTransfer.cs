@@ -81,10 +81,11 @@ public static class PcsTransfer
         {
             Cases=[],Evidence=[],Measurements=plan.Measurements == null ? null : []
         });
+        var rules = PcsFiles.RulesByCheck(library,scopes);
         var source = new InspectionSet(PcsLibrary.Id,plan.Session.Serial,header,
             plan.Cases.Select(c => new InspectionCase(c.Item.ToString(),c.Id,PcsFiles.Element(c with { Capture=null }))).ToArray(),
             (plan.Measurements ?? []).Select(r => new InspectionReading(r.Code,r.Location,r.Reference,r.Values)).ToArray(),
-            plan.Evidence.Select(PcsFiles.Evidence).ToArray(),scopes.ToArray(),"");
+            plan.Evidence.Select(e => PcsFiles.Evidence(e,rules[e.CheckId])).ToArray(),scopes.ToArray(),"");
         var updated = (project with
         {
             Pcs=null,Inspections=source with { Digest=source.Fingerprint() },Tables=tables.ToArray()

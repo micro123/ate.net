@@ -202,7 +202,7 @@ internal sealed partial record PcsReport
                 var entry = Plan.Evidence.FirstOrDefault(e => e.CheckId == check.Id);
                 string prompt = check.Id + " " + check.Prompt;
                 if (entry == null) { Row(b,prompt,"未提交","—","—"); continue; }
-                string review = scope != entry.Scope ? "依据已改变" : Plan.Session.Date > entry.Date ? "日期待复核" :
+                string review = !entry.Applies(scope) ? "依据已改变" : Plan.Session.Date > entry.Date ? "日期待复核" :
                     string.IsNullOrWhiteSpace(entry.Reviewer) ? "未复核" : entry.Reviewer;
                 Row(b,prompt,entry.Label + (entry.Reading == null ? "" : " " + N(entry.Reading,entry.Unit)),
                     $"{entry.Date:yyyy-MM-dd}　{entry.Inspector} / {review}",entry.Reference + "　" + entry.Observation);

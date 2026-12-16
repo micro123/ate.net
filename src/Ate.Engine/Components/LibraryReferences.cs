@@ -5,6 +5,8 @@ namespace Ate.Components;
 
 public sealed record LibraryReview(LibraryPin Before, LibraryPin After, string[] Changes, string[] Affected);
 
+public sealed record InspectionRebind(VisualProject Project,string[] Clauses,string[] Evidence);
+
 public static class LibraryReferences
 {
     public static VisualProject Reference(this VisualProject project, params ComponentLibrary[] libraries) =>
@@ -18,6 +20,41 @@ public static class LibraryReferences
         ComponentRules.CheckCalls(next);
         next.Display?.Check(next);
         return next;
+    }
+
+    // Rebinding is a separate, explicit action. Keep the original stamp on every signed document.
+    // A changed rule does not make the old file unreadable, but its conclusion no longer applies.
+    public static InspectionRebind RebindInspections(this VisualProject project,params ComponentLibrary[] libraries)
+    {
+        project.Validate();
+        var set = project.Inspections ?? throw new InvalidDataException("未启用检测方案");
+        var next = Install(project,libraries,true);
+        var library = set.Library(next).Content;
+        var catalog = library.Catalog!;
+        if (catalog.Format != set.Library(project).Content.Catalog!.Format ||
+            catalog.Sections.Length != set.Scopes.Length)
+            throw new InvalidDataException("检测目录和原记录格式不兼容，请核对条款");
+        var nodes = library.Nodes.ToDictionary(n => n.Key);
+        var entries = catalog.Sections.ToDictionary(s => nodes[s.Node].Clause);
+        var changed = new List<string>();
+        var evidence = new List<string>();
+        var scopes = set.Scopes.Select(scope =>
+        {
+            if (!entries.TryGetValue(scope.Clause,out var entry))
+                throw new InvalidDataException("缺少原检测项目 " + scope.Clause);
+            string rules = InspectionSet.Rules(nodes[entry.Node],entry);
+            if (rules == scope.Rules) return scope;
+            changed.Add(scope.Clause);
+            foreach (var check in entry.Checks)
+                if (set.Evidence.Any(e => e.Key == check.Key && e.Rules != rules)) evidence.Add(check.Key);
+            return scope with { Rules=rules };
+        }).ToArray();
+        var updated = set with { Scopes=scopes };
+        next = next with { Inspections=updated with { Digest=updated.Fingerprint() } };
+        next.Validate();
+        ComponentRules.CheckCalls(next);
+        next.Display?.Check(next);
+        return new(next,changed.ToArray(),evidence.ToArray());
     }
 
     private static VisualProject Install(VisualProject project, ComponentLibrary[] libraries, bool upgrade)
@@ -88,7 +125,8 @@ public static class LibraryReferences
     public static string[] Affected(this VisualProject project, string package)
     {
         var nodes = project.Blocks.Where(b => b.Component?.Package == package).ToDictionary(b => b.Id);
-        return [..nodes.Values.Select(b => $"实例 {b.Title} ({b.Id})"),
+        string[] inspections = project.Inspections?.Package == package ? ["检测方案、工况和检查证据"] : [];
+        return [..inspections,..nodes.Values.Select(b => $"实例 {b.Title} ({b.Id})"),
             ..(project.Display?.Pages ?? []).Where(p => p.Views.Any(v => v.Origin?.Package == package ||
                 nodes.ContainsKey(v.Binding.Source.Instance))).Select(p => "页面 " + p.Name),
             ..(project.Libraries ?? []).Where(l => l.Content.Dependencies.Any(d => d.Id == package)).Select(l => "依赖 " + l.Pin)];

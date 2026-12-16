@@ -31,7 +31,7 @@ public sealed partial record PcsPlan
         {
             string scope = ReviewScope(n);
             verified = Evidence.Count(e => checks.Any(c => c.Id == e.CheckId) && e.Decision != PcsDecision.Pending &&
-                !string.IsNullOrWhiteSpace(e.Reviewer) && e.Scope == scope && !(e.Date < Session.Date));
+                !string.IsNullOrWhiteSpace(e.Reviewer) && e.Applies(scope) && !(e.Date < Session.Date));
         }
         return new(item,expected.Length,recorded,conflict,rows.Count(c => !expected.Any(p => Matches(c,p))),
             checks.Length,verified,MeasurementsFor(n).Count(),

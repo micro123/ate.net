@@ -52,6 +52,85 @@ internal static partial class VisualChecks
         Console.WriteLine("Report, attachment, serial lock, source order, repeated clause and invalidated approval passed");
     }
 
+    private static void InspectionComparison(string root,ComponentLibrary library)
+    {
+        var plan = new PcsPlan().SimulateMissing(34);
+        var legacy = plan.Create("Recheck",[34]);
+        var subject = legacy.Upgrade(library).Project;
+        var archive = new RunArchive(root);
+        ArchivedRun Run(VisualProject source)
+        {
+            string serial = source.RequiredSerial == "" ? "RECHECK" : source.RequiredSerial;
+            var batch = VisualRun.Execute(root,source,[new("A",serial)],default).GetAwaiter().GetResult();
+            return archive.ReadAsync(new(batch.Id,batch.Results.Single().StationRunId)).GetAwaiter().GetResult();
+        }
+        var original = Run(subject);
+        var first = plan.Cases[0];
+        var cap = first.Capture!;
+        var columns = cap.Unpack(first).Columns.Values.ToArray();
+        columns[0][0] += 1;
+        var another = PcsCapture.Pack(plan,first,cap.Source,cap.Clock,cap.StartMs,cap.Mapping,columns);
+        var changed = plan with
+        {
+            Cases=[first with { Capture=another },..plan.Cases[1..]],
+            Session=plan.Session with { Serial="RECHECK-2" }
+        };
+        var next = (subject with { Pcs=changed }).Sync();
+        var page = next.InsertView(next.Blocks[0],new("compare","比较",[]),"group",0,0);
+        var record = Run(next.WithDisplay(new([page],[])));
+        var a = PcsComparison.Readings(original.Run);
+        var b = PcsComparison.Readings(record.Run);
+        Check(PcsComparison.Compatible(original,record) && a.Count == 26 && b.Count == 26 &&
+            a.Keys.Any(k => b.TryGetValue(k,out double v) && v != a[k]),"changed samples, same inputs and independent layout");
+        Check(!PcsComparison.Compatible(original,Run(legacy)),"calculation versions must not mix");
+        var firstFile = first with { Capture=cap with { Source="文件回放" } };
+        Check(!PcsComparison.Compatible(original,Run((subject with
+        {
+            Pcs=plan with { Cases=[firstFile,..plan.Cases[1..]] }
+        }).Sync())),"different source must not mix");
+        var alternate = library with
+        {
+            Version=library.Version+1,
+            Nodes=library.Nodes.Select(n => n.Managed is { } call ? n with
+            {
+                Managed=call with { Module=call.Module with { Digest=new string('B',64) } }
+            } : n).ToArray()
+        };
+        Reject(() => subject.ReplaceLibraries(alternate));
+        Check(subject.Libraries!.Single().Pin == library.Pin(),"algorithm change cannot silently inherit approval");
+        var chosen = library.Nodes.Single(n => n.Clause == "34");
+        var program = chosen.Conditions!;
+        var updated = chosen with { Conditions=program with { Limits=program.Limits.Select(l => l with { Limit=99 }).ToArray() } };
+        var section = library.Catalog!.Sections.Single(s => s.Node == chosen.Key);
+        var stamp = InspectionSet.Rules(chosen,section);
+        Check(InspectionSet.Rules(updated,section) != stamp &&
+            InspectionSet.Rules(chosen with { Title="外观调整",View=null },section) == stamp,
+            "rule changes invalidate the stamp, titles and view changes do not");
+        var author = Laboratory().SimulateMissing(11).SimulateMissing(34);
+        PcsEvidence Entry(int n) => new(PcsCheck.For(n)[0].Id,PcsDecision.Pass,"test","SIM-LOG","甲","乙",
+            author.Session.Date!.Value,author.ReviewScope(n));
+        var signed = (author with { Evidence=[Entry(11),Entry(34)] }).Create("Reviewed",[11,34]).Upgrade(library).Project;
+        var upgrade = signed.RebindInspections(alternate);
+        var restored = upgrade.Project.InspectionPlan()!;
+        Check(upgrade.Evidence.SequenceEqual(["C11-01"]) && upgrade.Clauses.Length == 54 &&
+            signed.InspectionPlan()!.Prepare(11).Verified == 1 && restored.Prepare(11).Verified == 0 &&
+            restored.Prepare(34).Verified == 1 && restored.Evidence[0].Reference == "SIM-LOG" &&
+            restored.Evidence[0].Scope == author.ReviewScope(11),"preserve evidence, invalidate only changed algorithm");
+        var persisted = Path.Combine(root,"rebound.atevis");
+        upgrade.Project.Save(persisted);
+        var reopen = VisualProject.Read(persisted);
+        var after = reopen.InspectionPlan()!;
+        Check(after.Prepare(11).Verified == 0 && after.Evidence[0].ApprovedRules != after.Evidence[0].CurrentRules,
+            "stale after reopening");
+        var unrelated = (reopen with { Pcs=after with { Evidence=[after.Evidence[0]] } }).Sync();
+        Check(unrelated.InspectionPlan()!.Prepare(11).Verified == 0,"editing another item cannot reactivate old evidence");
+        var checkedAgain = (reopen with { Pcs=after with { Evidence=[Entry(11),after.Evidence[1]] } }).Sync();
+        Check(checkedAgain.InspectionPlan()!.Prepare(11).Verified == 1,"explicit new review");
+        var rollback = upgrade.Project.RebindInspections(library);
+        Check(rollback.Project.Digest() == signed.Digest(),"explicit rollback restores original stamp and data");
+        Console.WriteLine("Cross-batch deltas, calculation and source isolation, review invalidation and rollback passed");
+    }
+
     internal static void Inspections(string root,string[] args)
     {
         // A missing optional module is intentional. Reading and pure clauses must remain available.
@@ -108,6 +187,7 @@ internal static partial class VisualChecks
             report.Html().Contains("最大充电效率") && VisualOutputs.History(stored).Snapshots.Count(s => s.Identity.Output == "result") == 2,
             "full report retains both invocations and one chapter");
         SignedInspections(root,library);
+        InspectionComparison(root,library);
         Console.WriteLine($"Round-tripped {upgraded.Cases} configured cases. Two offline declarative calls passed.");
     }
 }
