@@ -14,7 +14,9 @@ internal static class ProductChecks
     {
         var folder = Path.GetFullPath("build/managed/publish/Ate.Runner/release");
         var deps = File.ReadAllText(Path.Combine(folder, "Ate.Runner.deps.json"));
-        foreach (var forbidden in new[] { "Ate.Studio", "Ate.Checks", "Ate.Desktop", "SimpleSharp.Gui.Charts", "SimpleSharp.Gui.Automation" })
+        foreach (var forbidden in new[] { "Ate.Studio", "Ate.Checks", "Ate.Desktop", "SimpleSharp.Gui.Charts",
+            "SimpleSharp.Gui.Automation", "Ate.Pcs.Analysis", "Ate.Harmonics", "SimpleSharp.Communication",
+            "System.IO.Ports", "ClosedXML" })
             Check(!deps.Contains(forbidden, StringComparison.OrdinalIgnoreCase) &&
                 !Directory.EnumerateFiles(folder, forbidden + ".*", SearchOption.AllDirectories).Any(), forbidden);
         Check(!Directory.EnumerateFiles(folder, "*.js", SearchOption.AllDirectories).Any(), "IDE templates in distribution");

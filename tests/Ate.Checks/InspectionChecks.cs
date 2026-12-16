@@ -133,6 +133,11 @@ internal static partial class VisualChecks
 
     internal static void Inspections(string root,string[] args)
     {
+        Check(typeof(PcsRecorder).Assembly == typeof(VisualDesk).Assembly &&
+            typeof(PcsDevice).Assembly == typeof(VisualDesk).Assembly && typeof(PcsCan).Assembly == typeof(VisualDesk).Assembly &&
+            typeof(PcsTimingLog).Assembly == typeof(VisualRun).Assembly &&
+            typeof(VisualRun).Assembly.GetReferencedAssemblies().All(r =>
+                !r.Name!.StartsWith("SimpleSharp.Communication") && r.Name != "System.IO.Ports"),"offline engine boundary");
         // A missing optional module is intentional. Reading and pure clauses must remain available.
         var pin = new LibraryPin("pcs.analysis",1,new string('A',64));
         var library = PcsLibrary.Create(pin);
