@@ -14,6 +14,13 @@ public sealed partial record PcsPlan
         16 => ["Vac","Pac"],
         17 => ["Vac","Vload","Iac","Sync"],
         18 or 19 => ["Iripple", "Vripple"],
+        20 => ["Order", "Iharm"],
+        21 => ["THD"],
+        22 => ["Ioffset"],
+        23 => ["Udev","Phase"],
+        24 => ["Unbalance"],
+        26 => ["Vac"],
+        57 => ["F","InterV","FundV"],
         34 or 35 => ["Pdc", "Pac", "Paux"],
         36 => ["Noise", "Background"],
         _ => []
@@ -30,6 +37,7 @@ public sealed partial record PcsPlan
             15 or 16 or 17 => TransferCases(number),
             18 or 19 => new[] { MaxDcV, MinDcV, DcPoints[1] }
                 .Select(v => new PcsCase("", number, "充电", v, 100, 120000, 200, [])),
+            >= 20 and <= 24 or 26 or 57 => QualityCases(number),
             34 or 35 => PowerCases(number),
             36 => new[] { "放电", "充电" }.Select(mode => new PcsCase("", 36, mode, 0, 100, 4, 1, [])),
             _ => []
@@ -39,7 +47,7 @@ public sealed partial record PcsPlan
 
     private static bool Matches(PcsCase a, PcsCase b) =>
         a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level &&
-        a.PeriodMs == b.PeriodMs && a.Initial == b.Initial && a.TargetChannel == b.TargetChannel &&
+        (a.Item is 21 or 23 || a.PeriodMs == b.PeriodMs) && a.Initial == b.Initial && a.TargetChannel == b.TargetChannel &&
         (a.Item == 3 ? a.Events.Length == 2 && a.Events[0].Target == b.Events[0].Target &&
             a.Events[1].Target == 0 && a.Events.All(e => e.RampMs == 0) &&
             a.Events[1].AtMs - a.Events[0].AtMs >= 120000 :
@@ -82,6 +90,7 @@ public sealed partial record PcsPlan
             12 or 13 => FrequencySignals(c),
             14 => ReactiveSignals(c),
             15 or 16 or 17 => TransferSignals(c),
+            >= 20 and <= 24 or 26 or 57 => QualitySignals(c),
             18 or 19 => new()
             {
                 ["Iripple"] = Samples(c, t => MaxDcA * (.01 + .002 * Math.Sin(t / 5000))),
@@ -129,7 +138,8 @@ public sealed partial record PcsPlan
             {
                 if (Record(report, target, token) is not { } data) continue;
                 var c = data.Condition;
-                foreach (string key in Channels(c.Item)) data.Channel(key);
+                foreach (string key in Channels(c.Item))
+                    if (c.Item != 23 || c.Mode == "离网" || key != "Phase") data.Channel(key);
                 report.Add(new(c.Id + "  " + c.Description, c.Capture!.Clock, Text: c.Capture.Source));
                 analyze(report, data);
             }

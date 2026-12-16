@@ -13,13 +13,23 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
     public PcsRule[] Rules { get; init; } = [];
     public double Initial { get; init; }
     public string TargetChannel { get; init; } = "Pac";
+    public bool Ordinal => Item is 20 or 36 or 57;
+    public int Lines { get; init; }
     public string Description => Mode + (DcV == 0 ? "" : $"   {DcV:G6} V") + $"   {Level:G6}%";
 
     public int Count
     {
         get
         {
+            if (Ordinal)
+            {
+                int countRows = Item == 36 ? 4 : Lines;
+                if (countRows is < 1 or > 96 || PeriodMs != 1 || Events.Length != 0 || Rules.Length != 0)
+                    throw new InvalidDataException("测点记录须有 1 至 96 行，按序号排列，不使用时序判据");
+                return countRows;
+            }
             double count = DurationMs / PeriodMs;
+            if (count == 1 && Item is 21 or 23) return 1;
             if (!double.IsFinite(count) || count < 2 || count > 2_000_000 || Math.Abs(count - Math.Round(count)) > 1e-6)
                 throw new InvalidDataException($"{Id} 时长须为记录周期的整数倍，允许 2 至 2000000 点");
             return (int)Math.Round(count);
@@ -33,7 +43,7 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
             string.IsNullOrWhiteSpace(Mode) || Mode.Length > 32 || Mode.Any(char.IsControl) || !double.IsFinite(Initial) ||
             !double.IsFinite(Level) || !double.IsFinite(DcV) || DcV < 0 || DurationMs is <= 0 or > 86400000 ||
             PeriodMs < .001 || Events is not { Length: <= 256 } ||
-            string.IsNullOrEmpty(TargetChannel) || !PcsCapture.Channels.ContainsKey(TargetChannel))
+            string.IsNullOrEmpty(TargetChannel) || !PcsCapture.Channels.ContainsKey(TargetChannel) || !Ordinal && Lines != 0)
             throw new InvalidDataException("工况编号、模式、设定值或采样参数无效");
         _ = Count;
         if (Rules is not { Length: <= 64 } || Rules.Any(r => r == null) ||
@@ -54,7 +64,7 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
 
     internal string Fingerprint(PcsPlan plan) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
     {
-        Id, Item, Mode, DcV, Level, DurationMs, PeriodMs, Events, Initial, TargetChannel,
+        Id, Item, Mode, DcV, Level, DurationMs, PeriodMs, Events, Initial, TargetChannel, Lines,
         Regulation = Item is 12 or 13 ? plan.Regulation : null,
         plan.Category, GridMode = plan.Mode, plan.RatedKW, plan.RatedV, plan.RatedA,
         plan.MinDcV, plan.MaxDcV, plan.MaxDcA, plan.MinimumKW
@@ -88,7 +98,7 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
         ["Vripple"]="V", ["Iripple"]="A", ["Id"]="A", ["Iq"]="A", ["Ineg"]="A", ["Vneg"]="V",
         ["THD"]="%", ["Unbalance"]="%", ["Phase"]="deg", ["Pst"]="1", ["Plt"]="1", ["Noise"]="dB",
         ["Background"]="dB", ["Temp"]="°C", ["Sync"]="1", ["Iharm"]="A", ["Uaux"]="V", ["Trip"]="1",
-        ["Grid"]="1"
+        ["Grid"]="1", ["Order"]="1", ["Ioffset"]="A", ["Udev"]="%", ["InterV"]="V", ["FundV"]="V"
     };
 
     internal const int MaxValues = 4_000_000;
@@ -97,7 +107,7 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
     {
         if (Source is not ("仿真" or "文件回放" or "回环" or "设备记录") ||
             string.IsNullOrWhiteSpace(TimeColumn) || TimeColumn.Length > 96 || TimeColumn.Any(char.IsControl) ||
-            TimeUnit is not ("ms" or "µs" or "s") || Mapping?.Any(m =>
+            (condition.Ordinal ? TimeUnit != "序号" : TimeUnit is not ("ms" or "µs" or "s")) || Mapping?.Any(m =>
                 string.Equals(m?.Source, TimeColumn, StringComparison.OrdinalIgnoreCase)) == true ||
             string.IsNullOrWhiteSpace(Clock) || Clock.Length > 64 || Clock.Any(char.IsControl) ||
             !double.IsFinite(StartMs) || SourceHash is not { Length: 64 } || !SourceHash.All(char.IsAsciiHexDigit) ||
@@ -140,7 +150,8 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
         var data = stream.ToArray();
         string digest = Convert.ToHexString(SHA256.HashData(data));
         var capture = new PcsCapture(source, clock, start, originalHash ?? digest, condition.Fingerprint(plan), mapping, data, digest)
-            { TimeColumn = timeColumn, TimeUnit = timeUnit };
+            { TimeColumn = condition.Ordinal && timeColumn == "time_ms" ? "index" : timeColumn,
+              TimeUnit = condition.Ordinal ? "序号" : timeUnit };
         capture.Validate(plan, condition);
         return capture;
     }

@@ -135,6 +135,8 @@ public sealed partial class VisualDesk
         }
         switch (_pcsPage)
         {
+            case "判据" or "时序曲线" when current is { Ordinal: true }:
+                list.Add(Hint("测点数据按序号排列。请在工况表复算每一测点。")); break;
             case "工况表": PcsCases(plan, item, cases, current, tools, list, props); break;
             case "采集记录" when current != null: PcsRecording(plan, current, tools, list, props); break;
             case "时序曲线" when current != null: PcsTimeline(plan, current, list, props); break;

@@ -45,7 +45,8 @@ public static class PcsCsv
         PcsCapture.ValidateMapping(mapping);
         if (mapping.Length is < 1 or > 48 || mapping.Length * (long)condition.Count > PcsCapture.MaxValues)
             throw new InvalidDataException("请选择通道，单次记录最多 400 万个数值");
-        double timeScale = ScalarMath.Factor(timeUnit, "ms") ?? throw new InvalidDataException("时间单位应为毫秒、微秒或秒");
+        double timeScale = condition.Ordinal ? 1 : ScalarMath.Factor(timeUnit, "ms")
+            ?? throw new InvalidDataException("时间单位应为毫秒、微秒或秒");
         using var stream = File.OpenRead(file);
         if (stream.Length > 256_000_000) throw new InvalidDataException("CSV 超过 256 MB，请按工况拆分");
         string hash = Convert.ToHexString(SHA256.HashData(stream));
@@ -89,7 +90,7 @@ public static class PcsCsv
         if (names.Length == 0) throw new InvalidDataException("此项目请按实际通道编写表头");
         using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
         using var csv = new StreamWriter(stream, new UTF8Encoding(true));
-        csv.WriteLine("time_ms," + string.Join(",", names));
+        csv.WriteLine((condition.Ordinal ? "index," : "time_ms,") + string.Join(",", names));
         if (series == null) return;
         for (int i = 0; i < condition.Count; i++)
         {

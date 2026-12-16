@@ -81,12 +81,15 @@ public sealed partial record PcsPlan
                 case 16: AnalyzeRecords(report, expected, token, AnalyzeReversal); break;
                 case 17: AnalyzeTransfer(report, expected); break;
                 case 18 or 19: AnalyzeRipple(report, expected); break;
+                case >= 20 and <= 24 or 26 or 57: AnalyzeRecords(report, expected, token, AnalyzeQuality); break;
                 case 34 or 35: AnalyzePower(report, expected); break;
                 case 36: AnalyzeNoise(report, expected); break;
             }
             if (report.Count != 0)
             {
                 if (item.Qualification(this) is { } reason) report.Add(Pending(item.Title, reason));
+                if (item.Number <= 56 && !item.Listed(Mode, false) && !(item.Number is 21 or 23 && Mode == "并网型"))
+                    report.Add(Pending(item.Title, "请核对此项目在当前运行方式下的适用性"));
                 if (Cases.Where(c => c.Item == item.Number && c.Capture != null)
                     .Select(c => c.Capture!.Source).Distinct().Count() > 1)
                     report.Add(Pending(item.Title, "各工况数据来源不一致"));

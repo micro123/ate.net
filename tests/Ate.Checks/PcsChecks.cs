@@ -17,6 +17,7 @@ internal static partial class VisualChecks
         TimingChecks(root);
         ControlChecks(root);
         RuleChecks(root);
+        QualityChecks(root);
         if (!args.Contains("--model-only"))
         {
             CalculatorUi(root);

@@ -58,13 +58,20 @@ public sealed partial class VisualDesk
             tools.Add(Row("补齐标准工况", () => Guard(() => Edit(Project with { Pcs = plan.AddPreset(item.Number) }))),
                 Row("仿真缺失工况", () => Guard(() => Edit(Project with { Pcs = plan.SimulateMissing(item.Number) }))));
         }
-        tools.Add(Row("＋  自定义工况", () => Guard(() => SetCase(plan, null,
-            new(PcsPlan.FreeId("case" + item.Number, plan.Cases), item.Number, "自定义", plan.DcPoints[1], 100, 10000, 20, [])))));
+        tools.Add(Row("＋  自定义工况", () => Guard(() =>
+        {
+            var sample = preset.FirstOrDefault(c => c.Ordinal) ?? new PcsCase("", item.Number, "自定义", plan.DcPoints[1], 100, 10000, 20, []);
+            SetCase(plan, null, sample with { Id = PcsPlan.FreeId("case" + item.Number, plan.Cases), Mode = "自定义" });
+        })));
         list.Add(Hint($"记录 {cases.Count(c => c.Capture != null)} / {cases.Length} 组    " +
             (preset.Length == 0 ? "自定义记录" : $"预设 {preset.Length} 组") + "    选择编号查看参数。仿真仅填充空白预设。"));
         string? note = item.Number switch
         {
             10 => "负值充电，正值放电。核对无功方向，按图 11 感性为正、容性为负，图 2 实线以外仅记录。",
+            20 => "每个 10 min 工况导入总量与各次电流。Order 为 0 表示总量，其余为谐波次数，Iharm 单位 A。",
+            21 or 23 => "可导入仪表输出的 10 min 汇总值，或更改周期导入等间隔指标序列。相位偏差单位为度。",
+            24 => "导入 3 s 周期的负序电压不平衡度，10 min 共 200 点。P95 采用升序第 190 点。",
+            57 => "F 为间谐波频率，InterV 和 FundV 分别为间谐波与基波电压有效值。每个频点一行。",
             34 => "充电   Pdc ÷ (Pac + Paux)      放电   Pac ÷ (Pdc + Paux)      先求均值，各取三组最大值。",
             35 => "(Pdc + Pac + Paux) ÷ Pn   流入为正。待机取三组最大值，空载合取六组最大值。",
             18 or 19 => "导入仪表测得的交流分量有效值。各工况取最大值，分别以最大直流电流、电压归一化。",
@@ -79,15 +86,15 @@ public sealed partial class VisualDesk
                 : "可新增自定义工况，或提供本项检查记录。"));
             return;
         }
-        bool positions = item.Number == 36;
+        bool positions = item.Number == 36, spectrum = item.Number is 20 or 57;
         const string cols = "1.15*,1.3*,*,0.9*,*,*,*";
-        list.Add(PcsBand(SpecLine(cols, ["编号", "模式", "直流 V", "功率 %", positions ? "位置数" : "时长 s", positions ? "序号步长" : "周期 ms", "记录"])));
+        list.Add(PcsBand(SpecLine(cols, ["编号", "模式", "直流 V", "功率 %", positions ? "位置数" : "时长 s", spectrum ? "谱线行" : positions ? "序号步长" : "周期 ms", "记录"])));
         foreach (var c in cases)
         {
             var select = Row(c.Id, () => Guard(() => { _caseId = c.Id; Refresh(); }), c == current);
             select.ToolTipText = c.Id;
             var line = PcsLine(cols, select, PcsCell(c.Mode), PcsCell(c.DcV == 0 ? "—" : N(c.DcV)), PcsCell($"{c.Level:G6}"),
-                PcsCell(N(c.DurationMs / (positions ? 1 : 1000))), PcsCell(N(c.PeriodMs)),
+                PcsCell(N(c.DurationMs / (positions ? 1 : 1000))), PcsCell(N(spectrum ? c.Count : c.PeriodMs)),
                 PcsCell(c.Capture?.Source ?? "缺记录", c.Capture == null ? 0x9F5200u : 0x00694Cu));
             if (c == current) list.Add(PcsBand(line));
             else list.Add(line);
@@ -128,11 +135,13 @@ public sealed partial class VisualDesk
             var volts = Field(props, "直流电压 (V)", N(current.DcV));
             var level = Field(props, "功率 (% Pn)", N(current.Level));
             var duration = Field(props, positions ? "位置数" : "记录时长 (s)", N(current.DurationMs / (positions ? 1 : 1000)));
-            var period = Field(props, positions ? "序号步长" : "记录周期 (ms)", N(current.PeriodMs));
+            var period = Field(props, spectrum ? "谱线行数" : positions ? "序号步长" : "记录周期 (ms)", N(spectrum ? current.Count : current.PeriodMs));
+            duration.IsEnabled = period.IsEnabled = !positions;
             props.Add(Key("更新工况", () => Guard(() => SetCase(plan, current, current with
             {
                 Id = id.Text.Trim(), Mode = mode.Text.Trim(), DcV = Number(volts), Level = Number(level),
-                DurationMs = Number(duration) * (positions ? 1 : 1000), PeriodMs = Number(period)
+                DurationMs = Number(duration) * (positions ? 1 : 1000), PeriodMs = spectrum ? 1 : Number(period),
+                Lines = spectrum ? int.Parse(period.Text) : 0
             }))));
         }
         props.Add(Row("复制工况", () => Guard(() => SetCase(plan, null, current with

@@ -26,13 +26,14 @@ public sealed partial class VisualDesk
         }
         var keys = PcsPlan.Channels(c.Item);
         list.Add(Hint(c.Item == 36 ? $"{c.Id}    前、右、后、左，用 0、1、2、3 表示位置"
+            : c.Ordinal ? $"{c.Id}    频谱 {c.Count} 行    由 0 开始按序号录入"
             : $"{c.Id}    {c.Count} 点   ·   周期 {N(c.PeriodMs)} ms    ·   时长 {N(c.DurationMs / 1000)} s"));
         if (keys.Length > 0) tools.Add(Row("导出 CSV 表头", () => Guard(() => Export(true))));
         if (c.Capture is { } cap)
         {
             var series = cap.Unpack(c);
             var names = series.Columns.Keys.ToArray();
-            var channel = Options(props, "预览通道", names, names[0]);
+            var channel = Options(props, "预览通道", names, c.Item == 20 ? "Iharm" : c.Item == 57 ? "InterV" : names[0]);
             var scope = new WaveformView { Height = 225 };
             var ranges = Hint("");
             void Update()
@@ -41,21 +42,22 @@ public sealed partial class VisualDesk
                 string unit = PcsCapture.Channels[key];
                 var values = series.Channel(key);
                 scope.Data = new([new ChartSeries("samples", key, new SampledData(values, 0, c.PeriodMs), unit)],
-                    c.Item == 36 ? "序号" : "ms");
+                    c.Ordinal ? "序号" : "ms");
                 scope.ActiveSeriesId = "samples";
                 scope.FitChannel("samples");
                 ranges.Text = $"{key} ({unit})    最小 {values.Min():G7}    均值 {PcsSeries.Mean(values):G7}    最大 {values.Max():G7}";
             }
             channel.SelectionChanged += (_, _) => Update();
             Update();
-            list.Add(scope, ranges);
+            if (c.Count > 1) list.Add(scope);
+            list.Add(ranges);
             const string cols = "1.5*,1.4*,*,*,*,*";
             list.Add(PcsBand(SpecLine(cols, ["原始列", "工程通道", "原单位", "目标", "比例", "偏置"])));
             foreach (var m in cap.Mapping)
                 list.Add(SpecLine(cols, [m.Source, m.Channel, m.Unit, PcsCapture.Channels[m.Channel], N(m.Scale), N(m.Offset)]));
             list.Add(Section("原始记录 SHA-256"), PcsCell(cap.SourceHash));
             props.Add(Section(cap.Source), Hint($"{cap.Clock}    {cap.TimeColumn} ({cap.TimeUnit})"),
-                Hint($"原始起点 {N(cap.StartMs)} ms。图表与导出均使用相对时间和换算后的单位。"),
+                Hint(c.Ordinal ? "序号代表测点位置。导出保留工程单位。" : $"原始起点 {N(cap.StartMs)} ms。图表与导出均使用相对时间和换算后的单位。"),
                 Row("导出归一化 CSV", () => Guard(() => Export(false))),
                 Row("移除当前记录", () => Guard(() => { _csvDraft = null; SetCase(plan, c, c with { Capture = null }); })));
             return;
@@ -76,8 +78,8 @@ public sealed partial class VisualDesk
             return;
         }
         var headers = draft.Header;
-        var time = Options(props, "时间列", headers, "time_ms");
-        var unitSelector = Options(props, "时间单位", ["ms", "µs", "s"], "ms");
+        var time = Options(props, c.Ordinal ? "序号列" : "时间列", headers, c.Ordinal ? "index" : "time_ms");
+        var unitSelector = Options(props, "横轴单位", c.Ordinal ? ["序号"] : ["ms", "µs", "s"], "ms");
         var clock = Field(props, "时钟标识", "CSV 同步记录");
         list.Add(Section(Path.GetFileName(draft.File)), Hint("换算到目标单位后乘比例，再加偏置。时间列请选择“忽略”。"));
         string[] targets = ["忽略", ..keys, ..PcsCapture.Channels.Keys.Except(keys)];
