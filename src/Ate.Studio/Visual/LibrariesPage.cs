@@ -23,6 +23,7 @@ public sealed partial class VisualDesk
         _libraryId = _libraryNode = _extractedFrom = "";
         _candidate = null;
         _extract = null;
+        _conditionEdit = null;
     }
 
     private void ShowLibrary(string id,string key = "")
@@ -94,8 +95,11 @@ public sealed partial class VisualDesk
     {
         var list = new Panel { Padding=new(16),Spacing=7 };
         board.Content = list;
+        if (_conditionEdit != null) { ConditionEditor(tools,list,props,_conditionEdit); return; }
         var locks = Project.Libraries ?? [];
-        tools.Add(Key("添加引用",() => Guard(LoadLibraries)),Row("返回测试序列",() => Guard(() => { Page="测试序列"; Refresh(); })));
+        tools.Add(Key("添加引用",() => Guard(LoadLibraries)),
+            Row("新建工况组件",() => Guard(() => EditConditions(EfficiencyLibrary.Create().Nodes.Single(),true))),
+            Row("返回测试序列",() => Guard(() => { Page="测试序列"; Refresh(); })));
         if (_extract != null || _candidate != null)
             tools.Add(Row("取消本次编辑",() => Guard(() => ShowLibrary(_libraryId))));
         tools.Add(Section($"已锁定    {locks.Length}"));
@@ -175,6 +179,8 @@ public sealed partial class VisualDesk
             if (library.Catalog != null) props.Add(Row("打开检测方案",() => Guard(() => ShowPcs("项目清单"))));
         }
         props.Add(Row("导出锁定版本",() => Guard(() => SaveLibrary(library))));
+        if (node.Conditions != null && library.Catalog == null)
+            props.Add(Row("另存为本地组件",() => Guard(() => EditConditions(node,false))));
         if (node.Steps.Length != 0)
             props.Add(Row("另存为本地组件",() => Guard(() =>
             {

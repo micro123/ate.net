@@ -66,6 +66,9 @@ public sealed partial record ConditionProgram(string Input,string Detail,string 
             if (!matches.Add(term.Field) || term.Expected.Kind is not (TestValueKind.Boolean or TestValueKind.Number or TestValueKind.Text))
                 throw Error("重复或无效的匹配列 " + term.Field);
             field.Type.Project(term.Expected);
+            if ((term.Field == Period || term.Field == Duration) && term.Expected.Number <= 0 ||
+                term.Field == Count && (!double.IsInteger(term.Expected.Number) || term.Expected.Number < 0))
+                throw Error("采样周期、时长或样本数无效 " + term.Field);
         }
         var options = node.Inputs.FirstOrDefault(i => i.Key == Selector)?.Type.Choices;
         if (options == null || options.Length != Limits.Length || options.Any(c => Limits.Count(l => l.Choice == c) != 1))
@@ -75,6 +78,8 @@ public sealed partial record ConditionProgram(string Input,string Detail,string 
                 i.Type.Unit == table.Field(Coordinate).Type.Unit))
                 throw Error("坐标单位不符 " + key);
         if (Upper == null || Lower == null || Points.Any(p => p.Parameter == null)) throw Error("缺少坐标参数");
+        _ = Coordinates(node.Inputs.Where(i => i.Default != null).ToDictionary(i => i.Key,i => i.Default!));
+        var duration = Match.SingleOrDefault(v => v.Field == Duration)?.Expected.Number;
 
         var names = new HashSet<string>(table.Fields.Select(f => f.Key));
         if (!names.Add(Problem)) throw Error("原因列不能覆盖原始数据");
@@ -84,7 +89,7 @@ public sealed partial record ConditionProgram(string Input,string Detail,string 
             if (!OutputType.Id(window.Key) || !OutputType.Id(window.Channel)) throw Error("均值列名无效");
             var channel = table.Field(window.Channel).Type;
             if (!channel.Trace || !channel.TimeAxis || !double.IsFinite(window.FromMs) || !double.IsFinite(window.ToMs) ||
-                window.FromMs < 0 || window.ToMs <= window.FromMs || !names.Add(window.Key) ||
+                window.FromMs < 0 || window.ToMs <= window.FromMs || window.ToMs > duration || !names.Add(window.Key) ||
                 detail.Field(window.Key) is not { Nullable:true,Type.Kind:OutputKind.Number } f || f.Type.Unit != channel.Unit)
                 throw Error("均值窗口或单位与通道不一致 " + window.Key);
             units.Add(window.Key,channel.Unit);
@@ -112,6 +117,8 @@ public sealed partial record ConditionProgram(string Input,string Detail,string 
             foreach (var range in Validity)
                 if (!LibraryFile.Caption(range.Reason) || range.Key == null || !types.ContainsKey(range.Key) ||
                     range.Minimum == null && range.Maximum == null || range.Minimum > range.Maximum ||
+                    range.Minimum == range.Maximum && (range.ExcludeMinimum || range.ExcludeMaximum) ||
+                    range.Minimum == null && range.ExcludeMinimum || range.Maximum == null && range.ExcludeMaximum ||
                     !double.IsFinite(range.Minimum ?? 0) || !double.IsFinite(range.Maximum ?? 0))
                     throw Error("有效性范围无效 " + range.Key);
         }

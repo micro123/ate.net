@@ -82,7 +82,9 @@ public sealed partial record ConditionProgram
                     foreach (var w in Windows)
                     {
                         if (!values.TryGetValue(w.Key,out double mean)) throw new InvalidDataException($"{id} 缺少 {w.Channel} 通道或有效样本");
-                        Metric(w.Key,w.Channel,mean,$"{capture.Source} · {(w.ToMs-w.FromMs)/60000:G} min 均值");
+                        var window = w.FromMs == 0 && w.ToMs == row[Duration].Number
+                            ? $"{w.ToMs/60000:G} min" : $"[{w.FromMs:G}, {w.ToMs:G}) ms";
+                        Metric(w.Key,w.Channel,mean,$"{capture.Source} · {window} 均值");
                     }
                     foreach (var w in Windows) Guard(w.Key,values[w.Key]);
                     foreach (var step in group.Steps)

@@ -43,9 +43,9 @@ public sealed partial class VisualDesk
                     var table = Options(panel,label,["未绑定记录表",..names],selected < 0 ? "" : names[selected]);
                     table.AccessibleName = input.Key;
                     read.Add(() => table.SelectedIndex <= 0 ? null : new(input.Key,Table:available[table.SelectedIndex-1].Key));
-                    if (input.Type is { Owner:"pcs",Key:"power",Version:1 })
+                    if (CanSimulatePower(node) && input.Key == node.Conditions!.Input)
                     {
-                        panel.Add(Row("载入仿真工况",() => Guard(() => AttachPower(block.Id,new PcsPlan().SimulateMissing(34)))),
+                        panel.Add(Row("载入仿真工况",() => Guard(() => AttachPower(block.Id,PowerExample(node,call,default)))),
                             Row("从工程导入效率工况",() => Guard(() =>
                             {
                                 if (Choose?.Invoke() is not { } path) return;
