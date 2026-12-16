@@ -5,6 +5,7 @@ using System.Collections.Specialized;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Rendering;
+using SimpleSharp.TestEngine;
 
 namespace Ate;
 
@@ -66,6 +67,8 @@ internal sealed class LogView : ListView<long>
     private bool _resetting;
     private string _query = "";
     private long _id;
+    private int _limit = 2000;
+    private long _evicted;
     private bool _follow = true;
     internal IReadOnlyList<Line> Lines => _lines;
 
@@ -77,7 +80,7 @@ internal sealed class LogView : ListView<long>
     {
         (_search, _station, _level, _count, _reset) = (search, station, level, count, reset);
         station.Items = new[] { "全部来源", "工位 A", "工位 B", "工位 C", "工位 D", "工程" };
-        level.Items = new[] { "全部类型", "仅异常", "超限", "失败", "错误", "合格", "执行", "开始", "暂停", "停止", "发布", "试读", "恢复", "待复核" };
+        level.Items = new[] { "全部类型", "仅异常", "超限", "失败", "错误", "合格", "执行", "开始", "暂停", "停止", "发布", "试读", "恢复", "待复核", "记录" };
         station.SelectedIndex = level.SelectedIndex = 0;
         station.SelectionChanged += (_, _) => Filter();
         level.SelectionChanged += (_, _) => Filter();
@@ -194,7 +197,8 @@ internal sealed class LogView : ListView<long>
         if (_level.SelectedIndex == 1 && !line.Problem ||
             _level.SelectedIndex > 1 && line.Level != (string?)_level.SelectedItem) return false;
         bool Contains(string text) => text.Contains(_query, StringComparison.OrdinalIgnoreCase);
-        return _query == "" || Contains(line.Message) || Contains(line.Source) || Contains(line.Level) || Contains(line.Time);
+        return _query == "" || Contains(line.Message) || Contains(line.Source) || Contains(line.Level) || Contains(line.Time) ||
+            line.Step is { } step && (Contains(step.Id) || Contains(step.Title));
     }
 
     private void SearchKey(object? sender, KeyEventArgs e)
@@ -234,19 +238,46 @@ internal sealed class LogView : ListView<long>
         else VerticalOffset = 0;
     }
 
-    private void UpdateCount() => _count.Text = $"{_visible.Count} / {_lines.Count}";
+    private void UpdateCount()
+    {
+        _count.Text = $"{_visible.Count} / {_lines.Count}";
+        _count.ToolTipText = $"匹配条数 / 保留条数。最多 {_limit} 条，已移除 {_evicted} 条较早日志";
+    }
 
     internal void ClearLog()
     {
+        _limit = 2000;
+        _evicted = 0;
         _lines.Clear();
         _visible.Clear();
         UpdateCount();
     }
 
+    internal void WriteFindings(NodeEvent e)
+    {
+        if (e.Findings.Length == 0) return;
+        _limit = 20000;
+        string time = DateTime.Now.ToString("HH:mm:ss.fff");
+        foreach (var row in e.Findings)
+        {
+            var text = $"{row.Name}    {row.Reading}    {row.Rule}".ReplaceLineEndings("  ");
+            _lines.Add(new(++_id, time, e.Station, row.Verdict == TestVerdict.NotEvaluated ? "记录" : row.Status, text, e.Block));
+        }
+        if (_lines.Count > _limit)
+        {
+            _evicted += _lines.Count - _limit;
+            _lines.RemoveRange(0, _lines.Count - _limit);
+        }
+        _visible.Replace(_lines.Where(Matches));
+        UpdateCount();
+        Follow();
+    }
+
     internal void Write(string level, string message, string station = "", Block? step = null)
     {
-        if (_lines.Count == 2000)
+        if (_lines.Count == _limit)
         {
+            _evicted++;
             if (_visible.Count > 0 && _visible[0].Id == _lines[0].Id) _visible.RemoveAt(0);
             _lines.RemoveAt(0);
         }

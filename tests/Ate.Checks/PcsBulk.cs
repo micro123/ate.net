@@ -2,6 +2,7 @@ using Ate.Visual;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
+using SimpleSharp.Gui.Controls;
 
 internal static partial class VisualChecks
 {
@@ -108,6 +109,15 @@ internal static partial class VisualChecks
         Check(desk.Pending.Wait(90000),"full recalc");
         app.Ui.WaitForIdle();
         Check(!desk.Busy && desk.Status.Contains("待复核"), "full recalc " + desk.Status);
+        Check(desk.Log.Lines.Count > 2000 && desk.Log.Lines.Any(l => l.Step?.Id == "pcs1") &&
+            desk.Log.Lines.Any(l => l.Step?.Id == "pcs60"), "all clause results in log");
+        var search = desk.Shell.Find<TextBox>("LogSearch");
+        search.Text = "PCS60";
+        var level = desk.Shell.Find<ComboBox>("LogLevel");
+        level.SelectedIndex = 13;
+        Check(desk.Log.ItemCount > 0 && desk.Log.ItemCount == desk.Log.Lines.Count(l => l.Level == "待复核" &&
+            l.Step?.Id == "pcs60"), "search clause and level");
+        desk.Log.ResetFilters();
         app.Page("报告");
         if (args.Contains("--capture")) app.Capture("pcs-full");
     }

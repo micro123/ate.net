@@ -128,7 +128,7 @@ component VisualShell {
                         Grid LogBar {
                             ColumnSpec: "42,*,114,114,100,60"
                             TextBlock { Text: "搜索"; VerticalAlignment: Center; Foreground: theme.MutedForeground }
-                            TextBox LogSearch { Grid.Column: 1; ToolTipText: "搜索时间、工位、类型和内容。Enter 下一条，Shift+Enter 上一条，Esc 清除关键词" }
+                            TextBox LogSearch { Grid.Column: 1; ToolTipText: "搜索时间、工位、类型、步骤编号、名称和内容。Enter 下一条，Shift+Enter 上一条，Esc 清除关键词" }
                             ComboBox LogStation { Grid.Column: 2; Margin: "6,0,0,0"; ToolTipText: "按工位或工程筛选" }
                             ComboBox LogLevel { Grid.Column: 3; Margin: "6,0,0,0"; ToolTipText: "按类型筛选。仅异常包含超限、错误和失败" }
                             TextBlock LogCount { Grid.Column: 4; VerticalAlignment: Center; HorizontalAlignment: Center; Wrap: false; Foreground: theme.MutedForeground; ToolTipText: "匹配条数 / 保留条数" }

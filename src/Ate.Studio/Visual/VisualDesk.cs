@@ -552,9 +552,7 @@ public sealed partial class VisualDesk
         {
             var b = e.Block;
             if (b.HasOutput) _variables[b.Id] = e.Value;
-            foreach (var row in e.Findings)
-                Log.Write(row.Verdict == TestVerdict.NotEvaluated ? "执行" : row.Status,
-                    $"{row.Name}    {row.Reading}    {row.Rule}", e.Station, b);
+            Log.WriteFindings(e);
             string level = e.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限",
                 TestVerdict.Indeterminate => "待复核", _ => "执行" };
             string value = !b.HasOutput
