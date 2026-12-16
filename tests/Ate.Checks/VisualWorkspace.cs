@@ -553,6 +553,25 @@ internal static partial class VisualChecks
         Check(desk.Project.Specs.Single().Low == 4.9, "apply workbook " + desk.Status);
         Key("Undo");
         Check(desk.Project.Specs.Single().Low == 4.95, "undo workbook");
+        Click(Tool("批量编辑"));
+        var batchSpecs = (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
+        Button BatchAction(string label) => ((Grid)batchSpecs.Children[0]).Children.OfType<Button>().Single(b => b.Text == label);
+        Click(BatchAction("增加一行"));
+        var cells = ((Grid)batchSpecs.Children[^1]).Children.OfType<TextBox>().ToArray();
+        Type(cells[0], "纹波");
+        Type(cells[2], "mV");
+        Type(cells[3], "6");
+        Type(cells[4], "5");
+        Click(BatchAction("应用整表"));
+        Check(desk.Project.Specs.Length == 1, "reject invalid batch");
+        Type(cells[3], "0");
+        Click(BatchAction("应用整表"));
+        Check(desk.Project.Specs.Length == 2, "apply spec grid " + desk.Status);
+        Click(Tool("型号矩阵"));
+        var matrix = (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
+        Check(matrix.Children.OfType<Grid>().SelectMany(g => g.Children).OfType<TextBlock>()
+            .Any(t => t.Text.Contains("继承  0 … 5 mV")), "show inherited specification");
+        Key("Undo");
         Key("Undo");
         Page("操作台");
         Click(Tool("四宫格"));
