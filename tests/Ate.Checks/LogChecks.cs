@@ -39,16 +39,16 @@ internal static partial class VisualChecks
         ui.CommitText("loadsweep");
         Check(log.ItemCount == 1, "case insensitive");
         ui.PressKey(Key.Escape);
-        ui.CommitText("4.92");
+        ui.CommitText("4.92 V");
         ui.WaitForIdle();
-        Check(log.ItemCount == 1 && ((TextBlock)((Grid)log.GetRealizedItem(0)!).Children[3]).Text.Contains("4.92"),
+        Check(log.ItemCount == 1 && ((TextBlock)((Grid)log.GetRealizedItem(0)!).Children[3]).Text.Contains("4.92 V"),
             "filtered text");
         if (capture)
         {
             using var file = File.Create("build/validation/log-filter.png");
             PngImage.Write(file, 1440, 900, ui.Screenshot());
         }
-        var detail = log.Lines.Single(l => l.Problem && l.Station == "D" && l.Message.Contains("4.92")).Detail;
+        var detail = log.Lines.Single(l => l.Problem && l.Station == "D" && l.Message.Contains("4.92 V")).Detail;
         string path = Path.Combine(root, "filtered.txt");
         log.ChooseExportPath = () => path;
         click(log.GetRealizedItem(0)!);
@@ -65,14 +65,14 @@ internal static partial class VisualChecks
         search.Select(0, search.Text.Length);
         ui.PressKey(Key.V, KeyModifiers.Ctrl);
         Check(search.Text == detail, "copy filtered row");
-        search.Text = "4.92";
+        search.Text = "4.92 V";
         search.Select(4, 0);
         ui.CommitText("0");
         Check(log.ItemCount == 0, "no matches");
-        log.Write("错误", "4.920", "A");
-        log.Write("执行", "4.920", "D");
+        log.Write("错误", "4.920 V", "A");
+        log.Write("执行", "4.920 V", "D");
         Check(log.ItemCount == 0, "live filters exclude");
-        log.Write("错误", "4.920", "D");
+        log.Write("错误", "4.920 V", "D");
         Check(log.ItemCount == 1 && count.Text == $"1 / {total + 3}", "live filters include");
         click(reset);
         Check(log.ItemCount == total + 3 && !reset.IsEnabled && search.Text == "" &&
