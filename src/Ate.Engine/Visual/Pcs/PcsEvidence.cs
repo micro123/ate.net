@@ -123,7 +123,7 @@ public sealed partial record PcsPlan
             manual.Add(new(title, rule, state, e.Reading, e.Unit, e.Observation));
             if (e.Reading.HasValue) manual.Add(new(check.Id + " 观测", "人工记录", Text: e.Observation));
         }
-        bool independent = Preset(item.Number).Length == 0;
+        bool independent = item.Number is >= 4 and <= 9 || Preset(item.Number).Length == 0;
         var result = new List<PcsFinding>();
         if (!independent || Cases.Any(c => c.Item == item.Number))
         {

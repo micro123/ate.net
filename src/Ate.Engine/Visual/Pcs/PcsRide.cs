@@ -76,6 +76,7 @@ public sealed partial record PcsPlan
 
     public string[] RequiredChannels(PcsCase c)
     {
+        if (c.Item == 4 && ActionChannel(c.Mode) is { } action) return [..Channels(4),action];
         if (c.Item is 27 or 28 or 29)
         {
             if (c.Level == 0) return ["Vac"];

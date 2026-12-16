@@ -10,6 +10,7 @@ internal static partial class VisualChecks
         RecordOnly(root);
         SyncRecords(root);
         RecorderChecks(root);
+        InformationChecks(root);
         PcsLinks().GetAwaiter().GetResult();
         Arithmetic(root);
         Iterations(root);

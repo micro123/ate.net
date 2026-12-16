@@ -82,6 +82,12 @@ public sealed partial class VisualDesk
             (preset.Length == 0 ? "自定义记录" : $"预设 {preset.Length} 组") + "    选择编号查看参数。仿真仅填充空白预设。"));
         string? note = item.Number switch
         {
+            4 => "Fault 为外部故障标记，Trip 为异常或保护，Run 为运行。1 有效，0 无效。Alarm 非零为报警码。动作值取首次异常时刻。",
+            5 => "Riso 实测绝缘电阻，Rlimit 实际保护值，单位 kΩ。正负极分别记录。Alarm 为报警码，Run 为运行状态。",
+            6 => "CmdRun 与 Run 分别是启停指令和回读。Pset 与 Pac 为功率指令和实际功率，核对 20% Pn。这里只分析记录。",
+            7 => "核对 30% Pn 遥测记录。Battery 为电池状态，BmsLink 和 MonitorLink 为通信状态。状态含义需人工复核。",
+            8 => "FaultCount 为故障统计，Echarge 和 Edischarge 分别为充、放电量查询结果，单位 kWh。",
+            9 => "EventCount 为事件数。StoredDays 填已核实的本地存储能力天数，请勿填开机天数。记录窗口可按来源修改。",
             10 => "负值充电，正值放电。核对无功方向，按图 11 感性为正、容性为负，图 2 实线以外仅记录。",
             20 => "每个 10 min 工况导入总量与各次电流。Order 为 0 表示总量，其余为谐波次数，Iharm 单位 A。",
             21 or 23 => "可导入仪表输出的 10 min 汇总值，或更改周期导入等间隔指标序列。相位偏差单位为度。",

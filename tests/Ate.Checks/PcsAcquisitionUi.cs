@@ -30,7 +30,7 @@ internal static partial class VisualChecks
         ((TextBox)lines[2].Children[1]).Text = "1";
         ((TextBox)lines[2].Children[3]).Text = "1";
         app.Choose("Inspector","应用点表");
-        Check(Row().Input is { Trigger: PcsTrigger.Rising, Before: 1, Points.Length: 2 }, "apply points " + desk.Status);
+        Check(Row().Input is { Trigger: PcsTrigger.Rising, Before: 1, Points.Length: 4 }, "apply points " + desk.Status);
         if (args.Contains("--capture")) app.Capture("pcs-points");
         string file = Path.Combine(root, "meter.json");
         desk.ChoosePointFile = _ => file;
@@ -74,7 +74,7 @@ internal static partial class VisualChecks
         Start();
         using (var peer = server.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult())
         {
-            peer.GetStream().Write("0,0,0\n100,0,2\n200,1,4\n300,1,6\n"u8);
+            peer.GetStream().Write("0,0,0,0,0\n100,0,2,0,0\n200,1,4,1,4\n300,1,6,1,6\n"u8);
             Wait();
         }
         Check(Row().Capture is { Source:"回环", StartMs:100, Timing.MaxErrorMs:0 } &&

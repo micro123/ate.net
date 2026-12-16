@@ -113,7 +113,10 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
         ["THD"]="%", ["Unbalance"]="%", ["Phase"]="deg", ["Pst"]="1", ["Plt"]="1", ["Noise"]="dB",
         ["Background"]="dB", ["Temp"]="°C", ["Sync"]="1", ["Iharm"]="A", ["Uaux"]="V", ["Trip"]="1",
         ["Grid"]="1", ["Order"]="1", ["Ioffset"]="A", ["Udev"]="%", ["InterV"]="V", ["FundV"]="V", ["Vpos"]="V",
-        ["PL"]="kW", ["QL"]="kvar", ["QC"]="kvar", ["Auto"]="1"
+        ["PL"]="kW", ["QL"]="kvar", ["QC"]="kvar", ["Auto"]="1",
+        ["Fault"]="1", ["Riso"]="kΩ", ["Rlimit"]="kΩ", ["CmdRun"]="1", ["Pset"]="kW",
+        ["Battery"]="1", ["BmsLink"]="1", ["MonitorLink"]="1", ["FaultCount"]="1",
+        ["Echarge"]="kWh", ["Edischarge"]="kWh", ["StoredDays"]="d", ["EventCount"]="1"
     };
 
     internal const int MaxValues = 4_000_000;

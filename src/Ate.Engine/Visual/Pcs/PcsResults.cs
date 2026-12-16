@@ -79,6 +79,10 @@ public sealed partial record PcsPlan
             switch (item.Number)
             {
                 case 3: AnalyzeRecords(report, expected, token, AnalyzeStart); break;
+                case >= 4 and <= 9:
+                    AnalyzeRecords(report, expected, token, AnalyzeInformation);
+                    report.Add(External(item.Title, "按检查单核实接口、状态含义与原始证据"));
+                    break;
                 case 10: AnalyzeRecords(report, expected, token, AnalyzeOutput); break;
                 case 11: AnalyzeRecords(report, expected, token, AnalyzeActive); break;
                 case 12 or 13: AnalyzeRecords(report, expected, token, AnalyzeFrequency); break;

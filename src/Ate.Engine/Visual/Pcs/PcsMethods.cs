@@ -7,6 +7,12 @@ public sealed partial record PcsPlan
     public static string[] Channels(int number) => number switch
     {
         3 or 11 => ["Pac"],
+        4 => ["Fault","Alarm","Trip","Run"],
+        5 => ["Riso","Rlimit","Alarm","Run"],
+        6 => ["Run","Pac","CmdRun","Pset"],
+        7 => ["Vdc","Idc","Pdc","Vac","Iac","F","Pac","Battery","BmsLink","MonitorLink"],
+        8 => ["FaultCount","Echarge","Edischarge"],
+        9 => ["EventCount","StoredDays"],
         10 => ["Pac","Qac"],
         12 or 13 => ["F","Pac"],
         14 => ["Pac","Qac","Vac","PF"],
@@ -36,6 +42,7 @@ public sealed partial record PcsPlan
         IEnumerable<PcsCase> cases = number switch
         {
             3 or 11 => ActiveCases(number),
+            >= 4 and <= 9 => InformationCases(number),
             10 => OutputCases(),
             12 or 13 => FrequencyCases(number),
             14 => ReactiveCases(),
@@ -57,11 +64,11 @@ public sealed partial record PcsPlan
 
     private static bool Matches(PcsCase a, PcsCase b) =>
         a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level && a.Ride == b.Ride && a.Load == b.Load &&
-        (a.Item is 21 or 23 || a.PeriodMs == b.PeriodMs) && a.Initial == b.Initial && a.TargetChannel == b.TargetChannel &&
+        (a.Item is >= 4 and <= 9 or 21 or 23 || a.PeriodMs == b.PeriodMs) && a.Initial == b.Initial && a.TargetChannel == b.TargetChannel &&
         (a.Item == 3 ? a.Events.Length == 2 && a.Events[0].Target == b.Events[0].Target &&
             a.Events[1].Target == 0 && a.Events.All(e => e.RampMs == 0) &&
             a.Events[1].AtMs - a.Events[0].AtMs >= 120000 :
-            a.DurationMs == b.DurationMs && a.Events.SequenceEqual(b.Events));
+            (a.Item is >= 4 and <= 9 || a.DurationMs == b.DurationMs) && a.Events.SequenceEqual(b.Events));
 
     public PcsPlan AddPreset(int number)
     {
@@ -99,6 +106,7 @@ public sealed partial record PcsPlan
         Dictionary<string,double[]> data = c.Item switch
         {
             3 or 11 => new() { ["Pac"] = Response(c, c.Item == 3 ? 1000 : 80) },
+            >= 4 and <= 9 => InformationSignals(c),
             10 => OutputSignals(c),
             12 or 13 => FrequencySignals(c),
             14 => ReactiveSignals(c),

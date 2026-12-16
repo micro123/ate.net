@@ -99,7 +99,7 @@ public sealed partial record PcsPlan
         var roles = new HashSet<string> { "温度计", "湿度计", "气压计" };
         foreach (int i in items)
         {
-            if (i is 3 or >= 10 and <= 35 or 56 or 57)
+            if (i is >= 3 and <= 7 or >= 10 and <= 35 or 56 or 57)
                 roles.UnionWith(["电压传感器", "电流传感器", "数据采集装置"]);
             if (i == 36) roles.Add("声级计");
             if (i is 6 or 7) roles.Add("通信装置");
