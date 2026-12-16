@@ -24,6 +24,7 @@ component VisualShell {
                     MenuItem SaveMenu { Shortcut: "Ctrl+S"; Text: "保存工程" }
                     MenuItem SaveAsMenu { Text: "另存为…"; Shortcut: "Ctrl+Shift+S" }
                     MenuItem RecentMenu { Text: "最近工程" }
+                    MenuItem RecoverMenu { Text: "恢复异常退出的工程" }
                     MenuItem ExampleMenu { Text: "载入负载扫描示例" }
                     MenuItem ScriptsMenu { Text: "打开脚本工作区" }
                 }

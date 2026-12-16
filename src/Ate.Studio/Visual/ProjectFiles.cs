@@ -76,6 +76,7 @@ public sealed partial class VisualDesk
         Name.Text = snapshot.Name;
         _saved = Project.Digest();
         _path = path;
+        Checkpoint();
         RecentProjects(path);
         UpdateHeader();
         Status = "已保存    " + path;

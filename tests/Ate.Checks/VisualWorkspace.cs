@@ -10,6 +10,9 @@ internal static partial class VisualChecks
 {
     private static void Workspace(string root, string[] args)
     {
+        string recovery = Path.Combine(root, "visual", "recovery");
+        string orphan = Path.Combine(recovery, "2147483647-draft.atevis");
+        VisualExamples.LoadSweep().Save(orphan);
         VisualDesk desk = null!;
         using var ui = TestSession.Start("Visual Studio", () =>
         {
@@ -24,6 +27,20 @@ internal static partial class VisualChecks
             ui.WaitForIdle();
         }
         void Key(string id) => Click(desk.Shell.Find<Button>(id));
+        var recover = desk.Shell.Find<MenuItem>("RecoverMenu");
+        Check(recover.IsEnabled && recover.Children.OfType<MenuItem>().Single().Text.Contains("LoadSweep"), "show recovery");
+        desk.ChooseSavePath = _ => null;
+        desk.Guard(() => desk.Recover(orphan));
+        Check(File.Exists(orphan) && desk.Project.Blocks.Length == 0, "cancel recovery");
+        string restored = Path.Combine(root, "Recovered.atevis");
+        File.WriteAllText(restored, "keep");
+        desk.ChooseSavePath = _ => restored;
+        desk.Guard(() => desk.Recover(orphan));
+        Check(File.ReadAllText(restored) == "keep" && File.Exists(orphan), "protect existing file on recovery");
+        File.Delete(restored);
+        desk.Guard(() => desk.Recover(orphan));
+        Check(!recover.IsEnabled && !File.Exists(orphan) && VisualProject.Read(restored).Name == "Recovered" &&
+            desk.Project.Blocks.Length == 8, "restore into copy " + desk.Status);
         Key("Example");
         Check(desk.Project.Name == "LoadSweep", desk.Status);
         Key("Save");
@@ -58,7 +75,7 @@ internal static partial class VisualChecks
         SaveCopy();
         Check(VisualProject.Read(copy).Name == "Copy" && desk.Project.Name == "Copy" &&
             VisualProject.Read(path).Name == "LoadSweep", "copy with own identity");
-        Check(desk.Shell.Find<MenuItem>("RecentMenu").Children.Count == 2, "recent files");
+        Check(desk.Shell.Find<MenuItem>("RecentMenu").Children.Count == 3, "recent files");
         desk.ChooseSavePath = _ => path;
         SaveCopy();
         Check(desk.Project.Name == "Copy" && desk.Status.Contains("已存在"), "prevent overwrite");
@@ -88,9 +105,11 @@ internal static partial class VisualChecks
         Type(Input(1), "5.02");
         Check(desk.Shell.Find<TextBlock>("Header").Text.Contains("待应用"), "pending property");
         Click(Row(4));
+        Check(VisualProject.Read(Directory.GetFiles(recovery, "*.atevis").Single()).Blocks[0].Value == 5.02, "checkpoint edit");
         Check(desk.Project.Blocks[0].Value == 5.02 && desk.Selected == "test", "auto apply on selection " + desk.Status);
         Key("Undo");
         Check(desk.Project.Blocks[0].Value == 5.01, "undo property");
+        Check(Directory.GetFiles(recovery).Length == 0, "remove clean checkpoint");
         Click(Row(0));
         bool Invalid(string hint) => !Inspector().Children.OfType<Button>().Single(b => b.Text == "应用参数").IsEnabled &&
             Inspector().Children.OfType<TextBlock>().Any(t => t.Visible && t.Text.Contains(hint));

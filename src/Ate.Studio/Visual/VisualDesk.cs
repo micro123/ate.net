@@ -97,6 +97,7 @@ public sealed partial class VisualDesk
         Bind("Redo", () => Restore(_redo, _undo));
         Replace(Project, null);
         RecentProjects();
+        RecoveryMenu();
         LoadFavorites();
     }
 
@@ -143,6 +144,7 @@ public sealed partial class VisualDesk
         _undo.Push(Project); _redo.Clear();
         Project = next;
         Selected = selected ?? Selected;
+        Checkpoint();
         Refresh();
     }
     private void Restore(Stack<VisualProject> source, Stack<VisualProject> target)
@@ -151,6 +153,7 @@ public sealed partial class VisualDesk
         _variables.Clear(); _preview = null;
         target.Push(Project);
         Project = snapshot with { Name = Project.Name };
+        Checkpoint();
         if (!Project.Blocks.Any(b => b.Id == Selected)) Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Refresh();
     }
