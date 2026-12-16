@@ -119,7 +119,7 @@ public sealed partial class VisualDesk
         Name.Text = project.Name;
         _path = path;
         _saved = Project.Digest();
-        _breakpoints.Clear(); _variables.Clear(); _preview = null;
+        _breakpoints.Clear(); _watched.Clear(); _variables.Clear(); _preview = null;
         _copied = [];
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
@@ -140,19 +140,19 @@ public sealed partial class VisualDesk
     internal void Edit(VisualProject next, string? selected = null)
     {
         next.Validate();
-        _variables.Clear(); _preview = null;
         _undo.Push(Project); _redo.Clear();
         Project = next;
         Selected = selected ?? Selected;
+        ResetReadings();
         Checkpoint();
         Refresh();
     }
     private void Restore(Stack<VisualProject> source, Stack<VisualProject> target)
     {
         if (!source.TryPop(out var snapshot)) return;
-        _variables.Clear(); _preview = null;
         target.Push(Project);
         Project = snapshot with { Name = Project.Name };
+        ResetReadings();
         Checkpoint();
         if (!Project.Blocks.Any(b => b.Id == Selected)) Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Refresh();
@@ -267,6 +267,7 @@ public sealed partial class VisualDesk
     private void Properties(Panel panel, Block b)
     {
         panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
+        WatchValues(panel);
         var title = Field(panel, "显示名称", b.Title);
         var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
         var device = devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
@@ -390,7 +391,13 @@ public sealed partial class VisualDesk
                 _stop?.Dispose();
                 _stop = null;
                 _preview = preview;
-                if (Page == "报告") Refresh(); else Transport();
+                if (Page == "报告") Refresh();
+                else
+                {
+                    if (Page is "测试序列" or "流程图" or "数据流" or "积木" &&
+                        Project.Blocks.FirstOrDefault(b => b.Id == Selected) is { } current) Inspect(current);
+                    Transport();
+                }
                 if (result != null)
                     foreach (string error in result.Errors) Log.Write("错误", error, station);
                 Log.Write(level, message, station);

@@ -435,6 +435,35 @@ internal static partial class VisualChecks
         ui.WaitForIdle();
         Check(!desk.Busy && desk.Log.Lines[^1].Level == "失败", "resume debug");
 
+        void InspectClick(string text)
+        {
+            var button = Inspector().Children.OfType<Button>().Single(b => b.Text.Contains(text));
+            desk.Shell.Find<ScrollViewer>("Inspector").BringIntoView(button);
+            Click(button);
+        }
+        Click(Row(0));
+        InspectClick("移除断点");
+        Click(Row(1));
+        InspectClick("监视变量");
+        Click(Row(2));
+        var rule = Inspector().Children.OfType<Grid>().Single();
+        desk.Shell.Find<ScrollViewer>("Inspector").BringIntoView(rule);
+        Click(rule.Children[0]);
+        ui.PressKey(SimpleSharp.Gui.Key.Down);
+        ui.PressKey(SimpleSharp.Gui.Key.Enter);
+        ui.WaitForIdle();
+        Type((TextBox)rule.Children[1], "0.5");
+        InspectClick("设置断点");
+        Key("Run");
+        WaitPause("load");
+        Check(desk.Status.Contains("输入 0.5") && Inspector().Children.OfType<TextBlock>().Any(t =>
+            t.Text.Contains("amps") && t.Text.Contains("0.5 A")), "conditional pause and watch " + desk.Status);
+        Key("Pause");
+        Check(desk.Pending.Wait(10000), "finish conditional run");
+        ui.WaitForIdle();
+        InspectClick("移除断点");
+        Click(Row(1));
+        InspectClick("移除监视");
         Page("仪器");
         Button Tool(string label) => ((Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!).Children.OfType<Button>().Single(b => b.Text.EndsWith(label));
         Click(Tool("模拟电压表"));

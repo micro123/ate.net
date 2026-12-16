@@ -103,7 +103,6 @@ public sealed partial class VisualDesk
         if (nodes.FirstOrDefault(n => removed.Contains(n.Input)) is { } user)
             throw new InvalidDataException($"“{user.Title}”仍使用该步骤的输出，请先更改输入");
         Edit(Project with { Blocks = [..nodes] }, nodes.Count == 0 ? "" : nodes[Math.Min(start, nodes.Count - 1)].Id);
-        _breakpoints.ExceptWith(removed);
         _collapsed.ExceptWith(removed);
         Status = $"已删除 {removed.Count} 个步骤，可撤销";
     }
