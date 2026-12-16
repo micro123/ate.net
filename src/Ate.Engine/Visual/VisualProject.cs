@@ -50,14 +50,14 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         project.Validate();
         return project;
     }
-    public void Save(string path)
+    public void Save(string path, bool overwrite = true)
     {
         Validate();
         var bytes = Bytes();
         if (bytes.Length > 4_000_000) throw new InvalidDataException("工程过大");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { File.WriteAllBytes(temp, bytes); File.Move(temp, path, true); }
+        try { File.WriteAllBytes(temp, bytes); File.Move(temp, path, overwrite); }
         finally { File.Delete(temp); }
     }
 

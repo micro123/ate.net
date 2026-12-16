@@ -49,6 +49,21 @@ internal static partial class VisualChecks
         ui.ClickAt(arrow.X + 10, arrow.Y + 16);
         ui.WaitForIdle();
         Check(table.ItemCount == 8, "expand sweep");
+        void SaveCopy() { ui.PressKey(SimpleSharp.Gui.Key.S, KeyModifiers.Ctrl | KeyModifiers.Shift); ui.WaitForIdle(); }
+        string copy = Path.Combine(root, "other", "Copy.atevis");
+        desk.ChooseSavePath = _ => null;
+        SaveCopy();
+        Check(desk.Project.Name == "LoadSweep", "cancel save as");
+        desk.ChooseSavePath = _ => copy;
+        SaveCopy();
+        Check(VisualProject.Read(copy).Name == "Copy" && desk.Project.Name == "Copy" &&
+            VisualProject.Read(path).Name == "LoadSweep", "copy with own identity");
+        Check(desk.Shell.Find<MenuItem>("RecentMenu").Children.Count == 2, "recent files");
+        desk.ChooseSavePath = _ => path;
+        SaveCopy();
+        Check(desk.Project.Name == "Copy" && desk.Status.Contains("已存在"), "prevent overwrite");
+        Key("Open");
+        Check(desk.Project.Name == "LoadSweep", "switch back");
         Panel Inspector() => (Panel)desk.Shell.Find<ScrollViewer>("Inspector").Content!;
         TextBox Input(int i) => Inspector().Children.OfType<TextBox>().ElementAt(i);
         void Type(TextBox input, string value)

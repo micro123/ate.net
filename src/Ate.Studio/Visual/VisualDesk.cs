@@ -55,10 +55,11 @@ public sealed partial class VisualDesk
         Shell.Find<Button>("Stop").Click += (_, _) => Stop();
         Shell.Find<Button>("Check").Click += (_, _) => Guard(() => { VisualRun.Check(Project); Status = "执行计划检查通过"; });
         Bind("New", () => Replace(new("Untitled", []), null));
-        Bind("Open", () => { if (Choose?.Invoke() is { } path) Replace(VisualProject.Read(path), path); });
+        Bind("Open", () => { if (Choose?.Invoke() is { } path) OpenProject(path); });
         Bind("Example", () => Replace(VisualExamples.LoadSweep(), null));
         Bind("Scripts", () => Scripts?.Invoke());
         Bind("Save", Save);
+        Shell.Find<MenuItem>("SaveAsMenu").Click += (_, _) => Guard(SaveAs);
         Bind("Publish", () =>
         {
             VisualRun.Check(Project);
@@ -71,6 +72,7 @@ public sealed partial class VisualDesk
         Bind("Undo", () => Restore(_undo, _redo));
         Bind("Redo", () => Restore(_redo, _undo));
         Replace(Project, null);
+        RecentProjects();
     }
 
     internal void Guard(Action? action = null)
@@ -101,20 +103,6 @@ public sealed partial class VisualDesk
         Refresh();
     }
 
-    private void Save()
-    {
-        var snapshot = Project with { Name = Name.Text.Trim() };
-        snapshot.Validate();
-        var path = _path == null || snapshot.Name != Project.Name ? Path.Combine(Folder, snapshot.Name + ".atevis") : _path;
-        if (File.Exists(path) && (_path != path || VisualProject.Read(path).Digest() != _saved))
-            throw new IOException("文件已存在或被外部修改，请更换工程名后保存。");
-        snapshot.Save(path);
-        Project = snapshot;
-        Name.Text = snapshot.Name;
-        _saved = Project.Digest(); _path = path;
-        UpdateHeader();
-        Status = "已保存    " + path;
-    }
     internal bool CanClose()
     {
         if (Busy) { Stop(); Status = "正在停止，请稍后关闭"; return false; }

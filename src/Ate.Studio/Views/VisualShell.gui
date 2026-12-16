@@ -19,9 +19,11 @@ component VisualShell {
                 Grid.Column: 1
                 MenuButton {
                     Text: "文件"
-                    MenuItem NewMenu { Text: "新建可视化工程" }
-                    MenuItem OpenMenu { Text: "打开工程…" }
-                    MenuItem SaveMenu { Text: "保存工程" }
+                    MenuItem NewMenu { Shortcut: "Ctrl+N"; Text: "新建可视化工程" }
+                    MenuItem OpenMenu { Shortcut: "Ctrl+O"; Text: "打开工程…" }
+                    MenuItem SaveMenu { Shortcut: "Ctrl+S"; Text: "保存工程" }
+                    MenuItem SaveAsMenu { Text: "另存为…"; Shortcut: "Ctrl+Shift+S" }
+                    MenuItem RecentMenu { Text: "最近工程" }
                     MenuItem ExampleMenu { Text: "载入负载扫描示例" }
                     MenuItem ScriptsMenu { Text: "打开脚本工作区" }
                 }
