@@ -1,12 +1,14 @@
 # ATE.NET
 
-基于 SimpleSharp 的 Windows 桌面自动测试软件。**Studio** 开发测试工程、设备驱动和测试项，**Runner** 装载发布包、执行测试并生成报告。两款程序分别部署，共享无界面的执行内核。当前只接入模拟设备，不能据此放行真实产品。
+基于 SimpleSharp 的桌面自动测试软件。**Studio** 开发测试工程、设备驱动和测试项，**Runner** 装载发布包、执行测试并生成报告。两款程序分别部署，共享无界面的执行内核。常规样例使用模拟设备。储能变流器工程另支持文件回放和只读采集，现场设备尚未验收。
 
 [四类虚拟产品快速上手](docs/virtual-products.md) · [双程序目标与验收计划](docs/product-goals.md) · [脚本教程](docs/scripting.md) · [开发计划](docs/roadmap.md) · [评审记录](docs/goal.md) · [Studio 视图](src/Ate.Studio/Views/VisualShell.gui) · [Runner 视图](src/Ate.Runner/Views/RunnerWindow.gui)
 
 ## 可视化开发
 
-[功能进度与待办](docs/studio-progress.md)
+[功能进度与待办](docs/studio-progress.md) · [储能变流器使用说明](docs/pcs-guide.md) · [PCS 验收记录](docs/pcs-progress.md)
+
+想试用储能变流器工程，可打开“检测方案”，点“PCS · 效率与损耗仿真”后按 F5。选择“PCS · 完整检测方案”可编排 60 个项目，在“准备清单”查看缺口。PCS 运行包只使用 A 工位，Runner 复算已保存记录。
 
 启动 Studio 后，点“载入示例”打开负载扫描，或从“产品模板”选择模拟工程。若要自行搭建，选择对应型号的“空白工程”，在测试序列工具箱点“添加扫描”，选择通道或负载，逐项点击产品测项。每次会插入一对测量和判定步骤，可分别修改参数和限值。
 
