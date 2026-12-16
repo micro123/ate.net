@@ -156,7 +156,8 @@ public sealed partial class OutputView
     internal void Open()
     {
         if (_content == null || _rows.FirstOrDefault(r => r.Key == Selected) is not { } row) return;
-        var next = new ViewContent(row.Title, row.Cell, Precision:_content.Precision, Origin:_content.Origin);
+        string origin = _content.Cell.Type.Kind==OutputKind.Table ? Join("行 "+row.Key,_content.Origin) : _content.Origin;
+        var next = new ViewContent(row.Title, row.Cell, Precision:_content.Precision, Origin:origin);
         _parents.Push(_content);
         Redraw(next);
         if (row.Cell.Type.Trace && row.Cell.HasValue) ChannelOpened?.Invoke(row.Cell);

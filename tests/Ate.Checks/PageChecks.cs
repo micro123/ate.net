@@ -114,7 +114,7 @@ internal static partial class VisualChecks
         canvas.Move("line",960);
         ui.WaitForIdle();
         Check(point.Text.Contains("5 V") && plot.Plot.First == 900 && plot.Plot.Last == 1050 &&
-            plot.Tag.Text == "5 V" && plot.CursorText.Text == "192 s","current B and raw cursor " + point.Text);
+            plot.Tag.Text == "5 V" && plot.CursorText.Text == "游标  192 s","current B and raw cursor " + point.Text);
         table.Table.SortBy("volts",DataGridSortDirection.Ascending);
         Check(table.Selected == "B" && reads == 2,"sort preserves key");
         table.Filter = "输入";

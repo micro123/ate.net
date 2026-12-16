@@ -94,6 +94,46 @@ internal static partial class VisualChecks
         model.Load(RunPackage.Publish(root,VisualExamples.LoadSweep()));
         ui.WaitForIdle();
         Check(!key.Visible && !model.HasPages,"legacy workflow unchanged");
-        Console.WriteLine("Runner overview/detail, live freeze, review and fixed commands at 800 and 1080 passed");
+        var rawSource=EfficiencyLibrary.Example(twice:true).WithDisplay(null);
+        rawSource=rawSource with { Blocks=[rawSource.Blocks[0] with { Title=new string('电',62)+"😀" },rawSource.Blocks[1]] };
+        var plain=RunPackage.Publish(root,rawSource);
+        model.Load(plain);
+        ui.WaitForIdle();
+        Check(key.Visible && key.Text=="公开结果" && !key.IsEnabled && model.DisplayPages.Length==2 &&
+            model.DisplayPages[0].Name.EndsWith("…") && !char.IsSurrogate(model.DisplayPages[0].Name[^2]) &&
+            model.Package!.Visual!.Display==null,"ephemeral raw pages without changing project");
+        model.SerialA="RAW-A"; model.SerialB="RAW-B"; model.SerialC="RAW-C"; model.SerialD="RAW-D";
+        Click(window.Find<Button>("StartKey"));
+        Loaded(ui,() => model.Finished && !model.Running);
+        Click(key);
+        deck.Pages.SelectedIndex=1;
+        deck.Stations.SelectedIndex=3;
+        Loaded(ui,() => deck.Canvas?.Source("raw")?.Identity is { Instance:"retest",Station:"D" });
+        var raw=deck.Canvas!.View("raw");
+        Check(raw.Keys.SequenceEqual(["chargeMax","dischargeMax","verdict","cases"]) && deck.Conclusion.Contains("RAW-D"),
+            "default record and station verdict");
+        if (args.Contains("--capture")) OutputPicture(ui,"raw-record");
+        void Open(string key)
+        {
+            raw.SelectRow(key);
+            Click(raw.OpenItem);
+        }
+        Open("cases");
+        Open("T34-02");
+        Open("Pdc");
+        Loaded(ui,() => !deck.Canvas!.Loading);
+        Check(raw.Chart.Visible && raw.Footnote.Text.Contains("T34-02") && raw.Plot.Last==2999 &&
+            raw.Footnote.WindowBounds.Bottom<=deck.Area.WindowBounds.Bottom && raw.Plot.WindowBounds.Height>100,
+            "drill down without custom pages "+raw.Text);
+        if (args.Contains("--capture")) OutputPicture(ui,"raw-channel");
+        deck.Stations.SelectedIndex=1;
+        ui.WaitForIdle();
+        Check(!raw.Chart.Visible && raw.Selected==null && !raw.BackItem.Visible && deck.Conclusion.Contains("RAW-B"),
+            "drop nested record on station switch");
+        Click(key);
+        Check(!model.Viewing && key.Text=="公开结果","return to no-page workflow");
+        Click(window.Find<Button>("NextKey"));
+        Check(model.CompletedOutputs==null && !key.IsEnabled,"no stale raw results");
+        Console.WriteLine("Runner overview/detail, raw record drill-down, live freeze, review and fixed commands at 800 and 1080 passed");
     }
 }

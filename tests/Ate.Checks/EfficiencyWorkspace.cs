@@ -28,7 +28,7 @@ internal static partial class VisualChecks
             app.Ui.WaitForIdle();
             var trend = canvas.View("power_dcTrend");
             Check(trend.Plot.First == 900 && trend.Plot.Last == 1050 && trend.Tag.Text == "97.189 kW" &&
-                trend.CursorText.Text == "192 s" && canvas.View("power_conditions").Table.ColumnDefinitions!.Count == 6,
+                trend.CursorText.Text == "游标  192 s" && canvas.View("power_conditions").Table.ColumnDefinitions!.Count == 6,
                 "Studio partial channel " + trend.Text);
             if (args.Contains("--capture")) OutputPicture(app.Ui,"efficiency-studio");
             string library = Path.Combine(root,"pcs.atelib");

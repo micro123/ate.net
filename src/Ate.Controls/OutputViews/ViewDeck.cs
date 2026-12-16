@@ -115,7 +115,8 @@ public sealed partial class ViewDeck : ContainerControl
     {
         if (Canvas == null) return;
         Canvas.Width = Math.Max(750,Area.Bounds.Width - 18);
-        Canvas.Height = Math.Max(448,Area.Bounds.Height - 2);
+        bool single=Canvas.Page.Views is [{ Bounds:{ Width:12,Height:8 } }];
+        Canvas.Height = Math.Max(single ? 204 : 448,Area.Bounds.Height - 2);
     }
 
     public void Show(OutputFrame frame,bool live = false,string error = "")

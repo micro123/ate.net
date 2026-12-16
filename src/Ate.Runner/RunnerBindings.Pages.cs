@@ -32,7 +32,7 @@ public sealed partial class RunnerBindings
             _pageQueued = false;
             if (!_model.Viewing) { Deck.Clear(); return; }
             var source = _model.Package!.Visual!;
-            Deck.Configure(source.Display!.Pages,OutputCatalog.For(source),source.Operation.Order);
+            Deck.Configure(_model.DisplayPages,OutputCatalog.For(source),source.Operation.Order);
             RenderPage();
         }
         if (property == nameof(RunnerModel.Finished))

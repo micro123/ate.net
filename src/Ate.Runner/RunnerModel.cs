@@ -42,6 +42,8 @@ public sealed partial class RunnerModel : ObservableObject
     [Observable] private bool _viewing;
     [Observable] private bool _hasPages;
     [Observable] private string _pageLabel = "测试页面";
+    internal ViewPage[] DisplayPages { get; private set; } = [];
+    private string OpenPageLabel => _package?.Visual?.Display?.Pages.Length > 0 ? "测试页面" : "公开结果";
     internal OutputFrame? CompletedOutputs { get; private set; }
     internal string OutputError { get; private set; } = "";
     [Observable] private string _monitorLabel = "数值监视";
@@ -112,6 +114,12 @@ public sealed partial class RunnerModel : ObservableObject
             Details = release.Visual is { } visual
                 ? $"{(visual.InspectionPlan() == null ? "可视化仿真" : "记录复算")}   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
                 : release.Release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程";
+            DisplayPages = release.Visual switch
+            {
+                { Display.Pages.Length:>0 } configured => configured.Display.Pages,
+                { Schema:2 } unconfigured => OutputCatalog.RawPages(OutputCatalog.For(unconfigured)),
+                _ => []
+            };
             Loaded = true;
             if (release.Visual?.InspectionPlan() is { } pcs)
             {
@@ -127,8 +135,15 @@ public sealed partial class RunnerModel : ObservableObject
             }
             else Status = "请确认工程版本，输入四个不同的序列号。";
         }
-        catch (Exception error) { _package = null; Status = "装载失败    " + error.Message; }
-        HasPages = _package?.Visual?.Display?.Pages.Length > 0;
+        catch (Exception error)
+        {
+            Loaded = false;
+            _package = null;
+            DisplayPages = [];
+            Status = "装载失败    " + error.Message;
+        }
+        HasPages = DisplayPages.Length > 0;
+        PageLabel = OpenPageLabel;
         Caption = Operation.Caption;
         StartText = Operation.StartLabel;
         SerialHint = Operation.Prefix == "" ? "产品序列号" : "编号前缀    " + Operation.Prefix;
@@ -215,7 +230,7 @@ public sealed partial class RunnerModel : ObservableObject
         MonitorLabel = "数值监视";
         Readings = [];
         Viewing = false;
-        PageLabel = "测试页面";
+        PageLabel = OpenPageLabel;
         CompletedOutputs = null;
         OutputError = "";
     }
@@ -226,14 +241,14 @@ public sealed partial class RunnerModel : ObservableObject
         Monitoring = false;
         MonitorLabel = "数值监视";
         Viewing = !Viewing;
-        PageLabel = Viewing ? "返回操作台" : "测试页面";
+        PageLabel = Viewing ? "返回操作台" : OpenPageLabel;
     }
 
     [Command] private void ToggleMonitor()
     {
         if (!Running && !Finished) return;
         Viewing = false;
-        PageLabel = "测试页面";
+        PageLabel = OpenPageLabel;
         Monitoring = !Monitoring;
         MonitorLabel = Monitoring ? "返回操作台" : "数值监视";
     }

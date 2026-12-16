@@ -7,6 +7,27 @@ public static class OutputCatalog
 {
     public const string Run = "ate.run";
 
+    // Ephemeral display only. The source project, its digest, and all execution ports are unchanged.
+    public static ViewPage[] RawPages(OutputPort[] ports,Func<OutputPort,bool>? available=null)
+    {
+        var series=ports.Where(p => p.Output=="values").Select(p => p.Instance).ToHashSet();
+        var usable=ports.Where(p => p.Instance!=Run && !(p.Output=="reading" && series.Contains(p.Instance)) &&
+            (available==null || available(p)));
+        static string Fit(string text,int count)
+        {
+            var label=new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+            if (label.Length<=count) return label;
+            int end=char.IsHighSurrogate(label[count-2]) ? count-2 : count-1;
+            return label[..end]+"…";
+        }
+        return usable.Select((p,i) =>
+        {
+            string caption=Fit($"{p.Title} · {p.Instance}/{p.Output}",96);
+            string name=Fit($"{i+1}   {caption}",64);
+            return new ViewPage("raw"+i,name,[PageView.Create("raw",caption,p,ViewSelection.For(p),0,0,w:12,h:8)]);
+        }).ToArray();
+    }
+
     public static OutputPort[] For(VisualProject project)
     {
         var list = new List<OutputPort>

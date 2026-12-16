@@ -205,7 +205,7 @@ internal static partial class VisualChecks
             Series:series,Cursor:960,First:900,Last:1050));
         ui.WaitForIdle();
         Check(view.Plot.First == 900 && view.Plot.Last == 1050 && view.Tag.Text == "5 V" &&
-            view.CursorText.Text == "192 s","render original sample and inclusive endpoints");
+            view.CursorText.Text == "游标  192 s","render original sample and inclusive endpoints");
         if (args.Contains("--capture")) OutputPicture(ui,"channel");
         Console.WriteLine($"Created {count} view combinations over {examples.Length} public types, with values and missing data");
     }

@@ -254,7 +254,7 @@ public sealed partial class OutputView : ContainerControl
         if (!Chart.Visible) return;
         Plot.Move(index);
         Tag.ToolTipText = Tag.Text = $"{OutputText.Number(s[index], _content.Precision)} {s.Unit}";
-        CursorText.Text = Axis(s,index);
+        CursorText.Text = "游标  " + Axis(s,index);
         Footnote.ToolTipText = Footnote.Text = Join("游标  " + Axis(s, index), $"原始记录 {s.Count} 点", _content.Origin);
     }
 

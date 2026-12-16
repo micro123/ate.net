@@ -27,11 +27,8 @@ public sealed partial class VisualDesk
         }
         if (raw || pages.Length == 0)
         {
-            var available = ports.Where(p => p.Instance != OutputCatalog.Run &&
-                (p.Output != "reading" || !ports.Any(q => q.Instance == p.Instance && q.Output == "values")) &&
-                frame.Find(p.Address(),record.Run.StationId) != null).ToArray();
-            pages = available.Select((port,i) => new ViewPage("raw"+i,port.Title + " · " + port.Instance,
-                [PageView.Create("raw",port.Title,port,ViewSelection.For(port),0,0,w:12,h:8)])).ToArray();
+            raw=true;
+            pages=OutputCatalog.RawPages(ports,p => frame.Find(p.Address(),record.Run.StationId)!=null);
             if (pages.Length == 0) throw new InvalidDataException("归档没有可查看的公开结果，请查看过程记录");
         }
         var board = Shell.Find<ScrollViewer>("Board");
