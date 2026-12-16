@@ -15,6 +15,8 @@ public sealed record ReportTemplate(int Format, string Title, int PageSize, int?
     public string? Footer { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HideSummary { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReportField[]? PcsSections { get; init; }
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -41,6 +43,10 @@ public sealed record ReportTemplate(int Format, string Title, int PageSize, int?
             throw new InvalidDataException("页脚最多 80 个可见字符。");
         if (PageSize is < 1 or > 16 || Decimals is < 0 or > 9)
             throw new InvalidDataException("每页 1 至 16 项，小数位数 0 至 9 或原值。");
+        if (PcsSections is { } sections && (sections.Length != Visual.PcsReport.Sections.Count ||
+            sections.Any(f => f?.Key == null || !Visual.PcsReport.Sections.ContainsKey(f.Key)) ||
+            sections.DistinctBy(f => f.Key).Count() != sections.Length))
+            throw new InvalidDataException("报告章节缺失、重复或无效");
         return this;
     }
 
@@ -130,7 +136,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         return new(template.Title, $"{plan.Project} v{plan.Version}    /    {run.DutId}    /    {run.Purpose}",
             $"{run.State}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
             $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary)
-            { Pcs = Visual.PcsReport.From(record,rows) };
+            { Pcs = Visual.PcsReport.From(record,rows,template) };
     }
 
     internal static (int Passed, int Judged) Summary(ReportLine[] rows) =>
@@ -138,6 +144,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
 
     internal string Html()
     {
+        if (Pcs != null) return Pcs.Html(this);
         static string H(string s) => WebUtility.HtmlEncode(s);
         var builder = new StringBuilder("<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><title>")
             .Append(H(Title)).Append("""

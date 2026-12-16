@@ -7,6 +7,13 @@ internal static partial class VisualChecks
     private static void PcsReports(string root)
     {
         var p = Laboratory().SimulateMissing(34);
+        p = p with { Session = p.Session with { Site = "<场地> & 研发" } };
+        string evidence = Path.Combine(root,"report-material.txt");
+        File.WriteAllText(evidence,"do not embed this text");
+        var attachment = PcsAttachment.Read(evidence);
+        var check = new PcsEvidence(PcsCheck.For(34).First().Id, PcsDecision.Pass,"同步核对 <script>","REF",
+            "检查","复核",p.Session.Date!.Value,p.ReviewScope(34)) { Attachment = attachment };
+        p = p with { Evidence = PcsCheck.For(34).Select(s => check with { CheckId = s.Id }).ToArray() };
         var baseProject = p.Create("Clauses",[34,1]);
         var project = baseProject with { Blocks = [
             PcsPlan.Inspection(34), new("value",BlockKind.Constant,"数值",Value:3,Unit:"V"),
@@ -23,10 +30,28 @@ internal static partial class VisualChecks
         var record = Read();
         var template = project.Template!;
         var report = HistoryReport.Build(template,key,record);
+        int perRun = 26 + p.Evidence.Length;
         Check(report.Pcs is { Version: PcsReport.Calculation } &&
-            report.Pcs.Chapters is [{Status:"合格",Executions:2,Rows.Length:52,Cases.Length:6},{Status:"停用"},{Status:"未执行"}] &&
-            report.Pages.SelectMany(x => x).ElementAt(26).Name == "同步读数", "clause mapping and execution order");
+            report.Pcs.Chapters is [{Status:"合格",Executions:2,Cases.Length:6},{Status:"停用"},{Status:"未执行"}] &&
+            report.Pcs.Chapters[0].Rows.Length == perRun * 2 &&
+            report.Pages.SelectMany(x => x).ElementAt(perRun).Name == "同步读数", "clause mapping and execution order");
         Check(record.Snapshot?.Digest() == project.Digest(), "report snapshot");
+        var html = report.Html();
+        Check(File.ReadAllText(Path.Combine(batch.Directory,"reports","A","summary.html")) == html &&
+            html.Contains("条款总览") && html.Contains("§9.14 / §8.1.11") && html.Contains("停用") &&
+            html.Contains("未执行") && html.Contains("模拟数据 SHA-256") && html.Contains("C34-01") &&
+            html.Contains("同步核对 &lt;script&gt;") && !html.Contains("<script>") && html.Contains("&lt;场地&gt; &amp; 研发") &&
+            html.Contains(attachment.Hash) && !html.Contains("do not embed this text"), "PCS report and material references");
+        var sections = PcsReport.DefaultSections().Reverse().Select(f => f.Key == "checks" ? f with { Visible=false } : f).ToArray();
+        var rearranged = template with { PcsSections = sections };
+        var filtered = HistoryReport.Build(rearranged,key,record).Html();
+        Check(!filtered.Contains(attachment.Hash) && filtered.Contains("当前模板省略") &&
+            filtered.IndexOf("id='s-cases'") < filtered.IndexOf("id='s-lab'"), "section template");
+        Reject(() => (template with { PcsSections = sections[1..] }).Validate());
+        Reject(() => (template with { PcsSections = [sections[1],..sections[1..]] }).Validate());
+        var copy = Path.Combine(root,"pcs-report.html");
+        report.ExportAsync(root,key,template,copy).GetAwaiter().GetResult();
+        Check(File.ReadAllText(copy) == html,"export matches regenerated archive");
         Reject(() => HistoryReport.Build(template,key,record with { Snapshot = null }));
         Reject(() => HistoryReport.Build(template,key,record with { Snapshot = project with { Name = "Wrong" } }));
         (project with { Name = "Changed" }).Save(Path.Combine(batch.Directory, "source.atevis"));
