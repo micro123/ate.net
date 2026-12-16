@@ -1,6 +1,7 @@
 using Ate.Outputs;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Text;
 using SimpleSharp.TestEngine;
 using static Ate.Controls.ReadingStyle;
 
@@ -35,7 +36,7 @@ public sealed partial class OutputView : ContainerControl
     private void PlaceHandle()
     {
         Grip.Visible = _design && _parents.Count == 0;
-        Heading.Margin = Instrument.Margin = new(Grip.Visible ? 28 : 0,0,0,0);
+        Heading.Margin = Instrument.Title.Margin = new(Grip.Visible ? 28 : 0,0,0,0);
     }
     public bool Highlighted
     {
@@ -51,6 +52,10 @@ public sealed partial class OutputView : ContainerControl
             else Move(index);
         };
         Plot.WindowChanged += Axes;
+        Instrument.Value.Observe(BoundsProperty, e =>
+        {
+            if (e.OldValue.Width != e.NewValue.Width) FitGaugeValue();
+        });
         Table.Observe(BoundsProperty,e =>
         {
             if (e.OldValue.Width != e.NewValue.Width) FitTable(e.NewValue.Width);
@@ -194,6 +199,18 @@ public sealed partial class OutputView : ContainerControl
     {
         TestVerdict.Pass => Green, TestVerdict.Fail => Red, TestVerdict.Indeterminate => Amber, _ => Muted
     };
+    private void FitGaugeValue()
+    {
+        var label = Instrument.Value;
+        float room = label.Bounds.Width - 2;
+        if (!Instrument.Visible || room <= 0 || (label.Font ?? Theme?.FontAtScale(1)) is not { } face) return;
+        const float preferred = 26;
+        var font = face.AtScale(Scale * preferred / face.PixelSize);
+        float width = TextLayout.Create(font, label.Text, float.PositiveInfinity, scale: Scale).Width;
+        // Keep the unit attached to the value. Very long custom units retain the text tooltip and overflow scrolling.
+        label.FontSize = width <= room ? preferred : Math.Max(14, MathF.Floor(preferred * room / width));
+    }
+
     private void Number(ViewContent data, string mode, double? number, string decision, Color color, string source)
     {
         var t = data.Cell.Type;
@@ -211,6 +228,7 @@ public sealed partial class OutputView : ContainerControl
                 Surface.RowSpec = "0,*,22";
                 Instrument.Visible = true;
                 Instrument.Show(data.Title, text, value, new(low, high), decision, color, rule);
+                FitGaugeValue();
                 Footnote.Text = Join(source, data.Origin);
                 return;
             }

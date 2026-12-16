@@ -105,6 +105,14 @@ internal static partial class VisualChecks
             Check(s.Preview.WindowBounds.Width > 62 && s.Workspace.WindowBounds.Height > 140 &&
                 s.Summary.WindowBounds.Bottom <= s.WindowBounds.Bottom && s.Validate.WindowBounds.Right <= s.WindowBounds.Right,
                 "designer toolbar and summary " + width + " " + s.WindowBounds);
+            var gauge = desk.DesignCanvas!.View("latest");
+            var label = gauge.Instrument.Value;
+            var face = label.Font ?? ui.Window.Application.Theme!.FontAtScale(1)!;
+            var font = face.AtScale(ui.Window.Scale * label.FontSize!.Value / face.PixelSize);
+            var measured = SimpleSharp.Gui.Text.TextLayout.Create(font, label.Text, float.PositiveInfinity, scale:ui.Window.Scale);
+            Check(gauge.Instrument.Visible && label.Text.EndsWith(" V") &&
+                measured.Width <= label.Bounds.Width && gauge.DesignHandle.WindowBounds.Right <= gauge.Instrument.Title.WindowBounds.X,
+                $"gauge title and value at {width}: {label.Text} needs {measured.Width}, has {label.Bounds.Width}");
             Shot(width.ToString());
         }
         ui.Window.RequestResize(1440,900);

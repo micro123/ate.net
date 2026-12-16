@@ -28,7 +28,11 @@ public static class OutputCatalog
         }).ToArray();
     }
 
-    public static OutputPort[] For(VisualProject project)
+    public static OutputPort[] For(VisualProject project) =>
+        Declared(project).Select(p => p with { Type = p.Type.PublicType() }).ToArray();
+
+    // Used only to check a complete value before projecting it into a public snapshot.
+    internal static OutputPort[] Declared(VisualProject project)
     {
         var list = new List<OutputPort>
         {

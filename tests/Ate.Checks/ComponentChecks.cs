@@ -76,9 +76,36 @@ internal static partial class VisualChecks
             var report = HistoryReport.Build(ReportTemplate.Default,key,record);
             Check(report.Pages.SelectMany(p => p).Count() == actual.Length,"one row per reading");
         }
+        RawRepeatedCalls(root, both.WithDisplay(null));
         LibraryLimits(root,both,library,body);
         MultipleChecks(root);
         Console.WriteLine("Declarative library, two projects, repeated typed subflows, offline publication and lock/rollback passed");
+    }
+
+    private static void RawRepeatedCalls(string root, VisualProject project)
+    {
+        Check(project.Display == null && project.Schema == 2, "default pages on locked library");
+        var address = OutputCatalog.For(project).Single(p => p.Instance == "test" && p.Output == "result").Address();
+        var live = new VisualOutputs(project, "RAW-A");
+        var observed = new List<(bool Before, Guid Id, OutputFrame Frame)>();
+        void Read(NodeEvent e)
+        {
+            live.Observe(e);
+            if (e.Block.Id == "test") observed.Add((e.Before, e.Invocation, VisualOutputs.Frame([live])));
+        }
+        var batch = VisualRun.Execute(root, project, [new("A", "RAW-A")], default, reading: Read).GetAwaiter().GetResult();
+        Check(batch.Results.Single().State == TestRunState.Completed && observed.Count == 6,
+            "raw record did not receive three complete pairs of events");
+        for (int i = 0; i < observed.Count; i += 2)
+        {
+            var (before, id, active) = observed[i];
+            var (after, finished, frame) = observed[i+1];
+            var prior = active.Find(address, "A");
+            var current = frame.Find(address, "A")!.Identity;
+            Check(before && !after && id == finished && current.Invocation == id && !frame.Previous(current) &&
+                (i == 0 ? prior == null : prior != null && prior.Identity.Invocation == observed[i-1].Id &&
+                    active.Previous(prior.Identity)), "unmarked or stale previous raw reading");
+        }
     }
 
     private static void MultipleChecks(string root)

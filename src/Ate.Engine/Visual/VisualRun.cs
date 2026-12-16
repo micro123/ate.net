@@ -51,10 +51,12 @@ public static partial class VisualRun
             {
                 Run = context.Invocation.StationRunId, Batch = frame.Batch, Invocation = context.Invocation.InvocationId
             };
-            if (observe != null || reading != null && frame.Project.Display != null)
+            // Second-generation projects expose live raw output even without a custom page.
+            var onStarting = frame.Project.Schema >= 2 ? reading : null;
+            if (observe != null || onStarting != null)
             {
                 var begin = Identify(new(frame.Station.Id,b,true,input,TestVerdict.NotEvaluated));
-                if (frame.Project.Display != null) reading?.Invoke(begin);
+                onStarting?.Invoke(begin);
                 if (observe != null) await observe(begin,token);
             }
             token.ThrowIfCancellationRequested();

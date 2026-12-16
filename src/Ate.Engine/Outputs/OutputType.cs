@@ -147,6 +147,19 @@ public sealed record OutputType(string Owner, string Key, int Version, OutputKin
         Element = Element?.PublicType(), Choices = Choices?.ToArray()
     };
 
+    // TestEngine stores a text marker instead of every private value, including numbers
+    // and whole records. Only the archive reader uses this shape. The marker is stripped
+    // before a snapshot reaches the UI. Execution ports always retain their original types.
+    internal OutputType ArchivedType()
+    {
+        if (Fields == null && Element == null) return this;
+        return this with
+        {
+            Fields = Fields?.Select(f => f with { Type = f.Visible ? f.Type.ArchivedType() : Basic(OutputKind.Text) }).ToArray(),
+            Element = Element?.ArchivedType()
+        };
+    }
+
     public TestParameter Port(string name, bool required = true, bool nullable = false, bool sensitive = false)
     {
         var p = new TestParameter(name, TestValueKind.Text, required, Sensitive: sensitive, Nullable: nullable);

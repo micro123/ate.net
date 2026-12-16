@@ -19,11 +19,15 @@ public sealed class VisualOutputs
     private TestRunResult? _finished;
     public Guid Batch => _batch;
 
-    public VisualOutputs(VisualProject project, string serial)
+    public VisualOutputs(VisualProject project, string serial) : this(project,serial,false) { }
+
+    private VisualOutputs(VisualProject project, string serial, bool archived)
     {
         _serial = serial;
         _tables = project.Tables ?? [];
-        _ports = OutputCatalog.For(project).GroupBy(p => p.Instance).ToDictionary(g => g.Key,g => g.ToArray());
+        _ports = OutputCatalog.Declared(project)
+            .Select(p => archived ? p with { Type = p.Type.ArchivedType() } : p)
+            .GroupBy(p => p.Instance).ToDictionary(g => g.Key,g => g.ToArray());
     }
 
     public void Observe(NodeEvent e) => Add(e,null);
@@ -47,7 +51,7 @@ public sealed class VisualOutputs
             record.Run.Inputs.GetValueOrDefault("sourceHash")?.Text != project.Digest())
             throw new InvalidDataException("归档未通过完整性校验或没有可读的工程快照");
         var run = record.Run;
-        var reader = new VisualOutputs(project,run.DutId)
+        var reader = new VisualOutputs(project,run.DutId,archived:true)
         {
             _batch = run.CampaignId ?? throw new InvalidDataException("归档缺少批次标识"),
             _run = run.StationRunId, _station = run.StationId
