@@ -51,6 +51,11 @@ return DesktopThread.Run(() =>
         desk.ChooseSpecFile = save => save ? PickVisualFile("导出规格", "规格.xlsx", "xlsx", "Excel 工作簿")
             : platform.Files.OpenFile(window, new() { Title = "导入规格", Filters = [new("Excel 工作簿", "*.xlsx")] }).Paths.FirstOrDefault();
         desk.ChoosePreviewPath = () => PickVisualFile("导出打印版", "仿真报告.html", "html", "HTML 报告");
+        desk.ChooseCanLog = () => platform.Files.OpenFile(window, new() { Title = "打开 candump 日志",
+            Filters = [new("CAN 日志", "*.log;*.txt")] }).Paths.FirstOrDefault();
+        desk.ChoosePointFile = name => name == null
+            ? platform.Files.OpenFile(window, new() { Title = "导入点表", Filters = [new("点表", "*.json")] }).Paths.FirstOrDefault()
+            : PickVisualFile("导出点表", name, "json", "点表");
         desk.ChooseRecording = name => name == null
             ? platform.Files.OpenFile(window, new() { Title = "打开同步记录", Filters = [new("采集记录", "*.csv")] }).Paths.FirstOrDefault()
             : PickVisualFile("导出同步记录", name, "csv", "采集记录");

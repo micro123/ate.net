@@ -56,6 +56,15 @@ public sealed partial class VisualDesk
             foreach (var m in cap.Mapping)
                 list.Add(SpecLine(cols, [m.Source, m.Channel, m.Unit, PcsCapture.Channels[m.Channel], N(m.Scale), N(m.Offset)]));
             list.Add(Section("原始记录 SHA-256"), PcsCell(cap.SourceHash));
+            if (cap.Timing is { } times)
+            {
+                list.Add(Hint($"{times.Started.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}   ·   {c.Input!.Protocol}   ·   最大时基偏差 {N(times.MaxErrorMs)} ms"),
+                    Section("点表 SHA-256"), PcsCell(times.Recipe));
+                props.Add(Row("导出原始时刻 CSV", () => Guard(() =>
+                {
+                    if (ChooseRecording?.Invoke(c.Id + "-times.csv") is { } path) PcsCsv.ExportTimes(path,c);
+                })));
+            }
             props.Add(Section(cap.Source), Hint($"{cap.Clock}    {cap.TimeColumn} ({cap.TimeUnit})"),
                 Hint(c.Ordinal ? "序号代表测点位置。导出保留工程单位。" : $"原始起点 {N(cap.StartMs)} ms。图表与导出均使用相对时间和换算后的单位。"),
                 Row("导出归一化 CSV", () => Guard(() => Export(false))),
@@ -119,16 +128,20 @@ public sealed partial class VisualDesk
     }
 
     private void AcquireRecord(PcsPlan plan, PcsCase c, Func<CancellationToken,PcsCapture> read)
+        => AcquireRecord(plan, c, token => Task.FromResult(read(token)));
+
+    private void AcquireRecord(PcsPlan plan, PcsCase c, Func<CancellationToken,Task<PcsCapture>> read)
     {
+        if (c.Capture != null) throw new InvalidDataException("请先移除原记录");
         var token = (_stop = new()).Token;
         Status = $"正在读取 {c.Id}，可点击停止";
         Transport();
         Shell.Find<Button>("Pause").IsEnabled = false;
-        Pending = Task.Run(() =>
+        Pending = Task.Run(async () =>
         {
             PcsCapture? capture = null;
             string? error = null;
-            try { capture = read(token); }
+            try { capture = await read(token); }
             catch (OperationCanceledException) { }
             catch (Exception ex) { error = ex.Message; }
             _dispatcher.TryPost(() =>
@@ -142,7 +155,7 @@ public sealed partial class VisualDesk
                     if (error != null || capture == null) throw new InvalidDataException(error ?? "未取得采集记录");
                     _csvDraft = null;
                     SetCase(plan, c, c with { Capture = capture });
-                    Status = $"{c.Id} · {capture.Source} · 已保存 {c.Count} 组同步数据";
+                    Status = $"{c.Id} · {capture.Source} · 已记录 {c.Count} 组数据";
                     Log.Write("记录", Status);
                 });
             });

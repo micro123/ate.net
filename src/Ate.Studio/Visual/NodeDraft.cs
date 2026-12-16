@@ -11,7 +11,8 @@ public sealed partial class VisualDesk
     private void UpdateHeader()
     {
         var state = _draft != null ? "属性待应用" : Dirty ? "已修改" : "";
-        Shell.Find<TextBlock>("Header").Text = $"{Name.Text}   /   {Project.Model}    ·    仅仿真    {state}";
+        string mode = Project.Pcs == null ? "仅仿真" : Page == "检测方案" && _pcsPage == "设备采集" ? "只读采集" : "记录复算";
+        Shell.Find<TextBlock>("Header").Text = $"{Name.Text}   /   {Project.Model}    ·    {mode}    {state}";
         Shell.Find<Button>("Undo").IsEnabled = _draft != null || _undo.Count > 0;
     }
 

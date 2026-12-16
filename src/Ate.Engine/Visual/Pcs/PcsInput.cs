@@ -66,6 +66,24 @@ public sealed record PcsPoint(string Channel, int Address, string Format = "U16"
 // A recipe describes the data seen at the connector. Physical endpoint names stay out of projects.
 public sealed record PcsInput(PcsProtocol Protocol, PcsPoint[] Points)
 {
+    private static readonly JsonSerializerOptions PointFile = new(VisualProject.Json) { WriteIndented = true };
+
+    public static PcsInput Read(string path, PcsCase c)
+    {
+        using var file = File.OpenRead(path);
+        if (file.Length > 128000) throw new InvalidDataException("点表超过 128 KB");
+        var input = JsonSerializer.Deserialize<PcsInput>(file, PointFile) ?? throw new InvalidDataException("空点表");
+        input.Validate(c);
+        return input;
+    }
+
+    public void Export(string path, PcsCase c)
+    {
+        Validate(c);
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        JsonSerializer.Serialize(file, this, PointFile);
+    }
+
     public string Clock { get; init; } = "采集装置";
     public int UnitId { get; init; } = 1;
     public int Function { get; init; } = 4;

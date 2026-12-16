@@ -119,7 +119,7 @@ public sealed partial class VisualDesk
     {
         try
         {
-            if (Busy) { Status = "请先停止仿真"; return; }
+            if (Busy) { Status = "请先停止当前任务"; return; }
             CommitDraft();
             action?.Invoke();
         }
@@ -267,7 +267,7 @@ public sealed partial class VisualDesk
         Shell.Find<ScrollViewer>("Inspector").Content = props;
         Shell.Find<Button>("Undo").IsEnabled = _undo.Count != 0;
         Shell.Find<Button>("Redo").IsEnabled = _redo.Count != 0;
-        Status = $"仿真   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程及退出时自动保存";
+        Status = $"{(Project.Pcs == null ? "仿真" : "PCS")}   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程及退出时自动保存";
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -480,6 +480,7 @@ public sealed partial class VisualDesk
         Shell.Find<ScrollViewer>("Inspector").IsEnabled = !Busy;
         Shell.Find<ScrollViewer>("Board").IsEnabled = !Busy || Page != "积木";
         Shell.Find<Button>("Target").Text = "工位  " + Station;
+        Shell.Find<Button>("Run").Text = Project.Pcs == null ? "仿真" : "复算";
         Shell.Find<Button>("Run").IsEnabled = !Busy;
         Shell.Find<Button>("Stop").IsEnabled = Busy;
     }
@@ -490,8 +491,9 @@ public sealed partial class VisualDesk
         var source = Project;
         var station = Station;
         var token = (_stop = new()).Token;
-        Status = "正在仿真…"; Transport();
-        Log.Write("开始", source.Name + "    草稿仿真", station);
+        string operation = source.Pcs == null ? "仿真" : "复算";
+        Status = $"正在{operation}…"; Transport();
+        Log.Write("开始", source.Name + "    草稿" + operation, station);
         Pending = Task.Run(async () =>
         {
             HistoryReport? preview = null;
@@ -515,9 +517,9 @@ public sealed partial class VisualDesk
                     TestRunState.Completed => "待复核",
                     _ => "错误"
                 };
-                message = $"{source.Name}    仿真结束    耗时 {(result.FinishedAt - result.StartedAt).TotalMilliseconds:F0} ms";
+                message = $"{source.Name}    {operation}结束    耗时 {(result.FinishedAt - result.StartedAt).TotalMilliseconds:F0} ms";
             }
-            catch (OperationCanceledException) { level = "停止"; message = "已取消仿真"; }
+            catch (OperationCanceledException) { level = "停止"; message = "已取消" + operation; }
             catch (Exception e) { level = "错误"; message = e.Message; }
             _dispatcher.TryPost(() =>
             {

@@ -274,5 +274,6 @@ internal static partial class VisualChecks
         if (args.Contains("--capture")) app.Capture("pcs-evidence");
         app.Button("Undo");
         Check(desk.Project.Pcs.Evidence.Length == 0, "undo evidence");
+        AcquisitionUi(app,root,args);
     }
 }

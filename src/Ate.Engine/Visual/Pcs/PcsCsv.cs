@@ -83,6 +83,19 @@ public static class PcsCsv
         return PcsCapture.Pack(plan, condition, "文件回放", clock, start, mapping, columns, hash, timeColumn, timeUnit);
     }
 
+    public static void ExportTimes(string file, PcsCase c)
+    {
+        var timing = c.Capture?.Timing ?? throw new InvalidDataException("当前记录无原始接收时间");
+        using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
+        using var csv = new StreamWriter(stream, new UTF8Encoding(true));
+        csv.WriteLine("index,time_ms,elapsed_ms,error_ms");
+        timing.CheckSamples(c, c.Capture.StartMs, default, (i, time) =>
+        {
+            double elapsed = time - c.Capture.StartMs;
+            csv.WriteLine(FormattableString.Invariant($"{i},{time:R},{elapsed:R},{elapsed-i*c.PeriodMs:R}"));
+        });
+    }
+
     public static void Export(string file, PcsCase condition, bool template = false, PcsPlan? plan = null)
     {
         var series = template ? null : condition.Capture?.Unpack(condition) ?? throw new InvalidDataException("请先取得采集记录");

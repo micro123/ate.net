@@ -96,7 +96,7 @@ public sealed partial class VisualDesk
         }
 
         tools.Add(Section("储能变流器"));
-        string[] pages = ["项目清单", "工况表", "采集记录", "时序曲线", "判据", "试验条件", "仪器清单", "检查证据"];
+        string[] pages = ["项目清单", "工况表", "点表映射", "设备采集", "采集记录", "时序曲线", "判据", "试验条件", "仪器清单", "检查证据"];
         foreach (var pair in pages.Chunk(2))
             tools.Add(PcsLine("*,*", pair.Select(page => Row(page, () => Guard(() => ShowPcs(page)), page == _pcsPage)).ToArray()));
         if (_pcsPage == "项目清单") { PcsSelection(plan, tools, list, props); return; }
@@ -138,9 +138,11 @@ public sealed partial class VisualDesk
         }
         switch (_pcsPage)
         {
-            case "判据" or "时序曲线" when current is { Ordinal: true }:
+            case "判据" or "时序曲线" or "点表映射" or "设备采集" when current is { Ordinal: true }:
                 list.Add(Hint("测点数据按序号排列。请在工况表复算每一测点。")); break;
             case "工况表": PcsCases(plan, item, cases, current, tools, list, props); break;
+            case "点表映射" when current != null: PcsPointEditor(plan, current, list, props); break;
+            case "设备采集" when current != null: PcsAcquisition(plan, current, list, props); break;
             case "采集记录" when current != null: PcsRecording(plan, current, tools, list, props); break;
             case "时序曲线" when current != null: PcsTimeline(plan, current, list, props); break;
             case "判据" when current != null: PcsRuleEditor(plan, current, list, props); break;
