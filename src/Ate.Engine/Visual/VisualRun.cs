@@ -63,12 +63,10 @@ public static partial class VisualRun
                     var filtered = frame.Waves[b.Id] = Signals.Filter(frame.Waves[b.Input]);
                     value = filtered.Max(Math.Abs);
                     break;
-                case BlockKind.Rms: value = Math.Sqrt(frame.Waves[b.Input].Average(x => x * x)); break;
-                case BlockKind.Span:
-                    var wave = frame.Waves[b.Input];
-                    value = wave.Max() - wave.Min();
+                case BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum or BlockKind.Mean
+                    or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev:
+                    value = Signals.Measure(b.Kind, frame.Waves[b.Input]);
                     break;
-                case BlockKind.Spectrum: value = Signals.PeakFrequency(frame.Waves[b.Input]); break;
                 case BlockKind.Probe:
                     value = ProductModels.Resolve(frame.Project.Model, b).Read(input, b.Value, frame.Station.Id == frame.Project.FaultStation);
                     break;

@@ -9,7 +9,7 @@ namespace Ate.Visual;
 public enum BlockKind
 {
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
-    Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe
+    Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev
 }
 
 public sealed record DiagramPosition(int X, int Y);

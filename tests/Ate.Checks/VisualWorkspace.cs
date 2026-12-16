@@ -551,6 +551,27 @@ internal static partial class VisualChecks
             Check(File.Exists(desk.LastPackage), "publish " + desk.Status);
         }
         AuthorProducts(ui, desk, root, Click, Page, Tool);
+        Key("New");
+        Page("数据流");
+        var captureTool = Tool("采集正弦波");
+        toolScroll.BringIntoView(captureTool);
+        Click(captureTool);
+        Type(Input(1), "2");
+        var scope = Inspector().Children.OfType<WaveformView>().Single();
+        Check(scope.Visible && scope.Data!.Series[0].Data.Count == 64 &&
+            Inspector().Children.OfType<TextBlock>().Any(t => t.Text.Contains("峰峰值 4 V")), "live capture preview");
+        if (args.Contains("--capture"))
+        {
+            using var file = File.Create("build/validation/wave.png");
+            PngImage.Write(file, 1440, 900, ui.Screenshot());
+        }
+        var deviation = Tool("标准差");
+        toolScroll.BringIntoView(deviation);
+        Click(deviation);
+        Advance(Inspector().Children.OfType<ComboBox>().Single(), 1);
+        Check(Inspector().Children.OfType<TextBlock>().Any(t => t.Text.Contains("标准差 1.41421 V")), "analysis preview");
+        for (int n = 0; n < 4; ++n) Key("Undo");
+        Check(desk.Project.Blocks.Length == 0, "clear signal test edits");
         AuthorSweep(ui, desk, Click, Type, Page, Tool);
         Page("台架");
         Drag(At("dut", 146, 78), At("device:电压表1", 0, 38));

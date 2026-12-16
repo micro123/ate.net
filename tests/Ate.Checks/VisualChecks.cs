@@ -108,6 +108,13 @@ internal static partial class VisualChecks
         var values = VisualRun.Execute(root, signals, [inputs[0]], default).Result.Results.Single();
         Check(values.Verdict == TestVerdict.Pass && Math.Abs(values.Steps[3].Outputs["value"].Number - Math.Sqrt(2)) < 1e-8
             && values.Steps[4].Outputs["value"].Number == 4, "signal calibration");
+        var metrics = new[] { BlockKind.Mean, BlockKind.Minimum, BlockKind.Maximum, BlockKind.StdDev };
+        var analyzed = signals with { Blocks = [..signals.Blocks, ..metrics.Select(kind =>
+            new Block(kind.ToString(), kind, kind.ToString(), Input: "wave", Unit: "V"))] };
+        var analyzedRun = VisualRun.Execute(root, analyzed, [inputs[0]], default).Result.Results.Single();
+        var expectedMetrics = new[] { 0d, -2d, 2d, Math.Sqrt(2) };
+        for (int i = 0; i < metrics.Length; ++i)
+            Check(Math.Abs(analyzedRun.Steps[i + 6].Outputs["value"].Number - expectedMetrics[i]) < 1e-9, "metric " + metrics[i]);
         Reject(() => VisualRun.Check(signals with { Blocks = [signals.Blocks[0], signals.Blocks[^1] with { Input = "wave" }] }));
         var template = ReportTemplate.Default with { PageSize = 2, Title = "<test>" };
         var report = VisualRun.Execute(root, sweep with { Template = template }, [inputs[3]], default).Result;

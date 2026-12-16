@@ -1,0 +1,33 @@
+using Ate.Visual;
+using SimpleSharp.Gui.Charts;
+using SimpleSharp.Gui.Controls;
+
+namespace Ate;
+
+public sealed partial class VisualDesk
+{
+    private Action<Block?>? SignalPreview(Panel panel, Block selected)
+    {
+        if (Page != "数据流" || !selected.Wave && !Signals.WaveInput(selected.Kind)) return null;
+        var caption = Section("");
+        var scope = new WaveformView { Height = 160 };
+        panel.Add(caption, scope);
+        void Show(Block? node)
+        {
+            if (node == null || Signals.Preview(Project, node) is not { } samples)
+            {
+                scope.Visible = false;
+                caption.Text = node == null ? "参数无效，预览已暂停" : "请启用节点并连接波形源";
+                return;
+            }
+            scope.Visible = true;
+            scope.Data = new([new ChartSeries("wave", "预览", new SampledData(samples, step: 1000d / 64), "V")], "ms");
+            scope.ActiveSeriesId = "wave";
+            scope.FitChannel("wave");
+            caption.Text = node.Wave ? $"预览    峰峰值 {Signals.Measure(BlockKind.Span, samples):G6} V"
+                : $"预览    {Label(node.Kind)} {Signals.Measure(node.Kind, samples):G6} {node.Unit}";
+        }
+        Show(selected);
+        return Show;
+    }
+}

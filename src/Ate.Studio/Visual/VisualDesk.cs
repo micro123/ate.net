@@ -202,6 +202,7 @@ public sealed partial class VisualDesk
         BlockKind.Load => "设置负载", BlockKind.Read => "测量电压", BlockKind.Check => "上下限判定",
         BlockKind.ErrorPercent => "偏差复核", BlockKind.Wait => "等待 (ms)", BlockKind.Note => "记录值",
         BlockKind.Retest => "重新测量", BlockKind.Capture => "采集正弦波", BlockKind.Filter => "三点平均",
+        BlockKind.Mean => "平均值", BlockKind.Minimum => "最小值", BlockKind.Maximum => "最大值", BlockKind.StdDev => "标准差",
         BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", BlockKind.Script => "JS 表达式", BlockKind.Probe => "产品测项", _ => kind.ToString()
     };
     internal void Refresh()
@@ -319,6 +320,7 @@ public sealed partial class VisualDesk
             Title = title.Text, Input = SourceId(), Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values
         };
+        var updatePreview = SignalPreview(panel, b);
         var apply = Key("应用参数", () => Guard());
         var discard = Row("放弃本次输入", () => { Inspect(b); Status = "已放弃本次输入"; });
         var error = new TextBlock { Wrap = true, Foreground = Color.FromRgb(0xB3271C), Visible = false };
@@ -329,7 +331,9 @@ public sealed partial class VisualDesk
             discard.Visible = true;
             try
             {
-                if (ReadDraft() == b)
+                var next = ReadDraft();
+                updatePreview?.Invoke(next);
+                if (next == b)
                 {
                     _draft = null;
                     discard.Visible = false;
@@ -339,6 +343,7 @@ public sealed partial class VisualDesk
             }
             catch (InvalidDataException ex)
             {
+                updatePreview?.Invoke(null);
                 error.Text = ex.Message;
                 error.Visible = true;
                 apply.IsEnabled = false;
