@@ -9,6 +9,7 @@ internal static partial class VisualChecks
     {
         RecordOnly(root);
         SyncRecords(root);
+        RecorderChecks(root);
         Arithmetic(root);
         Iterations(root);
         ParallelAndCleanup(root);

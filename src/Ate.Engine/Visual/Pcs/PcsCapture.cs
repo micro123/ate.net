@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ate.Visual;
 
@@ -10,6 +11,8 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
     double PeriodMs, PcsEvent[] Events)
 {
     public PcsCapture? Capture { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PcsInput? Input { get; init; }
     public PcsRule[] Rules { get; init; } = [];
     public PcsRide? Ride { get; init; }
     public PcsLoad? Load { get; init; }
@@ -66,6 +69,7 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
             previous = e.AtMs;
             end = previous + e.RampMs;
         }
+        Input?.Validate(this);
         Capture?.Validate(plan, this);
     }
 
@@ -99,6 +103,8 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
 {
     public string TimeColumn { get; init; } = "time_ms";
     public string TimeUnit { get; init; } = "ms";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PcsTimingLog? Timing { get; init; }
     public static readonly IReadOnlyDictionary<string, string> Channels = new Dictionary<string, string>
     {
         ["Pdc"]="kW", ["Pac"]="kW", ["Paux"]="kW", ["Qac"]="kvar", ["Vac"]="V", ["Vdc"]="V", ["Vload"]="V",
@@ -124,6 +130,9 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
             Data is not { Length: > 0 } || Checksum != Convert.ToHexString(SHA256.HashData(Data)))
             throw new InvalidDataException($"{condition.Id} 记录来源、时基或摘要无效");
         ValidateMapping(Mapping);
+        if (Timing == null && Source is "回环" or "设备记录")
+            throw new InvalidDataException("设备记录缺少原始时基");
+        Timing?.Validate(condition, this);
         if (condition.Fingerprint(plan) != ConditionHash)
             throw new InvalidDataException($"{condition.Id} 参数已改变，请先移除原记录再修改");
     }
@@ -142,7 +151,7 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
 
     internal static PcsCapture Pack(PcsPlan plan, PcsCase condition, string source, string clock,
         double start, PcsMapping[] mapping, double[][] columns, string? originalHash = null,
-        string timeColumn = "time_ms", string timeUnit = "ms")
+        string timeColumn = "time_ms", string timeUnit = "ms", PcsTimingLog? timing = null)
     {
         if (columns.Length != mapping.Length || columns.Length * (long)condition.Count > MaxValues ||
             columns.Any(col => col.Length != condition.Count))
@@ -160,13 +169,14 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
         string digest = Convert.ToHexString(SHA256.HashData(data));
         var capture = new PcsCapture(source, clock, start, originalHash ?? digest, condition.Fingerprint(plan), mapping, data, digest)
             { TimeColumn = condition.Ordinal && timeColumn == "time_ms" ? "index" : timeColumn,
-              TimeUnit = condition.Ordinal ? "序号" : timeUnit };
+              TimeUnit = condition.Ordinal ? "序号" : timeUnit, Timing = timing };
         capture.Validate(plan, condition);
         return capture;
     }
 
     internal PcsSeries Unpack(PcsCase condition, CancellationToken token = default)
     {
+        Timing?.CheckSamples(condition, StartMs, token);
         var columns = new Dictionary<string, double[]>();
         using var stream = new MemoryStream(Data, writable: false);
         using var zip = new ZLibStream(stream, CompressionMode.Decompress);

@@ -107,7 +107,12 @@ public sealed partial record PcsPlan
                 if (Cases.Any(c => c.Item == item.Number && !expected.Any(p => Matches(c, p))))
                     report.Add(Pending(item.Title, "有额外或已修改工况，请复核适用性"));
             }
-            else report.Add(Pending(item.Title, item.Qualification(this) ?? "缺少标准项目的检查证据"));
+            else if (item.Qualification(this) is { } qualification) report.Add(Pending(item.Title, qualification));
+            else report.Add(Pending(item.Title, "缺少标准项目的检查证据") with { Reviewable = true });
+            if (Cases.Any(c => c.Item == item.Number && c.Capture is { Source: "回环" }))
+                report.Add(Pending(item.Title, "本机回环仅验证通信"));
+            if (Cases.Any(c => c.Item == item.Number && c.Capture?.Timing != null && c.Input?.Protocol != PcsProtocol.TimedTcp))
+                report.Add(Pending(item.Title, "接收时刻无法证明仪器硬件同步"));
             foreach (var c in Cases.Where(c => c.Item == item.Number && c.Rules.Length > 0))
             {
                 if (c.Capture == null) { report.Add(Pending(c.Id, "自定义判据缺少记录")); continue; }
