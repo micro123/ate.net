@@ -13,6 +13,21 @@ internal static partial class VisualChecks
 
     private static void PowerChecks(string root)
     {
+        var signals = new PcsPlan().SimulateMissing(18).SimulateMissing(19).SimulateMissing(36);
+        Check(new[] { 18,19,36 }.All(n => State(signals, n) == TestVerdict.Pass), "ripple and noise");
+        var meter = new PcsPlan().AddPreset(18);
+        PcsPlan Ripple(double peak) => meter with { Cases = meter.Cases.Select(c =>
+            Measured(meter, c, ("Iripple", i => c.DcV == 600 && i == 28 ? peak : 3))).ToArray() };
+        Check(State(Ripple(6), 18) == TestVerdict.Pass && State(Ripple(6.01), 18) == TestVerdict.Fail &&
+            State(Ripple(-1), 18) == TestVerdict.Indeterminate, "max ripple in all windows");
+        var mic = new PcsPlan().AddPreset(36);
+        PcsPlan Noise(double level, double background) => mic with { Cases = mic.Cases.Select(c =>
+            Measured(mic, c, ("Noise", _ => level), ("Background", _ => background))).ToArray() };
+        foreach (var (level, background, adjusted) in new[] { (72,68,70), (71,65,70), (70,59,70) })
+            Check(Findings(Noise(level, background), 36).Last() is { Verdict: TestVerdict.Pass, Value: var v } && v == adjusted,
+                "background correction");
+        Check(State(Noise(72,60), 36) == TestVerdict.Indeterminate && State(Noise(62,59), 36) == TestVerdict.Indeterminate &&
+            State(Noise(65.2,60), 36) == TestVerdict.Indeterminate, "hearing protection and unmatched background");
         var sim = new PcsPlan().SimulateMissing(34).SimulateMissing(35);
         Check(sim.Cases.Length == 15 && sim.Cases.All(c => c.Count == 3000), "efficiency/loss conditions");
         var result = Simulate(root, sim.Create("Power", [34,35]));

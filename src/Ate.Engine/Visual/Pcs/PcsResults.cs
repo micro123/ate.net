@@ -72,7 +72,9 @@ public sealed partial record PcsPlan
             var expected = Preset(item.Number);
             switch (item.Number)
             {
+                case 18 or 19: AnalyzeRipple(report, expected); break;
                 case 34 or 35: AnalyzePower(report, expected); break;
+                case 36: AnalyzeNoise(report, expected); break;
             }
             if (report.Count != 0)
             {

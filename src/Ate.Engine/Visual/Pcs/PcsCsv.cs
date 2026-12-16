@@ -84,7 +84,8 @@ public static class PcsCsv
     public static void Export(string file, PcsCase condition, bool template = false)
     {
         var series = template ? null : condition.Capture?.Unpack(condition) ?? throw new InvalidDataException("请先取得采集记录");
-        var names = series?.Columns.Keys.ToArray() ?? ["Pdc","Pac","Paux"];
+        var names = series?.Columns.Keys.ToArray() ?? PcsPlan.Channels(condition.Item);
+        if (names.Length == 0) throw new InvalidDataException("此项目请按实际通道编写表头");
         using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
         using var csv = new StreamWriter(stream, new UTF8Encoding(true));
         csv.WriteLine("time_ms," + string.Join(",", names));

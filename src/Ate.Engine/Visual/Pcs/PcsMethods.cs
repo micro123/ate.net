@@ -4,11 +4,22 @@ namespace Ate.Visual;
 
 public sealed partial record PcsPlan
 {
+    public static string[] Channels(int number) => number switch
+    {
+        18 or 19 => ["Iripple", "Vripple"],
+        34 or 35 => ["Pdc", "Pac", "Paux"],
+        36 => ["Noise", "Background"],
+        _ => []
+    };
+
     public PcsCase[] Preset(int number)
     {
         IEnumerable<PcsCase> cases = number switch
         {
+            18 or 19 => new[] { MaxDcV, MinDcV, DcPoints[1] }
+                .Select(v => new PcsCase("", number, "充电", v, 100, 120000, 200, [])),
             34 or 35 => PowerCases(number),
+            36 => new[] { "放电", "充电" }.Select(mode => new PcsCase("", 36, mode, 0, 100, 4, 1, [])),
             _ => []
         };
         return cases.Select((c, i) => c with { Id = $"T{number:00}-{i+1:00}" }).ToArray();
@@ -51,7 +62,13 @@ public sealed partial record PcsPlan
     {
         Dictionary<string,double[]> data = c.Item switch
         {
+            18 or 19 => new()
+            {
+                ["Iripple"] = Samples(c, t => MaxDcA * (.01 + .002 * Math.Sin(t / 5000))),
+                ["Vripple"] = Samples(c, t => c.DcV * (.006 + .002 * Math.Cos(t / 5000)))
+            },
             34 or 35 => PowerSignals(c),
+            36 => new() { ["Noise"] = [62, 64, 69, 67], ["Background"] = [58, 57, 56, 57] },
             _ => throw new InvalidDataException("此项目需导入记录或检查证据")
         };
         return PcsCapture.Pack(this, c, "仿真", "模拟时钟", 0,
