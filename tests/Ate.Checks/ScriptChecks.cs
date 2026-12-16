@@ -37,7 +37,8 @@ internal static class ScriptChecks
         var delivery = new LocalDelivery(storage);
         await delivery.DeliverAsync(key);
         File.AppendAllText(Path.Combine(batch.Directory, "source", "items.js"), "// changed");
-        if (!(await new RunArchive(storage).ReadAsync(key)).Evidence.Contains("脚本快照"))
+        var altered = await new RunArchive(storage).ReadAsync(key);
+        if (altered.IntegrityVerified || !altered.Evidence.Contains("脚本快照"))
             throw new Exception("Missing source warning");
         try { await delivery.DeliverAsync(key); throw new Exception("Changed source delivered"); }
         catch (InvalidDataException) { }
