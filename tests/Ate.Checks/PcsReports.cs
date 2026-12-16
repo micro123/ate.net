@@ -63,6 +63,27 @@ internal static partial class VisualChecks
         var copy = Path.Combine(root,"pcs-report.html");
         report.ExportAsync(root,key,template,copy).GetAwaiter().GetResult();
         Check(File.ReadAllText(copy) == html,"export matches regenerated archive");
+        var first = p.Cases[0];
+        var cap = first.Capture!;
+        var columns = cap.Unpack(first).Columns.Values.ToArray();
+        columns[0][0] += 1;
+        var another = PcsCapture.Pack(p,first,cap.Source,cap.Clock,cap.StartMs,cap.Mapping,columns);
+        var changed = project with { Pcs = p with
+        {
+            Cases = [first with { Capture = another },..p.Cases[1..]],
+            Session = p.Session with { Serial = "OTHER" }
+        } };
+        ArchivedRun Compare(VisualProject next)
+        {
+            var other = VisualRun.Execute(root,next,[new("A","OTHER")],default).GetAwaiter().GetResult();
+            return new RunArchive(root).ReadAsync(new(other.Id,other.Results.Single().StationRunId)).GetAwaiter().GetResult();
+        }
+        var second = Compare(changed);
+        var left = PcsComparison.Readings(r);
+        var right = PcsComparison.Readings(second.Run);
+        Check(PcsComparison.Compatible(record,second) && left.Count == 53 &&
+            left.Keys.Any(k => right.TryGetValue(k,out double value) && value != left[k]), "PCS history comparison");
+        Check(!PcsComparison.Compatible(record,Compare(changed with { Name = "Other" })), "unrelated comparison rejected");
         Reject(() => HistoryReport.Build(template,key,record with { Snapshot = null }));
         Reject(() => HistoryReport.Build(template,key,record with { Snapshot = project with { Name = "Wrong" } }));
         (project with { Name = "Changed" }).Save(Path.Combine(batch.Directory, "source.atevis"));

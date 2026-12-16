@@ -53,5 +53,28 @@ internal static partial class VisualChecks
         app.Choose("Inspector","导出打印版 HTML");
         Wait();
         Check(File.Exists(path) && File.ReadAllText(path).Split("<figure>").Length == 16,"all curves " + desk.Status);
+        app.Page("运行历史");
+        void History()
+        {
+            Check(desk.HistoryPending.Wait(15000),"PCS history timeout");
+            app.Ui.WaitForIdle();
+        }
+        app.Choose("Tools","查询");
+        History();
+        app.Click(Preview().Children.OfType<Button>().Single());
+        History();
+        var selector = app.Panel("Inspector").Children.OfType<ComboBox>().Last();
+        selector.SelectedIndex = 2;
+        app.Ui.WaitForIdle();
+        string copy = Path.Combine(root,"history-pcs.html");
+        desk.ChoosePreviewPath = () => copy;
+        app.Choose("Inspector","导出归档报告");
+        Wait();
+        Check(File.Exists(copy) && File.ReadAllText(copy) == File.ReadAllText(path),"regenerate verified HTML " + desk.Status);
+        string csv = Path.Combine(root,"history-pcs.csv");
+        desk.ChooseRecording = _ => csv;
+        app.Choose("Inspector","导出工况 CSV");
+        History();
+        Check(File.ReadLines(csv).Count() == 3001,"reexport from history");
     }
 }

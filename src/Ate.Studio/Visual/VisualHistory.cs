@@ -30,29 +30,48 @@ public sealed partial class VisualDesk
         return cells;
     }
 
-    private static void CompareHistory(Panel lines, ArchivedRun baseline, ArchivedRun current)
+    private void HistoryItems<T>(Panel lines, T[] items, Func<T,Control> row)
     {
-        if (PlanIdentity.Of(baseline.Run) != PlanIdentity.Of(current.Run))
+        if (items.Length <= 24)
         {
-            lines.Add(Section("基准工程、版本或摘要不一致，无法比较"));
+            foreach (var item in items) lines.Add(row(item));
             return;
         }
-        static Dictionary<string, ScriptBench.Reading> Results(TestRunResult run) =>
-            ScriptBench.Readings(run).ToDictionary(r => r.Path);
-
-        var left = Results(baseline.Run);
-        var right = Results(current.Run);
-        lines.Add(Section($"当前 − 基准    {baseline.Run.DutId}"));
-        int ordinal = 0;
-        foreach (var path in left.Keys.Union(right.Keys))
+        var chunks = items.Chunk(24).ToArray();
+        var labels = chunks.Select((chunk,i) => $"第 {i+1} 页    {24*i+1}–{24*i+chunk.Length} / {items.Length}").ToArray();
+        var pages = PcsChoice(labels,labels[0]);
+        var content = new Border();
+        void Open(int i)
         {
-            var a = left.GetValueOrDefault(path);
-            var b = right.GetValueOrDefault(path);
-            string delta = a == null ? "仅当前" : b == null ? "仅基准" :
-                $"{b.Value - a.Value:G7} {a.Unit}";
-            lines.Add(new TextBlock { Text = $"{++ordinal:00}   {(a ?? b)!.Label}    {delta}", ToolTipText = path,
-                Wrap = false, ScrollOnOverflow = true, Margin = new(7, 0) });
+            var group = new Panel { Spacing=5 };
+            foreach (var item in chunks[i]) group.Add(row(item));
+            content.Child = group;
         }
+        lines.Add(pages,content);
+        ChangePcsSelection(pages,Open);
+        Open(0);
+    }
+
+    private void CompareHistory(Panel lines, ArchivedRun baseline, ArchivedRun current)
+    {
+        if (!PcsComparison.Compatible(baseline,current))
+        {
+            lines.Add(Section("工程版本、参数或来源不一致，无法比较"));
+            return;
+        }
+        var left = PcsComparison.Readings(baseline.Run);
+        var right = PcsComparison.Readings(current.Run);
+        lines.Add(Section($"当前 − 基准    {baseline.Run.DutId}"));
+        var keys = left.Keys.Union(right.Keys).Select((key,i) => (Key:key, Index:i + 1)).ToArray();
+        HistoryItems(lines,keys,pair =>
+        {
+            var k = pair.Key;
+            string delta = !left.TryGetValue(k,out var a) ? "仅当前" : !right.TryGetValue(k,out var b) ? "仅基准" :
+                $"{b-a:G7} {k.Unit}";
+            string text = $"{pair.Index:00}   {k.Label}    {delta}";
+            return new TextBlock { Text = text, ToolTipText = k.Path + "    " + text,
+                Wrap = false, ScrollOnOverflow = true, Margin = new(7, 0) };
+        });
     }
 
     private void History(Panel tools, ScrollViewer board, Panel props)
@@ -93,7 +112,7 @@ public sealed partial class VisualDesk
             });
         }
 
-        void Detail(RunArchive archive, RunSummary row)
+        void Detail(RunArchive archive, RunSummary row, string storage)
         {
             Read(() => archive.ReadAsync(row.Key), record =>
             {
@@ -117,14 +136,43 @@ public sealed partial class VisualDesk
                         clear.ToolTipText = $"{row.Serial}    {row.Key.Batch:N}";
                         Status = $"比较基准    {row.Serial}    {row.Key.Batch:N}    选择另一条记录查看差值";
                     }));
+                    if (record.Snapshot is { Pcs: { } pcs } snapshot)
+                    {
+                        if (record.ReportVerified)
+                            lines.Add(Row("导出归档报告",() => Guard(() =>
+                            {
+                                if (ChoosePreviewPath?.Invoke() is not { } path) return;
+                                if (!path.EndsWith(".html",StringComparison.OrdinalIgnoreCase)) path += ".html";
+                                var template = snapshot.Template ?? PcsPlan.StandardReport;
+                                ExportPcsReport(storage,HistoryReport.Build(template,row.Key,record),template,path);
+                            })));
+                        var cases = pcs.Cases.Where(c => c.Capture != null).ToArray();
+                        if (cases.Length != 0)
+                        {
+                            var labels = cases.Select(c => c.Id + "    " + c.Capture!.Source).ToArray();
+                            var choice = PcsChoice(labels,labels[0]);
+                            lines.Add(choice,Row("导出工况 CSV", () => Guard(() =>
+                            {
+                                var c = cases[choice.SelectedIndex];
+                                if (ChooseRecording?.Invoke(c.Id + ".csv") is not { } path) return;
+                                Read(async () =>
+                                {
+                                    var fresh = await archive.ReadAsync(row.Key);
+                                    if (!fresh.IntegrityVerified || fresh.Snapshot?.Digest() != plan.Digest)
+                                        throw new InvalidDataException("归档记录已变化，请重新查询");
+                                    PcsCsv.Export(path,c);
+                                    return Path.GetFileName(path);
+                                }, file => Status = "已导出工况    " + file);
+                            })));
+                        }
+                    }
                     if (baseline != null && baseline.Run.StationRunId != record.Run.StationRunId)
                         CompareHistory(lines, baseline, record);
                 }
                 foreach (var error in record.Run.Errors) lines.Add(new TextBlock { Text = error, Wrap = true });
                 var measures = record.Run.PlanId is "script-bench" or Visual.VisualRun.PlanId ? ScriptBench.Rows(record.Run) : Metric.Rows(record.Run);
-                lines.Add(Section($"判定 {measures.Length} 项    超限 {measures.Count(m => m.Verdict == TestVerdict.Fail)} 项"));
-                foreach (var item in measures)
-                    lines.Add(new TextBlock { Text = $"{item.Status}   {item.Label}\n{item.Reading}   {item.Rule}", Margin = new(7, 3),
+                lines.Add(Section($"明细 {measures.Length} 项    超限 {measures.Count(m => m.Verdict == TestVerdict.Fail)} 项"));
+                HistoryItems(lines, measures, item => new TextBlock { Text = $"{item.Status}   {item.Label}\n{item.Reading}   {item.Rule}", Margin = new(7, 3),
                         Foreground = Color.FromRgb(item.Verdict == TestVerdict.Fail ? 0xAB291Cu : 0x253950u), Wrap = true });
                 Identity("批次", row.Key.Batch.ToString("N"));
                 Identity("运行", row.Key.Run.ToString("N"));
@@ -140,7 +188,8 @@ public sealed partial class VisualDesk
         {
             clear.Visible = baseline != null;
             string origin = (string)source.SelectedItem!;
-            var archive = new RunArchive(source.SelectedIndex == 1 ? RunnerStorage : _storage);
+            string storage = source.SelectedIndex == 1 ? RunnerStorage : _storage;
+            var archive = new RunArchive(storage);
             string text = query.Text;
             int choice = filter.SelectedIndex;
             board.Content = result;
@@ -181,7 +230,7 @@ public sealed partial class VisualDesk
                     list.Add(header);
                     foreach (var row in rows.Skip(start).Take(30))
                     {
-                        var button = Row("", () => Detail(archive, row));
+                        var button = Row("", () => Detail(archive, row, storage));
                         button.HorizontalContentAlignment = Alignment.Stretch;
                         var cells = HistoryCells(row.Start.ToLocalTime().ToString("MM-dd HH:mm:ss"), row.Station,
                             Outcome(row) switch { 0 => "合格", 1 => "超限", _ => "待复核" }, row.Plan?.Project ?? "", row.Serial);
