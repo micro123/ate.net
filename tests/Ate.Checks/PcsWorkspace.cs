@@ -243,5 +243,20 @@ internal static partial class VisualChecks
         Check(app.Panel("Board").Children.OfType<Grid>().SelectMany(g => g.Children)
             .OfType<Button>().Any(b => b.Text == "T27-170"), "last page of ride conditions");
         if (args.Contains("--capture")) app.Capture("pcs-fault");
+        app.Section("试验条件");
+        var session = app.Panel("Board").Children.OfType<Grid>().SelectMany(g => g.Children).OfType<TextBox>().ToArray();
+        string[] values = ["PCS-100","DUT-01","2025-05-01","示例","试验室","A","B","C","25","45","101",""];
+        foreach (var pair in session.Zip(values)) pair.First.Text = pair.Second;
+        app.Choose("Board", "保存试验条件");
+        Check(desk.Project.Pcs!.Session is { TemperatureC: 25, Model: "PCS-100" }, "save session " + desk.Status);
+        if (args.Contains("--capture")) app.Capture("pcs-conditions");
+        app.Section("仪器清单");
+        var meter = app.Panel("Inspector").Children.OfType<TextBox>().ToArray();
+        foreach (var pair in meter.Zip(new[] { "T", "M01", "CAL-TEST", "2025-01-01", "2025-12-31", "0.5" }))
+            pair.First.Text = pair.Second;
+        app.Choose("Inspector", "添加仪器记录");
+        Check(desk.Project.Pcs.Instruments.Single().Serial == "M01", "instrument " + desk.Status);
+        app.Button("Undo");
+        Check(desk.Project.Pcs.Instruments.Length == 0, "undo instrument");
     }
 }
