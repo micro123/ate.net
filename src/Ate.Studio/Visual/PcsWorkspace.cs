@@ -96,7 +96,7 @@ public sealed partial class VisualDesk
         }
 
         tools.Add(Section("储能变流器"));
-        string[] pages = ["项目清单", "工况表", "采集记录", "时序曲线"];
+        string[] pages = ["项目清单", "工况表", "采集记录", "时序曲线", "判据"];
         foreach (var pair in pages.Chunk(2))
             tools.Add(PcsLine("*,*", pair.Select(page => Row(page, () => Guard(() => ShowPcs(page)), page == _pcsPage)).ToArray()));
         if (_pcsPage == "项目清单") { PcsSelection(plan, tools, list, props); return; }
@@ -138,6 +138,7 @@ public sealed partial class VisualDesk
             case "工况表": PcsCases(plan, item, cases, current, tools, list, props); break;
             case "采集记录" when current != null: PcsRecording(plan, current, tools, list, props); break;
             case "时序曲线" when current != null: PcsTimeline(plan, current, list, props); break;
+            case "判据" when current != null: PcsRuleEditor(plan, current, list, props); break;
             default: list.Add(Hint("请先在工况表中添加或选择工况。")); break;
         }
     }

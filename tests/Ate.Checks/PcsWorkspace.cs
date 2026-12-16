@@ -215,5 +215,22 @@ internal static partial class VisualChecks
         app.Click(delete);
         app.Choose("Inspector", "删除事件");
         Check(Rows()[^1].Events.Length == 5, "delete event");
+        app.Section("判据");
+        app.Panel("Tools").Children.OfType<ComboBox>().Last().SelectedIndex = 0;
+        app.Ui.WaitForIdle();
+        var stats = app.Panel("Inspector").Children.OfType<ComboBox>().Last();
+        stats.SelectedIndex = (int)PcsStatistic.Envelope;
+        app.Ui.WaitForIdle();
+        var panel = app.Panel("Board").Children.OfType<Panel>().Single(p => p.Visible);
+        var preview = panel.Children.OfType<Button>().Single(b => b.Text == "预览包络");
+        var bounds = panel.Children.OfType<Panel>().Single();
+        foreach (var input in bounds.Children.OfType<Grid>()) ((TextBox)input.Children[2]).Text = "102";
+        app.Click(preview);
+        Check(panel.Children.OfType<CartesianChart>().Single().Data?.Series.Count == 3, "envelope preview " + desk.Status);
+        if (args.Contains("--capture")) app.Capture("pcs-bound");
+        app.Choose("Inspector", "添加判据");
+        Check(Rows()[0].Rules.Single().Bounds.Last().High == 102, "apply envelope " + desk.Status);
+        app.Button("Undo");
+        Check(Rows()[0].Rules.Length == 0, "undo rule");
     }
 }

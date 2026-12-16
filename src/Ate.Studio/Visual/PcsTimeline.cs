@@ -7,6 +7,13 @@ namespace Ate;
 public sealed partial class VisualDesk
 {
     private PcsEvent? _event;
+    private static ChartRange PcsAxis(IEnumerable<ChartSeries> series)
+    {
+        double low = series.Min(t => t.Data.Extent.Y.Minimum), high = series.Max(t => t.Data.Extent.Y.Maximum);
+        double pad = (high-low) * .08;
+        return new(low-pad, high+pad);
+    }
+
     private void PcsTimeline(PcsPlan plan, PcsCase c, Panel list, Panel props)
     {
         string channel = c.TargetChannel, unit = PcsCapture.Channels[channel];
@@ -33,8 +40,6 @@ public sealed partial class VisualDesk
         int selected = Array.FindIndex(c.Events, e => ReferenceEquals(e, _event));
         if (traces.Count > 0)
         {
-            double low = traces.Min(t => t.Data.Extent.Y.Minimum), high = traces.Max(t => t.Data.Extent.Y.Maximum);
-            double pad = (high-low) * .08;
             double start = 0, end = c.DurationMs;
             if (selected >= 0)
             {
@@ -44,7 +49,7 @@ public sealed partial class VisualDesk
                 list.Add(Row("返回完整时序", () => Guard(() => { _event = null; Refresh(); })));
             }
             list.Add(new CartesianChart { Height = 220, Data = new(traces, "s"),
-                Viewport = new(new(start / 1000, end / 1000), new(low-pad, high+pad)) });
+                Viewport = new(new(start / 1000, end / 1000), PcsAxis(traces)) });
         }
         if (c.Events.Length == 0) list.Add(Hint("没有指令事件。录入初值、时刻和目标值即可创建时序。"));
         if (c.Events.Length > 0)
