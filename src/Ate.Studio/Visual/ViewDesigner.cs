@@ -187,6 +187,11 @@ public sealed partial class VisualDesk
     private void SelectPage(int index)
     {
         _pageIndex = index;
+        if (Views.Pages.ElementAtOrDefault(index)?.Views.FirstOrDefault()?.Binding is { } selected)
+        {
+            _designSource=selected.Source with { Station="" };
+            _fieldPath=selected.Field;
+        }
         _viewId = "";
         _marked.Clear();
         _templateMode = false;

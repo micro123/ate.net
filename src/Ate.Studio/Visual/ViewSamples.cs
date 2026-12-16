@@ -48,12 +48,15 @@ internal static class ViewSamples
                             return TestValue.String(key);
                         case OutputKind.Status: return TestValue.String("运行中");
                         case OutputKind.Text or OutputKind.Identifier:
-                            return TestValue.String(p.Output == "serial" ? $"SIM-{station}" : $"R{index:D2}");
+                            return TestValue.String(p.Instance == OutputCatalog.Run && p.Output == "serial" ? $"SIM-{station}" : $"R{index:D2}");
                         case OutputKind.Choice: return TestValue.String(t.Choices![(index-1)%t.Choices.Length]);
                         case OutputKind.Verdict: return TestValue.String(verdict.ToString());
                         case OutputKind.Timestamp: return TestValue.String("2026-12-16T12:00:00.0000000+08:00");
                         case OutputKind.Boolean: return TestValue.Bool(index % 2 == 0);
-                        default: return Num(t.Unit switch { "%" => 97.5, "V" => 5.01 - .01 * index, _ => 10 + index * .75 });
+                        default: return Num(t.Unit switch
+                        {
+                            "count" => 3000, "%" => 97.5, "V" => 5.01 - .01 * index, _ => 10 + index * .75
+                        });
                     }
                 }
                 snapshots.Add(new(id,type,Build(type,1),verdict,read:(key,ct) =>

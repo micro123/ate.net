@@ -14,7 +14,7 @@ public static class LibraryReferences
 
     public static VisualProject ReplaceLibraries(this VisualProject project, params ComponentLibrary[] libraries)
     {
-        var next = Install(project,libraries,true);
+        var next = ComponentViews.Upgrade(project,Install(project,libraries,true));
         // Immutable replacement: validate the complete replacement set before returning it for the undo stack.
         next.Validate();
         ComponentRules.CheckCalls(next);
@@ -28,7 +28,7 @@ public static class LibraryReferences
     {
         project.Validate();
         var set = project.Inspections ?? throw new InvalidDataException("未启用检测方案");
-        var next = Install(project,libraries,true);
+        var next = ComponentViews.Upgrade(project,Install(project,libraries,true));
         var library = set.Library(next).Content;
         var catalog = library.Catalog!;
         if (catalog.Format != set.Library(project).Content.Catalog!.Format ||
@@ -179,7 +179,8 @@ public static class LibraryReferences
                 string difference = Output(left) == Output(right) ? "字段或来源已改变" : $"{Output(left)} → {Output(right)}";
                 Diff($"{key} 输出 {pin}    {difference}",left,right);
             }
-            Diff(key + " 视图模板",old.View,next.View);
+            static string Template(ViewTemplate? t) => t == null ? "无" : $"{t.Key} v{t.Version} · {t.Views.Length} 个视图";
+            Diff($"{key} 视图模板    {Template(old.View)} → {Template(next.View)}",old.View,next.View);
             Diff(key + " 报告",old.Report,next.Report);
             Diff(key + " 流程与判据",old with { Title=next.Title,Public=next.Public,Stations=next.Stations,
                 Inputs=next.Inputs,Outputs=next.Outputs,Report=next.Report,View=next.View },next);

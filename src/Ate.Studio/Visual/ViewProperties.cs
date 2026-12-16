@@ -1,3 +1,4 @@
+using Ate.Components;
 using Ate.Controls;
 using Ate.Outputs;
 using SimpleSharp.Gui;
@@ -20,6 +21,31 @@ public sealed partial class VisualDesk
         }).ToArray();
         panel.Add(Section(label),row);
         return boxes;
+    }
+
+    private void ComponentGroup(Panel props,ViewPage page,PageView item,TemplateOrigin origin)
+    {
+        var targets=ComponentViews.Targets(Project,origin).ToArray();
+        if (targets.Length==0) { props.Add(Hint("没有可用实例，请检查组件引用")); return; }
+        var names=targets.Select(b => b.Title+" · "+b.Id).ToArray();
+        int current=Array.FindIndex(targets,b => b.Id==item.Binding.Source.Instance);
+        var to=Options(props,"组合实例",names,names[Math.Max(0,current)]);
+        to.AccessibleName="组合实例";
+        string[] slots=["保留各视图工位","跟随当前工位",..Project.Operation.Order.Select(s => "固定工位 "+s)];
+        var station=Options(props,"组合工位",slots,slots[0]);
+        station.AccessibleName="组合工位";
+        props.Add(Row("整组重新绑定",() => Guard(() =>
+        {
+            string? slot=station.SelectedIndex switch
+            {
+                0 => null,1 => "",_ => Project.Operation.Order[station.SelectedIndex-2].ToString()
+            };
+            var updated=Project.RebindGroup(page,origin.Group,targets[to.SelectedIndex].Id,slot);
+            var selected=updated.Views.Single(v => v.Id==item.Id).Binding;
+            _designSource=selected.Source with { Station="" };
+            _fieldPath=selected.Field;
+            SavePage(updated,item.Id);
+        })));
     }
 
     private void ViewProperties(Panel props,OutputPort[] ports,PageView? item)
@@ -69,8 +95,9 @@ public sealed partial class VisualDesk
         }
         if (item.Origin is { } origin)
         {
-            props.Add(Section($"模板 {origin.Template}   v{origin.Version}"),
-                Row("拆分为本地视图",() => Guard(() => SavePage(page with
+            props.Add(Section($"模板 {origin.Template}   v{origin.Version}"));
+            if (origin.Package!="") ComponentGroup(props,page,item,origin);
+            props.Add(Row("拆分为本地视图",() => Guard(() => SavePage(page with
                 {
                     Views=page.Views.Select(v => v.Origin?.Group == origin.Group ? v with { Origin=null } : v).ToArray()
                 }))));
