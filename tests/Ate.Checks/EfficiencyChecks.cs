@@ -37,12 +37,64 @@ internal static partial class VisualChecks
         Reject(() => shortRecord.Verify(default));
     }
 
+    private static void FieldOrder(string root,VisualProject project,ComponentLibrary library)
+    {
+        var node=library.Nodes.Single();
+        var table=node.Inputs.Single(i => i.Key=="records").Type;
+        var result=node.Outputs.Single();
+        var cases=result.Type.Field("cases").Type;
+        OutputType Reverse(OutputType type) => type with
+        {
+            Fields=type.Fields!.Reverse().Select(f => f with { Title="新"+f.Title }).ToArray()
+        };
+        OutputType WithCases(OutputType type) => result.Type with
+        {
+            Fields=result.Type.Fields!.Select(f => f.Key=="cases" ? f with { Type=type } : f).ToArray()
+        };
+        var inlet=Reverse(table);
+        var output=Reverse(WithCases(Reverse(cases)));
+        Check(ComponentRules.SameType(table,inlet) && ComponentRules.SameType(output,result.Type),
+            "field keys are independent of captions and order");
+        var record=table.Field("Pac");
+        foreach (var changed in new[] { record with { Sensitive=true },record with { Public=false },
+            record with { Required=false },record with { Nullable=false },
+            record with { Type=OutputType.Channel("W") },record with { Type=record.Type with { TimeAxis=false } },
+            record with { Type=record.Type with { Version=2 } },record with { Type=OutputType.Basic(OutputKind.Text) } })
+            Check(!ComponentRules.SameType(table,table with
+            {
+                Fields=table.Fields!.Select(f => f.Key==record.Key ? changed : f).ToArray()
+            }),"incompatible signal "+changed.Type.Identity);
+        Check(!ComponentRules.SameType(table,table with { StableRows=false }) &&
+            !ComponentRules.SameType(table,table with { RowKey="mode" }) &&
+            !ComponentRules.SameType(table,table with { Fields=table.Fields![..^1] }),"complete row structure");
+        var updated=node with
+        {
+            Inputs=node.Inputs.Select(i => i.Key=="records" ? i with { Type=inlet } : i).ToArray(),
+            Outputs=[result with { Type=output }]
+        };
+        var newer=library with { Version=2,Nodes=[updated] };
+        var edited=project.ReplaceLibraries(newer);
+        var before=project.Display!.Pages.Single().Views.Single(v => v.View=="table").Binding;
+        var after=edited.Display!.Pages.Single().Views.Single(v => v.View=="table").Binding;
+        Check(before.Columns!.SequenceEqual(after.Columns!) && edited.ReplaceLibraries(library).Digest()==project.Digest(),
+            "upgrading a record keeps the selected columns and exact rollback");
+        var image=RunPackage.Open(RunPackage.Publish(root,edited));
+        var batch=image.RunAsync(root,"ABCD".Select(c => new StationInput(c.ToString(),"REORDER-"+c)).ToArray(),default).Result;
+        Check(batch.Results.All(r => r.Verdict==TestVerdict.Pass && r.State==TestRunState.Completed),
+            "run existing frozen rows after field reordering");
+        var hidden=WithCases(cases with { Fields=cases.Fields!.Where(f => f.Key!="meanPdc").ToArray() });
+        var bad=newer with { Nodes=[updated with { Outputs=[result with { Type=hidden }] }] };
+        try { bad.Validate(); throw new Exception("template accepted missing output field"); }
+        catch (InvalidDataException e) { Check(e.Message.Contains("meanPdc"),"identify stale template column "+e.Message); }
+    }
+
     internal static void Efficiency(string root,string[] args)
     {
         var plan = new PcsPlan().SimulateMissing(34);
         var one = EfficiencyLibrary.Example(plan);
         one.Validate();
         var library = one.Libraries!.Single().Content;
+        FieldOrder(root,one,library);
         var libraryPath = Path.Combine(root,"pcs.atelib");
         library.Save(libraryPath);
         var text = File.ReadAllText(libraryPath);

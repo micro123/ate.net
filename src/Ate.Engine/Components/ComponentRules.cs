@@ -36,9 +36,16 @@ internal static partial class ComponentRules
         if (node.View is { } view)
         {
             view.Validate();
-            foreach (var input in view.Inputs)
-                if (!node.Outputs.Any(p => p.Key == input.Key && input.Accepts(p.Type)))
+            var ports = view.Inputs.Select(input =>
+            {
+                var output = node.Outputs.SingleOrDefault(p => p.Key == input.Key);
+                if (output == null || !input.Accepts(output.Type))
                     throw new InvalidDataException("配套视图输入未对应公开输出 " + input.Key);
+                return input.Port with { Type=output.Type.PublicType() };
+            });
+            // The authoring template can describe an older revision of the same type. Resolve every
+            // referenced field, unit and linked column against the actual output before distribution.
+            new ViewPage(view.Key,view.Name,view.Views).RequireValid(ports);
         }
         foreach (var column in node.Report)
         {
@@ -136,9 +143,23 @@ internal static partial class ComponentRules
         }
     }
 
-    internal static bool SameType(OutputType a, OutputType b) =>
-        ValueSignature.Of(a) == ValueSignature.Of(b) &&
-        LibraryFile.Encode(a.Port("p")).AsSpan().SequenceEqual(LibraryFile.Encode(b.Port("p")));
+    // Execution ports carry complete values. Match fields by key, never by presentation order.
+    // Nested public type identity matters even where the engine represents both values as text.
+    internal static bool SameType(OutputType a, OutputType b)
+    {
+        if (ValueSignature.Of(a) != ValueSignature.Of(b) || a.RowKey != b.RowKey || a.StableRows != b.StableRows ||
+            (a.Element == null) != (b.Element == null) || a.Element != null && !SameType(a.Element,b.Element!) ||
+            a.Choices?.Length != b.Choices?.Length ||
+            a.Choices != null && !a.Choices.ToHashSet(StringComparer.Ordinal).SetEquals(b.Choices!) ||
+            a.Fields?.Length != b.Fields?.Length) return false;
+        if (a.Fields == null) return true;
+        var fields=b.Fields!.ToDictionary(f => f.Key);
+        foreach (var f in a.Fields)
+            if (!fields.TryGetValue(f.Key,out var other) || f.Nullable != other.Nullable ||
+                f.Required != other.Required || f.Public != other.Public || f.Sensitive != other.Sensitive ||
+                !SameType(f.Type,other.Type)) return false;
+        return true;
+    }
 
     internal static void Shape(VisualProject project, Block block)
     {
