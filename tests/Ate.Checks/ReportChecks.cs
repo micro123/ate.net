@@ -45,6 +45,8 @@ internal static class ReportChecks
             doc.Pages[1][2] is { Unit:"Hz", Verdict:"超限" } &&
             doc.Pages[2][0] is { Value:"1.00", Raw:"1.0001", Unit:"mV", Verdict:"超限" }, "frozen verdict");
         string html = doc.Html();
+        string noChart = HistoryReport.Build(template with { Footer = "<signed>", HideSummary = true }, key, record).Html();
+        Check(!noChart.Contains("<meter") && noChart.Split("&lt;signed&gt;").Length == 4, "hide chart and escape footer");
         Check(html.Split("<section>").Length == 4 && html.Contains("第 3 / 3 页") && html.Contains(HistoryReport.Missing)
             && html.Contains("V &lt;负载&gt; &amp; 测量") && html.Split("仅仿真").Length == 4 &&
             html.Split(key.Run.ToString("N")).Length == 4 && html.Contains("break-before:page"), "encoded report");

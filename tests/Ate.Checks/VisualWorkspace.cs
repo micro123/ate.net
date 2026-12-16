@@ -658,6 +658,27 @@ internal static partial class VisualChecks
         Type(historyTools.Children.OfType<TextBox>().Single(), "no-matching-run");
         ReadHistory(Tool("查询"));
         Check(!HistoryRows().Children.OfType<Button>().Any(), "empty history");
+        Page("报告");
+        Drag(Center(Tool("工位")), Center(Tool("开始 UTC")));
+        Check(desk.Project.Template?.Fields[0].Key == "start", "move report header");
+        Type(Input(1), "2");
+        Type(Input(3), "复核 <D>");
+        InspectClick("应用模板");
+        Key("Run");
+        Check(desk.Pending.Wait(15000), "report simulation");
+        ui.WaitForIdle();
+        Grid PageButtons() => (Grid)HistoryRows().Children[0];
+        Click(PageButtons().Children.OfType<Button>().Single(b => b.Text == "下一页"));
+        Check(PageButtons().Children.OfType<TextBlock>().Single().Text.Contains("第 2 / 2 页") &&
+            HistoryRows().Children.OfType<TextBlock>().Any(t => t.Text == "复核 <D>"), "report preview page");
+        var htmlPath = Path.Combine(root, "preview.html");
+        desk.ChoosePreviewPath = () => htmlPath;
+        InspectClick("导出打印版");
+        string preview = File.ReadAllText(htmlPath);
+        Check(preview.Split("复核 &lt;D&gt;").Length == 3 && preview.Contains("第 2 / 2 页") &&
+            preview.Contains("<meter") && preview.Contains("4.92"), "print preview and exported HTML");
+        Key("Undo");
+        Key("Undo");
         Page("测试序列");
         var workspace = desk.Shell.Find<DockLayout>("Workspace").Workspace;
         Check(workspace.Resize("content", .62f).Succeeded, "resize output");

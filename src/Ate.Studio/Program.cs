@@ -49,6 +49,7 @@ return DesktopThread.Run(() =>
         desk.ChooseSavePath = name => PickVisualFile("另存为新工程", name, "atevis", "可视化工程");
         desk.ChooseSpecFile = save => save ? PickVisualFile("导出规格", "规格.xlsx", "xlsx", "Excel 工作簿")
             : platform.Files.OpenFile(window, new() { Title = "导入规格", Filters = [new("Excel 工作簿", "*.xlsx")] }).Paths.FirstOrDefault();
+        desk.ChoosePreviewPath = () => PickVisualFile("导出打印版", "仿真报告.html", "html", "HTML 报告");
         desk.Log.ChooseExportPath = () => PickVisualFile("导出筛选日志", $"log-{DateTime.Now:yyyyMMdd-HHmmss}", "txt", "文本文件");
         string? PickVisualFile(string title, string name, string extension, string label)
         {

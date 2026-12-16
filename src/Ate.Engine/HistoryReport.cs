@@ -11,6 +11,11 @@ public sealed record ReportField(string Key, bool Visible);
 
 public sealed record ReportTemplate(int Format, string Title, int PageSize, int? Decimals, ReportField[] Fields)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Footer { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HideSummary { get; init; }
+
     private static readonly JsonSerializerOptions Options = new()
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false,
@@ -32,6 +37,8 @@ public sealed record ReportTemplate(int Format, string Title, int PageSize, int?
             throw new InvalidDataException("报告格式或字段绑定无效。");
         if (string.IsNullOrWhiteSpace(Title) || Title.Length > 64 || Title.Any(char.IsControl))
             throw new InvalidDataException("标题应为 1 至 64 个可见字符。");
+        if (Footer != null && (Footer.Length > 80 || Footer.Any(char.IsControl)))
+            throw new InvalidDataException("页脚最多 80 个可见字符。");
         if (PageSize is < 1 or > 16 || Decimals is < 0 or > 9)
             throw new InvalidDataException("每页 1 至 16 项，小数位数 0 至 9 或原值。");
         return this;
@@ -61,7 +68,7 @@ public sealed record ReportTemplate(int Format, string Title, int PageSize, int?
 public sealed record ReportLine(int Id, string Name, string Value, string Unit, string Limits, string Verdict, string Raw);
 internal sealed record ReportHeader(string Name, string Value);
 internal sealed record HistoryReport(string Title, string Identity, string Result, string Reference, string Precision,
-    ReportHeader[] Headers, ReportLine[][] Pages)
+    ReportHeader[] Headers, ReportLine[][] Pages, string? Footer = null, bool HideSummary = false)
 {
     internal const string Missing = "〔缺失〕";
 
@@ -109,7 +116,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         var digits = template.Decimals is { } places ? $"显示 {places} 位小数" : "原值";
         return new(template.Title, $"{plan.Project} v{plan.Version}    /    {run.DutId}    /    {run.Purpose}",
             $"{run.State}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
-            $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages);
+            $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary);
     }
 
     internal string Html()
@@ -141,11 +148,12 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
                     .Append($"<td>{H(line.Unit)}</td><td>{H(line.Limits)}</td><td>{H(line.Verdict)}</td></tr>");
             if (Pages[i].Length == 0) builder.Append("<tr><td colspan=\"6\">无测量结果</td></tr>");
             builder.Append("</tbody></table>");
-            if (Pages[i].Length > 0)
+            if (!HideSummary && Pages[i].Length > 0)
             {
                 int passed = Pages[i].Count(x => x.Verdict == "合格");
                 builder.Append($"<p>本页合格　<meter min=0 max={Pages[i].Length} value={passed}></meter>　{passed} / {Pages[i].Length}</p>");
             }
+            if (Footer != null) builder.Append($"<p>{H(Footer)}</p>");
             builder.Append($"<footer>{H(Precision)}<b>第 {i + 1} / {Pages.Length} 页</b></footer>")
                 .Append($"<small>{H(Reference)}</small></section>");
         }
