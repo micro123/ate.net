@@ -14,7 +14,6 @@ public static partial class VisualRun
     {
         project.Validate();
         foreach (var d in project.Devices) SimDriver.CheckPort(d, true);
-        var blocks = project.Blocks.ToDictionary(b => b.Id);
         var groups = project.Blocks.Select(project.Resolve).ToLookup(b => b.Parent);
         var program = new List<Instruction>();
         void Emit(string parent, int? loop)
@@ -23,17 +22,13 @@ public static partial class VisualRun
             {
                 if (b.Kind == BlockKind.Break && groups[parent].Last() != b) throw new InvalidDataException("跳出循环必须放在当前分支末尾");
                 if (b.Container && !groups.Contains(b.Id)) throw new InvalidDataException($"{b.Title} 缺少子步骤");
-                if (b.Kind is BlockKind.IfFail or BlockKind.IfPass && (b.Input == "" || !blocks[b.Input].Judge) ||
+                if (b.Input == "" && (Signals.WaveInput(b.Kind) || b.Kind is BlockKind.Gain or BlockKind.IfFail or BlockKind.IfPass) ||
                     b.Kind == BlockKind.Break && loop == null || b.Judge && b.Low > b.High ||
                     b.Kind is BlockKind.Check or BlockKind.ErrorPercent && b.Input == "" ||
                     b.Kind == BlockKind.ErrorPercent && b.Value == 0 ||
                     b.Kind == BlockKind.Wait && (b.Input != "" || b.Value is < 0 or > 30000) ||
                     b.Kind is BlockKind.Read or BlockKind.Retest && b.Input != "")
                     throw new InvalidDataException($"{b.Title} 输入、循环或范围无效");
-                if (b.Input != "" && (blocks[b.Input].Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Break ||
-                    blocks[b.Input].Kind == BlockKind.Sweep && !Inside(b, b.Input)))
-                    throw new InvalidDataException($"{b.Title} 引用了不可用的输出");
-                Signals.Check(b, blocks.GetValueOrDefault(b.Input), true);
                 if (b.Kind == BlockKind.Probe) ProductModels.Resolve(project.Model, b);
                 if (b.Kind == BlockKind.Script)
                 {
@@ -62,11 +57,6 @@ public static partial class VisualRun
                     op.Exit = b.Kind == BlockKind.Break ? loop!.Value : program.Count;
                 }
             }
-        }
-        bool Inside(Block b, string id)
-        {
-            while (b.Parent != "") { if (b.Parent == id) return true; b = blocks[b.Parent]; }
-            return false;
         }
         Instruction Add(Block b, double value)
         {

@@ -94,7 +94,6 @@ public sealed partial class VisualDesk
             {
                 var b = Project.Blocks.Single(b => b.Id == dest.NodeId);
                 var input = Project.Blocks.Single(b => b.Id == source.NodeId);
-                Signals.Check(b, input, false);
                 ReplaceBlock(b with { Input = input.Id });
                 return;
             }

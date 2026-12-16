@@ -253,14 +253,24 @@ public sealed partial class VisualDesk
         var title = Field(panel, "显示名称", b.Title);
         var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
         var device = devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
-        var prior = Project.Blocks.TakeWhile(x => x.Id != b.Id).ToArray();
-        var choices = new[] { "" }.Concat(prior.Select(x => x.Id)).ToArray();
-        var input = !Signals.HasInput(b.Kind) ? null : Options(panel, "输入变量", ["未连接 / 固定值", ..prior.Select(x => x.Title + " · " + x.Id)],
-            prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? source.Title + " · " + source.Id : "固定值");
+        var prior = Signals.Candidates(Project, b);
+        string[] Sources() => ["未连接 / 固定值", ..prior.Select(x => x.Title + " · " + x.Id)];
+        var input = !Signals.HasInput(b.Kind) ? null : Options(panel, "输入变量", Sources(),
+            prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? source.Title + " · " + source.Id : "");
+        string SourceId() => input is { SelectedIndex: > 0 } ? prior[input.SelectedIndex - 1].Id : "";
         var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture or BlockKind.Probe
             ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "4 Hz 正弦峰值 (V)", BlockKind.Gain => "增益倍数", BlockKind.Probe => Project.Model == "Converter" ? "负载 (A)" : "通道", _ => "参考值" }, N(b.Value)) : null;
         var code = b.Kind == BlockKind.Script ? Field(panel, "可信 JS 表达式（输入 input）", b.Code) : null;
         var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script ? Field(panel, "单位", b.Unit) : null;
+        if (unit != null && input != null)
+            unit.Observe(TextBox.TextProperty, _ =>
+            {
+                string selected = SourceId();
+                prior = Signals.Candidates(Project, b with { Unit = unit.Text });
+                input.Items = Sources();
+                input.SelectedIndex = 1 + Array.FindIndex(prior, x => x.Id == selected);
+                if (selected != "" && input.SelectedIndex == 0) Status = "单位已改变，请重新选择兼容的输入变量";
+            });
         string[] specs = ["手动限值", ..Project.Specs.Where(s => s.Model == "" || s.Model == Project.Model).Select(s => s.Name).Distinct()];
         var binding = b.Judge && specs.Length > 1 ? Options(panel, "绑定规格", specs, b.Spec) : null;
         var low = b.Judge && b.Spec == "" ? Field(panel, "下限", N(b.Low)) : null;
@@ -272,7 +282,7 @@ public sealed partial class VisualDesk
             Code = code?.Text ?? b.Code,
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
             Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",
-            Title = title.Text, Input = input == null ? b.Input : choices[input.SelectedIndex], Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,
+            Title = title.Text, Input = SourceId(), Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values
         };
         var apply = Key("应用参数", () => Guard());

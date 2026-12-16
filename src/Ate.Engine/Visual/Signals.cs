@@ -6,19 +6,27 @@ public static class Signals
     public static bool HasInput(BlockKind kind) => kind is not (BlockKind.Capture or BlockKind.Group or BlockKind.Break or
         BlockKind.Wait or BlockKind.Read or BlockKind.Sweep or BlockKind.Retest);
 
-    public static void Check(Block b, Block? input, bool complete)
+    // Both the inspector and the compiler see only the current scope and its enclosing containers.
+    public static bool Accepts(Block b, Block input, IReadOnlyCollection<string> scope)
     {
-        if (input == null)
+        if (!HasInput(b.Kind) || !scope.Contains(input.Parent) || input.Wave != WaveInput(b.Kind)) return false;
+        if (input.Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Break ||
+            input.Kind == BlockKind.Sweep && !scope.Contains(input.Id)) return false;
+        return b.Kind switch
         {
-            if (complete && (WaveInput(b.Kind) || b.Kind == BlockKind.Gain))
-                throw new InvalidDataException(b.Title + " 缺少输入");
-            return;
-        }
-        if (!HasInput(b.Kind) || input.Wave != WaveInput(b.Kind) ||
-            input.Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Break ||
-            b.Kind is BlockKind.IfFail or BlockKind.IfPass && !input.Judge ||
-            b.Kind is BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Gain && input.Unit != b.Unit)
-            throw new InvalidDataException(b.Title + " 数据类型或单位不匹配");
+            BlockKind.IfFail or BlockKind.IfPass => input.Judge,
+            BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Gain => b.Unit == input.Unit,
+            _ => true
+        };
+    }
+
+    public static Block[] Candidates(VisualProject project, Block target)
+    {
+        var scope = new HashSet<string> { "", target.Parent };
+        var prior = project.Blocks.TakeWhile(b => b.Id != target.Id).ToArray();
+        foreach (var b in prior.Reverse())
+            if (scope.Contains(b.Id)) scope.Add(b.Parent);
+        return prior.Where(b => Accepts(target, b, scope)).ToArray();
     }
 
     // One second at 64 Hz, four full periods. The capture amplitude is in volts.

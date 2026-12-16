@@ -85,6 +85,8 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
             stack.RemoveRange(level + 1, stack.Count - level - 1);
             if (b.Input != "" && (!seen.TryGetValue(b.Input, out var source) || !stack.Contains(source.Parent)))
                 throw new InvalidDataException($"{b.Title} 输入必须来自同层或外层的上游节点");
+            if (b.Input != "" && !Signals.Accepts(b, seen[b.Input], stack))
+                throw new InvalidDataException($"{b.Title} 输入类型、单位或遍历范围不匹配");
             if (!seen.TryAdd(b.Id, b)) throw new InvalidDataException("节点标识重复");
             if (b.Container) stack.Add(b.Id);
         }

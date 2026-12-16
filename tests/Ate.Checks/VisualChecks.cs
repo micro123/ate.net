@@ -40,6 +40,9 @@ internal static partial class VisualChecks
         File.WriteAllText(Path.Combine(frozen.Directory, "source.atevis"), "{}");
         Check(!new RunArchive(root).ReadAsync(new(frozen.Id, frozen.Results[0].StationRunId)).Result.IntegrityVerified, "archive tamper");
         var sweep = VisualExamples.LoadSweep();
+        var outside = new Block("outside", BlockKind.Load, "外部", Unit: "A");
+        Check(Signals.Candidates(sweep, outside).Length == 0, "loop variable escaped");
+        Reject(() => (sweep with { Blocks = [..sweep.Blocks, outside with { Input = "amps" }] }).Validate());
         var scan = VisualRun.Execute(root, sweep, inputs, default).Result;
         foreach (var r in scan.Results)
         {

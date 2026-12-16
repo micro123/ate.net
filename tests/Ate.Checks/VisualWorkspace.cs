@@ -94,6 +94,16 @@ internal static partial class VisualChecks
         Key("Save");
         Click(Row(4));
         Check(desk.Selected == "test", "select voltage limits");
+        var variable = Inspector().Children.OfType<ComboBox>().First();
+        Check(variable.Items!.Cast<string>().SequenceEqual(new[] { "未连接 / 固定值", "电源设定 · supply", "读取电压 · meter" }), "voltage sources");
+        Type(Input(1), "A");
+        Check(variable.SelectedIndex == 0 && variable.Items!.Cast<string>().Contains("负载扫描 · amps") &&
+            !variable.Items!.Cast<string>().Contains("读取电压 · meter"), "live unit filter");
+        Click(Inspector().Children.OfType<Button>().Single(b => b.Text == "放弃本次输入"));
+        Click(Row(5));
+        Check(Inspector().Children.OfType<ComboBox>().Single().Items!.Cast<string>().SequenceEqual(
+            new[] { "未连接 / 固定值", "输出电压 · test" }), "condition requires verdict");
+        Click(Row(4));
         Check(desk.Log.ItemCount == 0, "fresh output");
         for (int i = 0; i < 3; i++) Key("Target");
         Key("Run");
