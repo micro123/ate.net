@@ -21,6 +21,7 @@ public sealed partial class VisualDesk
             }
             else
             {
+                _openFiles.Add(path);
                 _recent.Remove(path);
                 _recent.Insert(0, path);
                 if (_recent.Count > 8) _recent.RemoveAt(8);

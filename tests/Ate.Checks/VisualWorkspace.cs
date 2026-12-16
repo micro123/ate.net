@@ -697,6 +697,38 @@ internal static partial class VisualChecks
         Key("Undo");
         Key("Undo");
         Page("测试序列");
+        string firstFile = Path.Combine(root, "000First.atevis");
+        string secondFile = Path.Combine(root, "001Second.atevis");
+        (VisualExamples.LoadSweep() with { Name = "First" }).Save(firstFile);
+        (VisualExamples.LoadSweep() with { Name = "Second" }).Save(secondFile);
+        desk.ChooseProjects = () => [firstFile, secondFile, firstFile];
+        Page("工程文件");
+        Click(Tool("添加多个工程"));
+        TreeView<int> Files() => (TreeView<int>)desk.Shell.Find<ScrollViewer>("Board").Content!;
+        void OpenFile(int index)
+        {
+            var tree = Files();
+            tree.ScrollIntoView(index);
+            ui.WaitForIdle();
+            Click(tree.GetRealizedItem(index)!);
+            Click(Tool("打开所选"));
+        }
+        OpenFile(0);
+        Check(desk.Project.Name == "First", "first document " + desk.Status);
+        Type(Input(1), "5.04");
+        Page("流程图");
+        Page("工程文件");
+        Files().SetExpanded(1, false);
+        ui.WaitForIdle();
+        OpenFile(1);
+        Check(desk.Project.Name == "Second" && VisualProject.Read(firstFile).Blocks[0].Value == 5.04,
+            "switch documents saves draft " + desk.Status);
+        Page("工程文件");
+        OpenFile(0);
+        Check(desk.Page == "流程图" && desk.Project.Name == "First", "remember document page");
+        Key("Undo");
+        Check(desk.Project.Blocks[0].Value == 5.01, "restore document undo history");
+        Page("测试序列");
         var workspace = desk.Shell.Find<DockLayout>("Workspace").Workspace;
         Check(workspace.Resize("content", .62f).Succeeded, "resize output");
         ui.WaitForIdle();

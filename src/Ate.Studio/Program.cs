@@ -46,6 +46,7 @@ return DesktopThread.Run(() =>
         var desk = new VisualDesk(storage, app.Dispatcher);
         if (runnerData != null) desk.RunnerStorage = runnerData;
         desk.Choose = () => platform.Files.OpenFile(window, new() { Title = "打开可视化工程", Filters = [new("可视化工程", "*.atevis")] }).Paths.FirstOrDefault();
+        desk.ChooseProjects = () => platform.Files.OpenFile(window, new() { Title = "添加到工程树", AllowMultiple = true, Filters = [new("可视化工程", "*.atevis")] }).Paths.ToArray();
         desk.ChooseSavePath = name => PickVisualFile("另存为新工程", name, "atevis", "可视化工程");
         desk.ChooseSpecFile = save => save ? PickVisualFile("导出规格", "规格.xlsx", "xlsx", "Excel 工作簿")
             : platform.Files.OpenFile(window, new() { Title = "导入规格", Filters = [new("Excel 工作簿", "*.xlsx")] }).Paths.FirstOrDefault();

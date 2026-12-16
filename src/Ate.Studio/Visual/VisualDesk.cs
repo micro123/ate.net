@@ -115,6 +115,7 @@ public sealed partial class VisualDesk
     private void Replace(VisualProject project, string? path)
     {
         if (_saved != null && Dirty) Save();
+        RememberDocument();
         Project = project;
         Name.Text = project.Name;
         _path = path;
@@ -126,6 +127,7 @@ public sealed partial class VisualDesk
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
+        RestoreDocument();
         LastPackage = null;
         Log.ClearLog();
         Log.ResetFilters();
@@ -215,7 +217,7 @@ public sealed partial class VisualDesk
         Button? active = null;
         foreach (var (page, icon) in Pages)
         {
-            var tab = Row(page, () => Guard(() => { Page = page; Refresh(); }), page == Page);
+            var tab = Row(page, () => Guard(() => { if (page == "工程文件" && Page != page) _lastEditor = Page; Page = page; Refresh(); }), page == Page);
             Decorate(tab, icon, true);
             tabs.Add(tab);
             if (page == Page) active = tab;
@@ -237,6 +239,7 @@ public sealed partial class VisualDesk
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
         if (Page == "运行历史") { History(tools, board, props); return; }
         if (Page == "仪器") Instruments(tools, board, props);
         else if (Page == "台架") Bench(tools, board, props);
