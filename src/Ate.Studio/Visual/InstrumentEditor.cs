@@ -26,10 +26,11 @@ public sealed partial class VisualDesk
         props.Add(Section(device.Id));
         string[] channels = ["CH1", "CH2"];
         var channel = Options(props, "通道", channels, device.Channel);
+        var resource = Field(props, "资源名", device.Resource);
         var command = Field(props, "模拟命令", device.Command);
         var scale = Field(props, "比例", N(device.Scale));
         var offset = Field(props, "偏移", N(device.Offset));
-        Instrument Draft() => device with { Channel = channels[channel.SelectedIndex], Command = command.Text,
+        Instrument Draft() => device with { Resource = resource.Text.Trim(), Channel = channels[channel.SelectedIndex], Command = command.Text,
             Scale = Number(scale), Offset = Number(offset) };
         props.Add(Key("应用配置", () => Guard(() => Edit(Project with
         {

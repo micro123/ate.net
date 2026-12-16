@@ -110,7 +110,9 @@ internal static partial class VisualChecks
         void Page(string page)
         {
             var tabs = (Panel)desk.Shell.Find<ScrollViewer>("Tabs").Content!;
-            Click(tabs.Children.OfType<Button>().Single(b => b.Text.Trim().EndsWith(page)));
+            var tab = tabs.Children.OfType<Button>().Single(b => b.Text.Trim().EndsWith(page));
+            desk.Shell.Find<ScrollViewer>("Tabs").BringIntoView(tab);
+            Click(tab);
             Check(desk.Page == page, "switch " + page);
         }
         NodeGraph Graph() => (NodeGraph)desk.Shell.Find<ScrollViewer>("Board").Content!;
@@ -179,5 +181,11 @@ internal static partial class VisualChecks
         ui.WaitForIdle();
         Check(!desk.Busy && desk.Log.Lines[^1].Level == "失败", "resume debug");
 
+        Page("仪器");
+        Button Tool(string label) => ((Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!).Children.OfType<Button>().Single(b => b.Text.EndsWith(label));
+        Click(Tool("模拟电压表"));
+        Page("台架");
+        Drag(At("dut", 146, 78), At("device:电压表1", 0, 38));
+        Check(desk.Project.Devices.Single().Port == "VOUT", "wire meter " + desk.Status);
     }
 }

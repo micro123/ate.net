@@ -13,6 +13,7 @@ public static partial class VisualRun
     private static Instruction[] Compile(VisualProject project)
     {
         project.Validate();
+        foreach (var d in project.Devices) SimDriver.CheckPort(d, true);
         var blocks = project.Blocks.ToDictionary(b => b.Id);
         var groups = project.Blocks.ToLookup(b => b.Parent);
         var program = new List<Instruction>();

@@ -55,6 +55,10 @@ internal static partial class VisualChecks
         Reject(() => (wired with { Devices = [meter with { Command = "CURR?" }] }).Validate());
         Reject(() => (wired with { Devices = [] }).Validate());
         Check(VisualRun.Execute(root, wired, [inputs[0]], default).Result.Results.Single().Verdict == TestVerdict.Fail, "meter offset");
+        Reject(() => VisualRun.Check(wired with { Devices = [meter with { Port = "" }] }));
+        Reject(() => VisualRun.Check(wired with { Devices = [meter with { Port = "LOAD" }] }));
+        var grounded = wired with { Devices = [meter with { Offset = 0, Port = "GND" }] };
+        Check(Ate.Scripts.ScriptBench.Measurements(VisualRun.Execute(root, grounded, [inputs[0]], default).Result.Results.Single())[0].Value == 0, "rewired meter");
         Workspace(root, args);
         Console.WriteLine("Visual checks passed");
     }

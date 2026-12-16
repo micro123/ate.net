@@ -22,13 +22,26 @@ public static class SimDriver
         return double.IsFinite(result) ? result : throw new InvalidDataException("模拟结果无效");
     }
 
+    public static void CheckPort(Instrument device, bool required)
+    {
+        if (!required && device.Port == "") return;
+        if ((device.Kind, device.Port) is not (("电源", "VIN") or ("负载", "LOAD") or ("电压表", "VOUT" or "VIN" or "GND")))
+            throw new InvalidDataException(device.Id + " 缺少接线或端口不匹配");
+    }
+
     internal static void Validate(VisualProject project)
     {
+        if (string.IsNullOrWhiteSpace(project.Model) || project.Model.Length > 64)
+            throw new InvalidDataException("产品型号无效");
+        var resources = new HashSet<(string, string)>();
         var devices = new Dictionary<string, Instrument>();
         foreach (var d in project.Devices)
         {
             if (d == null || !devices.TryAdd(d.Id, d)) throw new InvalidDataException("仪器标识重复");
             ConvertValue(d, 0);
+            CheckPort(d, false);
+            if (string.IsNullOrWhiteSpace(d.Resource) || !resources.Add((d.Resource, d.Channel)))
+                throw new InvalidDataException("资源名缺失或通道重复占用");
         }
         foreach (var b in project.Blocks.Where(b => b.Device != ""))
             if (!devices.TryGetValue(b.Device, out var d) || Role(b.Kind) != d.Kind)

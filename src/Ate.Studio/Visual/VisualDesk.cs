@@ -151,7 +151,7 @@ public sealed partial class VisualDesk
     }
     internal static double Number(TextBox box) => double.Parse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static string N(double d) => d.ToString("G", CultureInfo.InvariantCulture);
-    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器"];
+    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器", "台架"];
     internal static Button Row(string text, Action click, bool active = false)
     {
         var button = Key(text, click);
@@ -197,6 +197,7 @@ public sealed partial class VisualDesk
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         if (Page == "仪器") Instruments(tools, board, props);
+        else if (Page == "台架") Bench(tools, board, props);
         else Flow(tools, board, props);
     }
 
