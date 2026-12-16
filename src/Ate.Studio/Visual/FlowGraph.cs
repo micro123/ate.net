@@ -49,10 +49,11 @@ public sealed partial class VisualDesk
         {
             var b = blocks[i];
             var ports = new List<NodeGraphPort> { new("in", "入口", false) };
-            ports.Add(new("next", b.Container ? "出口" : b.Kind == BlockKind.Break ? "跳出" : "下一步", true));
+            ports.Add(new("next", b.Container ? "出口" : b.Kind == BlockKind.Break ? "跳出" : b.Kind == BlockKind.Continue ? "跳过" : "下一步", true));
             if (b.Container) ports.Add(new("body", b.Kind switch
             {
-                BlockKind.Sweep => "每轮", BlockKind.Group => "子流程", BlockKind.IfFail => "超限", _ => "合格"
+                _ when b.Loop => "每轮", BlockKind.Group => "子流程", BlockKind.IfFail => "超限",
+                BlockKind.IfInside => "区间内", BlockKind.IfOutside => "区间外", _ => "合格"
             }, true));
             if (data)
             {
@@ -60,7 +61,8 @@ public sealed partial class VisualDesk
                 bool binary = ScalarMath.Binary(b.Kind);
                 if (Signals.HasInput(b.Kind)) ports.Add(new("in", Signals.WaveInput(b.Kind) ? "波形" : binary ? "输入 A" : "输入", false));
                 if (binary) ports.Add(new("inB", "输入 B", false));
-                if (b.Kind is not (BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Break))
+                if (b.Kind == BlockKind.Group) ports.Add(new("out", "子流程", true));
+                if (b.HasOutput)
                     ports.Add(new("out", b.Wave ? "波形" : "数值", true));
             }
             int col = i / 3 % 2 == 0 ? i % 3 : 2 - i % 3;

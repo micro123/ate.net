@@ -31,7 +31,7 @@ public sealed partial class VisualDesk
         var blocks = Project.Blocks.ToDictionary(b => b.Id);
         _watched.RemoveWhere(id => !blocks.ContainsKey(id));
         foreach (var (id, stop) in _breakpoints)
-            if (!blocks.TryGetValue(id, out var b) || stop.Comparison != 0 && b.Kind != BlockKind.Sweep && b.Input == "")
+            if (!blocks.TryGetValue(id, out var b) || stop.Comparison != 0 && !b.Loop && b.Input == "")
                 _breakpoints.Remove(id);
     }
 
@@ -129,7 +129,7 @@ public sealed partial class VisualDesk
     private void DebugProperties(Panel panel, Block b)
     {
         bool enabled = _breakpoints.TryGetValue(b.Id, out var stop);
-        bool scalar = b.Kind == BlockKind.Sweep || b.Input != "" && !Signals.WaveInput(b.Kind);
+        bool scalar = b.Loop || b.Input != "" && !Signals.WaveInput(b.Kind) && b.Kind != BlockKind.Call;
         var comparison = new ComboBox
         {
             Items = new[] { "始终暂停", "输入 ≥", "输入 ≤", "输入 >", "输入 <" },
@@ -155,7 +155,7 @@ public sealed partial class VisualDesk
             }
             Inspect(Project.Blocks.Single(x => x.Id == b.Id));
         })));
-        if (!b.Wave && (!b.Container || b.Kind == BlockKind.Sweep) && b.Kind != BlockKind.Break)
+        if (!b.Wave && b.HasOutput)
             panel.Add(Row(_watched.Contains(b.Id) ? "移除监视" : "监视变量", () => Guard(() =>
             {
                 if (!_watched.Remove(b.Id)) _watched.Add(b.Id);

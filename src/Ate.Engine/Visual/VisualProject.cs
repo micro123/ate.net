@@ -10,7 +10,8 @@ public enum BlockKind
 {
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
-    Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit
+    Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit,
+    Repeat, Continue, IfInside, IfOutside, Call
 }
 
 public sealed record DiagramPosition(int X, int Y);
@@ -24,7 +25,10 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     public string? InputB { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Disabled { get; init; }
-    public bool Container => Kind is BlockKind.Group or BlockKind.Sweep or BlockKind.IfFail or BlockKind.IfPass;
+    public bool Loop => Kind is BlockKind.Sweep or BlockKind.Repeat;
+    public bool Condition => Kind is BlockKind.IfInside or BlockKind.IfOutside;
+    public bool Container => Loop || Condition || Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass;
+    public bool HasOutput => Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call);
     public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter;
     public bool Judge => Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
 }

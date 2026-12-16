@@ -9,6 +9,7 @@ internal static partial class VisualChecks
     {
         RecordOnly(root);
         Arithmetic(root);
+        Iterations(root);
         CalculatorUi(root);
         Console.WriteLine("PCS checks passed");
     }
@@ -48,6 +49,27 @@ internal static partial class VisualChecks
             if (kind == BlockKind.Ratio)
                 Check(Simulate(root, expr with { Blocks = [a, b with { Value = 0 }, ..expr.Blocks[2..]] }).State == TestRunState.Error, "zero");
         }
+    }
+
+    private static void Iterations(string root)
+    {
+        var p = new VisualProject("Loops", [
+            new("group", BlockKind.Group, "复测流程"),
+            new("outer", BlockKind.Repeat, "外层", "group", Value: 2, Unit: "次"),
+            new("i", BlockKind.Repeat, "轮次", "outer", Value: 6, Unit: "次"),
+            new("skip", BlockKind.IfInside, "跳过 2 和 3", "i", "i", Low: 2, High: 3, Unit: "次"),
+            new("next", BlockKind.Continue, "下一轮", "skip"),
+            new("stop", BlockKind.IfOutside, "超过 5", "i", "i", Low: 1, High: 5, Unit: "次"),
+            new("leave", BlockKind.Break, "退出", "stop"),
+            new("out", BlockKind.Report, "实际轮次", "i", "i", Unit: "次"),
+            new("call", BlockKind.Call, "复测", Input: "group")
+        ]);
+        var values = ScriptBench.Readings(Simulate(root, p)).Select(r => r.Value);
+        Check(values.SequenceEqual(Enumerable.Repeat(new double[] { 1,4,5 }, 4).SelectMany(v => v)), "nested jumps and calls");
+        Reject(() => (p with { Blocks = [p.Blocks[0], p.Blocks[^1] with { Parent = "group" }] }).Validate());
+        Reject(() => (p with { Blocks = [..p.Blocks, new("x", BlockKind.Report, "逃逸", Input: "i", Unit: "次")] }).Validate());
+        Reject(() => VisualRun.CheckParameters(p.Blocks[2] with { Value = 1.2 }));
+        Reject(() => VisualRun.Check(p with { Blocks = [..p.Blocks, new("x", BlockKind.Continue, "跳转")] }));
     }
 
     private static void RecordOnly(string root)

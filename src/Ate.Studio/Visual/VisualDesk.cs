@@ -202,6 +202,8 @@ public sealed partial class VisualDesk
     internal static string Label(BlockKind kind) => kind switch
     {
         BlockKind.Group => "子流程", BlockKind.Sweep => "遍历数值", BlockKind.IfFail => "如果超限",
+        BlockKind.Call => "调用已有流程", BlockKind.Repeat => "重复执行", BlockKind.Continue => "跳过本轮",
+        BlockKind.IfInside => "如果在区间内", BlockKind.IfOutside => "如果在区间外",
         BlockKind.IfPass => "如果合格", BlockKind.Break => "跳出循环", BlockKind.Supply => "设置电源",
         BlockKind.Load => "设置负载", BlockKind.Read => "测量电压", BlockKind.Check => "上下限判定",
         BlockKind.ErrorPercent => "偏差复核", BlockKind.Wait => "等待 (ms)", BlockKind.Note => "记录值", BlockKind.Report => "报告数值",
@@ -284,9 +286,9 @@ public sealed partial class VisualDesk
     private Block NewBlock(BlockKind kind, string? reserved = null)
     {
         var id = "n" + Enumerable.Range(1, 514).First(i => reserved != "n" + i && Project.Blocks.All(b => b.Id != "n" + i));
-        return new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Capture or BlockKind.Gain => 1, BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, _ => 0 },
+        return new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Capture or BlockKind.Gain => 1, BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, BlockKind.Repeat => 3, _ => 0 },
             Low: kind == BlockKind.ErrorPercent ? -1 : 4.95, High: kind == BlockKind.ErrorPercent ? 1 : 5.05,
-            Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", BlockKind.Spectrum => "Hz", _ => "V" },
+            Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", BlockKind.Spectrum => "Hz", BlockKind.Repeat => "次", _ => "V" },
             Code: kind == BlockKind.Script ? "input" : "",
             Values: kind == BlockKind.Sweep ? "0,0.5,1" : "");
     }
@@ -296,7 +298,7 @@ public sealed partial class VisualDesk
         WatchValues(panel);
         var title = Field(panel, "显示名称", b.Title);
         var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
-        if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Kind is BlockKind.Sweep or BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)
+        if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Loop || b.Kind is BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)
             panel.Add(Section("输入与参数"));
         var device = devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
         var prior = Signals.Candidates(Project, b);
@@ -308,7 +310,7 @@ public sealed partial class VisualDesk
         string Display(BlockKind kind) => Label(kind) + "    " + ScalarMath.Formula(kind);
         var operation = binary ? Options(panel, "运算", operators.Select(Display).ToArray(), Display(b.Kind)) : null;
         var targetUnit = convert ? Options(panel, "目标单位", ScalarMath.Units, b.Unit) : null;
-        var input = !Signals.HasInput(b.Kind) ? null : Options(panel, binary ? "输入 A" : "输入变量", Sources(),
+        var input = !Signals.HasInput(b.Kind) ? null : Options(panel, binary ? "输入 A" : b.Kind == BlockKind.Call ? "已执行的子流程" : "输入变量", Sources(),
             prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? Source(source) : "");
         var inputB = !binary ? null : Options(panel, "输入 B", Sources(),
             prior.FirstOrDefault(x => x.Id == b.InputB) is { } other ? Source(other) : "");
@@ -317,12 +319,13 @@ public sealed partial class VisualDesk
         var formula = binary ? new TextBlock { Text = Expression(b), Wrap = true, Foreground = Color.FromRgb(0x075FAB) } : null;
         if (formula != null) panel.Add(formula);
         string SourceId() => input is { SelectedIndex: > 0 } ? prior[input.SelectedIndex - 1].Id : "";
-        var value = b.Kind == BlockKind.Constant ? Field(panel, "常量值", N(b.Value)) :
+        var value = b.Kind == BlockKind.Repeat ? Field(panel, "重复次数", N(b.Value)) :
+            b.Kind == BlockKind.Constant ? Field(panel, "常量值", N(b.Value)) :
             b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture or BlockKind.Probe
             ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "4 Hz 正弦峰值 (V)", BlockKind.Gain => "增益倍数", BlockKind.Probe => Project.Model == "Converter" ? "负载 (A)" : "通道", _ => "参考值" }, N(b.Value)) : null;
         var code = b.Kind == BlockKind.Script ? Field(panel, "可信 JS 表达式（输入 input）", b.Code) : null;
         var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script or BlockKind.Report
-            or BlockKind.Constant or BlockKind.Absolute ? Field(panel, "单位", b.Unit) : null;
+            or BlockKind.Constant or BlockKind.Absolute or BlockKind.IfInside or BlockKind.IfOutside ? Field(panel, "单位", b.Unit) : null;
         string OutputUnit() => unit?.Text ?? targetUnit?.SelectedItem as string ?? b.Unit;
         void UpdateSource()
         {
@@ -336,10 +339,11 @@ public sealed partial class VisualDesk
         unit?.Observe(TextBox.TextProperty, _ => UpdateSource());
         if (targetUnit != null) targetUnit.SelectionChanged += (_, _) => UpdateSource();
         if (b.Judge) panel.Add(Section("判定限值"));
+        if (b.Condition) panel.Add(Section("条件区间（含两端）"));
         string[] specs = ["手动限值", ..Project.Specs.Where(s => s.Model == "" || s.Model == Project.Model).Select(s => s.Name).Distinct()];
         var binding = b.Judge && specs.Length > 1 ? Options(panel, "绑定规格", specs, b.Spec) : null;
-        var low = b.Judge && b.Spec == "" ? Field(panel, "下限", N(b.Low)) : null;
-        var high = b.Judge && b.Spec == "" ? Field(panel, "上限", N(b.High)) : null;
+        var low = (b.Judge || b.Condition) && b.Spec == "" ? Field(panel, "下限", N(b.Low)) : null;
+        var high = (b.Judge || b.Condition) && b.Spec == "" ? Field(panel, "上限", N(b.High)) : null;
         if (b.Spec != "") panel.Add(Section(Summary(Project.Resolve(b))));
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
         BlockKind Operator() => operation is { SelectedIndex: >= 0 } ? operators[operation.SelectedIndex] : b.Kind;
@@ -480,9 +484,9 @@ public sealed partial class VisualDesk
         _dispatcher.TryPost(() =>
         {
             var b = e.Block;
-            if (!b.Container || b.Kind == BlockKind.Sweep) _variables[b.Id] = e.Value;
+            if (b.HasOutput) _variables[b.Id] = e.Value;
             string level = e.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "执行" };
-            string value = b.Kind is BlockKind.Group or BlockKind.Break or BlockKind.IfPass or BlockKind.IfFail
+            string value = !b.HasOutput
                 ? "" : $"    {e.Value:G7} {b.Unit}";
             string limits = b.Judge ? $"    [{N(b.Low)}, {N(b.High)}]" : "";
             Log.Write(level, b.Title + value + limits + $"    {e.Elapsed.TotalMilliseconds:F2} ms", e.Station, b);

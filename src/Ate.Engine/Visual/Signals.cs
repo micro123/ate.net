@@ -5,19 +5,20 @@ public static class Signals
     public static bool WaveInput(BlockKind kind) => kind is BlockKind.Filter or BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum
         or BlockKind.Mean or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev;
     public static bool HasInput(BlockKind kind) => kind is not (BlockKind.Capture or BlockKind.Group or BlockKind.Break or
-        BlockKind.Wait or BlockKind.Read or BlockKind.Sweep or BlockKind.Retest or BlockKind.Constant);
+        BlockKind.Wait or BlockKind.Read or BlockKind.Sweep or BlockKind.Retest or BlockKind.Constant or BlockKind.Continue or BlockKind.Repeat);
 
     // Both the inspector and the compiler see only the current scope and its enclosing containers.
     public static bool Accepts(Block b, Block input, IReadOnlyCollection<string> scope)
     {
         if (!HasInput(b.Kind) || !scope.Contains(input.Parent) || input.Wave != WaveInput(b.Kind)) return false;
-        if (input.Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Break ||
-            input.Kind == BlockKind.Sweep && !scope.Contains(input.Id)) return false;
+        if (b.Kind == BlockKind.Call) return input.Kind == BlockKind.Group && !scope.Contains(input.Id);
+        if (!input.HasOutput || input.Loop && !scope.Contains(input.Id)) return false;
         return b.Kind switch
         {
             BlockKind.IfFail or BlockKind.IfPass => input.Judge,
             BlockKind.ConvertUnit => ScalarMath.Factor(input.Unit, b.Unit) != null,
-            BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Gain or BlockKind.Report or BlockKind.Absolute => b.Unit == input.Unit,
+            BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Gain or BlockKind.Report or BlockKind.Absolute
+                or BlockKind.IfInside or BlockKind.IfOutside => b.Unit == input.Unit,
             _ => true
         };
     }

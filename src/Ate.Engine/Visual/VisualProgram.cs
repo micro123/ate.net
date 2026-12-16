@@ -9,6 +9,12 @@ public static partial class VisualRun
         public int Exit { get; set; }
     }
 
+    private sealed class LoopJumps
+    {
+        internal readonly List<Instruction> Breaks = [];
+        internal readonly List<Instruction> Continues = [];
+    }
+
     // Local field constraints also apply while the editor is still assembling the graph.
     internal static double[] CheckParameters(Block b)
     {
@@ -16,10 +22,16 @@ public static partial class VisualRun
             throw new InvalidDataException("显示名称不能为空，最多 64 个字符");
         if (!double.IsFinite(b.Value) || !double.IsFinite(b.Low) || !double.IsFinite(b.High))
             throw new InvalidDataException("请填写有限数值");
-        if (b.Judge && b.Low > b.High) throw new InvalidDataException("下限不能高于上限");
+        if ((b.Judge || b.Condition) && b.Low > b.High) throw new InvalidDataException("下限不能高于上限");
         if (b.Kind == BlockKind.ErrorPercent && b.Value == 0) throw new InvalidDataException("参考值不能为零");
         if (b.Kind == BlockKind.Wait && b.Value is < 0 or > 30000)
             throw new InvalidDataException("等待时长应为 0 至 30000 ms");
+        if (b.Kind == BlockKind.Repeat)
+        {
+            if (!double.IsInteger(b.Value) || b.Value is < 1 or > 128)
+                throw new InvalidDataException("重复次数应为 1 至 128 的整数");
+            return Enumerable.Range(1, (int)b.Value).Select(x => (double)x).ToArray();
+        }
         if (b.Kind != BlockKind.Sweep) return [];
         var points = b.Values.Split([',','，'], StringSplitOptions.TrimEntries);
         if (points.Length > 128) throw new InvalidDataException("单次遍历最多 128 点");
@@ -45,19 +57,18 @@ public static partial class VisualRun
         }
         var groups = active.Select(project.Resolve).ToLookup(b => b.Parent);
         var program = new List<Instruction>();
-        void Emit(string parent, int? loop)
+        void Emit(string parent, LoopJumps? loop)
         {
             foreach (var b in groups[parent])
             {
                 var values = CheckParameters(b);
                 if (ScalarMath.Binary(b.Kind) && (b.Input == "" || b.InputB == null))
                     throw new InvalidDataException($"{b.Title} 请连接输入 A 和输入 B");
-                if (b.Kind == BlockKind.Break && groups[parent].Last() != b) throw new InvalidDataException("跳出循环必须放在当前分支末尾");
+                bool jump = b.Kind is BlockKind.Break or BlockKind.Continue;
+                if (jump && groups[parent].Last() != b) throw new InvalidDataException("循环跳转必须放在当前分支末尾");
                 if (b.Container && !groups.Contains(b.Id)) throw new InvalidDataException($"{b.Title} 缺少子步骤");
-                if (b.Input == "" && (Signals.WaveInput(b.Kind) || b.Kind is BlockKind.Gain or BlockKind.IfFail or BlockKind.IfPass) ||
-                    b.Kind == BlockKind.Break && loop == null ||
-                    b.Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Report or BlockKind.Absolute or BlockKind.ConvertUnit && b.Input == "" ||
-                    b.Kind is BlockKind.Wait or BlockKind.Read or BlockKind.Retest && b.Input != "")
+                if (jump && loop == null || b.Input == "" && Signals.HasInput(b.Kind) &&
+                    b.Kind is not (BlockKind.Supply or BlockKind.Load or BlockKind.Note))
                     throw new InvalidDataException($"{b.Title} 输入、循环或范围无效");
                 if (b.Kind == BlockKind.Probe) ProductModels.Resolve(project.Model, b);
                 if (b.Kind == BlockKind.Script)
@@ -66,21 +77,26 @@ public static partial class VisualRun
                         throw new InvalidDataException($"{b.Title} 需要标量输入、表达式和输出单位");
                     new Acornima.Parser().ParseScript("(" + b.Code + ")", b.Id, strict: true);
                 }
-                if (b.Kind == BlockKind.Sweep)
+                if (b.Loop)
                 {
-                    int start = program.Count;
+                    var jumps = new LoopJumps();
                     foreach (double point in values)
                     {
                         Add(b, point);
-                        Emit(b.Id, start);
+                        Emit(b.Id, jumps);
+                        foreach (var next in jumps.Continues) next.Exit = program.Count;
+                        jumps.Continues.Clear();
                     }
-                    program[start].Exit = program.Count;
+                    foreach (var exit in jumps.Breaks) exit.Exit = program.Count;
                 }
                 else
                 {
                     var op = Add(b, b.Value);
                     if (b.Container) Emit(b.Id, loop);
-                    op.Exit = b.Kind == BlockKind.Break ? loop!.Value : program.Count;
+                    if (b.Kind == BlockKind.Call) Emit(b.Input, loop);
+                    if (b.Kind == BlockKind.Break) loop!.Breaks.Add(op);
+                    if (b.Kind == BlockKind.Continue) loop!.Continues.Add(op);
+                    op.Exit = program.Count;
                 }
             }
         }
@@ -92,7 +108,6 @@ public static partial class VisualRun
             return instruction;
         }
         Emit("", null);
-        foreach (var op in program.Where(o => o.Node.Kind == BlockKind.Break)) op.Exit = program[op.Exit].Exit;
         if (!program.Any(i => i.Node.Judge || i.Node.Kind == BlockKind.Report))
             throw new InvalidDataException("至少添加一项判定或报告数值");
         return [..program];

@@ -20,9 +20,8 @@ public sealed partial class VisualDesk
     private void Add(BlockKind kind)
     {
         var next = NewBlock(kind);
-        if ((ScalarMath.Binary(kind) || kind is BlockKind.Absolute or BlockKind.Report) &&
-            Project.Blocks.FirstOrDefault(b => b.Id == Selected) is { Container: false, Wave: false } source &&
-            source.Kind != BlockKind.Break)
+        if ((ScalarMath.Binary(kind) || next.Condition || kind is BlockKind.Absolute or BlockKind.Report) &&
+            Project.Blocks.FirstOrDefault(b => b.Id == Selected) is { HasOutput: true, Wave: false } source)
             next = next with { Input = source.Id, Unit = source.Unit };
         Add(next);
     }

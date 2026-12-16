@@ -46,8 +46,15 @@ public static partial class VisualRun
                 case BlockKind.Load: frame.Load = value = ConvertReading(input); break;
                 case BlockKind.Supply: frame.Supply = value = ConvertReading(input); break;
                 case BlockKind.Group:
+                case BlockKind.Call:
+                case BlockKind.Repeat:
                 case BlockKind.Sweep: break;
+                case BlockKind.Continue:
                 case BlockKind.Break: frame.Next = op.Exit; break;
+                case BlockKind.IfInside:
+                case BlockKind.IfOutside:
+                    if ((input >= b.Low && input <= b.High) != (b.Kind == BlockKind.IfInside)) frame.Next = op.Exit;
+                    break;
                 case BlockKind.IfPass:
                 case BlockKind.IfFail:
                     if (frame.Passed[b.Input] != (b.Kind == BlockKind.IfPass)) frame.Next = op.Exit;
