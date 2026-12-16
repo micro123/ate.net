@@ -11,6 +11,30 @@ public sealed partial class VisualDesk
 {
     private sealed record Pick(string Path,string Title,OutputType Type,string Parent);
 
+    private sealed class OutputFieldLabel(Action<Pick,Point> drop) : TextBlock
+    {
+        internal Pick Field = null!;
+        private Pick? _drag;
+
+        // Allow the TreeView to keep its selection, expansion, touch and keyboard behavior.
+        protected override void OnPointerDown(PointerEventArgs e)
+        {
+            base.OnPointerDown(e);
+            if (e.Button==PointerButton.Left && !e.IsTouch && TryCapturePointer()) _drag=Field;
+        }
+
+        protected override void OnPointerUp(PointerEventArgs e)
+        {
+            base.OnPointerUp(e);
+            if (_drag is not { } field || e.Button!=PointerButton.Left) return;
+            _drag=null;
+            ReleasePointerCapture();
+            drop(field,e.WindowPosition);
+        }
+
+        protected override void OnPointerCaptureLost() => _drag=null;
+    }
+
     private static Pick[] Picks(OutputPort port)
     {
         var all = new List<Pick>();
@@ -72,14 +96,19 @@ public sealed partial class VisualDesk
             var tree = new TreeView<string> { ItemHeight = 27, Height = Math.Clamp(picks.Length*27+6,96,202),AccessibleName="输出字段" };
             void Display(Control c,Pick p)
             {
-                var label = (TextBlock)c;
+                var label = (OutputFieldLabel)c;
+                label.Field=p;
                 label.Text = p.Path == "" ? "整个结果" : p.Title + (p.Type.Unit == "" ? "" : "  " + p.Type.Unit);
-                label.ToolTipText = p.Path + "    " + p.Type.Identity;
+                label.ToolTipText = $"{p.Path}    {p.Type.Identity}    拖到画布或按回车添加默认视图";
             }
             var children = picks.ToLookup(p => p.Parent);
             _treeBinding = tree.Connect([picks[0]],p => "."+p.Path,p => children[p.Path],p =>
             {
-                var text = new TextBlock { FontSize = 14, Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
+                var text = new OutputFieldLabel((field,point) =>
+                {
+                    if (tree.Context != null && DesignCanvas?.WindowBounds.Contains(point)==true)
+                        Guard(() => AddWidget(port,field,ViewCatalog.Match(field.Type),point));
+                }) { FontSize = 14, Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
                 Display(text,p);
                 return text;
             },Display);

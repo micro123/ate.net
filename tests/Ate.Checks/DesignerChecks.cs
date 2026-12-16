@@ -107,6 +107,42 @@ internal static partial class VisualChecks
                 "designer toolbar and summary " + width + " " + s.WindowBounds);
             Shot(width.ToString());
         }
+        ui.Window.RequestResize(1440,900);
+        app.Page("产品模板");
+        app.Choose("Board","PCS · 效率组件与功率趋势");
+        app.Click(desk.Designer!.AddPage);
+        TreeView<string> Fields() => app.Panel("Tools").Children.OfType<TreeView<string>>().Single();
+        void DragField(string key,float x,float y)
+        {
+            var tree=Fields();
+            app.View("Tools").BringIntoView(tree);
+            tree.SetExpanded(".",true);
+            tree.SetExpanded(".cases",true);
+            tree.SelectedKey="."+key;
+            tree.ScrollIntoView(tree.SelectedIndex);
+            Pump();
+            var row=(ContainerControl)tree.GetRealizedItem(tree.SelectedIndex)!;
+            // Drag a field that wasn't already selected, including a leaf far down the scrolled tree.
+            tree.SelectedKey=key=="" ? ".chargeMax" : ".";
+            Drag(row.Children.Single(),x,y);
+        }
+        DragField("",.25f,.25f);
+        Check(Page().Views is [{View:"record"}],"drag entire record "+desk.Status);
+        app.Button("Undo");
+        DragField("cases",.28f,.25f);
+        Check(Page().Views is [{View:"table"}],"drag table "+desk.Status);
+        DragField("cases.Pdc",.32f,.77f);
+        Check(Page().Views.Length==2 && Page().Views[1].View=="trend" &&
+            Page().Views[1].Binding.Rows!.Single().SelectedBy==Page().Views[0].Id,
+            "drop field as linked trend "+desk.Status);
+        var fields=Fields();
+        fields.SelectedKey=".chargeMax";
+        Check(ui.Context.TryFocus(fields),"focus output tree");
+        ui.PressKey(Key.Enter);
+        Pump();
+        Check(Page().Views.Length==3 && Page().Views[^1].Binding.Field=="chargeMax" && Page().Views[^1].View=="reading",
+            "activate default field by keyboard "+desk.Status);
+        Shot("field-drop");
         Console.WriteLine("Studio drag, keyboard, view switching, templates, live simulation, publish, replay and compact layout passed");
     }
 }

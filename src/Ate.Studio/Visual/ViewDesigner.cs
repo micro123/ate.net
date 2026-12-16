@@ -137,7 +137,7 @@ public sealed partial class VisualDesk
             {
                 var welcome = new Panel { HorizontalAlignment = Alignment.Center, VerticalAlignment = Alignment.Center, Spacing = 10 };
                 welcome.Add(new TextBlock { Text = "从公开输出开始", FontSize = 22, Foreground = Color.FromRgb(0x173550) },
-                    new TextBlock { Text = "选择字段后按回车，或拖入左侧的基础视图。", FontSize = 15 });
+                    new TextBlock { Text = "拖入字段或按回车添加默认视图，也可选择左侧的其他视图。", FontSize = 15 });
                 if (ports.FirstOrDefault(p => p.Type is { Kind:OutputKind.Series, Limits:not null }) is { } source)
                     welcome.Add(Key("用 " + source.Title + " 创建总览和详情",() => Guard(() => AddStationViews(source))));
                 preview.Add(welcome);
