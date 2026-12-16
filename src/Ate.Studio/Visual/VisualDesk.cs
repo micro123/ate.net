@@ -5,6 +5,7 @@ using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Core;
 using SimpleSharp.Gui.Dsl;
+using SimpleSharp.Gui.Rendering;
 using SimpleSharp.TestEngine;
 
 namespace Ate;
@@ -14,7 +15,7 @@ public sealed partial class VisualDesk
     internal readonly VisualShell Shell;
     internal VisualProject Project { get; private set; } = new("Untitled", []);
     internal string Selected = "";
-    internal string Page = "序列";
+    internal string Page = "测试序列";
     internal string Station = "A";
     private readonly string _storage;
     private readonly IUiDispatcher _dispatcher;
@@ -36,7 +37,16 @@ public sealed partial class VisualDesk
         _storage = storage;
         _dispatcher = dispatcher;
         Shell = new(this);
-        void Bind(string key, Action action) => Shell.Find<Button>(key).Click += (_, _) => Guard(action);
+        void Bind(string key, Action action)
+        {
+            Shell.Find<Button>(key).Click += (_, _) => Guard(action);
+            Shell.Find<MenuItem>(key + "Menu").Click += (_, _) => Guard(action);
+        }
+        Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) => await Shell.Find<DockLayout>("Workspace").Workspace.ResetAsync();
+        Shell.Find<Button>("Target").Click += (_, _) => Guard(() => { Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString(); Transport(); });
+        Shell.Find<Button>("Run").Click += (_, _) => Guard(Start);
+        Shell.Find<Button>("Stop").Click += (_, _) => Stop();
+        Shell.Find<Button>("Check").Click += (_, _) => Guard(() => { VisualRun.Check(Project); Status = "执行计划检查通过"; });
         Bind("New", () => Replace(new("Untitled", []), null));
         Bind("Open", () => { if (Choose?.Invoke() is { } path) Replace(VisualProject.Read(path), path); });
         Bind("Example", () => Replace(VisualExamples.LoadSweep(), null));
@@ -70,7 +80,7 @@ public sealed partial class VisualDesk
         _saved = Project.Digest();
         _undo.Clear(); _redo.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
-        Page = "序列";
+        Page = "测试序列";
         Log = "选择左侧节点加入流程，在右侧配置参数。示例可载入负载扫描。";
         Refresh();
     }
@@ -132,7 +142,22 @@ public sealed partial class VisualDesk
     }
     internal static double Number(TextBox box) => double.Parse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static string N(double d) => d.ToString("G", CultureInfo.InvariantCulture);
-    private static string[] Pages => ["序列"];
+    private static string[] Pages => ["测试序列"];
+    internal static Button Row(string text, Action click, bool active = false)
+    {
+        var button = Key(text, click);
+        button.Height = 32;
+        button.Padding = new(7, 0, 5, 0);
+        button.NormalColor = button.BorderColor = active ? Color.FromRgb(0xDCECFB) : Color.White;
+        button.Foreground = Color.FromRgb(active ? 0x075FABu : 0x253950u);
+        button.HorizontalContentAlignment = Alignment.Start;
+        button.CornerRadius = 2;
+        return button;
+    }
+    internal static TextBlock Section(string title) => new()
+    {
+        Text = title, Foreground = Color.FromRgb(0x42627B), Margin = new(7, 9, 0, 3), FontSize = 13
+    };
     internal static string Label(BlockKind kind) => kind switch
     {
         BlockKind.Group => "子流程", BlockKind.Sweep => "遍历数值", BlockKind.IfFail => "如果超限",
@@ -143,12 +168,14 @@ public sealed partial class VisualDesk
     };
     internal void Refresh()
     {
-        var tabs = new Panel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        var tabs = new Panel { Padding = new(6), Spacing = 2 };
         foreach (string page in Pages)
-            tabs.Add(Key(page == Page ? "● " + page : page, () => Guard(() => { Page = page; Refresh(); }), 102));
+            tabs.Add(Row(page == Page ? "▸   " + page : "     " + page, () => Guard(() => { Page = page; Refresh(); }), page == Page));
+        Shell.Find<DockItem>("FlowDocument").Title = Page;
+        Shell.Find<TextBlock>("Header").Text = $"{Project.Name}   /   {Project.Model}    ·    仅仿真";
         Shell.Find<ScrollViewer>("Tabs").Content = tabs;
         var tools = new Panel { Spacing = 4, Padding = new(6) };
-        var props = new Panel { Spacing = 6, Padding = new(8) };
+        var props = new Panel { Spacing = 8, Padding = new(12) };
         var board = Shell.Find<ScrollViewer>("Board");
         Shell.Find<ScrollViewer>("Tools").Content = tools;
         Shell.Find<ScrollViewer>("Inspector").Content = props;
@@ -162,12 +189,14 @@ public sealed partial class VisualDesk
     private void Flow(Panel tools, ScrollViewer board, Panel props)
     {
         foreach (var kind in Enum.GetValues<BlockKind>().Where(k => k <= BlockKind.Retest))
-            tools.Add(Key("+   " + Label(kind), () => Guard(() => Add(kind))));
-        var list = new Panel { Padding = new(14), Spacing = 4 };
-        list.Add(new TextBlock { Text = "测试序列     /     按行执行", Height = 36 });
-        foreach (var b in Project.Blocks)
-            list.Add(Key($"{(b.Id == Selected ? "▸" : "")}  {b.Id}    {b.Title}     {b.Input}   {b.Unit}", () => Guard(() => Select(b.Id))));
-        board.Content = list;
+        {
+            if (kind == BlockKind.Group) tools.Add(Section("流程控制"));
+            if (kind == BlockKind.Supply) tools.Add(Section("仪器操作"));
+            if (kind == BlockKind.Check) tools.Add(Section("测试与判定"));
+            tools.Add(Row("+  " + Label(kind), () => Guard(() => Add(kind))));
+        }
+        board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        board.Content = SequenceTable();
         if (Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node) Properties(props, node);
     }
     internal void Select(string id) { Selected = id; Refresh(); }
@@ -183,37 +212,42 @@ public sealed partial class VisualDesk
 
     private void Properties(Panel panel, Block b)
     {
-        var title = Field(panel, Label(b.Kind) + "   /   " + b.Id, b.Title);
+        panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
+        var title = Field(panel, "显示名称", b.Title);
         var prior = Project.Blocks.TakeWhile(x => x.Id != b.Id).ToArray();
         var choices = new[] { "" }.Concat(prior.Select(x => x.Id)).ToArray();
-        var input = Options(panel, "输入变量", ["固定值", ..prior.Select(x => x.Title + " · " + x.Id)],
+        var input = b.Kind is BlockKind.Sweep or BlockKind.Group or BlockKind.Break or BlockKind.Read or BlockKind.Wait or BlockKind.Retest ? null : Options(panel, "输入变量", ["固定值", ..prior.Select(x => x.Title + " · " + x.Id)],
             prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? source.Title + " · " + source.Id : "固定值");
-        var value = Field(panel, "参数 / 参考值", N(b.Value));
-        var unit = Field(panel, "单位", b.Unit);
+        var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note
+            ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", _ => "参考值" }, N(b.Value)) : null;
+        var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep ? Field(panel, "单位", b.Unit) : null;
         var low = b.Judge ? Field(panel, "下限", N(b.Low)) : null;
         var high = b.Judge ? Field(panel, "上限", N(b.High)) : null;
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
-        panel.Add(Key("应用参数", () => Guard(() => ReplaceBlock(b with
+        var apply = Key("应用参数", () => Guard(() => ReplaceBlock(b with
         {
-            Title = title.Text, Input = choices[input.SelectedIndex], Value = Number(value), Unit = unit.Text,
+            Title = title.Text, Input = input == null ? b.Input : choices[input.SelectedIndex], Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values
-        }))), Key("删除", () => Guard(() => Edit(Project with { Blocks = Project.Blocks.Where(n => n != b).ToArray() }, ""))));
+        })));
+        apply.NormalColor = apply.BorderColor = Color.FromRgb(0x075FAB);
+        apply.HoverColor = Color.FromRgb(0x004986);
+        apply.Foreground = Color.White;
+        panel.Add(apply, Row("删除节点", () => Guard(() => Edit(Project with { Blocks = Project.Blocks.Where(n => n != b).ToArray() }, ""))));
     }
     internal void ReplaceBlock(Block b) => Edit(Project with { Blocks = Project.Blocks.Select(n => n.Id == b.Id ? b : n).ToArray() }, b.Id);
 
     private void Transport()
     {
-        var panel = new Panel { Spacing = 4 };
-        panel.Add(Key("工位   " + Station, () => Guard(() => { Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString(); Transport(); })),
-            Key("▶   仿真", () => Guard(Start)), Key("停止", Stop));
-        Shell.Find<ScrollViewer>("Transport").Content = panel;
+        Shell.Find<Button>("Target").Text = "工位  " + Station;
+        Shell.Find<Button>("Run").IsEnabled = !Busy;
+        Shell.Find<Button>("Stop").IsEnabled = Busy;
     }
     private void Stop() => _stop?.Cancel();
     internal void Start()
     {
         var source = Project;
         var token = (_stop = new()).Token;
-        Status = "正在仿真…";
+        Status = "正在仿真…"; Transport();
         Pending = Task.Run(async () =>
         {
             string text;
@@ -224,7 +258,7 @@ public sealed partial class VisualDesk
                 text = string.Join("\n", Ate.Scripts.ScriptBench.Describe(r));
             }
             catch (Exception e) { text = e.Message; }
-            _dispatcher.TryPost(() => { _stop?.Dispose(); _stop = null; Log = text; Status = text.Split('\n')[0]; });
+            _dispatcher.TryPost(() => { _stop?.Dispose(); _stop = null; Transport(); Log = text; Status = text.Split('\n')[0]; });
         });
     }
 }

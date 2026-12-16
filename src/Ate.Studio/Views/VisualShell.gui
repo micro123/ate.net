@@ -4,59 +4,110 @@ using Ate
 component VisualShell {
     viewmodel VisualDesk
     Grid {
-        RowSpec: "48,42,*,124,30"
-        RowSpacing: 3
-        Border {
-            BackgroundColor: theme.ConsoleBar
-            Padding: "12,5"
-            Grid {
-                ColumnSpec: "170,*,64,64,72,68,68,64,64,80"
-                ColumnSpacing: 6
-                TextBlock { Text: "ATE.NET Studio"; FontSize: 17; Foreground: theme.OnAccent; VerticalAlignment: Center }
-                TextBox ProjectName { Grid.Column: 1; ToolTipText: "工程名称" }
-                Button New { Grid.Column: 2; Text: "新建" }
-                Button Open { Grid.Column: 3; Text: "打开" }
-                Button Example { Grid.Column: 4; Text: "示例" }
-                Button Save { Grid.Column: 5; Text: "保存" }
-                Button Publish { Grid.Column: 6; Text: "发布" }
-                Button Undo { Grid.Column: 7; Text: "撤销" }
-                Button Redo { Grid.Column: 8; Text: "重做" }
-                Button Scripts { Grid.Column: 9; Text: "脚本工具" }
-            }
-        }
-        ScrollViewer Tabs { Grid.Row: 1; VerticalScrollBarVisibility: Disabled; HorizontalScrollBarVisibility: Auto }
+        RowSpec: "36,44,*,26"
         Grid {
-            Grid.Row: 2
-            ColumnSpec: "184,*,270"
-            ColumnSpacing: 5
-            Grid {
-                RowSpec: "30,*"
-                TextBlock { Text: "   工具箱"; VerticalAlignment: Center; Foreground: theme.MutedForeground }
-                ScrollViewer Tools { Grid.Row: 1; HorizontalScrollBarVisibility: Disabled }
-            }
+            ColumnSpec: "158,*,0.6*"
             Border {
+                BackgroundColor: theme.ConsoleBar
+                TextBlock { Text: "ATE.NET Studio"; Foreground: theme.OnAccent; VerticalAlignment: Center; HorizontalAlignment: Center }
+            }
+            MenuBar {
                 Grid.Column: 1
-                BackgroundColor: theme.Surface
-                ScrollViewer Board { HorizontalScrollBarVisibility: Auto; VerticalScrollBarVisibility: Auto }
+                MenuButton {
+                    Text: "文件"
+                    MenuItem NewMenu { Text: "新建可视化工程" }
+                    MenuItem OpenMenu { Text: "打开工程…" }
+                    MenuItem SaveMenu { Text: "保存工程" }
+                    MenuItem ExampleMenu { Text: "载入负载扫描示例" }
+                    MenuItem ScriptsMenu { Text: "打开脚本工作区" }
+                }
+                MenuButton {
+                    Text: "编辑"
+                    MenuItem UndoMenu { Text: "撤销" }
+                    MenuItem RedoMenu { Text: "重做" }
+                }
+                MenuButton {
+                    Text: "视图"
+                    MenuItem ResetMenu { Text: "恢复默认停靠布局" }
+                }
+                MenuButton {
+                    Text: "发布"
+                    MenuItem PublishMenu { Text: "生成独立运行包" }
+                }
             }
-            Grid {
-                Grid.Column: 2
-                RowSpec: "30,*"
-                TextBlock { Text: "   属性与配置"; VerticalAlignment: Center; Foreground: theme.MutedForeground }
-                ScrollViewer Inspector { Grid.Row: 1; HorizontalScrollBarVisibility: Disabled }
-            }
+            TextBlock Header { Wrap: false; ScrollOnOverflow: true; Grid.Column: 2; Margin: "16,0"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
         }
-        Grid {
-            Grid.Row: 3
-            ColumnSpec: "184,*"
-            ColumnSpacing: 5
-            ScrollViewer Transport { HorizontalScrollBarVisibility: Disabled }
-            ScrollViewer Output { Grid.Column: 1; TextBlock Log { Text: "运行记录"; Margin: 6 } }
+        Toolbar {
+            Grid.Row: 1
+            Spacing: 4
+            BackgroundColor: theme.WindowBackground
+            BorderColor: theme.Strip
+            Button New { use WorkKey; Text: "新建"; Width: 56 }
+            Button Open { use WorkKey; Text: "打开"; Width: 56 }
+            Button Save { use WorkKey; Text: "保存"; Width: 56 }
+            Button Undo { use WorkKey; Width: 36; Text: "撤销"; ToolTipText: "撤销"; SymbolIcon { Symbol: Back; IconSize: 17 } }
+            Button Redo { use WorkKey; Width: 36; Text: "重做"; ToolTipText: "重做"; SymbolIcon { Symbol: Forward; IconSize: 17 } }
+            Separator { Orientation: Vertical; Margin: "5,9" }
+            Button Target { use WorkKey; Width: 86 }
+            Button Run { Text: "▶  仿真"; Width: 90; NormalColor: Color.FromRgb(0x11745C); Foreground: Color.White; HoverColor: Color.FromRgb(0x095A47) }
+            Button Stop { use WorkKey; Text: "停止"; Width: 56 }
+            Button Check { use WorkKey; Text: "检查"; Width: 56 }
+            Separator { Orientation: Vertical; Margin: "5,9" }
+            Button Publish { use PrimaryKey; Text: "发布运行包"; Width: 108 }
+            Button Example { use WorkKey; Text: "载入示例"; Width: 82 }
+            Button Scripts { use WorkKey; Text: "脚本工具"; Width: 82 }
+        }
+        DockLayout Workspace {
+            Grid.Row: 2
+            [layout] DockSplitLayout {
+                SplitId: "left"; Orientation: Horizontal; Ratio: 0.174
+                [first] DockSplitLayout {
+                    SplitId: "nav"; Orientation: Vertical; Ratio: 0.29
+                    [first] DockGroupLayout { GroupId: "projects"; Items: ["project"] }
+                    [second] DockGroupLayout { GroupId: "library"; Items: ["tools"] }
+                }
+                [second] DockSplitLayout {
+                    SplitId: "right"; Orientation: Horizontal; Ratio: 0.746
+                    [first] DockSplitLayout {
+                        SplitId: "content"; Orientation: Vertical; Ratio: 0.82
+                        [first] DockGroupLayout { GroupId: "editor"; Items: ["flow"] }
+                        [second] DockGroupLayout { GroupId: "results"; Items: ["output"] }
+                    }
+                    [second] DockGroupLayout { GroupId: "properties"; Items: ["inspector"] }
+                }
+            }
+            DockItem {
+                ItemId: "project"; Title: "工程资源管理器"; CanClose: false
+                Border {
+                    BackgroundColor: theme.Surface
+                    Grid {
+                        RowSpec: "42,*"
+                        TextBox ProjectName { Margin: "9,5"; ToolTipText: "工程名" }
+                        ScrollViewer Tabs { Grid.Row: 1; HorizontalScrollBarVisibility: Disabled }
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "tools"; Title: "节点工具箱"; CanClose: false
+                Border { BackgroundColor: theme.Surface; ScrollViewer Tools { HorizontalScrollBarVisibility: Disabled } }
+            }
+            DockItem FlowDocument {
+                ItemId: "flow"; Title: "主流程"; Kind: Document; CanAutoHide: false; CanClose: false
+                Border { BackgroundColor: theme.Surface; ScrollViewer Board { HorizontalScrollBarVisibility: Auto; VerticalScrollBarVisibility: Auto } }
+            }
+            DockItem {
+                ItemId: "inspector"; Title: "属性"; CanClose: false
+                Border { BackgroundColor: theme.Surface; ScrollViewer Inspector { HorizontalScrollBarVisibility: Disabled } }
+            }
+            DockItem {
+                ItemId: "output"; Title: "运行输出"; CanClose: false
+                Border { BackgroundColor: theme.Surface; ScrollViewer Output { HorizontalScrollBarVisibility: Disabled; TextBlock Log { Margin: "14,10"; VerticalAlignment: Start; Wrap: true } } }
+            }
         }
         Border {
-            Grid.Row: 4
-            BackgroundColor: theme.ConsoleBar
-            TextBlock Message { Margin: "12,0"; VerticalAlignment: Center; Foreground: theme.Cyan }
+            Grid.Row: 3
+            BackgroundColor: theme.Accent
+            TextBlock Message { Wrap: false; ScrollOnOverflow: true; Margin: "12,0"; VerticalAlignment: Center; Foreground: Color.White }
         }
     }
 }
