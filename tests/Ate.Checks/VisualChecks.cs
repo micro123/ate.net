@@ -24,6 +24,11 @@ internal static partial class VisualChecks
         Reject(() => (p with { Blocks = [a, a] }).Validate());
         Reject(() => (p with { Blocks = [a with { Parent = "a" }] }).Validate());
         Reject(() => (p with { Blocks = [a, b, new("c", BlockKind.Check, "check", Input: "b")] }).Validate());
+        p = p with { Blocks = [new("v", BlockKind.Read, "读数", Unit: "V"), new("c", BlockKind.Check, "判定", Input: "v", Low: 4.95, High: 5.05, Unit: "V")] };
+        var batch = VisualRun.Execute(root, p, [new("A", "SIM-A")], default).GetAwaiter().GetResult();
+        var result = batch.Results.Single();
+        Check(result.Simulation && result.Verdict == TestVerdict.Pass && result.EvidenceComplete && result.Steps.Count == 2, "native result " + result.State + string.Join(" ",result.Errors));
+        Check(new RunArchive(root).ReadAsync(new(batch.Id, result.StationRunId)).Result.ReportVerified, "native report");
         Console.WriteLine("Visual checks passed");
     }
 }

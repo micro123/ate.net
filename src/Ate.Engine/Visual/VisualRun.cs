@@ -1,0 +1,135 @@
+using SimpleSharp.TestEngine;
+using Ate.Scripts;
+
+namespace Ate.Visual;
+
+public sealed record NodeEvent(string Station, Block Block, bool Before, double Value, TestVerdict Verdict);
+
+public static partial class VisualRun
+{
+    public const string PlanId = "visual-bench";
+    private sealed class Frame(VisualProject project, StationInput station)
+    {
+        public readonly VisualProject Project = project;
+        public readonly StationInput Station = station;
+        public readonly Dictionary<string, double> Numbers = [];
+        public readonly Dictionary<string, bool> Passed = [];
+        public double Load;
+        public double Supply = project.Nominal;
+        public double Voltage => Supply - Load * (Project.Resistance + (Station.Id == Project.FaultStation ? 0.15 : 0));
+    }
+
+    private sealed record Instruction(Block Node, double Argument);
+    private static Instruction[] Compile(VisualProject project)
+    {
+        project.Validate();
+        var program = new List<Instruction>();
+        foreach (var b in project.Blocks)
+        {
+            if (b.Kind is not (BlockKind.Read or BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.Note))
+                throw new InvalidDataException($"{b.Title} 尚无执行器");
+            if (b.Kind == BlockKind.Check && (b.Input == "" || b.Low > b.High) ||
+                b.Kind == BlockKind.Wait && b.Value is < 0 or > 30000)
+                throw new InvalidDataException($"{b.Title} 输入或范围无效");
+            program.Add(new(b, b.Value));
+        }
+        if (!program.Any(i => i.Node.Judge)) throw new InvalidDataException("至少需要一项判定");
+        return [..program];
+    }
+
+    private sealed class NativeStep(Instruction op, Dictionary<string, Frame> frames,
+        Func<NodeEvent, CancellationToken, Task>? observe) : ITestStep
+    {
+        public async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
+        {
+            var frame = frames[context.Invocation.StationId];
+            var b = op.Node;
+            double input = b.Input == "" ? op.Argument : frame.Numbers[b.Input];
+            if (observe != null) await observe(new(frame.Station.Id, b, true, input, TestVerdict.NotEvaluated), token);
+            token.ThrowIfCancellationRequested();
+            double value = input;
+            switch (b.Kind)
+            {
+                case BlockKind.Load: frame.Load = input; break;
+                case BlockKind.Supply: frame.Supply = input; break;
+                case BlockKind.Read: value = frame.Voltage; break;
+                case BlockKind.Wait: await Task.Delay(TimeSpan.FromMilliseconds(input), token); break;
+                case BlockKind.Check:
+                case BlockKind.Note: break;
+                default: throw new InvalidDataException("未知步骤");
+            }
+            if (!double.IsFinite(value)) throw new InvalidDataException($"{b.Title} 结果无效");
+            frame.Numbers[b.Id] = value;
+            var verdict = TestVerdict.NotEvaluated;
+            var output = new Dictionary<string, TestValue>
+            {
+                ["node"] = TestValue.String(b.Id), ["title"] = TestValue.String(b.Title),
+                ["value"] = TestValue.Numeric(value), ["unit"] = TestValue.String(b.Unit)
+            };
+            if (b.Judge)
+            {
+                bool pass = frame.Passed[b.Id] = value >= b.Low && value <= b.High;
+                verdict = pass ? TestVerdict.Pass : TestVerdict.Fail;
+                output["label"] = TestValue.String(b.Title);
+                output["low"] = TestValue.Numeric(b.Low);
+                output["high"] = TestValue.Numeric(b.High);
+            }
+            if (observe != null) await observe(new(frame.Station.Id, b, false, value, verdict), token);
+            return new(output, verdict);
+        }
+    }
+
+    private static (TestRegistry Registry, CompiledTestPlan Plan) Build(VisualProject project, int version,
+        Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe)
+    {
+        var program = Compile(project);
+        var registry = new TestRegistry();
+        var children = program.Select((op, index) =>
+        {
+            string type = $"visual.{index}";
+            registry.Register(new TestStepRegistration(type, 1, [],
+                [new("node", TestValueKind.Text), new("title", TestValueKind.Text), new("value", TestValueKind.Number),
+                 new("label", TestValueKind.Text, false), new("unit", TestValueKind.Text),
+                 new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false)],
+                () => new NativeStep(op, frames, observe)));
+            return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,
+                Timeout = TimeSpan.FromMinutes(observe == null ? 1 : 5) };
+        }).ToArray();
+        var plan = registry.Compile(new()
+        {
+            Id = PlanId, Title = project.Name, Version = version,
+            Inputs = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
+                new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))],
+            Main = new() { Id = "main", Kind = TestNodeKind.Sequence, Children = children }
+        });
+        return (registry, plan);
+    }
+
+    public static void Check(VisualProject project) => Build(project, 1, [], null);
+
+    internal static async Task<BatchResult> Execute(string storage, VisualProject project, StationInput[] inputs,
+        CancellationToken token, int version = 0, Action<TestRunResult>? completed = null,
+        Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null)
+    {
+        token.ThrowIfCancellationRequested();
+        var stations = inputs.ToArray();
+        var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s));
+        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe);
+        var id = admission?.Batch ?? Guid.NewGuid();
+        string folder = Path.Combine(storage, id.ToString("N"));
+        project.Save(Path.Combine(folder, "source.atevis"));
+        admission?.Save(folder);
+        await using var data = new TestDataStore(Path.Combine(folder, "data"));
+        await using var host = new TestEngineHost(registry, data);
+        foreach (var s in stations) host.ConfigureStation(new(s.Id, []));
+        var runs = await Task.WhenAll(stations.Select(async s =>
+        {
+            var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
+                Report: new("visual", 1, project.Name), ReportDirectory: Path.Combine(folder, "reports", s.Id), ReportRequired: true);
+            var run = await host.Submit(s.Id, s.Serial, plan, cancellationToken: token, options: options).Completion;
+            completed?.Invoke(run);
+            return run;
+        }));
+        return new(id, folder, runs, new Dictionary<string, Trace>());
+    }
+}
