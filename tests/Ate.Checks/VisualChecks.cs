@@ -108,6 +108,20 @@ internal static partial class VisualChecks
         var values = VisualRun.Execute(root, signals, [inputs[0]], default).Result.Results.Single();
         Check(values.Verdict == TestVerdict.Pass && Math.Abs(values.Steps[3].Outputs["value"].Number - Math.Sqrt(2)) < 1e-8
             && values.Steps[4].Outputs["value"].Number == 4, "signal calibration");
+        var twice = signals with { Blocks = [new("loop", BlockKind.Repeat, "采集两次", Value: 2),
+            ..signals.Blocks.Select(x => x with { Parent = "loop" })] };
+        var captured = VisualRun.Execute(root, twice, [inputs[0]], default).Result;
+        var captureKey = new RunKey(captured.Id, captured.Results.Single().StationRunId);
+        var reopened = new RunArchive(root).ReadAsync(captureKey).Result;
+        var original = Signals.Wave(signals, signals.Blocks[0]);
+        Check(reopened.IntegrityVerified && reopened.Traces.Length == 2 &&
+            reopened.Traces.Select(t => t.Source).Distinct().Count() == 2 &&
+            reopened.Traces.All(t => t.Label == "模拟信号" && t.Channel == "wave" && t.Unit == "V" &&
+                t.Run == captureKey.Run && t.Period == original.PeriodMs / 1000 && t.Samples.SequenceEqual(original.Values)),
+            "visual capture round trip per invocation");
+        File.WriteAllBytes(Path.Combine(captured.Directory, "data", "content", $"{reopened.Traces[1].Source:N}.bin"), [0]);
+        var damaged = new RunArchive(root).ReadAsync(captureKey).Result;
+        Check(!damaged.IntegrityVerified && damaged.Traces.Length == 0, "corrupt capture rejected");
         var metrics = new[] { BlockKind.Mean, BlockKind.Minimum, BlockKind.Maximum, BlockKind.StdDev };
         var analyzed = signals with { Blocks = [..signals.Blocks, ..metrics.Select(kind =>
             new Block(kind.ToString(), kind, kind.ToString(), Input: "wave", Unit: "V"))] };

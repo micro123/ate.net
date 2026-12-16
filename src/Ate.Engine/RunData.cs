@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using SimpleSharp.TestEngine;
 
 namespace Ate;
@@ -25,32 +26,71 @@ internal static class RunData
             throw new ArgumentException("请检查工位及序列号。");
     }
 
-    // ScpiFloat64LE/v1 records always contain 256 samples. Script captures carry a variable count.
+    private const string VisualWave = "VisualFloat64LE/v1", ScriptWave = "ScriptFloat64LE/v1";
+
+    internal static async Task<TestValue> WriteWaveAsync(TestStepContext context, double[] samples, double period,
+        string channel, string unit, CancellationToken token, TestArtifactDeviceSource? device = null,
+        string? clock = null, int firstSample = 0)
+    {
+        if (samples.Length is < 2 or > 1024 || !double.IsFinite(period) || period <= 0 ||
+            samples.Any(s => !double.IsFinite(s))) throw new InvalidDataException("波形格式无效。");
+        var bytes = new byte[samples.Length * sizeof(double)];
+        for (int i = 0; i < samples.Length; i++) BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(i * 8), samples[i]);
+        var metadata = new Dictionary<string, TestValue>
+        {
+            ["channel"] = TestValue.String(channel), ["unit"] = TestValue.String(unit),
+            ["samplePeriod"] = TestValue.Numeric(period, "s"), ["sampleCount"] = TestValue.Numeric(samples.Length, "count")
+        };
+        if (clock != null)
+        {
+            metadata["clock"] = TestValue.String(clock);
+            metadata["firstSample"] = TestValue.Numeric(firstSample, "count");
+        }
+        await using var writer = context.Data.Begin(TestDataKind.RawDevice, device == null ? "visual-wave" : "script-wave", "application/x-float64-le",
+            bytes.Length, true, source: device == null ? VisualWave : ScriptWave, metadata: metadata,
+            deviceSource: device);
+        await writer.WriteAsync(bytes, token);
+        var receipt = await writer.CommitAsync(cancellationToken: token);
+        context.Data.Attach(receipt.ArtifactId);
+        return TestValue.Artifact(receipt.ArtifactId.ToString());
+    }
+
     internal static Trace? ReadTrace(TestDataStore data, TestRunResult result) => ReadTraces(data, result).FirstOrDefault();
 
     internal static IEnumerable<Trace> ReadTraces(TestDataStore data, TestRunResult result)
     {
-        bool script = result.PlanId == "script-bench";
+        string format = result.PlanId switch
+        {
+            Visual.VisualRun.PlanId => VisualWave, "script-bench" => ScriptWave, _ => "ScpiFloat64LE/v1"
+        };
         foreach (var step in result.Steps)
         {
-            var raw = step.Outputs.GetValueOrDefault(script ? "wave" : "raw");
+            var raw = step.Outputs.GetValueOrDefault(format is VisualWave or ScriptWave ? "wave" : "raw");
             if (raw?.Kind == TestValueKind.Artifact)
-                yield return ReadCapture(data, result, script, Guid.Parse(raw.Text!), step.Outputs.GetValueOrDefault("label")?.Text ?? "");
+                yield return ReadCapture(data, result, step, format, Guid.Parse(raw.Text!));
         }
     }
 
-    private static Trace ReadCapture(TestDataStore data, TestRunResult result, bool script, Guid source, string label)
+    private static Trace ReadCapture(TestDataStore data, TestRunResult result, TestStepResult step, string format, Guid source)
     {
         using var reader = data.OpenArtifact(source);
         var descriptor = reader.Artifact.Descriptor;
         var meta = descriptor.Metadata;
         if (descriptor.StationRunId != result.StationRunId || descriptor.Kind != TestDataKind.RawDevice ||
-            descriptor.Source != (script ? "ScriptFloat64LE/v1" : "ScpiFloat64LE/v1") || meta is null ||
-            (!script && meta["unit"].Text != "V") ||
-            meta["samplePeriod"].Unit != "s" || meta["samplePeriod"].Number <= 0 ||
-            (script ? meta["sampleCount"].Number is < 2 or > 1024 : meta["sampleCount"].Number != 256) ||
+            descriptor.Source != format || meta is null || meta["samplePeriod"].Unit != "s" || meta["samplePeriod"].Number <= 0 ||
             reader.Stream.Length != meta["sampleCount"].Number * sizeof(double))
             throw new InvalidDataException("波形来源或格式与仿真程序不一致。");
+        double count = meta["sampleCount"].Number;
+        bool valid = format switch
+        {
+            VisualWave => count == 64 && meta["samplePeriod"].Number == 1d / 64 && meta["unit"].Text == "V" &&
+                descriptor.Invocation?.InvocationId == step.Invocation.InvocationId &&
+                meta["channel"].Text == step.Outputs["node"].Text,
+            ScriptWave => count is >= 2 and <= 1024,
+            _ => count == 256 && meta["unit"].Text == "V"
+        };
+        if (!valid) throw new InvalidDataException("波形元数据与步骤不符。");
+        string label = step.Outputs.GetValueOrDefault(format == VisualWave ? "title" : "label")?.Text ?? "";
         using var binary = new BinaryReader(reader.Stream);
         string? clock = meta.GetValueOrDefault("clock")?.Text;
         double first = meta.GetValueOrDefault("firstSample")?.Number ?? 0;

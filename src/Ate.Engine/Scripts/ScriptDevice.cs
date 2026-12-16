@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Buffers.Binary;
 using SimpleSharp.TestEngine;
 
 namespace Ate.Scripts;
@@ -68,34 +67,5 @@ internal sealed class ScriptDevice(ScriptSequence sequence, string station) : IT
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-}
-
-internal static class ScriptWave
-{
-    public static async Task<TestValue> WriteAsync(TestStepContext context, double[] samples, double period,
-        Route route, string? clock, int firstSample, CancellationToken token)
-    {
-        if (samples.Length is < 2 or > 1024 || !double.IsFinite(period) || period <= 0 ||
-            samples.Any(s => !double.IsFinite(s))) throw new InvalidDataException("波形格式无效。");
-        var bytes = new byte[samples.Length * sizeof(double)];
-        for (int i = 0; i < samples.Length; i++) BinaryPrimitives.WriteDoubleLittleEndian(bytes.AsSpan(i * 8), samples[i]);
-        var metadata = new Dictionary<string, TestValue>
-        {
-            ["channel"] = TestValue.String(route.Channel), ["unit"] = TestValue.String(route.Unit),
-            ["samplePeriod"] = TestValue.Numeric(period, "s"), ["sampleCount"] = TestValue.Numeric(samples.Length, "count")
-        };
-        if (clock != null)
-        {
-            metadata["clock"] = TestValue.String(clock);
-            metadata["firstSample"] = TestValue.Numeric(firstSample, "count");
-        }
-        await using var writer = context.Data.Begin(TestDataKind.RawDevice, "script-wave", "application/x-float64-le",
-            bytes.Length, true, source: "ScriptFloat64LE/v1", metadata: metadata,
-            deviceSource: context.ArtifactDeviceSource("bench"));
-        await writer.WriteAsync(bytes, token);
-        var receipt = await writer.CommitAsync(cancellationToken: token);
-        context.Data.Attach(receipt.ArtifactId);
-        return TestValue.Artifact(receipt.ArtifactId.ToString());
     }
 }

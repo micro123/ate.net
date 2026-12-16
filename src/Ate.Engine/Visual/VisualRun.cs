@@ -55,6 +55,7 @@ public static partial class VisualRun
             if (device != null) await SimDriver.WaitResponse(device, token);
             double ConvertReading(double raw) => device == null ? raw : SimDriver.Exchange(device, raw).Value;
             double value = input;
+            TestValue? capture = null;
             switch (b.Kind)
             {
                 case BlockKind.Load: frame.Load = value = ConvertReading(input); break;
@@ -81,7 +82,10 @@ public static partial class VisualRun
                 case BlockKind.Wait: await Task.Delay(TimeSpan.FromMilliseconds(input), token); break;
                 case BlockKind.Capture or BlockKind.Filter or BlockKind.Channel or BlockKind.Window:
                     var wave = frame.Waves[b.Id] = Signals.Wave(frame.Project, b, frame.Waves.GetValueOrDefault(b.Input), token);
-                    if (b.Kind != BlockKind.Capture) value = wave.Values.Max(Math.Abs);
+                    // Channel sources are already in the frozen project. Only new acquisitions need an artifact.
+                    if (b.Kind == BlockKind.Capture)
+                        capture = await RunData.WriteWaveAsync(context, wave.Values, wave.PeriodMs / 1000, b.Id, wave.Unit, token);
+                    else value = wave.Values.Max(Math.Abs);
                     break;
                 case BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum or BlockKind.Mean
                     or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev:
@@ -113,6 +117,7 @@ public static partial class VisualRun
                 ["node"] = TestValue.String(b.Id), ["title"] = TestValue.String(b.Title),
                 ["value"] = TestValue.Numeric(value), ["unit"] = TestValue.String(b.Unit)
             };
+            if (capture != null) output["wave"] = capture;
             if (b.Kind == BlockKind.Report) output["record"] = TestValue.String(b.Title);
             if (b.Judge)
             {
@@ -140,7 +145,8 @@ public static partial class VisualRun
             registry.Register(new TestStepRegistration(type, 1, [],
                 [new("node", TestValueKind.Text, false), new("title", TestValueKind.Text, false), new("value", TestValueKind.Number, false),
                  new("label", TestValueKind.Text, false), new("record", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
-                 new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false), PcsFinding.Schema],
+                 new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false),
+                 new("wave", TestValueKind.Artifact, false), PcsFinding.Schema],
                 () => new NativeStep(op, frames, observe)));
             return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,
                 Timeout = op.Node.Kind == BlockKind.Wait ? timeout : TimeSpan.FromMinutes(observe == null ? 1 : 5) };
