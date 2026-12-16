@@ -10,7 +10,7 @@ public enum BlockKind
 {
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
-    Report
+    Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater
 }
 
 public sealed record DiagramPosition(int X, int Y);
@@ -20,6 +20,8 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiagramPosition? DataPosition { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InputB { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Disabled { get; init; }
     public bool Container => Kind is BlockKind.Group or BlockKind.Sweep or BlockKind.IfFail or BlockKind.IfPass;
@@ -99,6 +101,13 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
                 throw new InvalidDataException($"{b.Title} 输入必须来自同层或外层的上游节点");
             if (b.Input != "" && !Signals.Accepts(b, seen[b.Input], stack))
                 throw new InvalidDataException($"{b.Title} 输入类型、单位或遍历范围不匹配");
+            if (b.InputB is { } second)
+            {
+                if (!ScalarMath.Binary(b.Kind) || !seen.TryGetValue(second, out var other) || !Signals.Accepts(b, other, stack))
+                    throw new InvalidDataException($"{b.Title} 输入 B 必须来自作用域内的上游数值");
+                if (b.Input != "" && (b.Unit.Length > 32 || b.Unit != ScalarMath.Unit(b.Kind, seen[b.Input].Unit, other.Unit)))
+                    throw new InvalidDataException($"{b.Title} 输出单位与输入不匹配，请重新连接");
+            }
             if (!seen.TryAdd(b.Id, b)) throw new InvalidDataException("节点标识重复");
             if (b.Container) stack.Add(b.Id);
         }

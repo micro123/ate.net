@@ -38,7 +38,11 @@ public static partial class VisualRun
         var disabled = project.DisabledSteps();
         var active = project.Blocks.Where(b => !disabled.Contains(b.Id)).ToArray();
         foreach (var b in active)
+        {
             if (disabled.Contains(b.Input)) throw new InvalidDataException($"“{b.Title}”依赖已禁用的步骤 {b.Input}");
+            if (b.InputB is { } second && disabled.Contains(second))
+                throw new InvalidDataException($"“{b.Title}”依赖已禁用的步骤 {second}");
+        }
         var groups = active.Select(project.Resolve).ToLookup(b => b.Parent);
         var program = new List<Instruction>();
         void Emit(string parent, int? loop)
@@ -46,11 +50,13 @@ public static partial class VisualRun
             foreach (var b in groups[parent])
             {
                 var values = CheckParameters(b);
+                if (ScalarMath.Binary(b.Kind) && (b.Input == "" || b.InputB == null))
+                    throw new InvalidDataException($"{b.Title} 请连接输入 A 和输入 B");
                 if (b.Kind == BlockKind.Break && groups[parent].Last() != b) throw new InvalidDataException("跳出循环必须放在当前分支末尾");
                 if (b.Container && !groups.Contains(b.Id)) throw new InvalidDataException($"{b.Title} 缺少子步骤");
                 if (b.Input == "" && (Signals.WaveInput(b.Kind) || b.Kind is BlockKind.Gain or BlockKind.IfFail or BlockKind.IfPass) ||
                     b.Kind == BlockKind.Break && loop == null ||
-                    b.Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Report && b.Input == "" ||
+                    b.Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Report or BlockKind.Absolute && b.Input == "" ||
                     b.Kind is BlockKind.Wait or BlockKind.Read or BlockKind.Retest && b.Input != "")
                     throw new InvalidDataException($"{b.Title} 输入、循环或范围无效");
                 if (b.Kind == BlockKind.Probe) ProductModels.Resolve(project.Model, b);

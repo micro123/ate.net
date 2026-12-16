@@ -72,6 +72,11 @@ public static partial class VisualRun
                     break;
                 case BlockKind.Script: value = ScriptWorker.Calculate(b.Code, input, token); break;
                 case BlockKind.Gain: value = input * b.Value; break;
+                case BlockKind.Absolute: value = Math.Abs(input); break;
+                case var kind when ScalarMath.Binary(kind):
+                    value = ScalarMath.Apply(kind, input, frame.Numbers[b.InputB!]);
+                    break;
+                case BlockKind.Constant:
                 case BlockKind.Check:
                 case BlockKind.Report:
                 case BlockKind.Note: break;

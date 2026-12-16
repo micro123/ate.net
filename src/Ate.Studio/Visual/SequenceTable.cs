@@ -12,6 +12,8 @@ public sealed partial class VisualDesk
         BlockKind.Probe => b.Values + " · " + N(b.Value),
         BlockKind.Script => b.Code,
         BlockKind.Report => "仅记录   " + b.Unit,
+        _ when ScalarMath.Binary(b.Kind) => ScalarMath.Formula(b.Kind) + (b.Input == "" || b.InputB == null ? "   未连接" : "   " + b.Unit),
+        BlockKind.Absolute => "|A|   " + b.Unit,
         BlockKind.Sweep => b.Values + " " + b.Unit,
         BlockKind.IfFail => "超限时执行",
         BlockKind.IfPass => "合格时执行",
@@ -68,7 +70,8 @@ public sealed partial class VisualDesk
                 cell.ToolTipText = value;
             }
             Cell(0, numbers[b.Id] + "   " + (disabled.Contains(b.Id) ? "[停用] " : "") + b.Title);
-            Cell(1, nodes.GetValueOrDefault(b.Input)?.Title ?? "—");
+            string source = nodes.GetValueOrDefault(b.Input)?.Title ?? "—";
+            Cell(1, ScalarMath.Binary(b.Kind) ? $"{source}  /  {nodes.GetValueOrDefault(b.InputB ?? "")?.Title ?? "—"}" : source);
             Cell(2, Summary(Project.Resolve(b)));
             Cell(3, b.Id);
         }

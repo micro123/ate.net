@@ -1,0 +1,103 @@
+using Ate;
+using Ate.Visual;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Automation;
+using SimpleSharp.Gui.Charts;
+using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Dsl;
+
+internal static partial class VisualChecks
+{
+    private sealed class PcsWorkspace : IDisposable
+    {
+        internal VisualDesk Desk = null!;
+        internal TestSession Ui;
+        internal PcsWorkspace(string root)
+        {
+            Ui = TestSession.Start("PCS", () =>
+            {
+                Desk = new(root, Application.Current!.Dispatcher);
+                return Desk.Shell.Root;
+            }, 1440, 900, backend: BackendKind.Offscreen, initialize: app => app.Theme = ConsoleBindings.StudioTheme());
+        }
+        public void Dispose() => Ui.Dispose();
+        internal ScrollViewer View(string id) => Desk.Shell.Find<ScrollViewer>(id);
+        internal Panel Panel(string id) => (Panel)View(id).Content!;
+        internal void Click(Control c)
+        {
+            Ui.WaitForIdle();
+            var r = c.WindowBounds;
+            Ui.ClickAt(r.X + r.Width / 2, r.Y + r.Height / 2);
+            Ui.WaitForIdle();
+        }
+        internal void Button(string id) => Click(Desk.Shell.Find<Button>(id));
+        internal void Choose(string area, string text)
+        {
+            var button = Panel(area).Children.OfType<Button>().Single(b => b.Text == text && b.Visible);
+            View(area).BringIntoView(button);
+            Click(button);
+        }
+        internal void Page(string text)
+        {
+            Choose("Tabs", text);
+            Check(Desk.Page == text, text + " " + Desk.Status);
+        }
+        internal void Open(string path)
+        {
+            Desk.Choose = () => path;
+            Button("Open");
+            Check(Desk.Project.Name == VisualProject.Read(path).Name, Desk.Status);
+        }
+        internal void Capture(string name)
+        {
+            Ui.WaitForIdle();
+            using var file = File.Create("build/validation/" + name + ".png");
+            PngImage.Write(file, (int)Ui.Window.PixelSize.Width, (int)Ui.Window.PixelSize.Height, Ui.Screenshot());
+        }
+        internal void Wire(string from, string to, bool second)
+        {
+            var graph = (NodeGraph)View("Board").Content!;
+            var camera = graph.CaptureViewState().RootCamera!.Value;
+            var area = graph.WindowBounds;
+            Point At(string id, float x, float y)
+            {
+                var p = graph.Data!.Find(id)!.Position;
+                return new(area.X + area.Width / 2 + (p.X + x - camera.Center.X) * camera.Zoom,
+                    area.Y + area.Height / 2 + (p.Y + y - camera.Center.Y) * camera.Zoom);
+            }
+            var a = At(from, 146, 38);
+            var b = At(to, 0, second ? 58 : 38);
+            Ui.Drag(a.X, a.Y, b.X, b.Y, steps: 10);
+            Ui.WaitForIdle();
+        }
+    }
+
+    private static void CalculatorUi(string root)
+    {
+        using var app = new PcsWorkspace(root);
+        var desk = app.Desk;
+        void Add(string label) => app.Choose("Tools", label);
+        Add("数值常量");
+        Add("数值常量");
+        Add("相减");
+        Check(desk.Project.Blocks[^1] is { Kind: BlockKind.Subtract, Input: "n2", InputB: null }, "new expression " + desk.Status);
+        app.Page("数据流");
+        app.Wire("n1", "n3", true);
+        Check(desk.Project.Blocks[^1].InputB == "n1", "connect B " + desk.Status);
+        var data = ((NodeGraph)app.View("Board").Content!).Data!;
+        Check(data.Edges.Count == 2 && data.Edges.Any(x => x.To.PortId == "inB"), "independent inputs");
+        app.Page("测试序列");
+        desk.Select("n3");
+        app.Ui.WaitForIdle();
+        Add("报告数值");
+        Check(desk.Project.Blocks[^1] is { Kind: BlockKind.Report, Input: "n3" }, "report source");
+        app.Button("Run");
+        Check(desk.Pending.Wait(10000), "calculator simulation");
+        app.Ui.WaitForIdle();
+        Check(desk.Status.Contains("待复核"), desk.Status);
+        desk.Select("n1");
+        app.Ui.WaitForIdle();
+        app.Choose("Inspector", "删除节点");
+        Check(desk.Project.Blocks.Length == 4 && desk.Status.Contains("仍使用"), "prevent dangling B " + desk.Status);
+    }
+}

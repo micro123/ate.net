@@ -207,6 +207,9 @@ public sealed partial class VisualDesk
         BlockKind.ErrorPercent => "偏差复核", BlockKind.Wait => "等待 (ms)", BlockKind.Note => "记录值", BlockKind.Report => "报告数值",
         BlockKind.Retest => "重新测量", BlockKind.Capture => "采集正弦波", BlockKind.Filter => "三点平均",
         BlockKind.Mean => "平均值", BlockKind.Minimum => "最小值", BlockKind.Maximum => "最大值", BlockKind.StdDev => "标准差",
+        BlockKind.Constant => "数值常量", BlockKind.Absolute => "取绝对值", BlockKind.Add => "相加", BlockKind.Subtract => "相减",
+        BlockKind.Multiply => "相乘", BlockKind.Divide => "相除", BlockKind.Ratio => "百分比",
+        BlockKind.Lesser => "两数取小", BlockKind.Greater => "两数取大",
         BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", BlockKind.Script => "JS 表达式", BlockKind.Probe => "产品测项", _ => kind.ToString()
     };
     internal void Refresh()
@@ -293,18 +296,26 @@ public sealed partial class VisualDesk
         WatchValues(panel);
         var title = Field(panel, "显示名称", b.Title);
         var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
-        if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Kind is BlockKind.Sweep or BlockKind.Wait or BlockKind.Capture)
+        if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Kind is BlockKind.Sweep or BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)
             panel.Add(Section("输入与参数"));
         var device = devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
         var prior = Signals.Candidates(Project, b);
-        string[] Sources() => ["未连接 / 固定值", ..prior.Select(x => x.Title + " · " + x.Id)];
-        var input = !Signals.HasInput(b.Kind) ? null : Options(panel, "输入变量", Sources(),
-            prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? source.Title + " · " + source.Id : "");
+        bool binary = ScalarMath.Binary(b.Kind);
+        string Source(Block node) => node.Title + " · " + node.Id + (binary ? "  " + node.Unit : "");
+        string[] Sources() => [binary ? "未连接" : "未连接 / 固定值", ..prior.Select(Source)];
+        var input = !Signals.HasInput(b.Kind) ? null : Options(panel, binary ? "输入 A" : "输入变量", Sources(),
+            prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? Source(source) : "");
+        var inputB = !binary ? null : Options(panel, "输入 B", Sources(),
+            prior.FirstOrDefault(x => x.Id == b.InputB) is { } other ? Source(other) : "");
+        var formula = binary ? Section(Summary(b)) : null;
+        if (formula != null) panel.Add(formula);
         string SourceId() => input is { SelectedIndex: > 0 } ? prior[input.SelectedIndex - 1].Id : "";
-        var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture or BlockKind.Probe
+        var value = b.Kind == BlockKind.Constant ? Field(panel, "常量值", N(b.Value)) :
+            b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture or BlockKind.Probe
             ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "4 Hz 正弦峰值 (V)", BlockKind.Gain => "增益倍数", BlockKind.Probe => Project.Model == "Converter" ? "负载 (A)" : "通道", _ => "参考值" }, N(b.Value)) : null;
         var code = b.Kind == BlockKind.Script ? Field(panel, "可信 JS 表达式（输入 input）", b.Code) : null;
-        var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script or BlockKind.Report ? Field(panel, "单位", b.Unit) : null;
+        var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script or BlockKind.Report
+            or BlockKind.Constant or BlockKind.Absolute ? Field(panel, "单位", b.Unit) : null;
         if (unit != null && input != null)
             unit.Observe(TextBox.TextProperty, _ =>
             {
@@ -321,14 +332,15 @@ public sealed partial class VisualDesk
         var high = b.Judge && b.Spec == "" ? Field(panel, "上限", N(b.High)) : null;
         if (b.Spec != "") panel.Add(Section(Summary(Project.Resolve(b))));
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
-        Block Read() => b with
+        Block Read() => ScalarMath.Connect(b with
         {
             Code = code?.Text ?? b.Code,
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
             Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",
-            Title = title.Text, Input = SourceId(), Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,
+            Title = title.Text, Value = value == null ? b.Value : Number(value),
+            Unit = unit?.Text ?? b.Unit,
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values
-        };
+        }, SourceId(), inputB is { SelectedIndex: > 0 } ? prior[inputB.SelectedIndex - 1].Id : null, prior);
         ParameterEditor(panel, points, low, high);
         var updatePreview = SignalPreview(panel, b);
         var apply = Key("应用参数", () => Guard());
@@ -342,6 +354,7 @@ public sealed partial class VisualDesk
             try
             {
                 var next = ReadDraft();
+                if (formula != null) formula.Text = Summary(next);
                 updatePreview?.Invoke(next);
                 if (next == b)
                 {

@@ -17,7 +17,15 @@ public sealed partial class VisualDesk
         return i;
     }
 
-    private void Add(BlockKind kind) => Add(NewBlock(kind));
+    private void Add(BlockKind kind)
+    {
+        var next = NewBlock(kind);
+        if ((ScalarMath.Binary(kind) || kind is BlockKind.Absolute or BlockKind.Report) &&
+            Project.Blocks.FirstOrDefault(b => b.Id == Selected) is { Container: false, Wave: false } source &&
+            source.Kind != BlockKind.Break)
+            next = next with { Input = source.Id, Unit = source.Unit };
+        Add(next);
+    }
 
     private void Add(Block block)
     {
@@ -81,7 +89,8 @@ public sealed partial class VisualDesk
         var copies = _copied.Select(b => b with
         {
             Id = names[b.Id], Parent = names.GetValueOrDefault(b.Parent, parent),
-            Input = names.GetValueOrDefault(b.Input, b.Input), X = 0, Y = 0, DataPosition = null
+            Input = names.GetValueOrDefault(b.Input, b.Input), X = 0, Y = 0, DataPosition = null,
+            InputB = b.InputB is { } second ? names.GetValueOrDefault(second, second) : null
         }).ToArray();
         nodes.InsertRange(insert, copies);
         Edit(Project with { Blocks = [..nodes] }, copies[0].Id);
@@ -100,7 +109,7 @@ public sealed partial class VisualDesk
         var nodes = Project.Blocks.ToList();
         int start = nodes.FindIndex(b => removed.Contains(b.Id));
         nodes.RemoveAll(b => removed.Contains(b.Id));
-        if (nodes.FirstOrDefault(n => removed.Contains(n.Input)) is { } user)
+        if (nodes.FirstOrDefault(n => removed.Contains(n.Input) || n.InputB != null && removed.Contains(n.InputB)) is { } user)
             throw new InvalidDataException($"“{user.Title}”仍使用该步骤的输出，请先更改输入");
         Edit(Project with { Blocks = [..nodes] }, nodes.Count == 0 ? "" : nodes[Math.Min(start, nodes.Count - 1)].Id);
         _collapsed.ExceptWith(removed);

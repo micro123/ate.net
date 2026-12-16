@@ -8,11 +8,41 @@ internal static partial class VisualChecks
     public static void Pcs(string root, string[] args)
     {
         RecordOnly(root);
+        Arithmetic(root);
+        CalculatorUi(root);
         Console.WriteLine("PCS checks passed");
     }
 
     private static TestRunResult Simulate(string root, VisualProject project) =>
         VisualRun.Execute(root, project, [new("A", "SIM-A")], default).GetAwaiter().GetResult().Results.Single();
+
+    private static void Arithmetic(string root)
+    {
+        Block a = new("a", BlockKind.Constant, "功率 A", Value: 20, Unit: "kW");
+        Block b = new("b", BlockKind.Constant, "功率 B", Value: 5, Unit: "kW");
+        Block op = new("op", BlockKind.Add, "算式", Input: "a", Unit: "kW") { InputB = "b" };
+        Block result = new("r", BlockKind.Report, "结果", Input: "op", Unit: "kW");
+        var p = new VisualProject("Math", [a, b, op, result]);
+        Reject(() => VisualRun.Check(p with { Blocks = [a, b, op with { InputB = null }, result] }));
+        Reject(() => VisualRun.Check(p with { Blocks = [a, b with { Disabled = true }, op, result] }));
+        Reject(() => (p with { Blocks = [a, op, b, result] }).Validate());
+        Reject(() => (p with { Blocks = [a, b with { Unit = "W" }, op, result] }).Validate());
+        Reject(() => (p with { Blocks = [a, new("g", BlockKind.Group, "组"), b with { Parent = "g" }, op, result] }).Validate());
+        Reject(() => (p with { Blocks = [a, b, op, result with { InputB = "a" }] }).Validate());
+        Reject(() => (p with { Blocks = [a, b with { Kind = BlockKind.Capture }, op, result] }).Validate());
+        Check(ScalarMath.Unit(BlockKind.Multiply, "V", "A") == "W" && ScalarMath.Unit(BlockKind.Divide, "V", "A") == "Ω", "unit inference");
+        foreach (var (kind, expected) in new (BlockKind, double)[] {
+            (BlockKind.Add, 25), (BlockKind.Subtract, 15), (BlockKind.Divide, 4), (BlockKind.Multiply, 100),
+            (BlockKind.Ratio, 400), (BlockKind.Lesser, 5), (BlockKind.Greater, 20) })
+        {
+            var step = ScalarMath.Connect(op with { Kind = kind }, "a", "b", p.Blocks);
+            var expr = p with { Blocks = [a, b, step, result with { Unit = step.Unit }] };
+            var copy = RunPackage.Open(RunPackage.Publish(root, expr)).Visual!;
+            Check(ScriptBench.Readings(Simulate(root, copy)).Single().Value == expected, "operator " + kind);
+            if (kind == BlockKind.Ratio)
+                Check(Simulate(root, expr with { Blocks = [a, b with { Value = 0 }, ..expr.Blocks[2..]] }).State == TestRunState.Error, "zero");
+        }
+    }
 
     private static void RecordOnly(string root)
     {

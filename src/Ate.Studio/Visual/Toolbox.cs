@@ -51,7 +51,8 @@ public sealed partial class VisualDesk
                 {
                     bool match = title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                         button.Text.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                        palette[button].ToString().Contains(query, StringComparison.OrdinalIgnoreCase);
+                        palette[button].ToString().Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        ScalarMath.Binary(palette[button]) && ScalarMath.Formula(palette[button]).Contains(query, StringComparison.OrdinalIgnoreCase);
                     button.Visible = expanded && match;
                     any |= match;
                 }
@@ -79,7 +80,8 @@ public sealed partial class VisualDesk
             {
                 var button = Row(Label(kind), () => Guard(() => Add(kind)));
                 Decorate(button, icon, true);
-                button.ToolTipText = Label(kind) + "    单击添加，右键收藏";
+                button.ToolTipText = Label(kind) + (ScalarMath.Binary(kind) ? "   " + ScalarMath.Formula(kind) : "") +
+                    (kind == BlockKind.Report ? "   写入报告，不参与判定" : "") + "    单击添加，右键收藏";
                 button.ContextMenu = new([new MenuAction(_favorites.Contains(kind) ? "取消收藏" : "添加到收藏", () => Guard(() =>
                 {
                     if (!_favorites.Remove(kind)) _favorites.Add(kind);
@@ -98,6 +100,8 @@ public sealed partial class VisualDesk
         Group("测试与判定", "check", [BlockKind.Check, BlockKind.ErrorPercent, BlockKind.Wait, BlockKind.Note, BlockKind.Retest, BlockKind.Report]);
         Group("信号分析", "signal", [BlockKind.Capture, BlockKind.Filter, BlockKind.Rms, BlockKind.Span, BlockKind.Spectrum,
             BlockKind.Mean, BlockKind.Minimum, BlockKind.Maximum, BlockKind.StdDev, BlockKind.Gain]);
+        Group("公式与运算", "limits", [BlockKind.Constant, BlockKind.Add, BlockKind.Subtract, BlockKind.Multiply,
+            BlockKind.Divide, BlockKind.Ratio, BlockKind.Absolute, BlockKind.Lesser, BlockKind.Greater]);
         Group("高级扩展", "scripts", [BlockKind.Script]);
         tools.Add(empty);
         search.Observe(TextBox.TextProperty, _ => Filter());

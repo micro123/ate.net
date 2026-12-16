@@ -57,7 +57,9 @@ public sealed partial class VisualDesk
             if (data)
             {
                 ports.Clear();
-                if (Signals.HasInput(b.Kind)) ports.Add(new("in", Signals.WaveInput(b.Kind) ? "波形" : "输入", false));
+                bool binary = ScalarMath.Binary(b.Kind);
+                if (Signals.HasInput(b.Kind)) ports.Add(new("in", Signals.WaveInput(b.Kind) ? "波形" : binary ? "输入 A" : "输入", false));
+                if (binary) ports.Add(new("inB", "输入 B", false));
                 if (b.Kind is not (BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Break))
                     ports.Add(new("out", b.Wave ? "波形" : "数值", true));
             }
@@ -72,6 +74,7 @@ public sealed partial class VisualDesk
             if (data)
             {
                 if (b.Input != "") edges.Add(new(b.Id, new(b.Input, "out"), new(b.Id, "in")));
+                if (b.InputB is { } second) edges.Add(new(b.Id + ":B", new(second, "out"), new(b.Id, "inB")));
                 continue;
             }
             if (last.TryGetValue(b.Parent, out string? prior))
@@ -99,13 +102,20 @@ public sealed partial class VisualDesk
             Status = graph.ExtendSelection ? "从空白处拖动框选，退出框选后拖动标题可整体移动" : "拖动任意选中节点的标题移动所选节点";
         };
         tools.Add(Row("自动布局", Arrange), box);
+        Block Connect(string id, string port, string source)
+        {
+            var target = Project.Blocks.Single(b => b.Id == id);
+            return port == "inB"
+                ? ScalarMath.Connect(target, target.Input, source == "" ? null : source, Project.Blocks)
+                : ScalarMath.Connect(target, source, target.InputB, Project.Blocks);
+        }
         graph.ValidateConnection = (source, dest) =>
         {
             try
             {
                 if (data)
                 {
-                    var target = Project.Blocks.Single(b => b.Id == dest.NodeId);
+                    var target = Connect(dest.NodeId, dest.PortId, source.NodeId);
                     return Signals.Candidates(Project, target).Any(b => b.Id == source.NodeId)
                         ? null : "输入必须来自作用域内类型和单位匹配的上游步骤";
                 }
@@ -123,18 +133,16 @@ public sealed partial class VisualDesk
         });
         graph.ConnectionRequested += (_, e) => Guard(() =>
         {
-            var (source, dest) = e.From.PortId == "in" ? (e.To, e.From) : (e.From, e.To);
+            var (source, dest) = e.From.PortId is "in" or "inB" ? (e.To, e.From) : (e.From, e.To);
             if (data)
             {
-                var b = Project.Blocks.Single(b => b.Id == dest.NodeId);
-                var input = Project.Blocks.Single(b => b.Id == source.NodeId);
-                ReplaceBlock(b with { Input = input.Id });
+                ReplaceBlock(Connect(dest.NodeId, dest.PortId, source.NodeId));
                 return;
             }
             MoveStep(dest.NodeId, source.NodeId, source.PortId == "body");
         });
         if (data) graph.DisconnectRequested += (_, e) => Guard(() =>
-            ReplaceBlock(Project.Blocks.Single(b => b.Id == e.Edge.To.NodeId) with { Input = "" }));
+            ReplaceBlock(Connect(e.Edge.To.NodeId, e.Edge.To.PortId, "")));
         Status = data ? "从上游输出连到输入，波形与数值使用不同端口。" : "拖动标题移动节点，连接出口调整顺序，连接每轮或条件端口插入子步骤。";
         return graph;
     }
