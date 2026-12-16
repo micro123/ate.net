@@ -248,7 +248,7 @@ public sealed partial class VisualDesk
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.Content = Page switch { "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board), _ => SequenceTable() };
-        if (Page == "测试序列") EnableToolDrops(palette, board.Content);
+        if (Page != "积木") EnableToolDrops(palette, board.Content);
         if (Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node) Properties(props, node);
     }
     internal void Select(string id) { Selected = id; Refresh(); }

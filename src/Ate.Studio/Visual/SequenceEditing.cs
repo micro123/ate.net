@@ -1,5 +1,6 @@
 using Ate.Visual;
 using SimpleSharp.Gui;
+using SimpleSharp.Gui.Charts;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Dsl;
 using InputKey = SimpleSharp.Gui.Key;
@@ -16,9 +17,10 @@ public sealed partial class VisualDesk
         return i;
     }
 
-    private void Add(BlockKind kind)
+    private void Add(BlockKind kind) => Add(NewBlock(kind));
+
+    private void Add(Block block)
     {
-        var block = NewBlock(kind);
         var current = Project.Blocks.FirstOrDefault(b => b.Id == Selected);
         if (current == null) Edit(Project with { Blocks = [..Project.Blocks, block] }, block.Id);
         else
@@ -177,6 +179,7 @@ public sealed partial class VisualDesk
             {
                 if (!button.IsPressed || !table.WindowBounds.Contains(point)) return;
                 if (table is TreeDataGrid<string> tree) TreeDrop(tree, point, null, kind, commit);
+                else if (table is NodeGraph graph && commit) Guard(() => DropOnGraph(graph, kind, point));
                 else if (commit) Guard(() => Add(kind));
             }
             button.PointerMove += (_, e) => Drag(e.WindowPosition, false);

@@ -1,3 +1,4 @@
+using SimpleSharp.Gui.Dsl;
 using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Charts;
@@ -17,14 +18,28 @@ public sealed partial class VisualDesk
         return graph;
     }
 
+    private static Block Position(Block b, Point p, bool data)
+    {
+        int Snap(float v) => (int)Math.Round(v / 8) * 8;
+        return data ? b with { DataPosition = new(Snap(p.X), Snap(p.Y)) }
+            : b with { X = Snap(p.X), Y = Snap(p.Y) };
+    }
+
+    private void DropOnGraph(NodeGraph graph, BlockKind kind, Point point)
+    {
+        var view = graph.CaptureViewState();
+        var area = graph.WindowBounds;
+        if (view.RootCamera is not { } camera) { Add(kind); return; }
+        var p = new Point(camera.Center.X + (point.X - area.X - area.Width / 2) / camera.Zoom - 72,
+                          camera.Center.Y + (point.Y - area.Y - area.Height / 2) / camera.Zoom - 14);
+        var block = Position(NewBlock(kind), p, Page == "数据流");
+        Add(block);
+        var current = (NodeGraph)Shell.Find<ScrollViewer>("Board").Content!;
+        current.TryRestoreViewState(view with { SelectedNodeId = block.Id, SelectedNodeIds = [block.Id], SelectedEdgeId = null });
+    }
+
     private NodeGraph FlowGraph(Panel tools, bool data = false)
     {
-        Block Position(Block b, Point p)
-        {
-            int Snap(float v) => (int)Math.Round(v / 8) * 8;
-            return data ? b with { DataPosition = new(Snap(p.X), Snap(p.Y)) }
-                : b with { X = Snap(p.X), Y = Snap(p.Y) };
-        }
         var blocks = Project.Blocks;
         var disabled = Project.DisabledSteps();
         var nodes = new List<NodeGraphNode>();
@@ -67,7 +82,7 @@ public sealed partial class VisualDesk
         void Move(IReadOnlyDictionary<string, Point> moves) => Guard(() => Edit(Project with
         {
             Blocks = Project.Blocks.Select(b => moves.TryGetValue(b.Id, out var p)
-                ? Position(b, p) : b).ToArray()
+                ? Position(b, p, data) : b).ToArray()
         }));
         var diagram = new NodeGraphData(nodes, edges);
         var graph = Diagram(diagram, Move);

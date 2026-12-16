@@ -275,6 +275,19 @@ internal static partial class VisualChecks
         Key("Undo");
         Page("流程图");
         Check(Graph().Data!.Edges.Count == 7, "flow edges");
+        void DropTool(bool data)
+        {
+            var palette = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;
+            var pt = Center(Graph(), .87f);
+            Drag(Center(palette.Children.OfType<Button>().Single(b => b.Text == "子流程")), pt);
+            var added = desk.Project.Blocks.Single(b => b.Id == desk.Selected);
+            var actual = At(added.Id, 72, 14);
+            Check(added.Kind == BlockKind.Group && (added.DataPosition != null) == data &&
+                Math.Abs(actual.X - pt.X) < 7 && Math.Abs(actual.Y - pt.Y) < 7, $"drop graph {actual} vs {pt} {desk.Status}");
+            Key("Undo");
+            Check(desk.Project.Blocks.Length == 8, "undo graph drop");
+        }
+        DropTool(false);
         var pos = At("meter", 70, 14);
         Drag(pos, new(pos.X - 40, pos.Y + 32));
         Check(desk.Project.Blocks[3].X != 0 && desk.Project.Blocks[3].Id == "meter", "move graph node");
@@ -282,6 +295,7 @@ internal static partial class VisualChecks
         Check(flowPosition.X % 8 == 0 && flowPosition.Y % 8 == 0, "snap movement");
         Page("数据流");
         Check(Graph().Data!.Find("meter")!.Position.X != flowPosition.X, "separate graph position");
+        DropTool(true);
         var dataPos = At("meter", 70, 14);
         Drag(dataPos, new(dataPos.X - 32, dataPos.Y - 48));
         var moved = desk.Project.Blocks[3];
