@@ -31,5 +31,22 @@ internal static partial class VisualChecks
         var failed = plan with { Cases = power.Select(p =>
             Measured(plan, p, ("Pac", i => p.Setpoint(i * 20 - 320)))).ToArray() };
         Check(State(failed, 11) == TestVerdict.Fail, "slow step");
+        var switching = plan.SimulateMissing(15).SimulateMissing(16).SimulateMissing(17);
+        Check(Simulate(root, switching.Create("Switching", [15,16,17])).Verdict == TestVerdict.Pass,
+            "overload and switching");
+        Check(Findings(switching, 16).Count(f => f.Value == 60) == 2 &&
+            Findings(switching, 17).Count(f => f.Value == 300) == 4, "conversion thresholds and maximum");
+        var load = plan.Preset(15)[0];
+        var stop = Measured(plan, load, ("Iac", i => load.Setpoint(i * load.PeriodMs)), ("Vac", _ => plan.RatedV),
+            ("Alarm", _ => 0), ("Run", i => i < 1300 ? 1 : 0), ("Trip", _ => 0));
+        Check(State(plan with { Cases = [stop] }, 15) == TestVerdict.Fail, "overload interrupted");
+        var tests = plan.Preset(17);
+        var late = plan with { Cases = tests.Select(row => Measured(plan, row, ("Vac", _ => 380),
+            ("Iac", i => i < 6007 ? 30 : 100), ("Vload", i => i == 6010 ? 230 : 380),
+            ("Sync", i => i < 6001 ? 0 : 1))).ToArray() };
+        var changes = Findings(late, 17);
+        Check(changes.Any(f => f.Verdict == TestVerdict.Fail && f.Value == 220) &&
+            changes.Any(f => f.Name.Contains("恢复并网最大") && f.Value == 120 && f.Verdict == TestVerdict.NotEvaluated),
+            "transfer deadline and synchronism edge");
     }
 }

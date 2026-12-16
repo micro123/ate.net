@@ -81,7 +81,8 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
         ["Iac"]="A", ["Idc"]="A", ["Igrid"]="A", ["F"]="Hz", ["PF"]="1", ["Run"]="1", ["Alarm"]="1",
         ["Vripple"]="V", ["Iripple"]="A", ["Id"]="A", ["Iq"]="A", ["Ineg"]="A", ["Vneg"]="V",
         ["THD"]="%", ["Unbalance"]="%", ["Phase"]="deg", ["Pst"]="1", ["Plt"]="1", ["Noise"]="dB",
-        ["Background"]="dB", ["Temp"]="°C", ["Sync"]="1", ["Iharm"]="A", ["Uaux"]="V", ["Trip"]="1"
+        ["Background"]="dB", ["Temp"]="°C", ["Sync"]="1", ["Iharm"]="A", ["Uaux"]="V", ["Trip"]="1",
+        ["Grid"]="1"
     };
 
     internal const int MaxValues = 4_000_000;

@@ -7,6 +7,9 @@ public sealed partial record PcsPlan
     public static string[] Channels(int number) => number switch
     {
         3 or 11 => ["Pac"],
+        15 => ["Vac","Iac","Run","Alarm","Trip"],
+        16 => ["Vac","Pac"],
+        17 => ["Vac","Vload","Iac","Sync"],
         18 or 19 => ["Iripple", "Vripple"],
         34 or 35 => ["Pdc", "Pac", "Paux"],
         36 => ["Noise", "Background"],
@@ -18,6 +21,7 @@ public sealed partial record PcsPlan
         IEnumerable<PcsCase> cases = number switch
         {
             3 or 11 => ActiveCases(number),
+            15 or 16 or 17 => TransferCases(number),
             18 or 19 => new[] { MaxDcV, MinDcV, DcPoints[1] }
                 .Select(v => new PcsCase("", number, "充电", v, 100, 120000, 200, [])),
             34 or 35 => PowerCases(number),
@@ -68,6 +72,7 @@ public sealed partial record PcsPlan
         Dictionary<string,double[]> data = c.Item switch
         {
             3 or 11 => new() { ["Pac"] = Response(c, c.Item == 3 ? 1000 : 80) },
+            15 or 16 or 17 => TransferSignals(c),
             18 or 19 => new()
             {
                 ["Iripple"] = Samples(c, t => MaxDcA * (.01 + .002 * Math.Sin(t / 5000))),
