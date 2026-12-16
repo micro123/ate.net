@@ -1,0 +1,188 @@
+using Ate.Visual;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Rendering;
+
+namespace Ate;
+
+public sealed partial class VisualDesk
+{
+    private string _pcsPage = "项目清单";
+    private string _pcsGroup = "全部项目";
+    private string _pcsQuery = "";
+
+    private void ShowPcs(string page)
+    {
+        Page = "检测方案";
+        _pcsPage = page;
+        Refresh();
+        Shell.Find<ScrollViewer>("Board").VerticalOffset = 0;
+    }
+
+    private void NewPcs(VisualProject project)
+    {
+        Replace(project, null);
+        ShowPcs("项目清单");
+    }
+
+    private void PcsTemplates(Panel list)
+    {
+        list.Add(Section("储能变流器    GB/T 34133—2023   ·   GB/T 34120—2023"));
+        list.Add(Row("PCS · 型式检验", () => Guard(() => NewPcs(new PcsPlan().Create("PCS-Type")))),
+            Row("PCS · 出厂检验", () => Guard(() => NewPcs(new PcsPlan { Factory = true }.Create("PCS-Factory")))),
+            Row("PCS · 自选项目", () => Guard(() => NewPcs(new PcsPlan().Create("PCS-Custom", [])))));
+    }
+
+    private static TextBlock PcsTitle(string text) => new()
+    {
+        Text = text, FontSize = 19, Foreground = Color.FromRgb(0x123B62),
+        Margin = new(5, 2, 5, 4), Wrap = false, ScrollOnOverflow = true, ToolTipText = text
+    };
+
+    private static TextBlock Hint(string text) => new() { Text = text, Wrap = true, Margin = new(5, 3), Foreground = Color.FromRgb(0x45627B) };
+
+    private static Grid PcsLine(string columns, params Control[] content)
+    {
+        var grid = new Grid { ColumnSpec = columns, Height = 34 };
+        for (int i = 0; i < content.Length; i++)
+        {
+            Grid.SetColumn(content[i], i);
+            grid.Add(content[i]);
+        }
+        return grid;
+    }
+
+    private static TextBlock PcsCell(string label, uint color = 0x293F56) => new()
+    {
+        Text = label, Wrap = false, ScrollOnOverflow = true, ToolTipText = label,
+        VerticalAlignment = Alignment.Center, Margin = new(5, 0), Foreground = Color.FromRgb(color)
+    };
+
+    private static Border PcsBand(Control child, uint color = 0xE4EEF7) =>
+        new() { Child = child, BackgroundColor = Color.FromRgb(color) };
+
+    private void PcsWorkspace(Panel tools, ScrollViewer board, Panel props)
+    {
+        var list = new Panel { Padding = new(12), Spacing = 4 };
+        board.Content = list;
+        if (Project.Pcs is not { } plan)
+        {
+            list.Add(PcsTitle("储能变流器检测方案"), Hint("新建工程后，可按型号筛选项目，编排工况并复核检测记录。"));
+            PcsTemplates(list);
+            list.Add(Section("保留当前序列"), Row("为当前工程添加检测方案", () => Guard(() =>
+                Edit(Project with { Pcs = new(), Template = Project.Template ?? ReportTemplate.Default }))));
+            props.Add(Section("方法与判据"), Hint("GB/T 34133—2023   检测方法\nGB/T 34120—2023   技术要求"));
+            return;
+        }
+
+        tools.Add(Section("储能变流器"));
+        foreach (string page in new[] { "项目清单" })
+            tools.Add(Row(page, () => Guard(() => ShowPcs(page)), page == _pcsPage));
+        PcsSelection(plan, tools, list, props);
+    }
+
+    private void PcsSelection(PcsPlan plan, Panel tools, Panel list, Panel props)
+    {
+        var current = Project.Blocks.Where(b => b.Kind == BlockKind.Inspection).ToArray();
+        var included = current.Select(n => PcsCatalog.Resolve(n).Number).ToHashSet();
+        string inspection = plan.Factory ? "出厂检验" : "型式检验";
+        list.Add(PcsTitle($"{inspection}    {plan.Category}  ·  {plan.Mode}  ·  {N(plan.RatedKW)} kW"),
+            Hint($"已编排 {included.Count} 项    表 19 列出 {plan.Listed.Count()} 项    请按产品分类和功能核对适用性"));
+        string[] groups = ["全部项目", "已编排", "表 19 所列", ..PcsCatalog.All.Select(s => s.Group).Distinct()];
+        var group = Options(tools, "项目分组", groups, _pcsGroup);
+        var search = Field(tools, "项目名称或条款", _pcsQuery);
+        var summary = Section("");
+        tools.Add(summary);
+        void Change(PcsPlan next, HashSet<int> selected)
+        {
+            var blocks = Project.Blocks.ToList();
+            if (current.Any(n => n.Parent != "" && !selected.Contains(PcsCatalog.Resolve(n).Number)))
+                throw new InvalidDataException("请先在序列中移除组内项目，避免改变自定义流程");
+            blocks.RemoveAll(n => n.Kind == BlockKind.Inspection && !selected.Contains(PcsCatalog.Resolve(n).Number));
+            var ids = blocks.Select(b => b.Id).ToHashSet();
+            foreach (int number in selected.Except(included).Order())
+            {
+                string id = "pcs" + number;
+                for (int suffix = 2; !ids.Add(id); suffix++) id = $"pcs{number}_{suffix}";
+                int end = blocks.FindIndex(b => b.Kind == BlockKind.Cleanup);
+                blocks.Insert(end < 0 ? blocks.Count : end, PcsPlan.Inspection(number, id));
+            }
+            Edit(Project with { Pcs = next, Blocks = [..blocks] },
+                ids.Contains(Selected) ? Selected : blocks.FirstOrDefault()?.Id ?? "");
+        }
+        const string columns = "60,2.7*,1.1*,*,*,0.9*";
+        list.Add(PcsBand(SpecLine(columns, ["选择", "检测项目", "分组", "方法", "要求", "适用性"])));
+        var rows = new List<(PcsItem Item, Control Row)>();
+        foreach (var item in PcsCatalog.All)
+        {
+            bool active = included.Contains(item.Number);
+            bool listed = item.Listed(plan.Mode, plan.Factory);
+            var select = Row((active ? "✓ " : "   ") + item.Number.ToString("D2"), () => Guard(() =>
+            {
+                var selection = included.ToHashSet();
+                if (!selection.Remove(item.Number)) selection.Add(item.Number);
+                Change(plan, selection);
+            }), active);
+            select.ToolTipText = active ? "从序列移除" : "加入测试序列";
+            var status = PcsCell(!listed ? "自选" : item.Qualification(plan) != null ? "需核对" : "表内",
+                !listed ? 0x5C7188u : item.Qualification(plan) != null ? 0x995100u : 0x006D51u);
+            status.ToolTipText = item.Qualification(plan) ?? status.Text;
+            var title = Row(item.Title, () => Guard(() =>
+            {
+                var node = current.FirstOrDefault(n => PcsCatalog.Resolve(n).Number == item.Number);
+                if (node == null) { Status = "先点击序号加入测试序列"; return; }
+                Page = "测试序列";
+                Select(node.Id);
+                if (Shell.Find<ScrollViewer>("Board").Content is TreeDataGrid<string> tree && tree.SelectedIndex >= 0)
+                    tree.ScrollIntoView(tree.SelectedIndex);
+            }));
+            title.ToolTipText = item.Title + "   定位到测试序列";
+            var line = PcsLine(columns, select, title, PcsCell(item.Group), PcsCell(item.Method), PcsCell(item.Requirement), status);
+            rows.Add((item, line));
+            list.Add(line);
+        }
+        void Filter()
+        {
+            _pcsGroup = group.SelectedItem as string ?? groups[0];
+            _pcsQuery = search.Text.Trim();
+            foreach (var (item, row) in rows)
+                row.Visible = (_pcsGroup == groups[0] || _pcsGroup == item.Group ||
+                    _pcsGroup == groups[1] && included.Contains(item.Number) ||
+                    _pcsGroup == groups[2] && item.Listed(plan.Mode, plan.Factory)) &&
+                    $"{item.Title} {item.Requirement} {item.Method}".Contains(_pcsQuery, StringComparison.OrdinalIgnoreCase);
+            summary.Text = $"显示 {rows.Count(r => r.Row.Visible)} / {rows.Count} 项";
+        }
+        group.SelectionChanged += (_, _) => Filter();
+        search.Observe(TextBox.TextProperty, _ => Filter());
+        Filter();
+        tools.Add(Row("加入筛选结果", () => Guard(() =>
+            Change(plan, included.Union(rows.Where(r => r.Row.Visible).Select(r => r.Item.Number)).ToHashSet()))));
+        tools.Add(Hint("点序号增删项目\n点名称定位步骤\n自选项目也会执行"));
+
+        props.Add(PcsTitle("型号与工况"));
+        var type = Options(props, "检验类型", ["型式检验", "出厂检验"], inspection);
+        var mode = Options(props, "连接方式", PcsCatalog.Modes, plan.Mode);
+        var category = Options(props, "接入类别", PcsCatalog.Categories, plan.Category);
+        var outdoor = Options(props, "安装环境", ["户内", "户外"], plan.Outdoor ? "户外" : "户内");
+        var power = Field(props, "额定功率 (kW)", N(plan.RatedKW));
+        var vac = Field(props, "交流额定电压 (V)", N(plan.RatedV));
+        var amps = Field(props, "交流额定电流 (A)", N(plan.RatedA));
+        var low = Field(props, "最小直流电压 (V)", N(plan.MinDcV));
+        var high = Field(props, "最大直流电压 (V)", N(plan.MaxDcV));
+        var max = Field(props, "最大直流电流 (A)", N(plan.MaxDcA));
+        var minimum = Field(props, "最小运行功率 (kW)", N(plan.MinimumKW));
+        PcsPlan Read() => plan with
+        {
+            Factory = type.SelectedIndex == 1, Mode = PcsCatalog.Modes[mode.SelectedIndex],
+            Category = PcsCatalog.Categories[category.SelectedIndex], Outdoor = outdoor.SelectedIndex == 1,
+            RatedKW = Number(power), RatedV = Number(vac), RatedA = Number(amps),
+            MinDcV = Number(low), MaxDcV = Number(high), MaxDcA = Number(max), MinimumKW = Number(minimum)
+        };
+        props.Add(Key("应用参数并保留选项", () => Guard(() => Edit(Project with { Pcs = Read() }))),
+            Row("按表 19 重新选项", () => Guard(() =>
+            {
+                var next = Read();
+                Change(next, next.Listed.Select(i => i.Number).ToHashSet());
+            })), Hint("重新选项会按类型替换已选检测项目。参与计算前请应用参数。"));
+    }
+}

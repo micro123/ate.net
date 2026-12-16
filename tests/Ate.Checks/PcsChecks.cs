@@ -13,6 +13,7 @@ internal static partial class VisualChecks
         ParallelAndCleanup(root);
         CalculatorUi(root);
         InspectionSelection(root);
+        SelectionUi(root, args);
         Console.WriteLine("PCS checks passed");
     }
 

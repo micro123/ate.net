@@ -124,6 +124,9 @@ public sealed partial class VisualDesk
         _breakpoints.Clear(); _watched.Clear(); _variables.Clear(); _preview = null;
         _copied = [];
         _channelIndex = 0;
+        _pcsPage = "项目清单";
+        _pcsGroup = "全部项目";
+        _pcsQuery = "";
         _designCards = false; _card = -1;
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
@@ -250,6 +253,7 @@ public sealed partial class VisualDesk
         if (Page == "使用引导") { Guide(board); return; }
         if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
         if (Page == "运行历史") { History(tools, board, props); return; }
+        if (Page == "检测方案") { PcsWorkspace(tools, board, props); return; }
         if (Page == "仪器") Instruments(tools, board, props);
         else if (Page == "台架") Bench(tools, board, props);
         else if (Page == "规格库") Specifications(tools, board, props);
@@ -264,6 +268,7 @@ public sealed partial class VisualDesk
             list.Add(Section("从空白工程逐项搭建"));
             foreach (var m in ProductModels.All)
                 list.Add(Row("空白工程 · " + m.Name, () => Guard(() => Replace(ProductModels.Empty(m), null))));
+            PcsTemplates(list);
             board.Content = list;
         }
         else Flow(tools, board, props);
@@ -314,6 +319,7 @@ public sealed partial class VisualDesk
             var item = PcsCatalog.Resolve(b);
             panel.Add(Section($"检测方法  GB/T 34133  §{item.Method}"),
                 Section($"技术要求  GB/T 34120  §{item.Requirement}"));
+            panel.Add(Row("打开检测方案", () => Guard(() => ShowPcs("项目清单"))));
         }
         var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
         if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Loop || b.Kind is BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)

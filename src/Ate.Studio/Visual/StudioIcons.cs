@@ -11,7 +11,8 @@ public sealed partial class VisualDesk
     {
         ["测试序列"] = "sequence", ["流程图"] = "flow", ["积木"] = "blocks",
         ["仪器"] = "instrument", ["台架"] = "bench", ["规格库"] = "limits",
-        ["数据流"] = "signal", ["操作台"] = "dashboard", ["报告"] = "report", ["产品模板"] = "templates", ["工程文件"] = "files", ["使用引导"] = "guide", ["运行历史"] = "history"
+        ["数据流"] = "signal", ["操作台"] = "dashboard", ["报告"] = "report", ["产品模板"] = "templates", ["检测方案"] = "sequence",
+        ["工程文件"] = "files", ["使用引导"] = "guide", ["运行历史"] = "history"
     };
 
     private readonly Dictionary<string, BitmapImage> _icons = [];

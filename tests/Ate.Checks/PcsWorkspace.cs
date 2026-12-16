@@ -104,4 +104,32 @@ internal static partial class VisualChecks
         app.Choose("Inspector", "删除节点");
         Check(desk.Project.Blocks.Length == 4 && desk.Status.Contains("仍使用"), "prevent dangling B " + desk.Status);
     }
+
+    private static void SelectionUi(string root, string[] args)
+    {
+        using var app = new PcsWorkspace(root);
+        var desk = app.Desk;
+        app.Page("检测方案");
+        app.Choose("Board", "PCS · 出厂检验");
+        Check(desk.Project.Blocks.Length == 7, "factory selection " + desk.Status);
+        var search = app.Panel("Tools").Children.OfType<TextBox>().Single();
+        search.Text = "效率";
+        app.Ui.WaitForIdle();
+        var row = app.Panel("Board").Children.OfType<Grid>().Single(r => r.Visible);
+        app.Click(row.Children[0]);
+        Check(desk.Project.Blocks.Length == 8 && desk.Project.Blocks[^1].Values == "34", "add clause " + desk.Status);
+        app.Button("Undo");
+        Check(desk.Project.Blocks.Length == 7, "undo clause");
+        app.Panel("Tools").Children.OfType<TextBox>().Single().Text = "";
+        app.Panel("Inspector").Children.OfType<ComboBox>().First().SelectedIndex = 0;
+        app.Choose("Inspector", "按表 19 重新选项");
+        Check(desk.Project.Blocks.Length == 56 && desk.Project.Pcs!.Factory == false, "select type " + desk.Status);
+        app.View("Inspector").VerticalOffset = 0;
+        if (args.Contains("--capture")) app.Capture("pcs-plan");
+        app.Button("Save");
+        var digest = desk.Project.Digest();
+        app.Button("New");
+        app.Open(Path.Combine(root, "visual", "PCS-Factory.atevis"));
+        Check(desk.Project.Digest() == digest, "reopen edited plan");
+    }
 }
