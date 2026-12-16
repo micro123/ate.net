@@ -270,6 +270,7 @@ public static partial class VisualRun
                 var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
                     Report: new("visual", 1, project.Name), ReportDirectory: Path.Combine(folder, "reports", s.Id), ReportRequired: true);
                 var run = await host.Submit(s.Id, s.Serial, plan, cancellationToken: token, options: options).Completion;
+                run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed?.Invoke(run);
                 return run;
             }));

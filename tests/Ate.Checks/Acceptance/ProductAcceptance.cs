@@ -20,6 +20,28 @@ internal static class ProductAcceptance
         var runner = DeploymentChecks.Tool(true, "install", Path.Combine(distribution, "Ate.Runner-win-x64.zip"),
             Path.Combine(root, "installed"));
         var trials = new ProductRun(storage, runner, packages);
+        if (Option("--cancel-reports") is { } repeats)
+        {
+            int cycles = int.Parse(repeats, System.Globalization.CultureInfo.InvariantCulture);
+            if (cycles is < 1 or > 128) throw new ArgumentOutOfRangeException(nameof(cycles));
+            using (var client = trials.Start())
+            {
+                for (int i = 0; i < cycles; i++)
+                {
+                    var product = All[(i + All.Length - 1) % All.Length];
+                    var plan = trials.Get(product, 2);
+                    trials.Batch(client, plan, ProductRun.Serials(product, $"STOP{i:D4}", "cancel"), "cancel");
+                    trials.Batch(client, plan, ProductRun.Serials(product, $"REST{i:D4}", "normal"), "normal");
+                    if ((i + 1) % All.Length == 0) Console.WriteLine($"Cancel/restart {i+1}/{cycles} verified");
+                }
+            }
+            trials.Reopen();
+            Ensure(trials.States["已取消"] == cycles * 4 && trials.States["合格"] == cycles * 4 &&
+                trials.Reference.Reports == cycles * 8 && trials.Reference.ReviewOnly == cycles * 4, "cancellation totals");
+            Console.WriteLine($"Cancel/restart {cycles} cycles, {trials.Reference.Reports} reports verified. " +
+                $"Max cancel {trials.MaxCancelMs:F1} ms, recovery {trials.MaxRecoveryMs:F1} ms.");
+            return;
+        }
         if (args.Any(s => s.StartsWith("--stress=") || s.StartsWith("--soak-hours=")))
         {
             ProductEndurance.Run(trials, output, args);

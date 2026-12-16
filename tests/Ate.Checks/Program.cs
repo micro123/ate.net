@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--delivery-retry")) { ReportDeliveryChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--group-views")) { VisualChecks.ViewUpgrade(root,args); return 0; }
         if (args.Contains("--condition-ui")) { VisualChecks.ConditionAuthoring(root,args); return 0; }
         if (args.Contains("--component-delivery")) { VisualChecks.ComponentDelivery(root,args); return 0; }

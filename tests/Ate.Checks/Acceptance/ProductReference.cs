@@ -93,7 +93,8 @@ internal sealed class ProductReference
             result.Purpose != (debug ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation))
             throw new InvalidDataException(_serial + " unexpected outcome, " + string.Join("\n", ScriptBench.Describe(result)));
         Ensure(record.ReportVerified && !record.Evidence.Contains("损坏") && (incomplete || record.IntegrityVerified),
-            _serial + $" history {record.Evidence}, report={record.ReportVerified}, state={result.State}");
+            _serial + $" history {record.Evidence}, report={record.ReportVerified}, state={result.State}, " +
+            $"traces={record.Traces.Length}, errors={string.Join(" | ", result.Errors)}");
         Reports++;
         if (!record.IntegrityVerified) ReviewOnly++;
         if (cancel) { Ensure(record.Traces.Length == 0, "cancel retained stale traces"); return; }

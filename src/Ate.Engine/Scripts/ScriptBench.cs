@@ -71,6 +71,7 @@ public static class ScriptBench
                     Report: new("js", 1, "脚本工程 / " + (release?.Name ?? "仿真调试")),
                     ReportDirectory: Path.Combine(folder, "reports", input.Id), ReportRequired: true);
                 var run = await host.Submit(input.Id, input.Serial, plan, cancellationToken: token, options: options).Completion;
+                run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed(run);
                 return run;
             }));

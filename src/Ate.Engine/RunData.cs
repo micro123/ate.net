@@ -26,6 +26,38 @@ internal static class RunData
             throw new ArgumentException("请检查工位及序列号。");
     }
 
+    // Only while completing this station. Never regenerate a delivery from an archive read.
+    // The engine persists a fixed result even for a ticket cancelled before execution.
+    internal static async Task<TestRunResult> FinishReportAsync(TestDataStore data, TestRunResult result, string destination)
+    {
+        if (!result.Simulation || result.EvidenceComplete || result.RequiredReport == null ||
+            Directory.Exists(destination) || File.Exists(destination)) return result;
+        var service = new TestReportService(data);
+        var id = result.StationRunId;
+        try
+        {
+            var jobs = service.Jobs(id);
+            bool queued = result.State == TestRunState.Cancelled && result.Steps.Count == 0 && jobs.Count == 0;
+            if (!queued && jobs is not [{ State: "Failed" }]) return result;
+
+            // The measurement has already stopped. Its cancellation token must not abort the receipt.
+            if (!queued) await Task.Delay(50).ConfigureAwait(false);
+            if (Directory.Exists(destination) || File.Exists(destination)) return result;
+            var retry = await service.RetryRequiredAsync(id, destination).ConfigureAwait(false);
+            var saved = TestHistory.Open(data, id);
+            if (saved.State != result.State || saved.Verdict != result.Verdict || saved.StationRunId != id)
+                throw new InvalidDataException("复核结果与原运行不一致。");
+            if (saved.EvidenceComplete && !TestReports.VerifyDelivery(retry))
+                throw new InvalidDataException("报告回执与交付文件不一致。");
+            return result with { EvidenceComplete = saved.EvidenceComplete, Errors = saved.Errors };
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return result with { EvidenceComplete = false, Errors = Array.AsReadOnly(
+                result.Errors.Append("报告补交未确认，保留原测量结果。 " + error.Message).ToArray()) };
+        }
+    }
+
     private const string ConfiguredWave = "VisualFloat64LE/v2";
     private const int ChunkSamples = 4096;
     private const string VisualWave = "VisualFloat64LE/v1", ScriptWave = "ScriptFloat64LE/v1";

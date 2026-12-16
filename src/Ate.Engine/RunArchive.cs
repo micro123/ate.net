@@ -64,6 +64,15 @@ public sealed class RunArchive(string storage)
     {
         await using var data = Open(key.Batch);
         if (!TestHistory.RunIds(data).Contains(key.Run)) throw new InvalidDataException("记录已移除。");
+        var jobs = new TestReportService(data).Jobs(key.Run);
+        bool verified = jobs.Any(TestReports.VerifyDelivery);
+        if (!verified && jobs.Any(job => job.State == "Completed"))
+        {
+            // A fresh file may briefly be open exclusively. Recheck the original receipt
+            // once before opening the result. Missing/changed bytes still fail both checks.
+            await Task.Delay(50).ConfigureAwait(false);
+            verified = jobs.Any(TestReports.VerifyDelivery);
+        }
         var run = TestHistory.Open(data, key.Run);
         var files = data.Manifest(key.Run).Artifacts;
         var problems = new List<string>();
@@ -81,7 +90,6 @@ public sealed class RunArchive(string storage)
         Trace[] traces = [];
         try { traces = RunData.ReadTraces(data, run, source).ToArray(); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("原始波形"); }
-        bool verified = new TestReportService(data).Jobs(key.Run).Any(TestReports.VerifyDelivery);
         string evidence = problems.Count > 0 ? "缺失或损坏  " + string.Join("、", problems.Distinct())
             : $"附件 {files.Count} 件    证据{(run.EvidenceComplete ? "完整" : "待复核")}";
         var journal = data.ReadEvents(key.Run);
