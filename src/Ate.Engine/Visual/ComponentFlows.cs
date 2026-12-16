@@ -1,0 +1,146 @@
+using Ate.Components;
+using SimpleSharp.TestEngine;
+
+namespace Ate.Visual;
+
+public static partial class VisualRun
+{
+    // A compiled sweep can contain the same block many times. Bind each call to its own upstream occurrence.
+    private sealed class ComponentFlows
+    {
+        private readonly Dictionary<int,Dictionary<string,TestBinding>> _arguments = [];
+        private readonly HashSet<int> _scalars = [];
+        private readonly TestRegistry _registry;
+        private readonly VisualProject _project;
+
+        internal ComponentFlows(VisualProject project, Instruction[] program, TestRegistry registry)
+        {
+            _registry = registry;
+            _project = project;
+            if (project.Libraries == null) return;
+            var last = new Dictionary<string,int>();
+            foreach (var op in program)
+            {
+                if (op.Node.Component is { } call)
+                {
+                    var args = _arguments[op.Index] = [];
+                    var node = project.ResolveComponent(call);
+                    foreach (var input in node.Inputs)
+                    {
+                        var link = call.Inputs.SingleOrDefault(b => b.Key == input.Key);
+                        if (link?.Source is { Length:>0 } id)
+                        {
+                            if (!last.TryGetValue(id,out int index)) throw new InvalidDataException($"{op.Node.Title} 未找到上游调用 {id}");
+                            if (link.Output == "") _scalars.Add(index);
+                            args.Add(input.Key,new(TestBindingSource.Output,Name:link.Output == "" ? "signal" : "out_" + link.Output,Step:"n" + index));
+                        }
+                        else args.Add(input.Key,new(TestBindingSource.Literal,link?.Value ?? input.Default));
+                    }
+                }
+                last[op.Node.Id] = op.Index;
+            }
+        }
+
+        internal TestParameter[] Scalars(Instruction op) => _scalars.Contains(op.Index)
+            ? [new("signal",TestValueKind.Number,false,string.IsNullOrEmpty(op.Node.Unit) ? null : op.Node.Unit,Nullable:true)] : [];
+
+        internal bool Scalar(int index) => _scalars.Contains(index);
+
+        internal void Units(IEnumerable<TestParameter> ports)
+        {
+            foreach (var p in ports)
+            {
+                if (p.Unit != null) _registry.RegisterUnit(p.Unit);
+                if (p.Element != null) Units([p.Element]);
+                if (p.Members != null) Units(p.Members);
+            }
+        }
+
+        internal TestStepDefinition Publish(Instruction op, Func<ITestStep> factory, TimeSpan timeout)
+        {
+            var b = op.Node;
+            var call = b.Component!;
+            var definition = _project.ResolveComponent(call);
+            var args = _arguments[op.Index];
+            // The engine resolves bindings at the debugger boundary, even when a sweep has already exited.
+            // Only skipped producers carry the explicit null marker. Live calls re-check their required schema.
+            var inputs = definition.Inputs.Select(i => i.Parameter() with
+                { Nullable=args[i.Key].Source == TestBindingSource.Output }).ToArray();
+            var ports = definition.Outputs.Select(p => p.Type.Port("out_" + p.Key,nullable:true)).Concat(Scalars(op)).ToArray();
+            TestParameter[] metadata = [new("node",TestValueKind.Text,false),new("title",TestValueKind.Text,false),
+                new("library",TestValueKind.Text,false),new("digest",TestValueKind.Text,false),
+                new("component",TestValueKind.Text,false),new("clause",TestValueKind.Text,false),ComponentLine.Schema,
+                new("primaryVerdict",TestValueKind.Text,false),new("label",TestValueKind.Text,false),new("unit",TestValueKind.Text,false),new("value",TestValueKind.Number,false),
+                new("low",TestValueKind.Number,false),new("high",TestValueKind.Number,false)];
+            Units(inputs);
+            Units(ports);
+            string type = "component." + op.Index;
+            _registry.Register(new(type,1,inputs,[..ports,..metadata],factory));
+            string flow = "call." + op.Index + "." + call.Node;
+            var plan = _registry.Compile(new()
+            {
+                Id=flow, Title=b.Title, Inputs=inputs, Main=new()
+                {
+                    Id="main",Kind=TestNodeKind.Sequence,
+                    Children=[new() { Id="evaluate",TypeId=type,Title=definition.Title,Timeout=timeout,
+                        Arguments=inputs.ToDictionary(i => i.Name,i => new TestBinding(TestBindingSource.Input,Name:i.Name)) }],
+                    Exports=ports.ToDictionary(o => o.Name,o => new TestExport("evaluate",o.Name))
+                }
+            });
+            _registry.Publish(plan);
+            return new()
+            {
+                Id="n"+op.Index,Kind=TestNodeKind.Subflow,TypeId=flow,Arguments=args,Title=b.Title,Timeout=timeout,
+                DependsOn=args.Values.Where(arg => arg.Step != null).Select(arg => arg.Step!).Distinct().ToArray()
+            };
+        }
+    }
+
+    private static TestStepOutput Skipped(Frame frame, Block block, bool scalar)
+    {
+        if (!scalar && block.Component == null) return TestStepOutput.Empty;
+        var values = new Dictionary<string,TestValue>();
+        if (scalar) values["signal"] = TestValue.Null;
+        if (block.Component is { } call)
+            foreach (var output in frame.Project.ResolveComponent(call).Outputs)
+                values["out_" + output.Key] = TestValue.Null;
+        return new(values);
+    }
+
+    private static async Task<TestStepOutput> InvokeComponent(Frame frame, Block block, TestStepContext context,
+        bool scalar, Func<NodeEvent,Task>? notify, CancellationToken token)
+    {
+        var call = block.Component!;
+        var node = frame.Project.ResolveComponent(call);
+        var library = frame.Project.Libraries!.Single(l => l.Pin.Id == call.Package).Pin;
+        foreach (var input in node.Inputs) input.Check(context.Inputs[input.Key]);
+        var result = ComponentRules.Evaluate(node,call,context.Inputs,token).BindReport(node,call,block.Title);
+        token.ThrowIfCancellationRequested();
+        var fields = new Dictionary<string,TestValue>
+        {
+            ["node"]=TestValue.String(block.Id), ["title"]=TestValue.String(block.Title),
+            ["component"]=TestValue.String(call.Node), ["library"]=TestValue.String(library.ToString()),
+            ["digest"]=TestValue.String(library.Digest), ["clause"]=TestValue.String(node.Clause),
+            ["observations"]=TestValue.List(result.Lines.Select(l => l.Encode()))
+        };
+        foreach (var (key,item) in result.Values) fields.Add("out_" + key,item);
+        double value = 0;
+        if (call.Primary != "")
+        {
+            var primary = result.Values[call.Primary].Fields;
+            if (primary["value"].Kind != TestValueKind.Number || primary["verdict"].Text is not ("Pass" or "Fail"))
+                throw new InvalidDataException("主输出缺少可供下游使用的判定");
+            value = frame.Numbers[block.Id] = primary["value"].Number;
+            frame.Passed[block.Id] = primary["verdict"].Text == "Pass";
+            fields["primaryVerdict"] = primary["verdict"];
+            fields["value"] = TestValue.Numeric(value);
+            fields["unit"] = TestValue.String(block.Unit);
+            fields["label"] = TestValue.String(block.Title);
+            fields["low"] = TestValue.Numeric(block.Low);
+            fields["high"] = TestValue.Numeric(block.High);
+            if (scalar) fields["signal"] = primary["value"];
+        }
+        if (notify != null) await notify(new(frame.Station.Id,block,false,value,result.Verdict) { Component=result });
+        return new(fields,result.Verdict);
+    }
+}

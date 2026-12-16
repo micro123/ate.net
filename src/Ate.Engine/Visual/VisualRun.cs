@@ -13,6 +13,9 @@ public sealed record NodeEvent(string Station, Block Block, bool Before, double 
     public Guid Invocation { get; init; }
     internal PcsFinding[] Findings { get; init; } = [];
     internal Trace? Capture { get; init; }
+    internal Components.ComponentResult? Component { get; init; }
+    internal TestVerdict ReadingVerdict => Component != null && Block.Component is { Primary.Length:>0 } call
+        ? Enum.Parse<TestVerdict>(Component.Values[call.Primary].Fields["verdict"].Text!) : Verdict;
 }
 
 public static partial class VisualRun
@@ -33,13 +36,13 @@ public static partial class VisualRun
     }
 
     private sealed class NativeStep(Instruction op, Dictionary<string, Frame> frames,
-        Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading) : ITestStep
+        Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading, bool scalar) : ITestStep
     {
         public async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
         {
             var frame = frames[context.Invocation.StationId];
             var b = op.Node;
-            if (op.Index < frame.Next) return TestStepOutput.Empty;
+            if (op.Index < frame.Next) return Skipped(frame,b,scalar);
             double input = b.Input == "" ? op.Argument : frame.Numbers[b.Input];
             NodeEvent Identify(NodeEvent e) => e with
             {
@@ -60,6 +63,9 @@ public static partial class VisualRun
                 reading?.Invoke(e);
                 if (observe != null) await observe(e, token);
             }
+            if (b.Component != null)
+                return await InvokeComponent(frame,b,context,scalar,monitored
+                    ? e => Notify(e with { Elapsed=Stopwatch.GetElapsedTime(started) }) : null,token);
             if (b.Kind == BlockKind.Inspection)
             {
                 var findings = frame.Project.Pcs!.Evaluate(PcsCatalog.Resolve(b), token);
@@ -144,6 +150,7 @@ public static partial class VisualRun
                 ["node"] = TestValue.String(b.Id), ["title"] = TestValue.String(b.Title),
                 ["value"] = TestValue.Numeric(value), ["unit"] = TestValue.String(b.Unit)
             };
+            if (scalar) output["signal"] = Components.ComponentRules.Numeric(value,b.Unit);
             if (capture != null) output["wave"] = capture;
             if (b.Kind == BlockKind.Report) output["record"] = TestValue.String(b.Title);
             if (b.Judge)
@@ -166,15 +173,18 @@ public static partial class VisualRun
         var program = Compile(project);
         var registry = new TestRegistry();
         var timeout = TimeSpan.FromMinutes(project.TimeoutMinutes ?? 10);
+        var flows = new ComponentFlows(project,program,registry);
         var steps = program.Select((op, index) =>
         {
+            ITestStep Create() => new NativeStep(op,frames,observe,reading,flows.Scalar(index));
+            if (op.Node.Component != null) return flows.Publish(op,Create,timeout);
+            flows.Units(flows.Scalars(op));
             string type = $"visual.{index}";
             registry.Register(new TestStepRegistration(type, 1, [],
                 [new("node", TestValueKind.Text, false), new("title", TestValueKind.Text, false), new("value", TestValueKind.Number, false),
                  new("label", TestValueKind.Text, false), new("record", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
                  new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false),
-                 new("wave", TestValueKind.Artifact, false), PcsFinding.Schema],
-                () => new NativeStep(op, frames, observe, reading)));
+                 new("wave", TestValueKind.Artifact, false), PcsFinding.Schema, ..flows.Scalars(op)],Create));
             return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,
                 Timeout = op.Node.Kind == BlockKind.Wait ? timeout : TimeSpan.FromMinutes(observe == null ? 1 : 5) };
         }).ToArray();

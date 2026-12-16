@@ -79,6 +79,7 @@ public sealed record ReportLine(int Id, string Name, string Value, string Unit, 
 {
     internal string? Node { get; init; }
     internal string? Step { get; init; }
+    internal string? Component { get; init; }
 }
 internal sealed record ReportHeader(string Name, string Value);
 internal sealed record HistoryReport(string Title, string Identity, string Result, string Reference, string Precision,
@@ -121,6 +122,9 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
             foreach (var step in run.Steps)
             {
                 if (Scripts.ScriptBench.ReadStep(run.PlanId,step) is { } m) Add(m.Label,m.Unit,m.Value,m.Low,m.High,m.Verdict);
+                foreach (var line in Components.ComponentLine.Read(step.Outputs))
+                    rows.Add(new ReportLine(rows.Count+1,line.Name,line.Number is { } n ? Format(n) : line.Text,line.Unit,line.Rule,line.Status,
+                        line.Number is { } raw ? Raw(raw) : line.Text) { Component=step.Outputs["node"].Text, Step=step.Invocation.StepPath });
                 foreach (var f in Visual.PcsFinding.Read(step.Outputs))
                     rows.Add(new ReportLine(rows.Count + 1, f.Name, f.Value is { } v ? Format(v) : f.Text, f.Unit, f.Rule, f.Status,
                         f.Value is { } value ? Raw(value) : f.Text)

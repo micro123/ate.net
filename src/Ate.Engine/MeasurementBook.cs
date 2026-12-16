@@ -27,6 +27,13 @@ internal sealed class MeasurementBook
         _findings[node] = index;
     }
 
+    private void ComponentsOf(string node, IEnumerable<Components.ComponentLine> lines, TestStepResult? step)
+    {
+        foreach (var line in lines)
+            if (line.Number is { } number)
+                Add(new(node + "/" + line.Key,line.Name,line.Unit,null,line.Rule),new(number,line.Verdict,step));
+    }
+
     private static bool Scalar(Block b) => b.HasOutput && !b.Wave && b.Kind != BlockKind.Wait;
 
     internal void Observe(NodeEvent e)
@@ -34,7 +41,8 @@ internal sealed class MeasurementBook
         if (e.Before) return;
         var b = e.Block;
         if (Scalar(b))
-            Add(new(b.Id, b.Title, b.Unit, b.Judge ? new(b.Low, b.High) : null), new(e.Value, e.Verdict, null));
+            Add(new(b.Id, b.Title, b.Unit, b.Judge ? new(b.Low, b.High) : null), new(e.Value, e.ReadingVerdict, null));
+        if (e.Component != null) ComponentsOf(b.Id,e.Component.Lines,null);
         if (e.Capture != null) Wave(e.Capture);
         if (e.Findings.Length > 0) Findings(b.Id, e.Findings, null);
     }
@@ -79,6 +87,7 @@ internal sealed class MeasurementBook
             var outputs = step.Outputs;
             string? node = outputs.GetValueOrDefault("node")?.Text;
             if (node != null) book.Findings(node, PcsFinding.Read(outputs), step);
+            if (node != null) book.ComponentsOf(node,Components.ComponentLine.Read(outputs),step);
             if (!outputs.TryGetValue("value", out var value) || value.Kind != TestValueKind.Number) continue;
             string? name;
             if (node != null && blocks?.GetValueOrDefault(node) is { } block && Scalar(block))
@@ -93,7 +102,7 @@ internal sealed class MeasurementBook
             if (name == null) continue;
             LimitRange? limits = outputs.TryGetValue("low", out var low) && outputs.TryGetValue("high", out var high)
                 ? new(low.Number, high.Number) : null;
-            book.Add(new(node, name, outputs["unit"].Text!, limits), new(value.Number, step.Verdict, step));
+            book.Add(new(node, name, outputs["unit"].Text!, limits), new(value.Number, Components.ComponentLine.ScalarVerdict(outputs,step.Verdict), step));
         }
         if (run.PlanId is not ("script-bench" or VisualRun.PlanId))
             foreach (var r in Metric.Results(run))

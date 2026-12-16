@@ -98,7 +98,7 @@ public sealed class RunPackage
         if (json.RootElement.TryGetProperty("Format", out var format) && format.GetString() is VisualFormat or ComposedFormat)
         {
             var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
-            if (visual.Project?.Pcs == null && stream.Length > 5_000_000) throw new InvalidDataException("运行包大小无效");
+            if (visual.Project != null && stream.Length > visual.Project.MaximumBytes + 1_000_000) throw new InvalidDataException("运行包大小无效");
             if (visual.Project == null || visual.Format != EnvelopeFor(visual.Project,visual.Version).Format ||
                 visual.MinimumRunner != EnvelopeFor(visual.Project,visual.Version).MinimumRunner)
                 throw new InvalidDataException("运行包格式与工程版本或最低 Runner 版本不匹配");

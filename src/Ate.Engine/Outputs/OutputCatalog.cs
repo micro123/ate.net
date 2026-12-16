@@ -1,4 +1,5 @@
 using Ate.Visual;
+using Ate.Components;
 
 namespace Ate.Outputs;
 
@@ -20,6 +21,12 @@ public static class OutputCatalog
         {
             if (disabled.Contains(block.Id)) continue;
             var b = project.Resolve(block);
+            if (b.Component is { } call)
+            {
+                var node = project.ResolveComponent(call);
+                foreach (var output in node.Outputs)
+                    list.Add(new(b.Id,output.Key,b.Title + " · " + output.Title,ComponentRules.Effective(node,call,output)));
+            }
             if (b.Kind == BlockKind.Capture)
                 list.Add(new(b.Id, "wave", b.Title, OutputType.Channel("V")));
             else if (b.HasOutput && !b.Wave && b.Kind != BlockKind.Wait)

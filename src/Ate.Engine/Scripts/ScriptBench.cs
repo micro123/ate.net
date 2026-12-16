@@ -99,7 +99,7 @@ public static class ScriptBench
     public static MeasurementResult[] Measurements(TestRunResult run) => run.Steps
         .Where(s => s.Outputs.ContainsKey("label"))
         .Select(s => new MeasurementResult(s.Outputs["label"].Text!, s.Outputs["unit"].Text!,
-            s.Outputs["value"].Number, s.Outputs["low"].Number, s.Outputs["high"].Number, s.Verdict)).ToArray();
+            s.Outputs["value"].Number, s.Outputs["low"].Number, s.Outputs["high"].Number, Components.ComponentLine.ScalarVerdict(s.Outputs,s.Verdict))).ToArray();
 
     internal sealed record Reading(string Path, string Label, string Unit, double Value, double? Low, double? High, TestVerdict Verdict);
 
@@ -108,7 +108,7 @@ public static class ScriptBench
         var v = step.Outputs;
         if (v.TryGetValue("label", out var label))
             return new(step.Invocation.StepPath, label.Text!, v["unit"].Text!, v["value"].Number,
-                v["low"].Number, v["high"].Number, step.Verdict);
+                v["low"].Number, v["high"].Number, Components.ComponentLine.ScalarVerdict(v,step.Verdict));
         if (plan == Visual.VisualRun.PlanId && v.TryGetValue("record", out var record))
             return new(step.Invocation.StepPath, record.Text!, v["unit"].Text!, v["value"].Number,
                 null, null, TestVerdict.NotEvaluated);
@@ -121,6 +121,8 @@ public static class ScriptBench
     public static VerdictRow[] Rows(TestRunResult run) => Readings(run)
         .Select(r => new VerdictRow(r.Verdict, r.Label, $"{r.Value:G7} {r.Unit}",
             r.High == null ? "仅记录" : $"[{r.Low:G}, {r.High:G}]"))
+        .Concat(run.Steps.SelectMany(s => Components.ComponentLine.Read(s.Outputs))
+            .Select(f => new VerdictRow(f.Verdict, f.Name, f.Reading, f.Rule)))
         .Concat(run.Steps.SelectMany(s => Visual.PcsFinding.Read(s.Outputs))
             .Select(f => new VerdictRow(f.Verdict, f.Name, f.Reading, f.Rule)))
         .OrderByDescending(r => r.Verdict == TestVerdict.Fail).ToArray();
@@ -135,7 +137,7 @@ public static class ScriptBench
         {
             var v = step.Outputs;
             if (v.TryGetValue("label", out var label))
-                yield return $"{++index:00}   {(step.Verdict == TestVerdict.Pass ? "合格" : "超限")}   {label.Text}   " +
+                yield return $"{++index:00}   {(Components.ComponentLine.ScalarVerdict(v,step.Verdict) == TestVerdict.Pass ? "合格" : "超限")}   {label.Text}   " +
                     $"{v["value"].Number:G7} {v["unit"].Text}    [{v["low"].Number:G}, {v["high"].Number:G}]" +
                     (v.TryGetValue("resource", out var resource)
                         ? $"\n      {resource.Text} / {v["channel"].Text}" +
@@ -146,7 +148,9 @@ public static class ScriptBench
             else if (v.ContainsKey("findings"))
                 foreach (var f in Visual.PcsFinding.Read(v))
                     yield return $"{++index:00}   {f.Status}   {f.Name}   {f.Reading}    {f.Rule}";
-            else yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";
+            else if (!v.ContainsKey("observations")) yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";
+            foreach (var line in Components.ComponentLine.Read(v))
+                yield return $"{++index:00}   {line.Status}   {line.Name}   {line.Reading}    {line.Rule}";
         }
         foreach (string error in run.Errors) yield return error;
         if (run.Inputs.TryGetValue("sourceHash", out var hash)) yield return "工程摘要    " + hash.Text?[..12];

@@ -1,4 +1,5 @@
 using Ate.Visual;
+using Ate.Components;
 using SimpleSharp.TestEngine;
 
 namespace Ate.Outputs;
@@ -61,9 +62,20 @@ public sealed class VisualOutputs
                 (!Guid.TryParse(key.Text,out var id) || !waves.TryGetValue(id,out wave) ||
                  wave.Run != run.StationRunId || wave.Channel != b.Id))
                 throw new InvalidDataException("波形引用与运行或节点不符");
+            ComponentResult? component = null;
+            if (b.Component is { } call)
+            {
+                var node = project.ResolveComponent(call);
+                var pin = project.Libraries!.Single(l => l.Pin.Id == call.Package).Pin;
+                if (fields.GetValueOrDefault("digest")?.Text != pin.Digest || fields.GetValueOrDefault("library")?.Text != pin.ToString() ||
+                    fields.GetValueOrDefault("component")?.Text != call.Node)
+                    throw new InvalidDataException("组件调用与冻结接口不符");
+                component = new(node.Outputs.ToDictionary(o => o.Key,o => fields["out_" + o.Key]),step.Verdict)
+                    { Lines=ComponentLine.Read(fields).ToArray() };
+            }
             reader.Add(new(run.StationId,project.Resolve(b),false,fields.GetValueOrDefault("value")?.Number ?? 0,step.Verdict)
             {
-                Batch = reader.Batch, Run = run.StationRunId, Invocation = step.Invocation.InvocationId, Capture = wave
+                Batch = reader.Batch, Run = run.StationRunId, Invocation = step.Invocation.InvocationId, Capture = wave, Component = component
             },step);
         }
         reader._finished = run;
@@ -119,11 +131,11 @@ public sealed class VisualOutputs
                         var at = data[i];
                         int length = i + 1;
                         yield return new(Id(port,at.Event.Invocation,at.Revision),port.Type,TestValue.String(key),
-                            at.Event.Verdict,read: (_,ct) =>
+                            at.Event.ReadingVerdict,read: (_,ct) =>
                             {
                                 var prefix = data.Take(length);
                                 return new(key,b.Title,b.Unit,prefix.Select(o => o.Event.Value).ToArray(),b.Id,
-                                    b.Judge ? new(b.Low,b.High) : null,prefix.Select(o => o.Event.Verdict).ToArray(),
+                                    b.Judge ? new(b.Low,b.High) : null,prefix.Select(o => o.Event.ReadingVerdict).ToArray(),
                                     prefix.Select(o => o.Step).ToArray(),token:ct);
                             });
                     }
@@ -134,7 +146,9 @@ public sealed class VisualOutputs
                     var call = list[i];
                     var e = call.Event;
                     var id = Id(port,e.Invocation,call.Revision);
-                    if (port.Output == "wave")
+                    if (e.Component != null && e.Component.Values.TryGetValue(port.Output,out var item))
+                        yield return new(id,port.Type,item,e.Verdict);
+                    else if (port.Output == "wave")
                     {
                         if (e.Capture is not { } trace)
                         {
@@ -146,8 +160,8 @@ public sealed class VisualOutputs
                             new(key,e.Block.Title,trace.Unit,trace.Samples,e.Block.Id,steps:[call.Step],
                                 start:trace.FirstSample * trace.Period * 1000,periodMs:trace.Period * 1000,token:ct));
                     }
-                    else yield return new(id,port.Type,OutputCell.Measure(e.Value,e.Block.Unit,e.Verdict,
-                        $"第 {i+1} 次"),e.Verdict);
+                    else yield return new(id,port.Type,OutputCell.Measure(e.Value,e.Block.Unit,e.ReadingVerdict,
+                        $"第 {i+1} 次"),e.ReadingVerdict);
                 }
             }
         }

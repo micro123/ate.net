@@ -1,0 +1,151 @@
+using Ate.Outputs;
+using Ate.Visual;
+
+namespace Ate.Components;
+
+public sealed record LibraryReview(LibraryPin Before, LibraryPin After, string[] Changes, string[] Affected);
+
+public static class LibraryReferences
+{
+    public static VisualProject Reference(this VisualProject project, params ComponentLibrary[] libraries) =>
+        Install(project,libraries,false);
+
+    public static VisualProject ReplaceLibraries(this VisualProject project, params ComponentLibrary[] libraries)
+    {
+        var next = Install(project,libraries,true);
+        // Immutable replacement: validate the complete replacement set before returning it for the undo stack.
+        next.Validate();
+        ComponentRules.CheckCalls(next);
+        next.Display?.Check(next);
+        return next;
+    }
+
+    private static VisualProject Install(VisualProject project, ComponentLibrary[] libraries, bool upgrade)
+    {
+        var locks = (project.Libraries ?? []).ToDictionary(p => p.Pin.Id);
+        var incoming = new HashSet<string>();
+        foreach (var lib in libraries)
+        {
+            var item = LibraryFile.Snapshot(lib);
+            var pin = item.Pin;
+            if (locks.TryGetValue(pin.Id,out var current))
+            {
+                if (pin == current.Pin) continue;
+                if (pin.Version == current.Pin.Version)
+                    throw new InvalidDataException($"{pin} 同版本内容摘要冲突");
+                if (!upgrade || !incoming.Add(pin.Id)) throw new InvalidDataException($"{pin} 与已锁定的 {current.Pin} 版本冲突");
+            }
+            else incoming.Add(pin.Id);
+            locks[pin.Id] = item;
+        }
+        return Update(project,locks.Values);
+    }
+
+    private static VisualProject Update(VisualProject project, IEnumerable<LockedLibrary> items)
+    {
+        var snapshots = items.OrderBy(l => l.Pin.Id,StringComparer.Ordinal).ToArray();
+        Check(snapshots);
+        return (project with { Libraries = snapshots.Length == 0 ? null : snapshots }).WithSchema();
+    }
+
+    internal static void Check(LockedLibrary[] items)
+    {
+        if (items.Length > 32 || items.Any(l => l == null)) throw new InvalidDataException("工程最多锁定 32 个组件包");
+        var lookup = new Dictionary<string,LockedLibrary>();
+        long size = 0;
+        foreach (var item in items)
+        {
+            item.Check();
+            if (!lookup.TryAdd(item.Pin.Id,item)) throw new InvalidDataException($"重复的组件包标识 {item.Pin.Id}");
+            size += LibraryFile.Encode(item).Length;
+            if (size > 8_000_000) throw new InvalidDataException("组件定义总大小超过 8 MB");
+        }
+        var stack = new HashSet<string>();
+        var heights = new Dictionary<string,int>();
+        int Visit(LockedLibrary lib)
+        {
+            string id = lib.Pin.Id;
+            if (heights.TryGetValue(id,out int height)) return height;
+            if (!stack.Add(id)) throw new InvalidDataException($"组件依赖成环 {id}");
+            foreach (var dep in lib.Content.Dependencies)
+            {
+                if (!lookup.TryGetValue(dep.Id,out var child)) throw new InvalidDataException($"{lib.Pin} 缺少依赖 {dep}");
+                height = Math.Max(height,Visit(child));
+                if (dep != child.Pin) throw new InvalidDataException($"{lib.Pin} 依赖 {dep} 的版本或摘要冲突");
+            }
+            stack.Remove(id);
+            if (++height > 8) throw new InvalidDataException($"{id} 依赖深度超过 8 层");
+            return heights[id] = height;
+        }
+        foreach (var lib in items) Visit(lib);
+    }
+
+    public static ComponentDefinition ResolveComponent(this VisualProject project, ComponentCall call) =>
+        project.Libraries?.FirstOrDefault(l => l.Pin.Id == call.Package)?.Content.Nodes
+            .FirstOrDefault(n => n.Public && n.Key == call.Node)
+        ?? throw new InvalidDataException($"缺少公开节点 {call.Package}.{call.Node}");
+
+    public static string[] Affected(this VisualProject project, string package)
+    {
+        var nodes = project.Blocks.Where(b => b.Component?.Package == package).ToDictionary(b => b.Id);
+        return [..nodes.Values.Select(b => $"实例 {b.Title} ({b.Id})"),
+            ..(project.Display?.Pages ?? []).Where(p => p.Views.Any(v => v.Origin?.Package == package ||
+                nodes.ContainsKey(v.Binding.Source.Instance))).Select(p => "页面 " + p.Name),
+            ..(project.Libraries ?? []).Where(l => l.Content.Dependencies.Any(d => d.Id == package)).Select(l => "依赖 " + l.Pin)];
+    }
+
+    public static VisualProject RemoveLibrary(this VisualProject project, string package)
+    {
+        var affected = project.Affected(package);
+        if (affected.Length != 0) throw new InvalidDataException($"{package} 仍被引用 · " + string.Join("，",affected));
+        return Update(project,(project.Libraries ?? []).Where(l => l.Pin.Id != package));
+    }
+
+    public static LibraryReview Review(this VisualProject project, ComponentLibrary candidate)
+    {
+        candidate.Validate();
+        var current = project.Libraries?.SingleOrDefault(l => l.Pin.Id == candidate.Id)
+            ?? throw new InvalidDataException("尚未引用 " + candidate.Id);
+        var changes = new List<string>();
+        void Diff<T>(string label,T old,T next)
+        {
+            if (!LibraryFile.Encode(old).AsSpan().SequenceEqual(LibraryFile.Encode(next))) changes.Add(label);
+        }
+        Diff("依赖",current.Content.Dependencies,candidate.Dependencies);
+        var a = current.Content.Nodes.ToDictionary(n => n.Key);
+        var b = candidate.Nodes.ToDictionary(n => n.Key);
+        foreach (string key in a.Keys.Union(b.Keys))
+        {
+            if (!a.TryGetValue(key,out var old)) { changes.Add("新增 " + key); continue; }
+            if (!b.TryGetValue(key,out var next)) { changes.Add("移除 " + key); continue; }
+            if ((old.Public,old.Title,old.Stations) != (next.Public,next.Title,next.Stations)) changes.Add(key + " 公开接口");
+            Diff(key + " 输入与参数",old.Inputs,next.Inputs);
+            Diff(key + " 输出类型",old.Outputs,next.Outputs);
+            Diff(key + " 视图模板",old.View,next.View);
+            Diff(key + " 报告",old.Report,next.Report);
+            Diff(key + " 流程与判据",old with { Title=next.Title,Public=next.Public,Stations=next.Stations,
+                Inputs=next.Inputs,Outputs=next.Outputs,Report=next.Report,View=next.View },next);
+        }
+        return new(current.Pin,candidate.Pin(),changes.ToArray(),project.Affected(candidate.Id));
+    }
+
+    public static ViewPage InsertView(this VisualProject project, Block block, ViewPage page, string group, int x, int y)
+    {
+        var call = block.Component ?? throw new InvalidDataException("请选择组件实例");
+        var view = project.ResolveComponent(call).View ?? throw new InvalidDataException("该组件没有配套视图");
+        var ports = OutputCatalog.For(project);
+        var sources = view.Inputs.ToDictionary(p => p.Key,p => ports.Single(o => o.Instance == block.Id && o.Output == p.Key).Address());
+        return view.Insert(page,group,x,y,sources,ports,project.Operation.Order,call.Package);
+    }
+
+    internal static void CheckOrigin(VisualProject project, PageView view)
+    {
+        if (view.Origin is not { Package.Length:>0 } origin) return;
+        var binding = view.Binding.Source;
+        if (project.Blocks.FirstOrDefault(b => b.Id == binding.Instance)?.Component is not { } call ||
+            call.Package != origin.Package || project.ResolveComponent(call).View is not { } template ||
+            template.Key != origin.Template || template.Version != origin.Version ||
+            !template.Inputs.Any(i => i.Key == origin.Input && i.Key == binding.Output))
+            throw new InvalidDataException($"{view.Id} 配套视图 {origin.Package}.{origin.Template}@{origin.Version} 输入不匹配");
+    }
+}

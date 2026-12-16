@@ -49,6 +49,7 @@ public static partial class VisualRun
     private static Instruction[] Compile(VisualProject project)
     {
         project.Validate();
+        Components.ComponentRules.CheckCalls(project);
         project.Display?.Check(project);
         foreach (var d in project.Devices) SimDriver.CheckPort(d, true);
         var disabled = project.DisabledSteps();
@@ -116,7 +117,7 @@ public static partial class VisualRun
         Emit("", null);
         if (program.Where(i => i.Node.Kind == BlockKind.Capture).Sum(i => (long)(i.Node.Sampling?.Count ?? 64)) > 4_000_000)
             throw new InvalidDataException("每工位的仿真采集展开后不得超过 400 万点");
-        if (!program.Any(i => i.Node.Judge || i.Node.Kind is BlockKind.Report or BlockKind.Inspection))
+        if (!program.Any(i => i.Node.Judge || i.Node.Kind is BlockKind.Report or BlockKind.Inspection or BlockKind.Component))
             throw new InvalidDataException("至少添加一项判定或报告数值");
         return [..program];
     }
@@ -143,7 +144,7 @@ public static partial class VisualRun
             {
                 foreach (var action in branch.Kind == BlockKind.Group ? groups[branch.Id] : [branch])
                 {
-                    if (action.Container || !action.HasOutput || action.Kind is BlockKind.Supply or BlockKind.Load)
+                    if (action.Container || !action.HasOutput || action.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Component)
                         throw new InvalidDataException("并行分支仅支持独立读取、等待、运算和判定，可用子流程组合");
                     if (locals.Contains(action.Input) || action.InputB != null && locals.Contains(action.InputB))
                         throw new InvalidDataException("并行分支间不能引用对方的结果");

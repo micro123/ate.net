@@ -9,7 +9,7 @@ public static class Signals
         or BlockKind.Mean or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev;
     public static bool HasInput(BlockKind kind) => kind is not (BlockKind.Capture or BlockKind.Group or BlockKind.Break or
         BlockKind.Wait or BlockKind.Read or BlockKind.Sweep or BlockKind.Retest or BlockKind.Constant or BlockKind.Continue or BlockKind.Repeat
-        or BlockKind.Parallel or BlockKind.Cleanup or BlockKind.Inspection or BlockKind.Channel);
+        or BlockKind.Parallel or BlockKind.Cleanup or BlockKind.Inspection or BlockKind.Channel or BlockKind.Component);
 
     // Both the inspector and the compiler see only the current scope and its enclosing containers.
     public static bool Accepts(Block b, Block input, IReadOnlyCollection<string> scope)

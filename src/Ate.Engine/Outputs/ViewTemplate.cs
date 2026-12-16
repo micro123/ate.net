@@ -118,6 +118,8 @@ public sealed record ViewDesign(ViewPage[] Pages, ViewTemplate[] Templates, int 
         {
             page.RequireValid(ports,project.Operation.Order);
             foreach (var view in page.Views)
+                Components.LibraryReferences.CheckOrigin(project,view);
+            foreach (var view in page.Views)
                 if (view.Origin is { Package: "" } o &&
                     !Templates.Any(t => t.Key == o.Template && t.Version == o.Version && t.Inputs.Any(i => i.Key == o.Input)))
                     throw new InvalidDataException($"{page.Id} / {view.Id} 缺少模板 {o.Template}@{o.Version} 或输入 {o.Input}");

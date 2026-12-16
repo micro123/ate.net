@@ -39,6 +39,31 @@ internal static partial class VisualChecks
     private static OutputIdentity Identity(string instance = "initial") =>
         new(Guid.NewGuid(), Guid.NewGuid(), "A", instance, "result", Guid.NewGuid(), 1);
 
+    private static void LegacyEvidence(string root,string folder)
+    {
+        var templates = Directory.GetFiles(folder,"*.atereport");
+        Check(templates.Length >= 3,"legacy templates");
+        foreach (var path in templates)
+        {
+            string saved = Path.Combine(root,"legacy",Path.GetFileName(path));
+            ReportTemplate.Open(path).Save(saved);
+            Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(File.ReadAllBytes(saved)),"byte-identical report template");
+        }
+        var archive = new RunArchive(Path.Combine(folder,"archive"));
+        var results = archive.SearchAsync("").Result;
+        Check(results.Rows.Length >= 6 && results.Unavailable == 0,"legacy runs");
+        foreach (var row in results.Rows)
+        {
+            var record = archive.ReadAsync(row.Key).Result;
+            var snapshot = record.Snapshot!;
+            Check(record.IntegrityVerified && record.ReportVerified && snapshot.Schema == 1,"old archive integrity");
+            Check(snapshot.Pcs == null || record.Run.Inputs["pcsMethod"].Text == "PCS-2023.2","method identity");
+            var report = HistoryReport.Build(ReportTemplate.Open(Path.Combine(folder,snapshot.Name+".atereport")),row.Key,record);
+            Check(File.ReadAllText(Path.Combine(folder,row.Key.Run.ToString("N")+".html")) == report.Html(),"exact old report");
+        }
+        Console.WriteLine($"Preserved {templates.Length} independent templates and regenerated {results.Rows.Length} identical archive reports");
+    }
+
     internal static void Outputs(string root, string[] args)
     {
         if (args.FirstOrDefault(a => a.StartsWith("--baseline=")) is { } folder)
@@ -57,6 +82,8 @@ internal static partial class VisualChecks
                     original.Digest() == image.Digest, "byte-identical " + original.Name);
             }
             Console.WriteLine($"Preserved {files.Length} original project and package pairs");
+            string baseline = folder["--baseline=".Length..];
+            if (Directory.Exists(Path.Combine(baseline,"archive"))) LegacyEvidence(root,baseline);
         }
         var hidden = new OutputField("secret","内部",OutputType.Basic(OutputKind.Text),Sensitive:true);
         Reject(() => ViewCatalog.Match(ResultRecord with { Fields = [hidden] }));

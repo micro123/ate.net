@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ate.Scripts;
 using Ate.Outputs;
+using Ate.Components;
 
 namespace Ate.Visual;
 
@@ -12,7 +13,7 @@ public enum BlockKind
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
     Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit,
-    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection, Channel, Window
+    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection, Channel, Window, Component
 }
 
 public sealed record DiagramPosition(int X, int Y);
@@ -35,6 +36,8 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     string Device = "", string Spec = "", string Code = "", int X = 0, int Y = 0)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ComponentCall? Component { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiagramPosition? DataPosition { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WaveSampling? Sampling { get; init; }
@@ -45,9 +48,9 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     public bool Loop => Kind is BlockKind.Sweep or BlockKind.Repeat;
     public bool Condition => Kind is BlockKind.IfInside or BlockKind.IfOutside;
     public bool Container => Loop || Condition || Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Parallel or BlockKind.Cleanup;
-    public bool HasOutput => Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call or BlockKind.Inspection);
+    public bool HasOutput => Kind == BlockKind.Component ? Judge : Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call or BlockKind.Inspection);
     public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter or BlockKind.Channel or BlockKind.Window;
-    public bool Judge => Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
+    public bool Judge => Component is { Primary.Length:>0 } || Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
 }
 
 public sealed record SimLink(string Ending = "LF", string Response = "数值", int DelayMs = 0, int TimeoutMs = 1000);
@@ -79,10 +82,13 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ViewDesign? Display { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LockedLibrary[]? Libraries { get; init; }
     [JsonIgnore] public OperatorPlan Operation => Pcs == null ? Operator : Operator.PcsLayout();
     public VisualProject WithDisplay(ViewDesign? design) => (this with { Display = design }).WithSchema();
     internal VisualProject WithSchema() => this with { Schema = RequiresNewReader ? 2 : 1 };
-    private bool RequiresNewReader => Display != null || Blocks?.Any(b => b?.Sampling != null) == true;
+    private bool RequiresNewReader => Display != null || Libraries != null || Blocks?.Any(b => b?.Sampling != null || b?.Component != null) == true;
+    internal int MaximumBytes => Pcs != null ? 64_000_000 : Libraries == null ? 4_000_000 : 12_000_000;
 
     internal static readonly JsonSerializerOptions Json = new(RunPackage.Strict) { IgnoreReadOnlyProperties = true, MaxDepth = 48 };
     public byte[] Bytes() => JsonSerializer.SerializeToUtf8Bytes(this, Json);
@@ -96,7 +102,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         if (file.Length > 64_000_000) throw new InvalidDataException("工程过大");
         var project = JsonSerializer.Deserialize<VisualProject>(file, Json) ?? throw new InvalidDataException("空工程");
         project.Validate();
-        if (project.Pcs == null && file.Length > 4_000_000) throw new InvalidDataException("工程过大");
+        if (file.Length > project.MaximumBytes) throw new InvalidDataException("工程过大");
         project.CheckRecordings(token);
         return project;
     }
@@ -119,7 +125,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     {
         Validate();
         var bytes = Bytes();
-        if (bytes.Length > (Pcs == null ? 4_000_000 : 64_000_000))
+        if (bytes.Length > MaximumBytes)
             throw new InvalidDataException("工程过大，请减少记录或按项目拆分");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -138,6 +144,11 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         if (TimeoutMinutes is < 1 or > 1440) throw new InvalidDataException("运行时限应为 1 至 1440 分钟");
         Operator.Validate();
         Pcs?.Validate();
+        if (Libraries != null)
+        {
+            if (Libraries.Length == 0) throw new InvalidDataException("空引用表应省略");
+            LibraryReferences.Check(Libraries);
+        }
         DashboardLayout.Validate(Dashboard);
         Display?.ValidateShape();
         if (Pcs != null && Dashboard.Any(t => t.Field != "文本" && !t.Field.EndsWith(" A")))
@@ -152,6 +163,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
                 b.Input == null || b.Device == null || b.Code == null || b.Values == null || b.Spec == null || b.Unit == null ||
                 !double.IsFinite(b.Value) || !double.IsFinite(b.Low) || !double.IsFinite(b.High))
                 throw new InvalidDataException("节点字段无效");
+            ComponentRules.Shape(this,b);
             if (b.Sampling != null)
             {
                 if (b.Kind != BlockKind.Capture || b.Unit != "V") throw new InvalidDataException("仅仿真正弦电压源支持采样配置");
@@ -202,6 +214,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
 
     public Block Resolve(Block b)
     {
+        if (b.Component != null) return ComponentRules.Resolve(this,b);
         if (b.Spec == "") return b;
         var spec = Specs.FirstOrDefault(s => s.Name == b.Spec && s.Model == Model)
             ?? Specs.FirstOrDefault(s => s.Name == b.Spec && s.Model == "");
