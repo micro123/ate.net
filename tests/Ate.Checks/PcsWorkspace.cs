@@ -161,5 +161,33 @@ internal static partial class VisualChecks
         app.Panel("Tools").Children.OfType<ComboBox>().First().SelectedIndex = 1;
         app.Ui.WaitForIdle();
         Check(app.Panel("Board").Children.OfType<TextBlock>().First().Text.Contains("损耗"), "select item");
+        app.Section("采集记录");
+        string csv = Path.Combine(root, "loss.csv");
+        desk.ChooseRecording = _ => csv;
+        var previous = Rows()[6].Capture!;
+        app.Choose("Inspector", "导出归一化 CSV");
+        Check(File.Exists(csv), "CSV export " + desk.Status);
+        app.Choose("Inspector", "移除当前记录");
+        app.Choose("Inspector", "选择 CSV 文件");
+        if (args.Contains("--capture")) app.Capture("pcs-map");
+        string good = File.ReadAllText(csv);
+        File.WriteAllText(csv, good.Replace("\n200,", "\n0,"));
+        void Import()
+        {
+            app.Choose("Inspector", "校验并导入");
+            Check(desk.Pending.Wait(10000), "reading");
+            app.Ui.WaitForIdle();
+        }
+        Import();
+        Check(Rows()[6].Capture == null && desk.Status.Contains("错位"), "misaligned " + desk.Status);
+        File.WriteAllText(csv, good);
+        Import();
+        Check(Rows()[6].Capture is { Source: "文件回放", TimeUnit: "ms" } recording &&
+            recording.Checksum == previous.Checksum && recording.SourceHash != previous.SourceHash &&
+            app.Panel("Board").Children.OfType<WaveformView>().Single().Data != null, "CSV replay " + desk.Status);
+        if (args.Contains("--capture")) app.Capture("pcs-recording");
+        File.Delete(csv);
+        app.Button("Undo");
+        Check(Rows()[6].Capture == null, "undo file import");
     }
 }

@@ -81,6 +81,7 @@ public sealed partial class VisualDesk
         }
         if (current == null) return;
         props.Add(Section("当前工况    " + current.Id), Hint(current.Description + $"    {current.Count} 点"));
+        props.Add(Row(current.Capture == null ? "导入采集记录" : "查看采集记录", () => Guard(() => ShowPcs("采集记录"))));
         if (current.Capture is { } cap)
         {
             props.Add(Hint($"{cap.Source} · {cap.Clock}"), Hint(string.Join("   ", cap.Mapping.Select(m => m.Channel))),

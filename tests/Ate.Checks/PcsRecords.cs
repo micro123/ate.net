@@ -19,7 +19,8 @@ internal static partial class VisualChecks
         }
         var capture = Parse(valid);
         var bytes = File.ReadAllBytes(path);
-        Check(capture.SourceHash == Convert.ToHexString(SHA256.HashData(bytes)) && capture.StartMs == 1000, "raw fingerprint");
+        Check(capture.SourceHash == Convert.ToHexString(SHA256.HashData(bytes)) && capture.StartMs == 1000 &&
+            capture is { TimeColumn: "t", TimeUnit: "s" }, "raw fingerprint");
         var data = capture.Unpack(row);
         Check(PcsSeries.Mean(data.Window("Pdc")) == 96 && PcsSeries.Mean(data.Window("Pac", 200, 600)) == 101 &&
             row.Setpoint(80) == 20 && row.Setpoint(200) == 30 && row.Setpoint(400) == 100, "time base and mapping");

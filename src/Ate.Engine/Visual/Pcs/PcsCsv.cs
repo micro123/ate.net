@@ -24,7 +24,7 @@ public static class PcsCsv
     private static string[] Header(TextFieldParser csv)
     {
         var header = Fields(csv);
-        if (header.Length is < 2 or > 128 || header.Any(string.IsNullOrWhiteSpace) ||
+        if (header.Length is < 2 or > 128 || header.Any(h => string.IsNullOrWhiteSpace(h) || h.Length > 96 || h.Any(char.IsControl)) ||
             header.Distinct(StringComparer.OrdinalIgnoreCase).Count() != header.Length)
             throw new InvalidDataException("CSV 需要时间列与至少一个通道，表头不能空缺或重名");
         return header;
@@ -33,6 +33,7 @@ public static class PcsCsv
     public static string[] Columns(string file)
     {
         using var stream = File.OpenRead(file);
+        if (stream.Length > 256_000_000) throw new InvalidDataException("CSV 超过 256 MB，请按工况拆分");
         using var csv = Parser(stream);
         return Header(csv);
     }
@@ -78,7 +79,7 @@ public static class PcsCsv
                 columns[j][i] = Number(indices[j]) * factors[j] + mapping[j].Offset;
         }
         if (!csv.EndOfData) throw new InvalidDataException("记录超过工况窗口，请先裁剪多余数据");
-        return PcsCapture.Pack(plan, condition, "文件回放", clock, start, mapping, columns, hash);
+        return PcsCapture.Pack(plan, condition, "文件回放", clock, start, mapping, columns, hash, timeColumn, timeUnit);
     }
 
     public static void Export(string file, PcsCase condition, bool template = false)

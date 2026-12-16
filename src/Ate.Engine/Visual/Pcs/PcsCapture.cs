@@ -71,6 +71,8 @@ public sealed record PcsMapping(string Source, string Channel, string Unit, doub
 public sealed record PcsCapture(string Source, string Clock, double StartMs, string SourceHash,
     string ConditionHash, PcsMapping[] Mapping, byte[] Data, string Checksum)
 {
+    public string TimeColumn { get; init; } = "time_ms";
+    public string TimeUnit { get; init; } = "ms";
     public static readonly IReadOnlyDictionary<string, string> Channels = new Dictionary<string, string>
     {
         ["Pdc"]="kW", ["Pac"]="kW", ["Paux"]="kW", ["Qac"]="kvar", ["Vac"]="V", ["Vdc"]="V", ["Vload"]="V",
@@ -85,6 +87,9 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
     internal void Validate(PcsPlan plan, PcsCase condition)
     {
         if (Source is not ("仿真" or "文件回放" or "回环" or "设备记录") ||
+            string.IsNullOrWhiteSpace(TimeColumn) || TimeColumn.Length > 96 || TimeColumn.Any(char.IsControl) ||
+            TimeUnit is not ("ms" or "µs" or "s") || Mapping?.Any(m =>
+                string.Equals(m?.Source, TimeColumn, StringComparison.OrdinalIgnoreCase)) == true ||
             string.IsNullOrWhiteSpace(Clock) || Clock.Length > 64 || Clock.Any(char.IsControl) ||
             !double.IsFinite(StartMs) || SourceHash is not { Length: 64 } || !SourceHash.All(char.IsAsciiHexDigit) ||
             Mapping is not { Length: >= 1 and <= 48 } || Mapping.Length * (long)condition.Count > MaxValues ||
@@ -108,7 +113,8 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
     }
 
     internal static PcsCapture Pack(PcsPlan plan, PcsCase condition, string source, string clock,
-        double start, PcsMapping[] mapping, double[][] columns, string? originalHash = null)
+        double start, PcsMapping[] mapping, double[][] columns, string? originalHash = null,
+        string timeColumn = "time_ms", string timeUnit = "ms")
     {
         if (columns.Length != mapping.Length || columns.Length * (long)condition.Count > MaxValues ||
             columns.Any(col => col.Length != condition.Count))
@@ -124,7 +130,8 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
                 }
         var data = stream.ToArray();
         string digest = Convert.ToHexString(SHA256.HashData(data));
-        var capture = new PcsCapture(source, clock, start, originalHash ?? digest, condition.Fingerprint(plan), mapping, data, digest);
+        var capture = new PcsCapture(source, clock, start, originalHash ?? digest, condition.Fingerprint(plan), mapping, data, digest)
+            { TimeColumn = timeColumn, TimeUnit = timeUnit };
         capture.Validate(plan, condition);
         return capture;
     }

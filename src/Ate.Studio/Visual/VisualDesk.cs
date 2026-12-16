@@ -142,6 +142,7 @@ public sealed partial class VisualDesk
         _caseId = "";
         _showFindings = false;
         _findingsPage = 0;
+        _csvDraft = null;
         _pcsGroup = "全部项目";
         _pcsQuery = "";
         _designCards = false; _card = -1;
