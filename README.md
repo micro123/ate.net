@@ -2,7 +2,13 @@
 
 基于 SimpleSharp 的 Windows 桌面自动测试软件。**Studio** 开发测试工程、设备驱动和测试项，**Runner** 装载发布包、执行测试并生成报告。两款程序分别部署，共享无界面的执行内核。当前只接入模拟设备，不能据此放行真实产品。
 
-[四类虚拟产品快速上手](docs/virtual-products.md) · [双程序目标与验收计划](docs/product-goals.md) · [脚本教程](docs/scripting.md) · [开发计划](docs/roadmap.md) · [评审记录](docs/goal.md) · [Studio 视图](src/Ate.Studio/Views/StudioShell.gui) · [Runner 视图](src/Ate.Runner/Views/RunnerWindow.gui)
+[四类虚拟产品快速上手](docs/virtual-products.md) · [双程序目标与验收计划](docs/product-goals.md) · [脚本教程](docs/scripting.md) · [开发计划](docs/roadmap.md) · [评审记录](docs/goal.md) · [Studio 视图](src/Ate.Studio/Views/VisualShell.gui) · [Runner 视图](src/Ate.Runner/Views/RunnerWindow.gui)
+
+## 可视化开发
+
+默认启动 Studio 后，点“载入示例”打开负载扫描，或从“产品模板”选择四类模拟工程。双击测试序列的容器行展开或折叠，切换到流程图连线、积木拖放或数据流绑定。右侧修改后点“应用参数”。选择工位后点“仿真”，运行输出支持右键清空和暂停滚动。需要脚本时打开“脚本工具”或使用 `--scripts`。
+
+工程保存在 Studio 数据目录的 `visual/*.atevis`，发布包位于 `visual/packages`。在 Runner 打开运行包，按提示扫码、确认并执行。可视化模板默认在 D 工位模拟偏差。详见[可视化开发与验证](docs/visual-studio.md)。
 
 ## 四类产品快速体验
 
