@@ -1,0 +1,89 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Ate.Scripts;
+
+namespace Ate.Visual;
+
+[JsonConverter(typeof(JsonStringEnumConverter<BlockKind>))]
+public enum BlockKind
+{
+    Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
+    Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script
+}
+
+public sealed record Block(string Id, BlockKind Kind, string Title, string Parent = "", string Input = "",
+    double Value = 0, double Low = 0, double High = 0, string Unit = "", string Values = "",
+    string Device = "", string Spec = "", string Code = "", int X = 0, int Y = 0)
+{
+    public bool Container => Kind is BlockKind.Group or BlockKind.Sweep or BlockKind.IfFail or BlockKind.IfPass;
+    public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter;
+    public bool Judge => Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
+}
+
+public sealed record Instrument(string Id, string Kind, string Channel, string Command, double Scale = 1,
+    double Offset = 0, string Port = "", string Resource = "", int X = 0, int Y = 0);
+public sealed record Spec(string Name, string Unit, double Low, double High, string Model = "");
+public sealed record Tile(string Field, int X, int Y, int Width, int Height, string Text = "");
+public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
+{
+    public Instrument[] Devices { get; init; } = [];
+    public Spec[] Specs { get; init; } = [];
+    public string Model { get; init; } = "DC5";
+    public double Nominal { get; init; } = 5.01;
+    public double Resistance { get; init; } = 0.03;
+    public string FaultStation { get; init; } = "D";
+    public OperatorPlan Operator { get; init; } = OperatorPlan.Default;
+    public Tile[] Dashboard { get; init; } = [];
+    public Tile[] Report { get; init; } = [];
+
+    internal static readonly JsonSerializerOptions Json = new(RunPackage.Strict) { IgnoreReadOnlyProperties = true };
+    public byte[] Bytes() => JsonSerializer.SerializeToUtf8Bytes(this, Json);
+    public string Digest() => Convert.ToHexString(SHA256.HashData(Bytes()));
+    public static VisualProject Read(string path)
+    {
+        using var file = File.OpenRead(path);
+        if (file.Length > 4_000_000) throw new InvalidDataException("工程过大");
+        var project = JsonSerializer.Deserialize<VisualProject>(file, Json) ?? throw new InvalidDataException("空工程");
+        project.Validate();
+        return project;
+    }
+    public void Save(string path)
+    {
+        Validate();
+        var bytes = Bytes();
+        if (bytes.Length > 4_000_000) throw new InvalidDataException("工程过大");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try { File.WriteAllBytes(temp, bytes); File.Move(temp, path, true); }
+        finally { File.Delete(temp); }
+    }
+
+    // The ordered array is a preorder traversal. An input must already exist in the current or an enclosing scope.
+    public void Validate()
+    {
+        ScriptRelease.ValidName(Name);
+        if (Schema != 1 || Blocks is not { Length: <= 512 } || Devices == null || Specs == null ||
+            Dashboard == null || Report == null || Operator == null || !double.IsFinite(Nominal) ||
+            !double.IsFinite(Resistance) || Resistance < 0 || FaultStation is not ("" or "A" or "B" or "C" or "D"))
+            throw new InvalidDataException("工程版本、模型或规模无效");
+        Operator.Validate();
+        var stack = new List<string> { "" };
+        var seen = new Dictionary<string, Block>();
+        foreach (var b in Blocks)
+        {
+            if (b == null || !Enum.IsDefined(b.Kind) || string.IsNullOrWhiteSpace(b.Title) || b.Title.Length > 64 ||
+                string.IsNullOrWhiteSpace(b.Id) || b.Id.Length > 48 || !b.Id.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ||
+                b.Input == null || b.Device == null || b.Code == null || b.Values == null || b.Spec == null || b.Unit == null ||
+                !double.IsFinite(b.Value) || !double.IsFinite(b.Low) || !double.IsFinite(b.High))
+                throw new InvalidDataException("节点字段无效");
+            int level = stack.IndexOf(b.Parent);
+            if (level < 0 || level > 12) throw new InvalidDataException($"{b.Title} 所属结构无效");
+            stack.RemoveRange(level + 1, stack.Count - level - 1);
+            if (b.Input != "" && (!seen.TryGetValue(b.Input, out var source) || !stack.Contains(source.Parent)))
+                throw new InvalidDataException($"{b.Title} 输入必须来自同层或外层的上游节点");
+            if (!seen.TryAdd(b.Id, b)) throw new InvalidDataException("节点标识重复");
+            if (b.Container) stack.Add(b.Id);
+        }
+    }
+}
