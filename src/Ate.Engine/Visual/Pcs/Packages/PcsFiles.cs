@@ -107,6 +107,12 @@ internal sealed class PcsFiles : IInspectionFormat
         Plans.AddOrUpdate(project,plan);
     }
 
+    internal static PcsCheck[] Checklist(InspectionInput input,PcsItem item) =>
+        input.Section.Checks.Select(c => new PcsCheck(c.Key,item.Number,c.Prompt,input.Section.Method,input.Section.Requirement)).ToArray();
+
+    public string[] ExpectedLabels(InspectionScope scope) =>
+        Read<PcsCase[]>(scope.Expected).Select(c => $"{c.Id}  {c.Description}").ToArray();
+
     internal static ComponentLine[] Lines(PcsFinding[] findings) => findings.Select((f,i) =>
         new ComponentLine("r"+(i+1),f.Name,f.Unit,f.Value,f.Text,f.Rule,f.Verdict)).ToArray();
 
@@ -122,7 +128,19 @@ internal sealed class PcsFiles : IInspectionFormat
         else if (calculated == null) raw.Add(new(item.Title,"复核工况与证据",TestVerdict.Indeterminate,
             Text:"缺少标准项目的检查证据") { Reviewable=true });
         plan.AddRules(raw,item.Number,token);
-        var findings = plan.Review(item,raw.ToArray());
+        IEnumerable<PcsFinding> ReadPoint(PcsMeasurement row)
+        {
+            var form = input.Section.Forms.Single(f => f.Key == row.Code);
+            for (int i=0;i<form.Fields.Length;i++)
+            {
+                var field = form.Fields[i];
+                var rule = field.Limit ?? throw new InvalidDataException("缺少表单判据 " + field.Title);
+                double value = row.Values[i];
+                yield return new($"{row.Location} · {form.Title} · {rule.Name}",rule.Rule,
+                    value >= rule.Lower ? TestVerdict.Pass : TestVerdict.Fail,value,field.Unit);
+            }
+        }
+        var findings = plan.Review(item,raw.ToArray(),Checklist(input,item),ReadPoint);
         var verdict = PcsFinding.Overall(findings);
         var lines = Lines(findings);
         if (calculated == null)

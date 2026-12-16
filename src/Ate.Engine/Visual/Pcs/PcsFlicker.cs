@@ -29,7 +29,7 @@ public sealed partial record PcsPlan
         return Math.Cbrt(sum/12);
     }
 
-    private static void AnalyzeFlicker(List<PcsFinding> rows, PcsSeries data)
+    internal static void AnalyzeFlicker(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         var pst = data.Channel("Pst");

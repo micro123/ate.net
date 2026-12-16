@@ -24,7 +24,10 @@ public static class PcsLibrary
         var checks = PcsCheck.For(n).Select(c => new InspectionCheck(c.Id,c.Prompt)).ToArray();
         var forms = PcsPlan.Measures.Values.Where(m => m.Item == n).Select(f =>
             new InspectionForm(f.Code,f.Label,f.Hint,f.Fields.Select(p =>
-                new InspectionField(p.Name,p.Unit,p.Min,p.Max,p.Integer,p.Parameter,p.Choices)).ToArray())).ToArray();
+                new InspectionField(p.Name,p.Unit,p.Min,p.Max,p.Integer,p.Parameter,p.Choices)
+                {
+                    Limit=f.Code == "barrier" ? new("接触防护","不低于 IP2X",2) : null
+                }).ToArray())).ToArray();
         return new(Key(n),item.Group,item.Method,item.Requirement,
             PcsCatalog.Modes.Where(mode => item.Listed(mode,false)).ToArray(),item.Listed("",true),
             checks,forms,PcsTable.Channels(n));

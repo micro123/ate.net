@@ -152,6 +152,18 @@ public sealed record RecordSet(string Key,string Title,OutputType Type,TestValue
         }).ToArray()
     })));
 
+    // Action journals are bounded to 64 KiB per entry. A sealed table travels as a typed receipt,
+    // with the full schema, rows and source bytes retained once in the verified project snapshot.
+    internal static TestParameter ReceiptPort(string key) => new(key,TestValueKind.Record,Members:[
+        new("table",TestValueKind.Text),new("type",TestValueKind.Text),
+        new("digest",TestValueKind.Text),new("count",TestValueKind.Number,Unit:"count")]);
+
+    internal TestValue Receipt() => TestValue.Record(new Dictionary<string,TestValue>
+    {
+        ["table"]=TestValue.String(Key),["type"]=TestValue.String(Type.Identity),
+        ["digest"]=TestValue.String(BindingHash ?? Basis()),["count"]=TestValue.Numeric(Rows.Items.Count,"count")
+    });
+
     public string Reference(string row,string column) => $"{Key}/{row}/{column}";
 
     internal void Validate()

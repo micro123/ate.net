@@ -97,7 +97,7 @@ public sealed partial record PcsPlan
         rows.Add(External(c.Id, "核对 GB/T 24337 测点、单用户分配与测量方法"));
     }
 
-    private void AnalyzeQuality(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeQuality(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         string id = c.Id + " ";

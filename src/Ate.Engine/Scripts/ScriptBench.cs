@@ -148,7 +148,7 @@ public static class ScriptBench
             else if (v.ContainsKey("findings"))
                 foreach (var f in Visual.PcsFinding.Read(v))
                     yield return $"{++index:00}   {f.Status}   {f.Name}   {f.Reading}    {f.Rule}";
-            else if (!v.ContainsKey("observations")) yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";
+            else if (!v.ContainsKey("observations") && !v.ContainsKey("basis")) yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";
             foreach (var line in Components.ComponentLine.Read(v))
                 yield return $"{++index:00}   {line.Status}   {line.Name}   {line.Reading}    {line.Rule}";
         }

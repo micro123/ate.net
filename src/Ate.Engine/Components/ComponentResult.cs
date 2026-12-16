@@ -28,7 +28,9 @@ internal sealed record ComponentLine(string Key, string Name, string Unit, doubl
 
     internal static IEnumerable<ComponentLine> Read(IReadOnlyDictionary<string,TestValue> fields)
     {
-        if (!fields.TryGetValue("observations",out var data)) yield break;
+        if (!fields.TryGetValue("observations",out var data) &&
+            (!fields.ContainsKey("basis") || !fields.TryGetValue("out_result",out var result) ||
+                !result.Fields.TryGetValue("readings",out data))) yield break;
         foreach (var row in data.Items)
         {
             string Get(string key) => row.Fields[key].Text!;

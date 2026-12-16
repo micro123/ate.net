@@ -10,7 +10,7 @@ public sealed partial record PcsPlan
         [new(120000, .8 * AuxV), new(240000, 1.15 * AuxV), new(360000, AuxV)])
         { Initial = AuxV, TargetChannel = "Uaux" };
 
-    private void AnalyzeAuxiliary(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeAuxiliary(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         var run = data.Flag("Run");

@@ -69,7 +69,7 @@ public sealed partial record PcsPlan
         });
     }
 
-    private void AnalyzeStart(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeStart(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         double sign = c.Mode == "放电" ? 1 : -1;
@@ -107,7 +107,7 @@ public sealed partial record PcsPlan
             : Metric(prefix + "偏差", "|目标 − 均值| / Pn", step.ErrorPercent, "%"));
     }
 
-    private void AnalyzeActive(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeActive(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         bool advisory = Category is "B2" or "B3";

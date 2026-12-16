@@ -92,15 +92,15 @@ public sealed partial record PcsPlan
                 case 14: AnalyzeRecords(report, expected, token, AnalyzeReactive); break;
                 case 15: AnalyzeRecords(report, expected, token, AnalyzeOverload); break;
                 case 16: AnalyzeRecords(report, expected, token, AnalyzeReversal); break;
-                case 17: AnalyzeTransfer(report, expected); break;
-                case 18 or 19: AnalyzeRipple(report, expected); break;
+                case 17: AnalyzeTransfer(report, expected,token); break;
+                case 18 or 19: AnalyzeRipple(report, expected,token); break;
                 case >= 20 and <= 24 or 26 or 57: AnalyzeRecords(report, expected, token, AnalyzeQuality); break;
                 case 25: AnalyzeRecords(report, expected, token, AnalyzeFlicker); break;
                 case 27 or 28 or 29: AnalyzeRide(report, expected, token); break;
                 case 30 or 31 or 32: AnalyzeRecords(report, expected, token, AnalyzeAdaptation); break;
                 case 33: AnalyzeRecords(report, expected, token, AnalyzeIsland); break;
                 case 34 or 35: AnalyzePower(report, expected); break;
-                case 36: AnalyzeNoise(report, expected); break;
+                case 36: AnalyzeNoise(report, expected,token); break;
                 case 56: AnalyzeRecords(report, expected, token, AnalyzeAuxiliary); break;
             }
             if (report.Count != 0)

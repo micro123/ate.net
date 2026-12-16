@@ -27,7 +27,7 @@ public sealed partial record PcsPlan
         };
     }
 
-    private void AnalyzeOutput(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeOutput(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         double p = PcsSeries.Mean(data.Window("Pac", 60000));

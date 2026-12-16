@@ -100,9 +100,10 @@ public sealed partial record PcsPlan
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(snapshot, VisualProject.Json)));
     }
 
-    internal PcsFinding[] Review(PcsItem item, PcsFinding[] calculated)
+    internal PcsFinding[] Review(PcsItem item, PcsFinding[] calculated, PcsCheck[]? checklist=null,
+        Func<PcsMeasurement,IEnumerable<PcsFinding>>? readPoint=null)
     {
-        var checks = PcsCheck.For(item.Number);
+        var checks = checklist ?? PcsCheck.For(item.Number);
         var records = checks.Select(c => (Check: c, Entry: Evidence.FirstOrDefault(e => e.CheckId == c.Id))).ToArray();
         bool real = Cases.Any(c => c.Item == item.Number && c.Capture is { Source: not "仿真" });
         var readings = MeasurementsFor(item.Number).ToArray();
@@ -136,7 +137,7 @@ public sealed partial record PcsPlan
         foreach (var row in readings)
         {
             result.Add(new(row.Location + " · 专项报告", row.Spec.Label, Text:row.Reference));
-            result.AddRange(row.Read(this).Select(Reviewed));
+            result.AddRange((readPoint?.Invoke(row) ?? row.Read(this)).Select(Reviewed));
         }
         if (manual.All(r => r.Verdict == TestVerdict.NotEvaluated))
             result.Add(Pending(item.Title, "检查子项均标为不适用，需复核项目范围"));

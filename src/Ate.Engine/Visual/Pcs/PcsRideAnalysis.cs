@@ -4,7 +4,7 @@ namespace Ate.Visual;
 
 public sealed partial record PcsPlan
 {
-    private void AnalyzeRide(List<PcsFinding> rows, PcsCase[] expected, CancellationToken token)
+    internal void AnalyzeRide(List<PcsFinding> rows, PcsCase[] expected, CancellationToken token)
     {
         var ready = new List<PcsCase>();
         foreach (var target in expected)

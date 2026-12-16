@@ -28,7 +28,7 @@ public sealed record ExtensionPort(string Key, OutputType Type,
 public sealed record ExtensionAlgorithm(string Key,int Version,ExtensionPort[] Inputs,ExtensionPort[] Outputs)
 {
     public TestStepRegistration Register(Func<ITestStep> create) =>
-        new(Key,Version,Inputs.Select(p => p.Parameter()).ToArray(),Outputs.Select(p => p.Parameter()).ToArray(),create);
+        new(Key,Version,Inputs.Select(p => p.Type.Kind == OutputKind.Table ? RecordSet.ReceiptPort(p.Key) : p.Parameter()).ToArray(),Outputs.Select(p => p.Parameter()).ToArray(),create);
 
     private static bool SameShape(OutputType a, OutputType b) =>
         LibraryFile.Encode(a).AsSpan().SequenceEqual(LibraryFile.Encode(b));
@@ -52,6 +52,7 @@ public sealed record ExtensionSignal(string Unit, double StartMs, double PeriodM
 public interface IExtensionInputs
 {
     ExtensionSignal Signal(string input);
+    TestValue Table(string input);
     InspectionInput? Inspection { get; }
 }
 

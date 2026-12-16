@@ -90,7 +90,7 @@ public sealed partial record PcsPlan
         return index * data.Condition.PeriodMs - open;
     }
 
-    private void AnalyzeIsland(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeIsland(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         bool balanced = c.Load == new PcsLoad(0,0);

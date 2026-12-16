@@ -65,7 +65,7 @@ public sealed partial record PcsPlan
         };
     }
 
-    private void AnalyzeOverload(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeOverload(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         if (data.Channel("Vac").Min() <= 0) throw new InvalidDataException("请核实额定电压条件");
@@ -84,7 +84,7 @@ public sealed partial record PcsPlan
         if (data.Flag("Alarm").Contains(1d)) rows.Add(External(c.Id, "过载期间有报警，核对报警记录"));
     }
 
-    private void AnalyzeReversal(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeReversal(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         if (data.Channel("Vac").Min() <= 0) throw new InvalidDataException("交流电压记录无效");
@@ -103,7 +103,7 @@ public sealed partial record PcsPlan
         }
     }
 
-    private void AnalyzeTransfer(List<PcsFinding> rows, PcsCase[] expected)
+    internal void AnalyzeTransfer(List<PcsFinding> rows, PcsCase[] expected,CancellationToken token=default)
     {
         foreach (var group in expected.GroupBy(c => c.Mode))
         {
@@ -129,7 +129,7 @@ public sealed partial record PcsPlan
                 }
                 rows.Add(Metric(name, toGrid ? "同期起 · 末秒均值 ±10% In" : "负载电压 ±5% Un", settled.Value-at, "ms"));
                 return settled.Value-at;
-            }, (name, ms) => Timed(name, ms, max, toGrid));
+            }, (name, ms) => Timed(name, ms, max, toGrid),token);
         }
     }
 }

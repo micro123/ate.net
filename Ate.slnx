@@ -5,4 +5,5 @@
   <Project Path="src/Ate.Engine/Ate.Engine.csproj" />
   <Project Path="src/Ate.Runner/Ate.Runner.csproj" />
   <Project Path="src/Ate.Harmonics/Ate.Harmonics.csproj" />
+  <Project Path="src/Ate.Pcs.Analysis/Ate.Pcs.Analysis.csproj" />
 </Solution>

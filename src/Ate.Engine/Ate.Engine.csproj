@@ -6,6 +6,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Scripts/Sdk/*.js" LogicalName="Ate.Sdk.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Ate.Checks" />
+    <InternalsVisibleTo Include="Ate.Pcs.Analysis" />
     <InternalsVisibleTo Include="Ate.Studio" />
     <InternalsVisibleTo Include="Ate.Runner" />
     <PackageReference Include="Jint" Version="4.10.1" />

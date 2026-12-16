@@ -62,7 +62,7 @@ public sealed partial record PcsPlan
         return new() { ["F"] = Samples(c, c.Setpoint), ["Pac"] = Response(c with { Initial = p, Events = [..events] }, 80) };
     }
 
-    private void AnalyzeFrequency(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeFrequency(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         var f = data.Channel("F");

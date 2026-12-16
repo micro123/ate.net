@@ -7,7 +7,7 @@ namespace Ate.Components;
 public sealed partial record ConditionProgram
 {
     internal ComponentResult Execute(VisualProject project,ComponentDefinition node,ComponentCall call,
-        IReadOnlyDictionary<string,TestValue> inputs,CancellationToken token)
+        IReadOnlyDictionary<string,TestValue> inputs,CancellationToken token,string[]? expectedLabels=null)
     {
         var data = Table(project,call);
         var rows = inputs[Input].Items;
@@ -38,6 +38,9 @@ public sealed partial record ConditionProgram
                 if (!check.Includes(number)) throw new InvalidDataException(check.Reason);
             if (!double.IsFinite(number)) throw new InvalidDataException("计算结果无效");
         }
+        if (expectedLabels != null && expectedLabels.Length != positions.Length * Groups.Length)
+            throw new InvalidDataException("预期工况与声明的匹配窗口数量不一致");
+        int ordinal = 0;
         foreach (var group in Groups)
         {
             var sources = new HashSet<string>();
@@ -48,6 +51,8 @@ public sealed partial record ConditionProgram
             {
                 token.ThrowIfCancellationRequested();
                 string label = $"{group.Match} {point:G} {columns.Field(Coordinate).Type.Unit}";
+                string target = expectedLabels?[ordinal] ?? label;
+                ordinal++;
                 var found = rows.Where(r => r.Fields[Direction].Text == group.Match && r.Fields[Coordinate].Number == point &&
                     Match.All(m => m.Expected.Equals(r.Fields.GetValueOrDefault(m.Field)))).ToArray();
                 var keys = found.Select(Id).ToArray();
@@ -59,7 +64,7 @@ public sealed partial record ConditionProgram
                     foreach (string key in keys) details[key][Problem] = TestValue.String(issue);
                     if (keys.Length > 0) notices.Add(new(cause,Detail,keys));
                     reasons.Add(cause);
-                    Pending(label,issue,string.Join("、",keys));
+                    Pending(target,issue,string.Join("、",keys));
                     continue;
                 }
                 string id = keys[0];

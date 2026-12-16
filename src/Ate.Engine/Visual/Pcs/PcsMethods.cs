@@ -62,7 +62,7 @@ public sealed partial record PcsPlan
         return cases.Select((c, i) => c with { Id = $"T{number:00}-{i+1:00}" }).ToArray();
     }
 
-    private static bool Matches(PcsCase a, PcsCase b) =>
+    internal static bool Matches(PcsCase a, PcsCase b) =>
         a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level && a.Ride == b.Ride && a.Load == b.Load &&
         (a.Item is >= 4 and <= 9 or 21 or 23 || a.PeriodMs == b.PeriodMs) && a.Initial == b.Initial && a.TargetChannel == b.TargetChannel &&
         (a.Item == 3 ? a.Events.Length == 2 && a.Events[0].Target == b.Events[0].Target &&
@@ -184,7 +184,7 @@ public sealed partial record PcsPlan
     private static PcsFinding Metric(string name, string formula, double value, string unit) =>
         double.IsFinite(value) ? new(name, formula, Value: value, Unit: unit) : Pending(name, "计算结果无效");
 
-    private PcsSeries? Record(List<PcsFinding> report, PcsCase target, CancellationToken token)
+    internal PcsSeries? Record(List<PcsFinding> report, PcsCase target, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var found = Cases.Where(c => Matches(c, target)).ToArray();
@@ -215,7 +215,7 @@ public sealed partial record PcsPlan
 
     // Only completed, comparable groups may contribute to an extremum.
     private void Group(List<PcsFinding> report, string name, PcsCase[] expected,
-        Func<PcsSeries,double> read, Func<string,double,PcsFinding> summarize)
+        Func<PcsSeries,double> read, Func<string,double,PcsFinding> summarize,CancellationToken token=default)
     {
         var values = new List<(string Id,double Value)>();
         var sources = new HashSet<string>();
@@ -223,7 +223,7 @@ public sealed partial record PcsPlan
         {
             try
             {
-                if (Record(report, target, default) is not { } data) continue;
+                if (Record(report, target, token) is not { } data) continue;
                 var c = data.Condition;
                 sources.Add(c.Capture!.Source);
                 double value = read(data);

@@ -72,7 +72,7 @@ public sealed partial record PcsPlan
         }
     }
 
-    private void AnalyzeInformation(List<PcsFinding> report, PcsSeries series)
+    internal void AnalyzeInformation(List<PcsFinding> report, PcsSeries series)
     {
         var c = series.Condition;
         string Label(string key) => c.Id + " " + key;

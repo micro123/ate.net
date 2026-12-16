@@ -85,7 +85,8 @@ internal static partial class ComponentRules
                     else pin.Check(BoundValue(project,pin,binding));
                     if (node.Managed != null && pin.Type.Trace && binding?.Source is not { Length:>0 })
                         throw new InvalidDataException($"{pin.Title} 需要本次运行的上游波形");
-                    if (node.Conditions?.Input == pin.Key && binding?.Table == null)
+                    if ((node.Conditions?.Input == pin.Key || node.Managed != null && pin.Type.Kind == OutputKind.Table)
+                        && binding?.Table == null)
                         throw new InvalidDataException($"{pin.Title} 需要冻结的工程记录表");
                 }
                 var resolved = Resolve(project,block);

@@ -63,7 +63,7 @@ public sealed partial record PcsPlan
         };
     }
 
-    private void AnalyzeReactive(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeReactive(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         bool online = c.Mode.EndsWith("在线切换"), advisory = Category is "B2" or "B3";

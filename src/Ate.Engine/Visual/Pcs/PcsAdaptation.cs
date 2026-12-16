@@ -71,7 +71,7 @@ public sealed partial record PcsPlan
         };
     }
 
-    private void AnalyzeAdaptation(List<PcsFinding> rows, PcsSeries data)
+    internal void AnalyzeAdaptation(List<PcsFinding> rows, PcsSeries data)
     {
         var c = data.Condition;
         var signal = data.Channel(c.TargetChannel);

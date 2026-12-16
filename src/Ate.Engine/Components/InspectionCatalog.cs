@@ -5,7 +5,12 @@ namespace Ate.Components;
 // The catalogue contains reusable descriptions only. References to recordings and signatures belong to InspectionSet.
 public sealed record InspectionPanel(string Key,string Title);
 public sealed record InspectionCheck(string Key,string Prompt);
-public sealed record InspectionField(string Title,string Unit,double Minimum,double Maximum,bool Integer,bool Parameter,string[]? Choices);
+public sealed record InspectionLimit(string Name,string Rule,double Lower);
+public sealed record InspectionField(string Title,string Unit,double Minimum,double Maximum,bool Integer,bool Parameter,string[]? Choices)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public InspectionLimit? Limit { get; init; }
+}
 public sealed record InspectionForm(string Key,string Title,string Hint,InspectionField[] Fields);
 public sealed record InspectionSection(string Node,string Group,string Method,string Requirement,
     string[] Modes,bool Factory,InspectionCheck[] Checks,InspectionForm[] Forms,string[] Channels);
@@ -49,6 +54,7 @@ public sealed record InspectionCatalog(string Format,string Calculation,string C
                     !Title(form.Hint,2048) || form.Fields is not { Length:>=1 and <=128 } ||
                     form.Fields.Any(f => f == null || !Title(f.Title) || f.Unit == null || f.Unit.Length > 64 ||
                         !double.IsFinite(f.Minimum) || !double.IsFinite(f.Maximum) || f.Minimum > f.Maximum ||
+                        f.Limit is { } limit && (!Title(limit.Name) || !Title(limit.Rule) || !double.IsFinite(limit.Lower)) ||
                         f.Choices is { } choices && (choices.Length is <1 or >256 || choices.Any(x => !Title(x)))))
                     throw new InvalidDataException($"专项表单无效 {s.Node} / {form?.Key}");
             }

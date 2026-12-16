@@ -10,6 +10,7 @@ public static partial class VisualRun
     {
         private readonly Dictionary<int,Dictionary<string,TestBinding>> _arguments = [];
         private readonly HashSet<int> _scalars = [];
+        private readonly HashSet<(int Index,string Port)> _exports = [];
         private readonly TestRegistry _registry;
         private readonly VisualProject _project;
 
@@ -32,8 +33,11 @@ public static partial class VisualRun
                         {
                             if (!last.TryGetValue(id,out int index)) throw new InvalidDataException($"{op.Node.Title} 未找到上游调用 {id}");
                             if (link.Output == "") _scalars.Add(index);
+                            else _exports.Add((index,"out_" + link.Output));
                             args.Add(input.Key,new(TestBindingSource.Output,Name:link.Output == "" ? "signal" : "out_" + link.Output,Step:"n" + index));
                         }
+                        else if (link?.Table is { } key)
+                            args.Add(input.Key,new(TestBindingSource.Literal,project.Tables!.Single(t => t.Key == key).Receipt()));
                         else args.Add(input.Key,new(TestBindingSource.Literal,ComponentRules.BoundValue(project,input,link)));
                     }
                 }
@@ -65,7 +69,8 @@ public static partial class VisualRun
             var args = _arguments[op.Index];
             // The engine resolves bindings at the debugger boundary, even when a sweep has already exited.
             // Only skipped producers carry the explicit null marker. Live calls re-check their required schema.
-            var inputs = definition.Inputs.Select(i => i.Parameter() with
+            var inputs = definition.Inputs.Select(i => call.Inputs.Any(c => c.Key == i.Key && c.Table != null)
+                ? RecordSet.ReceiptPort(i.Key) : i.Parameter() with
                 { Nullable=args[i.Key].Source == TestBindingSource.Output }).ToArray();
             var ports = definition.Outputs.Select(p => p.Type.Port("out_" + p.Key,nullable:true)).Concat(Scalars(op)).ToArray();
             TestParameter[] metadata = [new("node",TestValueKind.Text,false),new("title",TestValueKind.Text,false),
@@ -87,7 +92,10 @@ public static partial class VisualRun
                     Id="main",Kind=TestNodeKind.Sequence,
                     Children=[new() { Id="evaluate",TypeId=type,Title=definition.Title,Timeout=timeout,
                         Arguments=inputs.ToDictionary(i => i.Name,i => new TestBinding(TestBindingSource.Input,Name:i.Name)) }],
-                    Exports=ports.ToDictionary(o => o.Name,o => new TestExport("evaluate",o.Name))
+                    // Keep one typed leaf result in the archive. Only connected inspection outputs need
+                    // a second provenance node at the subflow boundary.
+                    Exports=ports.Where(p => _project.Inspections?.Package != call.Package || p.Name == "signal" ||
+                        _exports.Contains((op.Index,p.Name))).ToDictionary(o => o.Name,o => new TestExport("evaluate",o.Name))
                 }
             });
             _registry.Publish(plan);
@@ -116,7 +124,15 @@ public static partial class VisualRun
         var call = block.Component!;
         var node = frame.Project.ResolveComponent(call);
         var library = frame.Project.Libraries!.Single(l => l.Pin.Id == call.Package).Pin;
-        foreach (var input in node.Inputs) input.Check(context.Inputs[input.Key]);
+        var inputs = new Dictionary<string,TestValue>(context.Inputs);
+        var tables = new Dictionary<string,TestValue>();
+        foreach (var link in call.Inputs.Where(l => l.Table != null))
+        {
+            var table = frame.Project.Tables!.Single(t => t.Key == link.Table);
+            if (!context.Inputs[link.Key].Equals(table.Receipt())) throw new InvalidDataException("记录表与本次输入凭据不一致");
+            inputs[link.Key] = tables[link.Key] = table.Rows;
+        }
+        foreach (var input in node.Inputs) input.Check(inputs[input.Key]);
         var scope = InspectionSet.Binding(frame.Project,block);
         var inspection = scope == null ? null : InspectionFormats.For(frame.Project,node,scope);
         ComponentResult result;
@@ -131,27 +147,29 @@ public static partial class VisualRun
                     throw new InvalidDataException($"{block.Title} / {port.Key} 波形来源与本次调用不一致");
                 signals.Add(port.Key,new(wave.Unit,wave.StartMs,wave.PeriodMs,Array.AsReadOnly(wave.Values)));
             }
-            result = await frame.Extensions.Execute(node,context,signals,inspection,token);
-            if (inspection != null) result = InspectionResults.Bind(result,context.Inputs["records"]);
+            result = await frame.Extensions.Execute(node,context,signals,tables,inspection,token);
+            if (inspection != null) result = InspectionResults.Bind(result,inputs["records"]);
         }
         else if (inspection != null)
         {
             var catalog = frame.Project.Inspections!.Library(frame.Project).Content.Catalog!;
-            var calculated = node.Conditions?.Execute(frame.Project,node,call,context.Inputs,token);
-            result = InspectionFormats.Resolve(catalog.Format).Review(inspection,context.Inputs["records"],calculated,token);
+            var adapter = InspectionFormats.Resolve(catalog.Format);
+            var calculated = node.Conditions?.Execute(frame.Project,node,call,inputs,token,adapter.ExpectedLabels(inspection.Scope));
+            result = adapter.Review(inspection,inputs["records"],calculated,token);
         }
         else result = node.Conditions != null
-            ? node.Conditions.Execute(frame.Project,node,call,context.Inputs,token)
-            : ComponentRules.Evaluate(node,call,context.Inputs,token);
+            ? node.Conditions.Execute(frame.Project,node,call,inputs,token)
+            : ComponentRules.Evaluate(node,call,inputs,token);
         result = result.BindReport(node,call,block.Title);
         token.ThrowIfCancellationRequested();
         var fields = new Dictionary<string,TestValue>
         {
             ["node"]=TestValue.String(block.Id), ["title"]=TestValue.String(block.Title),
             ["component"]=TestValue.String(call.Node), ["library"]=TestValue.String(library.ToString()),
-            ["digest"]=TestValue.String(library.Digest), ["clause"]=TestValue.String(node.Clause),
-            ["observations"]=TestValue.List(result.Lines.Select(l => l.Encode()))
+            ["digest"]=TestValue.String(library.Digest), ["clause"]=TestValue.String(node.Clause)
         };
+        if (scope == null || node.Conditions != null)
+            fields["observations"]=TestValue.List(result.Lines.Select(l => l.Encode()));
         if (scope != null)
         {
             fields["basis"] = TestValue.String(scope.Basis);

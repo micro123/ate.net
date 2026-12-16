@@ -12,6 +12,7 @@ public sealed record InspectionInput(InspectionScope Scope,InspectionSection Sec
 internal interface IInspectionFormat
 {
     void Validate(VisualProject project);
+    string[] ExpectedLabels(InspectionScope scope);
     ComponentResult Review(InspectionInput input,TestValue rows,ComponentResult? calculated,CancellationToken token);
 }
 

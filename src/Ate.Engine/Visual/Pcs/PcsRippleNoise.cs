@@ -4,7 +4,7 @@ namespace Ate.Visual;
 
 public sealed partial record PcsPlan
 {
-    private void AnalyzeRipple(List<PcsFinding> rows, PcsCase[] expected)
+    internal void AnalyzeRipple(List<PcsFinding> rows, PcsCase[] expected,CancellationToken token=default)
     {
         bool current = expected[0].Item == 18;
         string name = current ? "电流纹波" : "电压纹波";
@@ -20,10 +20,10 @@ public sealed partial record PcsPlan
                 peak, current ? "A" : "V"));
             rows.Add(Metric($"{c.Id} {name}", current ? "Irms / Imax-dc" : "Urms / Umax-dc", ratio, "%"));
             return ratio;
-        }, (title, v) => Limit(title, $"8.1.{(current ? 5 : 6)} ≤ {max}%", v, "%", v <= max));
+        }, (title, v) => Limit(title, $"8.1.{(current ? 5 : 6)} ≤ {max}%", v, "%", v <= max),token);
     }
 
-    private void AnalyzeNoise(List<PcsFinding> rows, PcsCase[] expected)
+    internal void AnalyzeNoise(List<PcsFinding> rows, PcsCase[] expected,CancellationToken token=default)
     {
         double raw = double.NegativeInfinity;
         Group(rows, "最大修正声级", expected, series =>
@@ -51,6 +51,6 @@ public sealed partial record PcsPlan
             rows.Add(Metric("最大实测声级", "1 m · A 计权", raw, "dB(A)"));
             return v > 70 ? new PcsFinding(title, "8.1.13 需检查保护听力标志", TestVerdict.Indeterminate, v, "dB(A)") { Reviewable = true }
                 : Limit(title, "8.1.13 未触发标志要求", v, "dB(A)", true);
-        });
+        },token);
     }
 }
