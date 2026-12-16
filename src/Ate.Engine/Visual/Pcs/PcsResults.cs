@@ -75,6 +75,7 @@ public sealed partial record PcsPlan
                 case 3: AnalyzeRecords(report, expected, token, AnalyzeStart); break;
                 case 10: AnalyzeRecords(report, expected, token, AnalyzeOutput); break;
                 case 11: AnalyzeRecords(report, expected, token, AnalyzeActive); break;
+                case 14: AnalyzeRecords(report, expected, token, AnalyzeReactive); break;
                 case 15: AnalyzeRecords(report, expected, token, AnalyzeOverload); break;
                 case 16: AnalyzeRecords(report, expected, token, AnalyzeReversal); break;
                 case 17: AnalyzeTransfer(report, expected); break;

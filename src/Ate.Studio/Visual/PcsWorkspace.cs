@@ -234,13 +234,17 @@ public sealed partial class VisualDesk
         var minimum = Field(props, "最小运行功率 (kW)", N(plan.MinimumKW));
         var charge = Field(props, "最大充电功率 (% Pn)", N(plan.ChargeLimitPercent));
         var discharge = Field(props, "最大放电功率 (% Pn)", N(plan.DischargeLimitPercent));
+        props.Add(Section("50% Pn 下的无功能力"), Hint("填写幅值，留 0 时仅供仿真估算。"));
+        var ql = Field(props, "最大感性 (kvar)", N(plan.InductiveKvar));
+        var qc = Field(props, "最大容性 (kvar)", N(plan.CapacitiveKvar));
         PcsPlan Read() => plan with
         {
             Factory = type.SelectedIndex == 1, Mode = PcsCatalog.Modes[mode.SelectedIndex],
             Category = PcsCatalog.Categories[category.SelectedIndex], Outdoor = outdoor.SelectedIndex == 1,
             RatedKW = Number(power), RatedV = Number(vac), RatedA = Number(amps),
             MinDcV = Number(low), MaxDcV = Number(high), MaxDcA = Number(max), MinimumKW = Number(minimum),
-            ChargeLimitPercent = int.Parse(charge.Text), DischargeLimitPercent = int.Parse(discharge.Text)
+            ChargeLimitPercent = int.Parse(charge.Text), DischargeLimitPercent = int.Parse(discharge.Text),
+            InductiveKvar = Number(ql), CapacitiveKvar = Number(qc)
         };
         props.Add(Key("应用参数并保留选项", () => Guard(() => Edit(Project with { Pcs = Read() }))),
             Row("按表 19 重新选项", () => Guard(() =>

@@ -17,5 +17,15 @@ internal static partial class VisualChecks
             "use last minute and strict quadrant comparison");
         Check((plan with { ChargeLimitPercent = 110 }).Preset(10).Length == 44, "extended charging range");
         Reject(() => (plan with { DischargeLimitPercent = 105 }).Validate());
+        var reactive = plan.SimulateMissing(14);
+        Check(reactive.Cases.Length == 8 && reactive.Cases.All(c => c.PeriodMs == 20) &&
+            State(reactive, 14) == TestVerdict.Pass,
+            "reactive control " + string.Join(" ", Findings(reactive, 14).Where(f => f.Verdict is TestVerdict.Indeterminate or TestVerdict.Fail).Take(4)));
+        Check(plan.VoltageQ(plan.RatedV) == 0 && plan.VoltageQ(.91 * plan.RatedV) == 30 &&
+            Math.Abs(plan.VoltageQ(1.05 * plan.RatedV) + 15) < 1e-9 && Math.Abs(plan.PowerFactorQ(-.8) + 37.5) < 1e-9,
+            "piecewise Q and power factor");
+        Reject(() => plan.PowerFactorQ(0));
+        var declared = plan with { CapacitiveKvar = 55, InductiveKvar = 64 };
+        Check(declared.Preset(14)[2].Events.Select(e => e.Target).SequenceEqual([-55d,64,0]), "actual Q capability");
     }
 }
