@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--component-delivery")) { VisualChecks.ComponentDelivery(root,args); return 0; }
         if (args.Contains("--inspection-runner")) { VisualChecks.InspectionRunner(root,args); return 0; }
         if (args.Contains("--inspection-ui")) { VisualChecks.InspectionWorkspace(root,args); return 0; }
         if (args.Contains("--inspection-matrix")) { VisualChecks.InspectionMatrix(root,args); return 0; }

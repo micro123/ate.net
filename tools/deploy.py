@@ -15,10 +15,18 @@ MANIFEST = "ate-release.json"
 APPS = ("Ate.Studio", "Ate.Runner")
 NATIVE = set(("brotlicommon brotlidec bz2 freetype harfbuzz icudt78 icuuc78 libpng16 "
               "libsharpyuv libwebp libwebpdemux simple_sharp_media simple_sharp_native z").split())
-BASE = set("Acornima Ate.Controls Ate.Engine Jint SimpleSharp.Core SimpleSharp.Gui SimpleSharp.Gui.Platform SimpleSharp.TestEngine".split())
-EXTRA = set(("SimpleSharp.Communication SimpleSharp.Data SimpleSharp.Data.Analysis SimpleSharp.Data.Pipeline "
-             "SimpleSharp.Gui.Charts SimpleSharp.Gui.Charts.Common SimpleSharp.TestEngine.Analysis "
-             "SimpleSharp.TestEngine.Communication SimpleSharp.Values").split())
+PREVIOUS = "ATE.NET/Windows/1"
+CURRENT = "ATE.NET/Windows/2"
+LEGACY_BASE = set("Acornima Ate.Engine Jint SimpleSharp.Core SimpleSharp.Gui SimpleSharp.Gui.Platform SimpleSharp.TestEngine".split())
+LEGACY_EXTRA = set(("SimpleSharp.Communication SimpleSharp.Data SimpleSharp.Data.Analysis SimpleSharp.Data.Pipeline "
+                    "SimpleSharp.Gui.Charts SimpleSharp.Gui.Charts.Common SimpleSharp.TestEngine.Analysis "
+                    "SimpleSharp.TestEngine.Communication SimpleSharp.Values").split())
+BASE = LEGACY_BASE | set(("Ate.Controls SimpleSharp.Data SimpleSharp.Data.Analysis SimpleSharp.Data.Pipeline "
+                          "SimpleSharp.Gui.RuntimeDsl").split())
+EXTRA = LEGACY_EXTRA | set(("SimpleSharp.Communication.Serial System.IO.Ports ClosedXML ClosedXML.Parser "
+                            "DocumentFormat.OpenXml DocumentFormat.OpenXml.Framework ExcelNumberFormat "
+                            "RBush.Signed SixLabors.Fonts System.IO.Packaging").split())
+ASSEMBLIES = {"RBush.Signed": "RBush"}
 MAX = 64 * 1024 * 1024
 
 
@@ -27,9 +35,17 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def files(app):
+def libraries(app, profile=CURRENT, controls=True):
     require(app in APPS, "unknown app")
-    managed = BASE | {app} | (EXTRA if app == APPS[0] else set())
+    if profile == PREVIOUS:
+        return (LEGACY_BASE | {app} | (LEGACY_EXTRA if app == APPS[0] else set()) |
+                ({"Ate.Controls"} if controls else set()))
+    require(profile == CURRENT, "unsupported release format")
+    return BASE | {app} | (EXTRA if app == APPS[0] else set())
+
+
+def files(app, profile=CURRENT, controls=True):
+    managed = {ASSEMBLIES.get(d, d) for d in libraries(app, profile, controls)}
     return ({name + ".dll" for name in managed | NATIVE} |
             {app + ext for ext in (".exe", ".deps.json", ".runtimeconfig.json")} |
             {"SimpleSharp.Gui.Pinyin-LICENSE.txt"})
@@ -43,20 +59,37 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def checklist(data, app, version):
+def checklist(data, app, version, profile=CURRENT):
     require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version), "invalid release version")
-    require(set(data) == files(app), "unexpected or missing runtime files")
+    controls = "Ate.Controls.dll" in data
+    expected_files = files(app, profile, controls)
+    require(set(data) == expected_files, app + " unexpected or missing runtime files: " +
+            ", ".join(sorted(set(data) ^ expected_files)))
     runtime = json.loads(data[app + ".runtimeconfig.json"])["runtimeOptions"]
     framework = runtime["framework"]
     require(runtime["tfm"] == "net10.0" and framework["name"] == "Microsoft.NETCore.App"
             and framework["version"].startswith("10."), "unexpected runtime")
-    deps = sorted(json.loads(data[app + ".deps.json"])["libraries"])
-    expected = BASE | {app} | (EXTRA if app == APPS[0] else set())
+    graph = json.loads(data[app + ".deps.json"])
+    deps = sorted(graph["libraries"])
+    expected = libraries(app, profile, controls)
     require({d.split("/")[0] for d in deps} == expected and len(deps) == len(expected), "dependency mismatch")
+    if profile == CURRENT:
+        target = graph["runtimeTarget"]["name"]
+        require(target == ".NETCoreApp,Version=v10.0" + ("/win-x64" if app == APPS[0] else ""), "runtime target mismatch")
+        runtime_assets = graph["targets"][target]
+        require(sorted(runtime_assets) == deps, "target library mismatch")
+        for key, assets in runtime_assets.items():
+            assembly = key.split("/")[0]
+            filename = ASSEMBLIES.get(assembly, assembly) + ".dll"
+            entries = assets["runtime"]
+            require(len(entries) == 1 and all(path.split("/")[-1] == filename and
+                    detail.get("localPath", filename) == filename for path, detail in entries.items()) and
+                    not any(assets.get(k) for k in ("native", "runtimeTargets", "resources")),
+                    "runtime assets differ for " + key)
     length = sum(map(len, data.values()))
     require(length < (50 * 1024 * 1024 if app == APPS[1] else MAX), "distribution too large")
     return encode({
-        "format": "ATE.NET/Windows/1", "app": app, "version": version, "rid": "win-x64",
+        "format": profile, "app": app, "version": version, "rid": "win-x64",
         "simulationOnly": True, "runtime": framework, "dependencies": deps,
         "userDirectory": "<local-app-data>/Ate.Net/" + ("Runner/" if app == APPS[1] else "") + "Simulation",
         "bytes": length, "files": {name: {"bytes": len(b), "sha256": digest(b)} for name, b in data.items()}
@@ -66,14 +99,14 @@ def checklist(data, app, version):
 def verify(data):
     raw = data.pop(MANIFEST)
     meta = json.loads(raw)
-    require(raw == checklist(data, meta["app"], meta["version"]), "release checksum or metadata mismatch")
+    require(raw == checklist(data, meta["app"], meta["version"], meta["format"]), "release checksum or metadata mismatch")
     data[MANIFEST] = raw
     return meta
 
 
 def read_archive(path):
     with zipfile.ZipFile(path) as z:
-        require(len(z.infolist()) <= 40 and sum(i.file_size for i in z.infolist()) <= MAX, "oversize archive")
+        require(len(z.infolist()) <= len(files(APPS[0])) + 1 and sum(i.file_size for i in z.infolist()) <= MAX, "oversize archive")
         require(len(z.namelist()) == len(set(z.namelist())), "duplicate filenames")
         data = {i.filename: z.read(i) for i in z.infolist()}
     meta = verify(data)
@@ -109,9 +142,10 @@ def verify_revision(data, version):
 
 
 def collect(app, version):
-    folder = PUBLISH / app / "release"
-    entries = [f for f in folder.iterdir() if f.suffix.lower() not in (".xml", ".pdb")]
-    data = {f.name: f.read_bytes() for f in entries}
+    folder = PUBLISH / app / ("release_win-x64" if app == APPS[0] else "release")
+    require(folder.is_dir(), "publish " + app + " to " + str(folder) + " before packaging")
+    entries = [f for f in folder.rglob("*") if f.is_file() and f.suffix.lower() not in (".xml", ".pdb")]
+    data = {f.relative_to(folder).as_posix(): f.read_bytes() for f in entries}
     data[MANIFEST] = checklist(data, app, version)
     return data
 
@@ -129,12 +163,52 @@ def pack(app, data, output):
     print(app, meta["version"], len(meta["files"]), meta["bytes"], path.stat().st_size, digest(path.read_bytes()))
 
 
+def read_extensions(folder):
+    """Only accept explicitly selected registration/image pairs from the trusted build output."""
+    if folder is None:
+        return {}
+    entries = list(folder.iterdir())
+    require(0 < len(entries) <= 32, "select one to sixteen registered extensions")
+    data = {}
+    for entry in entries:
+        require(re.fullmatch(r"[0-9A-F]{64}\.(ateext|dll)", entry.name) and entry.is_file()
+                and entry.resolve().parent == folder.resolve(), "unexpected extension file")
+        maximum = 16_000_000 if entry.suffix == ".dll" else 2_000_000
+        require(0 < entry.stat().st_size <= maximum, "extension size")
+        data[entry.name] = entry.read_bytes()
+    require(sum(map(len, data.values())) <= 64_000_000, "extension set too large")
+    for stem in {entry.stem for entry in entries}:
+        image = data[stem + ".dll"]
+        registration = json.loads(data[stem + ".ateext"])
+        pin = registration["Module"]
+        contract = registration["Contract"]
+        require(registration["Format"] == "ATE.NET/Extension/1" and
+                pin["Digest"] == stem == digest(image).upper() and
+                pin["Id"] == contract["Id"] and len(pin["Id"]) <= 80 and
+                re.fullmatch(r"[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*", pin["Id"]) and
+                type(pin["Version"]) is int and 0 < pin["Version"] == contract["Version"] and
+                isinstance(contract["Algorithms"], list) and 0 < len(contract["Algorithms"]) <= 128,
+                "registration or image mismatch")
+    return data
+
+
+def installation_id(data, extensions):
+    if not extensions:
+        return digest(data[MANIFEST])
+    require(json.loads(data[MANIFEST])["format"] == CURRENT, "older releases cannot load extensions")
+    return digest(encode({"application": digest(data[MANIFEST]),
+                          "extensions": {name: digest(b) for name, b in extensions.items()}}))
+
+
 def validated(home, ref):
     require(isinstance(ref, str) and re.fullmatch("[0-9a-f]{64}", ref), "invalid release reference")
     folder = home / "versions" / ref
     require(folder.resolve().is_relative_to(home.resolve()), "unexpected install location")
-    data = {p.name: p.read_bytes() for p in folder.iterdir()}
-    require(digest(data[MANIFEST]) == ref, "installation changed")
+    data = {p.name: p.read_bytes() for p in folder.iterdir() if p.name != "extensions"}
+    registry = folder / "extensions"
+    require(registry.resolve().parent == folder.resolve(), "unexpected extension directory")
+    extensions = read_extensions(registry if registry.exists() else None)
+    require(installation_id(data, extensions) == ref, "installation changed")
     app = verify(data)["app"]
     return folder / (app + ".exe")
 
@@ -150,9 +224,10 @@ def switch(home, current, previous):
     return path
 
 
-def install(home, archive):
+def install(home, archive, registry=None):
     data, meta = read_archive(archive)
-    ref = digest(data[MANIFEST])
+    extensions = read_extensions(registry)
+    ref = installation_id(data, extensions)
     state = home / "active.json"
     current = None
     if state.exists():
@@ -171,6 +246,10 @@ def install(home, archive):
         try:
             for name, content in data.items():
                 (stage / name).write_bytes(content)
+            if extensions:
+                (stage / "extensions").mkdir()
+                for name, content in extensions.items():
+                    (stage / "extensions" / name).write_bytes(content)
             stage.rename(versions / ref)
         finally:
             if stage.exists():
@@ -189,18 +268,22 @@ def main():
     p = commands.add_parser("install")
     p.add_argument("archive", type=Path)
     p.add_argument("home", type=Path)
+    p.add_argument("--extensions", type=Path, help="explicit trusted directory of precompiled .ateext/.dll pairs")
     for op in ("rollback", "locate"):
         commands.add_parser(op).add_argument("home", type=Path)
     args = parser.parse_args()
     if args.command == "pack":
         builds = {app: collect(app, args.version) for app in APPS}
+        studio, runner = (builds[app] for app in APPS)
+        require(all(studio.get(key) == data for key, data in runner.items() if key != MANIFEST and
+                    not key.startswith("Ate.Runner.")), "Studio and Runner shared files differ")
         if args.check_revision:
             revisions = {verify_revision(data, args.version) for data in builds.values()}
             require(len(revisions) == 1, "Studio and Runner build revisions do not match")
         for app, data in builds.items():
             pack(app, data, args.output)
     elif args.command == "install":
-        print(install(args.home.resolve(), args.archive))
+        print(install(args.home.resolve(), args.archive, args.extensions))
     else:
         home = args.home.resolve()
         state = json.loads((home / "active.json").read_bytes())
@@ -214,6 +297,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+    except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError, zipfile.BadZipFile) as exc:
         print("Deployment failed:", exc, file=sys.stderr)
         sys.exit(2)

@@ -1,6 +1,6 @@
 # 数据视图与组件包实施记录
 
-本次实现依据[数据与绑定](data-view-design.md)、[视图设计器](custom-views.md)和[组件包设计](pcs-component-design.md)。验收只覆盖软件仿真和离屏界面。原始日志、截图、波形和临时运行包不随仓库保存。
+本次实现依据[数据与绑定](data-view-design.md)、[视图设计器](custom-views.md)和[组件包设计](pcs-component-design.md)。验收覆盖软件仿真、离屏界面、Windows x64 分发和独立进程。原始日志、截图、波形和临时运行包不随仓库保存。
 
 在仓库根目录构建并运行，使用已配置的 SimpleSharp 和本机原生库。下文各检查开关单独运行。
 
@@ -118,4 +118,18 @@ dotnet run --no-build --project tests/Ate.Checks -c Release -- --extensions
 
 ### 采集与执行分离
 
-旧版工程的采集工作移到 `Ate.Studio/Acquisition`。点表、同步记录、原始时间戳与偏差校验仍随内核供离线重算和回放使用。新版组件工程没有设备连接入口。`--inspections` 检查录制与传输入口的程序集和内核依赖，`--products --published` 检查 Runner 目录及依赖表不含串口、通信、Studio、图表编辑、工作簿和可选算法。用 `--pcs --matrix` 复核旧方案与回环样例，`--inspection-runner` 和旧格式对照再次通过。未执行现场采集。
+旧版工程的采集工作移到 [`Ate.Studio/Acquisition`](../src/Ate.Studio/Acquisition)。点表、同步记录、原始时间戳与偏差校验仍随内核供离线重算和回放使用。新版组件工程没有设备连接入口。`--inspections` 检查录制与传输入口的程序集和内核依赖，`--products --published` 检查 Runner 目录及依赖表不含串口、通信、Studio、图表编辑、工作簿和可选算法。用 `--pcs --matrix` 复核旧方案与回环样例，`--inspection-runner` 和旧格式对照再次通过。未执行现场采集。
+
+## 两款应用独立交付
+
+按[构建与部署](../README.md#构建与部署)生成 Release，按[独立分发和回退](../README.md#独立分发和回退)打包。保持普通工程使用的应用 ZIP 与扩展分离。在验证目录中使用两个测试安装目录，不改变日常工作区。
+
+~~~powershell
+dotnet run --no-build --project tests/Ate.Checks -c Release -- --deployment --win32
+dotnet run --no-build --project tests/Ate.Checks -c Release -- --component-delivery --win32
+~~~
+
+- `--deployment` 默认创建两个版本标签。另一次指定 `--previous=<old-zips> --legacy=<old-package>`，用原 `d609c92` 的 Windows/1 归档目录和 VirtualLab v1 运行包替代占位符。Windows/2 使用精确的文件和依赖清单，核对真实运行程序集名、Windows 串口实现、共享文件和大小上限。旧、新、回退三个阶段各 3 合格、1 预期超限，12 条记录可读。损坏归档、跨程序切换和损坏回退目标被拒绝。
+- `--component-delivery` 读取两个独立 ZIP。验证其他目录时可加 `--distribution=<zip-directory>`。未装扩展的 Studio 打开完整工程并正常关闭，工程摘要未变。移走所有原始组件包，使用已安装的 Studio 进程执行 `--publish-visual`。未登记时拒绝谐波和完整方案，声明式工程可以发布。再登记两组可信实现，发布其余工程并移走测试源文件及 Studio 安装目录。
+- 普通 Runner 的 `--session` 在装载后移走运行包，仍按四工位各复算两次效率和一次电压检查。另用 `--run` 单台执行检测目录第 34 项。两种入口都拒绝缺少所用扩展的工程。登记扩展后，`--run` 跑四工位谐波，`--session` 跑 B2 的 418 组工况、60 项及 2362 行报告，检查错误编号、准备确认和签收。`--run` 不可绕开确认。另测普通 Runner 和登记后 Runner 的 Win32 窗口打开与关闭。
+- 核对损坏的程序集和登记文件、切换失败、原版回退与再次定位。移走运行程序、扩展和测试包后，10 个运行的归档完整性、结果、报告、谐波表和 3000 点曲线均可复核。测试在已有 .NET 10 运行时和 SDK 的 Windows x64 开发机分目录执行，未验收全新无 SDK 系统。未提交验证输出。

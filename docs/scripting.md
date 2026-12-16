@@ -227,7 +227,7 @@ Ok 仅表示当前命令被处理。start 返回后查看 Running，必要时发
 
 ```powershell
 Copy-Item tests/Ate.Checks/Fixtures/Plugins/scale-v1.json build/validation/scale.ateplugin
-$studio = "./build/managed/publish/Ate.Studio/release/Ate.Studio.exe"
+$studio = "./build/managed/publish/Ate.Studio/release_win-x64/Ate.Studio.exe"
 & $studio --pack-plugin tests/Ate.Checks/Fixtures/Plugins/gain build/validation/gain.ateplugin
 ```
 

@@ -6,12 +6,18 @@ internal static class ProductAcceptance
 {
     internal static void Run(string root, string output, string[] args)
     {
+        string? Option(string key) => args.SingleOrDefault(s => s.StartsWith(key + "="))?[(key.Length+1)..];
+        string distribution = Path.GetFullPath(Option("--distribution") ?? "build/managed/publish");
+        if (Option("--results") is { } destination)
+        {
+            output = Directory.CreateDirectory(destination).FullName;
+        }
         var studio = Path.Combine(root, "author");
         var packages = Path.Combine(root, "packages");
         var storage = Path.Combine(root, "line");
         Author(studio, packages, output, args);
         Directory.Delete(studio, recursive:true);
-        var runner = DeploymentChecks.Tool(true, "install", "build/managed/publish/Ate.Runner-win-x64.zip",
+        var runner = DeploymentChecks.Tool(true, "install", Path.Combine(distribution, "Ate.Runner-win-x64.zip"),
             Path.Combine(root, "installed"));
         var trials = new ProductRun(storage, runner, packages);
         if (args.Any(s => s.StartsWith("--stress=") || s.StartsWith("--soak-hours=")))
@@ -53,6 +59,6 @@ internal static class ProductAcceptance
         Console.WriteLine("Maximum errors " + JsonSerializer.Serialize(trials.Reference.Maxima));
         ProductDesktop.Operator(new ProductRun(Path.Combine(root,"gui-line"), runner, packages), output, args);
         ProductDesktop.Review(trials, Path.Combine(root,"review"), output, args);
-        if (args.Contains("--sample-products")) ProductSamples.Export(root, trials);
+        if (args.Contains("--sample-products")) ProductSamples.Export(root, trials, distribution);
     }
 }

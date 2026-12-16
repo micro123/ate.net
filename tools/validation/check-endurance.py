@@ -54,6 +54,10 @@ def digest(data):
     return sha256(data).hexdigest().upper()
 
 
+def assembly(package):
+    return ("RBush" if package == "RBush.Signed" else package) + ".dll"
+
+
 def check_application(directory, app, installed=None):
     name = app + "-win-x64.zip"
     path = directory / name
@@ -61,7 +65,7 @@ def check_application(directory, app, installed=None):
     with ZipFile(path) as z:
         meta = json.loads(z.read("ate-release.json"))
         files = meta["files"]
-        require(meta["format"] == "ATE.NET/Windows/1" and meta["app"] == app and
+        require(meta["format"] in ("ATE.NET/Windows/1", "ATE.NET/Windows/2") and meta["app"] == app and
                 meta["simulationOnly"] is True and meta["rid"] == "win-x64", name + " release type")
         user_dir = "<local-app-data>/Ate.Net/" + ("Runner/" if app == "Ate.Runner" else "") + "Simulation"
         require(meta["userDirectory"] == user_dir, name + " user data location")
@@ -78,17 +82,32 @@ def check_application(directory, app, installed=None):
                 meta["runtime"]["version"].startswith("10."), name + " runtime")
         deps = sorted(json.loads(z.read(app + ".deps.json"))["libraries"])
         libraries = {d.split("/")[0] for d in deps}
-        require(deps == meta["dependencies"] and len(libraries) == len(deps) and
-                all(d + ".dll" in files for d in libraries) and
-                {d for d in libraries if d.startswith("Ate.")} == {app, "Ate.Engine", "Ate.Controls"}, name + " dependencies")
+        runtime = {app, "Ate.Engine", "Acornima", "Jint", "SimpleSharp.Core", "SimpleSharp.Gui",
+                   "SimpleSharp.Gui.Platform", "SimpleSharp.TestEngine"}
+        studio = {"SimpleSharp.Gui.Charts", "SimpleSharp.Gui.Charts.Common", "SimpleSharp.Communication",
+                  "SimpleSharp.TestEngine.Analysis", "SimpleSharp.TestEngine.Communication", "SimpleSharp.Values"}
+        signals = {"SimpleSharp.Data", "SimpleSharp.Data.Analysis", "SimpleSharp.Data.Pipeline"}
+        if meta["format"] == "ATE.NET/Windows/2":
+            runtime |= signals | {"Ate.Controls", "SimpleSharp.Gui.RuntimeDsl"}
+            studio |= {"SimpleSharp.Communication.Serial", "System.IO.Ports", "ClosedXML", "ClosedXML.Parser",
+                       "DocumentFormat.OpenXml", "DocumentFormat.OpenXml.Framework", "RBush.Signed",
+                       "ExcelNumberFormat", "SixLabors.Fonts", "System.IO.Packaging"}
+        else:
+            studio |= signals
+            if "Ate.Controls" in libraries:
+                runtime.add("Ate.Controls")
+        expected = runtime | studio if app == "Ate.Studio" else runtime
+        require(deps == meta["dependencies"] and len(libraries) == len(deps) and libraries == expected and
+                all(assembly(d) in files for d in libraries), name + " dependencies")
+        native = set(("brotlicommon brotlidec bz2 freetype harfbuzz icudt78 icuuc78 libpng16 "
+                      "libsharpyuv libwebp libwebpdemux simple_sharp_media simple_sharp_native z").split())
+        require({f for f in files if f.endswith(".dll")} == {assembly(d) for d in libraries | native},
+                name + " DLL inventory")
         if installed is not None:
             # The session header fingerprints the exact Runner metadata and assemblies used by the test.
             for field, filename in HASHES.items():
                 require(digest(z.read(filename)) == installed[field], filename + " differs from the installed Runner")
             require(meta["bytes"] < 50*MIB and path.stat().st_size < 25*MIB, name + " size")
-            require(libraries == {"Ate.Runner", "Ate.Engine", "Ate.Controls", "Acornima", "Jint", "SimpleSharp.Core",
-                                  "SimpleSharp.Gui", "SimpleSharp.Gui.Platform", "SimpleSharp.TestEngine"},
-                    name + " unexpected development dependency")
         for filename, entry in files.items():
             data = z.read(filename)
             require(len(data) == entry["bytes"] and digest(data) == entry["sha256"].upper(), name + " " + filename)
@@ -106,14 +125,15 @@ def check_distribution(directory, header, versions):
     runner, runtime_build = check_application(directory, "Ate.Runner", header)
     studio, editor_build = check_application(directory, "Ate.Studio")
     require(runtime_build == editor_build, "different application or framework builds")
-    require(studio["version"] == runner["version"] and studio["runtime"] == runner["runtime"] and
+    require(studio["format"] == runner["format"] and studio["version"] == runner["version"] and
+            studio["runtime"] == runner["runtime"] and
             studio["userDirectory"] != runner["userDirectory"], "application versions or data roots")
     shared = {k for k in runner["files"] if not k.startswith("Ate.Runner.")}
     require(all(studio["files"].get(k) == runner["files"][k] for k in shared), "shared file mismatch")
     runner_only = set(runner["dependencies"]) - set(studio["dependencies"])
     require(runner_only == {d for d in runner["dependencies"] if d.startswith("Ate.Runner/")},
             "shared dependency versions")
-    added = {d.split("/")[0] + ".dll" for d in set(studio["dependencies"]) - set(runner["dependencies"])}
+    added = {assembly(d.split("/")[0]) for d in set(studio["dependencies"]) - set(runner["dependencies"])}
     require(set(studio["files"]) == shared | added |
             {"Ate.Studio.exe", "Ate.Studio.deps.json", "Ate.Studio.runtimeconfig.json"}, "Studio inventory")
 

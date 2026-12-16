@@ -40,9 +40,10 @@ internal static class DeploymentChecks
         return Process.Start(info)!;
     }
 
-    private static void Window(string exe, string data, string extra)
+    internal static void Window(string exe, string data, string extra)
     {
-        using var gui = extra == "--lab" ? Launch(exe, "--data-root", data, "--runner-data", Path.Combine(data, "review"), extra)
+        bool visual = extra.EndsWith(".atevis",StringComparison.OrdinalIgnoreCase);
+        using var gui = extra == "--lab" || visual ? Launch(exe, "--data-root", data, "--runner-data", Path.Combine(data, "review"), extra)
             : Launch(exe, "--data-root", data, extra);
         var errors = gui.StandardError.ReadToEndAsync();
         try
@@ -55,12 +56,18 @@ internal static class DeploymentChecks
             }, 15000) && !gui.HasExited, "no independent window " + Path.GetFileName(exe));
             if (extra == "--lab")
                 Check(SpinWait.SpinUntil(() => File.Exists(Path.Combine(data, "studio.json")), 10000), "Studio not initialized");
+            if (visual)
+                Check(SpinWait.SpinUntil(() => File.Exists(Path.Combine(data, "visual", "recent.txt")),10000),
+                    "visual project not opened");
             Check(!gui.WaitForExit(500) && gui.Responding && gui.CloseMainWindow(), $"cannot close {Path.GetFileName(exe)}");
             Check(gui.WaitForExit(15000), $"timeout closing {Path.GetFileName(exe)}");
             Check(gui.ExitCode == 0, $"{Path.GetFileName(exe)} exited {gui.ExitCode}, {errors.Result}");
             Console.WriteLine($"{Path.GetFileName(exe)} native window opened and closed");
             if (extra == "--lab")
                 Check(File.Exists(Path.Combine(data, "projects", "VirtualLab", "flow.js")), "fresh Studio user data");
+            else if (visual)
+                Check(File.ReadAllLines(Path.Combine(data,"visual","recent.txt")).First() == Path.GetFullPath(extra),
+                    "unexpected recent project");
             else Check(!Directory.Exists(data) || !Directory.EnumerateDirectories(data).Any(), "load started execution");
         }
         finally { if (!gui.HasExited) { gui.Kill(true); gui.WaitForExit(); } }

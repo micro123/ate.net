@@ -7,9 +7,8 @@ using static VirtualProduct;
 // Keep editable demonstrations and runnable packages separate from both app installations.
 internal static class ProductSamples
 {
-    internal static void Export(string root, ProductRun verified)
+    internal static void Export(string root, ProductRun verified, string output)
     {
-        string output = Path.GetFullPath("build/managed/publish");
         string target = Path.Combine(output, "VirtualProducts");
         string source = Path.Combine(root, "examples");
         Directory.CreateDirectory(source);

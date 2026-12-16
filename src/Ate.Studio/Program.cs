@@ -17,6 +17,18 @@ if (args is ["--pack-plugin", var folder, var destination])
 }
 if (args.Contains("--pack-plugin")) return 2;
 
+if (args is ["--publish-visual", var sourceFile, var packages])
+{
+    try
+    {
+        var project = Ate.Visual.VisualProject.Read(sourceFile);
+        Console.WriteLine(RunPackage.Publish(Path.GetFullPath(packages),project));
+        return 0;
+    }
+    catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
+}
+if (args.Contains("--publish-visual")) return 2;
+
 var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ate.Net", "Simulation");
 if (args.Length >= 2 && args[0] == "--data-root" && !string.IsNullOrWhiteSpace(args[1]))
 {

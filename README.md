@@ -39,18 +39,18 @@
 
 ## 构建与部署
 
-使用支持 net10.0 的 .NET SDK 和 .NET 10 运行时。开发期默认与 GuiNet 源码仓库并列，可用 MSBuild 属性或环境变量 `SimpleSharpRoot` 指向 SimpleSharp 仓库根。首个验证基线为 GuiNet 的 `d45a4b77`。先按该仓库说明准备匹配的 Windows Release 原生库和依赖，默认取自其 `build/windows/Release`，可设置 `SimpleSharpNativeDir`。操作台与验收程序共用本项目的 `build/managed` 输出布局。
+使用支持 net10.0 的 .NET SDK 和 .NET 10 运行时。开发期默认与 GuiNet 源码仓库并列，可用 MSBuild 属性或环境变量 `SimpleSharpRoot` 指向 SimpleSharp 仓库根。数据视图与组件工程使用 GuiNet 的 `32c951c8` 验证。先按该仓库说明准备匹配的 Windows Release 原生库和依赖，默认取自其 `build/windows/Release`，可设置 `SimpleSharpNativeDir`。操作台与验收程序共用本项目的 `build/managed` 输出布局。
 
 在本仓库根执行以下命令。
 
 ```powershell
-dotnet build Ate.slnx -c Release
-dotnet publish src/Ate.Studio -c Release --no-build
+dotnet build tests/Ate.Checks/Ate.Checks.csproj -c Release
 dotnet publish src/Ate.Runner -c Release --no-build
+dotnet publish src/Ate.Studio -c Release -r win-x64 --self-contained false
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --products --published --win32 --sample
 ```
 
-两个独立输出目录分别是 `build/managed/publish/Ate.Studio/release` 和 `build/managed/publish/Ate.Runner/release`。请分发对应程序的完整运行文件，包括原生 DLL、依赖、运行时配置和许可证。部署机需要匹配的 .NET 10 x64 运行时，无需 SDK、Node.js、工程源码目录或另一款程序。运行包中包含执行所需的 JavaScript。验证命令可在 `build/validation/VirtualLab-v1.atepkg` 留下示例包。
+Studio 兼容原工程的串口记录输入，指定 `win-x64` 只发布对应平台的实现。Runner 没有串口和采集依赖。两个独立输出目录分别是 `build/managed/publish/Ate.Studio/release_win-x64` 和 `build/managed/publish/Ate.Runner/release`。请分发对应程序的完整运行文件，包括原生 DLL、依赖、运行时配置和许可证。部署机需要匹配的 .NET 10 x64 运行时，无需 SDK、Node.js、工程源码目录或另一款程序。运行包中包含执行所需的 JavaScript。验证命令可在 `build/validation/VirtualLab-v1.atepkg` 留下示例包。
 
 在 Studio 按 Ctrl+Alt+E 检查并授权[本地仿真插件](docs/scripting.md#仿真插件)。运行包包含插件和依赖的冻结版本。要另选工作区，可按顺序指定 `Ate.Studio.exe --data-root <studio-data> --runner-data <runner-data>` 和 `Ate.Runner.exe --data-root <runner-data> [运行包]`。尖括号替换为相互独立的数据目录，中括号表示可选。Studio 的第二个选项指定历史页中 Runner 的查询目录，不会重新启动测试。未指定的选项使用相应的默认目录。
 
@@ -69,6 +69,25 @@ $runner = python3 tools/deploy.py locate ./build/validation/runner-home
 以 Git 提交号作为版本时，`--check-revision` 会在写入两个 ZIP 前核对应用和托管依赖的 Windows 产品版本。请先提交宿主源码，再构建和发布，确保版本标记与要交付的源码一致。使用自定义版本标签时省略此选项。
 
 首次安装使用空目录，后续安装同一产品时复用该目录。工具在切换前校验全部文件并更新 active.json。使用 locate 给出的可执行文件启动，在下次启动时生效。安装另一版本后可用 `python3 tools/deploy.py rollback ./build/validation/runner-home` 切回上一版，再次 locate。Studio 用其自己的目录。该流程不改变运行包、已启动的进程和用户数据。回退应用前应保留匹配的工程和运行包，旧应用不保证支持新增字段。
+
+### 发布可视化工程与安装可选扩展
+
+Studio 可以从已保存的工程直接生成带版本的冻结运行包。将 `<project>`、`<package-directory>` 换成现有可视化工程文件和发布目录。将第一行的安装目录换成实际位置。输出为新包的完整路径。发布失败返回 2，不会自动运行或安装任何扩展。
+
+~~~powershell
+$studio = python3 tools/deploy.py locate ./build/validation/studio-home
+& $studio --publish-visual "<project>.atevis" "<package-directory>" | Out-Host
+~~~
+
+声明式电压检查、效率与页面不需要算法扩展。对于[包含托管算法的工程](docs/data-view-acceptance.md#独立托管扩展)，先核对可信的预编译实现。将 `<trusted-extensions>` 换成只含所需配对 `.ateext` 和 `.dll` 的目录，分别为需要它们的两款程序安装。例如给 Runner 增加扩展时执行下列命令。
+
+~~~powershell
+python3 tools/deploy.py install build/managed/publish/Ate.Runner-win-x64.zip ./build/validation/runner-home --extensions "<trusted-extensions>"
+~~~
+
+每次指定完整的扩展集合。扩展和应用共同决定本机安装版本，`locate` 和 `rollback` 会重新核对。省略 `--extensions` 即安装普通版。切勿手改版本目录。直接解压部署时，将同一套可信文件放入应用程序旁的 `extensions/`。扩展使用宿主进程的权限，文件摘要不证明可信来源。旧记录无需扩展即可查看。
+
+### 命令行执行
 
 Runner 还支持显式命令行执行。将示例中的相对路径替换为运行包和输出目录。退出码 0 表示全部合格，1 表示测试完成但有超限，2 表示参数、装载或执行异常，3 表示返回记录未完成或需复核。
 
@@ -166,6 +185,8 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --reports --publi
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --operator --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --plugins --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --deployment --win32
+# 先按“独立分发和回退”生成两个应用 ZIP
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --component-delivery --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measurements
@@ -178,7 +199,7 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-cycles --c
 
 ### 四类产品复验
 
-先按“构建与部署”发布两款程序并用工具打包。使用最新发布内容，长测期间不要重建或更换已安装的二进制。以下命令从仓库根执行。先准备两个独立压缩包，执行完整验收并生成示例，再做无间隔压力测试和按节拍的长测。每个模式结束后单独复算日志。
+先按“构建与部署”发布两款程序并用工具打包。需要保留现有归档和测量日志时，可以指定 `pack --output <zip-directory>`、`--acceptance --distribution=<zip-directory> --results=<validation-directory>`，分别替换为本轮压缩包目录和验证数据目录。使用最新发布内容，长测期间不要重建或更换已安装的二进制。以下命令从仓库根执行。先准备两个独立压缩包，执行完整验收并生成示例，再做无间隔压力测试和按节拍的长测。每个模式结束后单独复算日志。
 
 ~~~powershell
 python3 tools/deploy.py pack --version (git rev-parse --short HEAD) --check-revision
