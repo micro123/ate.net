@@ -139,6 +139,20 @@ internal static partial class VisualChecks
         Drag(At("meter", 146, 38), At("load", 0, 38));
         Check(desk.Project.Blocks[2].Id == "meter", "wire successor " + desk.Status);
         Key("Undo");
+        Page("积木");
+        Point Center(Control control, float y = .5f)
+        {
+            var r = control.WindowBounds;
+            return new(r.X + r.Width / 2, r.Y + r.Height * y);
+        }
+        Control Brick(int i) => ((Panel)desk.Shell.Find<ScrollViewer>("Board").Content!).Children[i];
+        Drag(Center(Brick(1)), Center(Brick(0), .2f));
+        Check(desk.Project.Blocks[0].Id == "amps" && desk.Project.Blocks[7].Id == "supply", "drag subtree " + desk.Status);
+        Key("Undo");
+        var palette = (Panel)desk.Shell.Find<ScrollViewer>("Tools").Content!;
+        Drag(Center(palette.Children.OfType<Button>().First()), Center(Brick(1)));
+        Check(desk.Project.Blocks[2] is { Parent: "amps", Kind: BlockKind.Group }, "toolbox drop " + desk.Status);
+        Key("Undo");
         Page("测试序列");
         Check(Table().ItemCount == 8, "flow roundtrip");
     }

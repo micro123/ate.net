@@ -147,7 +147,7 @@ public sealed partial class VisualDesk
     }
     internal static double Number(TextBox box) => double.Parse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static string N(double d) => d.ToString("G", CultureInfo.InvariantCulture);
-    private static string[] Pages => ["测试序列", "流程图"];
+    private static string[] Pages => ["测试序列", "流程图", "积木"];
     internal static Button Row(string text, Action click, bool active = false)
     {
         var button = Key(text, click);
@@ -195,27 +195,34 @@ public sealed partial class VisualDesk
 
     private void Flow(Panel tools, ScrollViewer board, Panel props)
     {
+        var palette = new Dictionary<Button, BlockKind>();
         foreach (var kind in Enum.GetValues<BlockKind>().Where(k => k <= BlockKind.Retest))
         {
             if (kind == BlockKind.Group) tools.Add(Section("流程控制"));
             if (kind == BlockKind.Supply) tools.Add(Section("仪器操作"));
             if (kind == BlockKind.Check) tools.Add(Section("测试与判定"));
-            tools.Add(Row("+  " + Label(kind), () => Guard(() => Add(kind))));
+            var button = Row("+  " + Label(kind), () => Guard(() => Add(kind)));
+            tools.Add(button);
+            palette[button] = kind;
         }
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        board.Content = Page == "流程图" ? FlowGraph(tools) : SequenceTable();
+        board.Content = Page switch { "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board), _ => SequenceTable() };
         if (Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node) Properties(props, node);
     }
     internal void Select(string id) { Selected = id; Refresh(); }
-    internal void Add(BlockKind kind)
+    private Block NewBlock(BlockKind kind)
     {
         var id = "n" + Enumerable.Range(1, 513).First(i => Project.Blocks.All(b => b.Id != "n" + i));
-        var block = new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, _ => 0 },
+        return new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, _ => 0 },
             Low: kind == BlockKind.ErrorPercent ? -1 : 4.95, High: kind == BlockKind.ErrorPercent ? 1 : 5.05,
             Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", _ => "V" },
             Values: kind == BlockKind.Sweep ? "0,0.5,1" : "");
-        Edit(Project with { Blocks = [..Project.Blocks, block] }, id);
+    }
+    internal void Add(BlockKind kind)
+    {
+        var block = NewBlock(kind);
+        Edit(Project with { Blocks = [..Project.Blocks, block] }, block.Id);
     }
 
     private void Properties(Panel panel, Block b)

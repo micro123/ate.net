@@ -9,9 +9,10 @@ namespace Ate;
 public sealed partial class VisualDesk
 {
     // Move the entire preorder range. An immediate successor must be a sibling.
-    internal void MoveStep(string id, string target, bool inside, bool before = false)
+    internal void MoveStep(string id, string target, bool inside, bool before = false, Block? addition = null)
     {
         var nodes = Project.Blocks.ToList();
+        if (addition != null) nodes.Add(addition);
         int End(int start)
         {
             var ids = new HashSet<string> { nodes[start].Id };
