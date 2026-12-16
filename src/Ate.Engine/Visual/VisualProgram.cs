@@ -109,7 +109,7 @@ public static partial class VisualRun
             return instruction;
         }
         Emit("", null);
-        if (!program.Any(i => i.Node.Judge || i.Node.Kind == BlockKind.Report))
+        if (!program.Any(i => i.Node.Judge || i.Node.Kind is BlockKind.Report or BlockKind.Inspection))
             throw new InvalidDataException("至少添加一项判定或报告数值");
         return [..program];
     }

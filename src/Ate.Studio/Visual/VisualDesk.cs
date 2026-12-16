@@ -204,6 +204,7 @@ public sealed partial class VisualDesk
         BlockKind.Group => "子流程", BlockKind.Sweep => "遍历数值", BlockKind.IfFail => "如果超限",
         BlockKind.Call => "调用已有流程", BlockKind.Repeat => "重复执行", BlockKind.Continue => "跳过本轮",
         BlockKind.Parallel => "并行执行", BlockKind.Cleanup => "结束与异常收尾",
+        BlockKind.Inspection => "PCS 检测项目",
         BlockKind.IfInside => "如果在区间内", BlockKind.IfOutside => "如果在区间外",
         BlockKind.IfPass => "如果合格", BlockKind.Break => "跳出循环", BlockKind.Supply => "设置电源",
         BlockKind.Load => "设置负载", BlockKind.Read => "测量电压", BlockKind.Check => "上下限判定",
@@ -308,6 +309,12 @@ public sealed partial class VisualDesk
         panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = "常规    " + Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
         WatchValues(panel);
         var title = Field(panel, "显示名称", b.Title);
+        if (b.Kind == BlockKind.Inspection)
+        {
+            var item = PcsCatalog.Resolve(b);
+            panel.Add(Section($"检测方法  GB/T 34133  §{item.Method}"),
+                Section($"技术要求  GB/T 34120  §{item.Requirement}"));
+        }
         var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
         if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Loop || b.Kind is BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)
             panel.Add(Section("输入与参数"));
@@ -496,7 +503,11 @@ public sealed partial class VisualDesk
         {
             var b = e.Block;
             if (b.HasOutput) _variables[b.Id] = e.Value;
-            string level = e.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "执行" };
+            foreach (var row in e.Findings)
+                Log.Write(row.Verdict == TestVerdict.NotEvaluated ? "执行" : row.Status,
+                    $"{row.Name}    {row.Reading}    {row.Rule}", e.Station, b);
+            string level = e.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限",
+                TestVerdict.Indeterminate => "待复核", _ => "执行" };
             string value = !b.HasOutput
                 ? "" : $"    {e.Value:G7} {b.Unit}";
             string limits = b.Judge ? $"    [{N(b.Low)}, {N(b.High)}]" : "";

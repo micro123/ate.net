@@ -153,5 +153,18 @@ internal static partial class VisualChecks
         Check(VisualProject.Read(path).Digest() == project.Digest(), "plan persistence");
         Reject(() => (project with { Pcs = p with { Category = "A3" } }).Validate());
         Reject(() => (project with { Pcs = p with { MinDcV = p.MaxDcV } }).Validate());
+        var all = p.Create("All", PcsCatalog.All.Select(i => i.Number));
+        var image = RunPackage.Open(RunPackage.Publish(root, all));
+        var batch = VisualRun.Execute(root, image.Visual!, [new("A", "SIM-A")], default).GetAwaiter().GetResult();
+        var result = batch.Results.Single();
+        Check(result.State == TestRunState.Completed && result.Verdict == TestVerdict.Indeterminate &&
+            ScriptBench.Rows(result).Length == 60 && ScriptBench.Describe(result).Any(s => s.Contains("13.3")),
+            "all inspections waiting for data " + result.Verdict + " " + string.Join(" ", result.Errors));
+        string html = File.ReadAllText(Path.Combine(batch.Directory, "reports", "A", "summary.html"));
+        Check(html.Contains("待复核") && html.Contains("8.1.11") && !html.Contains("本页合格"), "pending reports");
+        Reject(() => (all with { Pcs = null }).Validate());
+        Reject(() => (all with { Blocks = [all.Blocks[0] with { Values = "100" }] }).Validate());
+        var mixed = all with { Blocks = [..project.Blocks, all.Blocks[0]] };
+        Check(Simulate(root, mixed).Verdict == TestVerdict.Indeterminate, "pending must not pass");
     }
 }

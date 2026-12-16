@@ -8,6 +8,7 @@ namespace Ate.Visual;
 public sealed record NodeEvent(string Station, Block Block, bool Before, double Value, TestVerdict Verdict)
 {
     public TimeSpan Elapsed { get; init; }
+    internal PcsFinding[] Findings { get; init; } = [];
 }
 
 public static partial class VisualRun
@@ -38,6 +39,18 @@ public static partial class VisualRun
             if (observe != null) await observe(new(frame.Station.Id, b, true, input, TestVerdict.NotEvaluated), token);
             token.ThrowIfCancellationRequested();
             long started = observe == null ? 0 : Stopwatch.GetTimestamp();
+            if (b.Kind == BlockKind.Inspection)
+            {
+                var findings = frame.Project.Pcs!.Evaluate(PcsCatalog.Resolve(b), token);
+                var state = PcsFinding.Overall(findings);
+                if (observe != null) await observe(new(frame.Station.Id, b, false, 0, state)
+                    { Elapsed = Stopwatch.GetElapsedTime(started), Findings = findings }, token);
+                return new(new Dictionary<string, TestValue>
+                {
+                    ["node"] = TestValue.String(b.Id), ["title"] = TestValue.String(b.Title),
+                    ["findings"] = TestValue.List(findings.Select(row => row.Encode()))
+                }, state);
+            }
             var device = b.Device == "" ? null : frame.Project.Devices.Single(d => d.Id == b.Device);
             if (device != null) await SimDriver.WaitResponse(device, token);
             double ConvertReading(double raw) => device == null ? raw : SimDriver.Exchange(device, raw).Value;
@@ -130,7 +143,7 @@ public static partial class VisualRun
             registry.Register(new TestStepRegistration(type, 1, [],
                 [new("node", TestValueKind.Text, false), new("title", TestValueKind.Text, false), new("value", TestValueKind.Number, false),
                  new("label", TestValueKind.Text, false), new("record", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
-                 new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false)],
+                 new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false), PcsFinding.Schema],
                 () => new NativeStep(op, frames, observe)));
             return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,
                 Timeout = op.Node.Kind == BlockKind.Wait ? timeout : TimeSpan.FromMinutes(observe == null ? 1 : 5) };

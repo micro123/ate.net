@@ -103,6 +103,9 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         if (run.PlanId is "script-bench" or Visual.VisualRun.PlanId)
         {
             foreach (var m in Scripts.ScriptBench.Readings(run)) Add(m.Label, m.Unit, m.Value, m.Low, m.High, m.Verdict);
+            foreach (var f in run.Steps.SelectMany(s => Visual.PcsFinding.Read(s.Outputs)))
+                rows.Add(new(rows.Count + 1, f.Name, f.Value is { } v ? Format(v) : f.Text, f.Unit, f.Rule, f.Status,
+                    f.Value is { } value ? Raw(value) : f.Text));
         }
         else
         {

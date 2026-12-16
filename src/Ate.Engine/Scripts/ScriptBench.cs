@@ -115,6 +115,8 @@ public static class ScriptBench
     public static VerdictRow[] Rows(TestRunResult run) => Readings(run)
         .Select(r => new VerdictRow(r.Verdict, r.Label, $"{r.Value:G7} {r.Unit}",
             r.High == null ? "仅记录" : $"[{r.Low:G}, {r.High:G}]"))
+        .Concat(run.Steps.SelectMany(s => Visual.PcsFinding.Read(s.Outputs))
+            .Select(f => new VerdictRow(f.Verdict, f.Name, f.Reading, f.Rule)))
         .OrderByDescending(r => r.Verdict == TestVerdict.Fail).ToArray();
 
     public static IEnumerable<string> Describe(TestRunResult run)
@@ -135,6 +137,9 @@ public static class ScriptBench
                           $"    等待 {v["waitMs"].Number:F2} ms" : "");
             else if (v.TryGetValue("record", out var record))
                 yield return $"{++index:00}   仅记录   {record.Text}   {v["value"].Number:G7} {v["unit"].Text}";
+            else if (v.ContainsKey("findings"))
+                foreach (var f in Visual.PcsFinding.Read(v))
+                    yield return $"{++index:00}   {f.Status}   {f.Name}   {f.Reading}    {f.Rule}";
             else yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";
         }
         foreach (string error in run.Errors) yield return error;

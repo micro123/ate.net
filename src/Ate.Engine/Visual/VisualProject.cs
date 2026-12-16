@@ -11,7 +11,7 @@ public enum BlockKind
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
     Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit,
-    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup
+    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection
 }
 
 public sealed record DiagramPosition(int X, int Y);
@@ -28,7 +28,7 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     public bool Loop => Kind is BlockKind.Sweep or BlockKind.Repeat;
     public bool Condition => Kind is BlockKind.IfInside or BlockKind.IfOutside;
     public bool Container => Loop || Condition || Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Parallel or BlockKind.Cleanup;
-    public bool HasOutput => Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call);
+    public bool HasOutput => Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call or BlockKind.Inspection);
     public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter;
     public bool Judge => Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
 }
@@ -105,6 +105,11 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
                 !double.IsFinite(b.Value) || !double.IsFinite(b.Low) || !double.IsFinite(b.High))
                 throw new InvalidDataException("节点字段无效");
             int level = stack.IndexOf(b.Parent);
+            if (b.Kind == BlockKind.Inspection)
+            {
+                if (Pcs == null) throw new InvalidDataException("检测项目缺少储能变流器方案");
+                PcsCatalog.Resolve(b);
+            }
             if (level < 0 || level > 12) throw new InvalidDataException($"{b.Title} 所属结构无效");
             stack.RemoveRange(level + 1, stack.Count - level - 1);
             if (b.Input != "" && (!seen.TryGetValue(b.Input, out var source) || !stack.Contains(source.Parent)))
