@@ -50,7 +50,7 @@ public static partial class VisualRun
                 if (b.Container && !groups.Contains(b.Id)) throw new InvalidDataException($"{b.Title} 缺少子步骤");
                 if (b.Input == "" && (Signals.WaveInput(b.Kind) || b.Kind is BlockKind.Gain or BlockKind.IfFail or BlockKind.IfPass) ||
                     b.Kind == BlockKind.Break && loop == null ||
-                    b.Kind is BlockKind.Check or BlockKind.ErrorPercent && b.Input == "" ||
+                    b.Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Report && b.Input == "" ||
                     b.Kind is BlockKind.Wait or BlockKind.Read or BlockKind.Retest && b.Input != "")
                     throw new InvalidDataException($"{b.Title} 输入、循环或范围无效");
                 if (b.Kind == BlockKind.Probe) ProductModels.Resolve(project.Model, b);
@@ -87,7 +87,8 @@ public static partial class VisualRun
         }
         Emit("", null);
         foreach (var op in program.Where(o => o.Node.Kind == BlockKind.Break)) op.Exit = program[op.Exit].Exit;
-        if (!program.Any(i => i.Node.Judge)) throw new InvalidDataException("至少需要一项判定");
+        if (!program.Any(i => i.Node.Judge || i.Node.Kind == BlockKind.Report))
+            throw new InvalidDataException("至少添加一项判定或报告数值");
         return [..program];
     }
 }

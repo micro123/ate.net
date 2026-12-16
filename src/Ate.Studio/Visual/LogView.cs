@@ -77,7 +77,7 @@ internal sealed class LogView : ListView<long>
     {
         (_search, _station, _level, _count, _reset) = (search, station, level, count, reset);
         station.Items = new[] { "全部来源", "工位 A", "工位 B", "工位 C", "工位 D", "工程" };
-        level.Items = new[] { "全部类型", "仅异常", "超限", "失败", "错误", "合格", "执行", "开始", "暂停", "停止", "发布", "试读", "恢复" };
+        level.Items = new[] { "全部类型", "仅异常", "超限", "失败", "错误", "合格", "执行", "开始", "暂停", "停止", "发布", "试读", "恢复", "待复核" };
         station.SelectedIndex = level.SelectedIndex = 0;
         station.SelectionChanged += (_, _) => Filter();
         level.SelectionChanged += (_, _) => Filter();

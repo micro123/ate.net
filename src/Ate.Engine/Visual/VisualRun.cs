@@ -73,6 +73,7 @@ public static partial class VisualRun
                 case BlockKind.Script: value = ScriptWorker.Calculate(b.Code, input, token); break;
                 case BlockKind.Gain: value = input * b.Value; break;
                 case BlockKind.Check:
+                case BlockKind.Report:
                 case BlockKind.Note: break;
                 default: throw new InvalidDataException("未知步骤");
             }
@@ -84,6 +85,7 @@ public static partial class VisualRun
                 ["node"] = TestValue.String(b.Id), ["title"] = TestValue.String(b.Title),
                 ["value"] = TestValue.Numeric(value), ["unit"] = TestValue.String(b.Unit)
             };
+            if (b.Kind == BlockKind.Report) output["record"] = TestValue.String(b.Title);
             if (b.Judge)
             {
                 bool pass = frame.Passed[b.Id] = value >= b.Low && value <= b.High;
@@ -108,7 +110,7 @@ public static partial class VisualRun
             string type = $"visual.{index}";
             registry.Register(new TestStepRegistration(type, 1, [],
                 [new("node", TestValueKind.Text, false), new("title", TestValueKind.Text, false), new("value", TestValueKind.Number, false),
-                 new("label", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
+                 new("label", TestValueKind.Text, false), new("record", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
                  new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false)],
                 () => new NativeStep(op, frames, observe)));
             return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,

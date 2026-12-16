@@ -37,9 +37,8 @@ public sealed partial class VisualDesk
             lines.Add(Section("基准工程、版本或摘要不一致，无法比较"));
             return;
         }
-        static Dictionary<string, MeasurementResult> Results(TestRunResult run) =>
-            run.Steps.Where(s => s.Outputs.ContainsKey("label")).Select(s => s.Invocation.StepPath)
-                .Zip(ScriptBench.Measurements(run)).ToDictionary(p => p.First, p => p.Second);
+        static Dictionary<string, ScriptBench.Reading> Results(TestRunResult run) =>
+            ScriptBench.Readings(run).ToDictionary(r => r.Path);
 
         var left = Results(baseline.Run);
         var right = Results(current.Run);
@@ -51,7 +50,7 @@ public sealed partial class VisualDesk
             var b = right.GetValueOrDefault(path);
             string delta = a == null ? "仅当前" : b == null ? "仅基准" :
                 $"{b.Value - a.Value:G7} {a.Unit}";
-            lines.Add(new TextBlock { Text = $"{++ordinal:00}   {(a ?? b)!.Id}    {delta}", ToolTipText = path,
+            lines.Add(new TextBlock { Text = $"{++ordinal:00}   {(a ?? b)!.Label}    {delta}", ToolTipText = path,
                 Wrap = false, ScrollOnOverflow = true, Margin = new(7, 0) });
         }
     }

@@ -16,7 +16,7 @@ public static class Signals
         return b.Kind switch
         {
             BlockKind.IfFail or BlockKind.IfPass => input.Judge,
-            BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Gain => b.Unit == input.Unit,
+            BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Gain or BlockKind.Report => b.Unit == input.Unit,
             _ => true
         };
     }

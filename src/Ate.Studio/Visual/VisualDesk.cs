@@ -204,7 +204,7 @@ public sealed partial class VisualDesk
         BlockKind.Group => "子流程", BlockKind.Sweep => "遍历数值", BlockKind.IfFail => "如果超限",
         BlockKind.IfPass => "如果合格", BlockKind.Break => "跳出循环", BlockKind.Supply => "设置电源",
         BlockKind.Load => "设置负载", BlockKind.Read => "测量电压", BlockKind.Check => "上下限判定",
-        BlockKind.ErrorPercent => "偏差复核", BlockKind.Wait => "等待 (ms)", BlockKind.Note => "记录值",
+        BlockKind.ErrorPercent => "偏差复核", BlockKind.Wait => "等待 (ms)", BlockKind.Note => "记录值", BlockKind.Report => "报告数值",
         BlockKind.Retest => "重新测量", BlockKind.Capture => "采集正弦波", BlockKind.Filter => "三点平均",
         BlockKind.Mean => "平均值", BlockKind.Minimum => "最小值", BlockKind.Maximum => "最大值", BlockKind.StdDev => "标准差",
         BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", BlockKind.Script => "JS 表达式", BlockKind.Probe => "产品测项", _ => kind.ToString()
@@ -304,7 +304,7 @@ public sealed partial class VisualDesk
         var value = b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture or BlockKind.Probe
             ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "4 Hz 正弦峰值 (V)", BlockKind.Gain => "增益倍数", BlockKind.Probe => Project.Model == "Converter" ? "负载 (A)" : "通道", _ => "参考值" }, N(b.Value)) : null;
         var code = b.Kind == BlockKind.Script ? Field(panel, "可信 JS 表达式（输入 input）", b.Code) : null;
-        var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script ? Field(panel, "单位", b.Unit) : null;
+        var unit = b.Kind is BlockKind.Check or BlockKind.Read or BlockKind.Sweep or BlockKind.Gain or BlockKind.Script or BlockKind.Report ? Field(panel, "单位", b.Unit) : null;
         if (unit != null && input != null)
             unit.Observe(TextBox.TextProperty, _ =>
             {
@@ -418,6 +418,7 @@ public sealed partial class VisualDesk
                     TestRunState.Cancelled => "停止",
                     TestRunState.Completed when result.Verdict == TestVerdict.Fail => "失败",
                     TestRunState.Completed when result.Verdict == TestVerdict.Pass && result.EvidenceComplete => "合格",
+                    TestRunState.Completed => "待复核",
                     _ => "错误"
                 };
                 message = $"{source.Name}    仿真结束    耗时 {(result.FinishedAt - result.StartedAt).TotalMilliseconds:F0} ms";

@@ -95,7 +95,7 @@ public sealed partial class VisualDesk
         Group("收藏", "templates", _favorites.Order());
         Group("流程控制", "flow", [BlockKind.Group, BlockKind.Sweep, BlockKind.IfFail, BlockKind.IfPass, BlockKind.Break]);
         Group("仪器操作", "instrument", [BlockKind.Supply, BlockKind.Load, BlockKind.Read]);
-        Group("测试与判定", "check", [BlockKind.Check, BlockKind.ErrorPercent, BlockKind.Wait, BlockKind.Note, BlockKind.Retest]);
+        Group("测试与判定", "check", [BlockKind.Check, BlockKind.ErrorPercent, BlockKind.Wait, BlockKind.Note, BlockKind.Retest, BlockKind.Report]);
         Group("信号分析", "signal", [BlockKind.Capture, BlockKind.Filter, BlockKind.Rms, BlockKind.Span, BlockKind.Spectrum,
             BlockKind.Mean, BlockKind.Minimum, BlockKind.Maximum, BlockKind.StdDev, BlockKind.Gain]);
         Group("高级扩展", "scripts", [BlockKind.Script]);

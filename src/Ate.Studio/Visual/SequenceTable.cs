@@ -11,6 +11,7 @@ public sealed partial class VisualDesk
     {
         BlockKind.Probe => b.Values + " · " + N(b.Value),
         BlockKind.Script => b.Code,
+        BlockKind.Report => "仅记录   " + b.Unit,
         BlockKind.Sweep => b.Values + " " + b.Unit,
         BlockKind.IfFail => "超限时执行",
         BlockKind.IfPass => "合格时执行",

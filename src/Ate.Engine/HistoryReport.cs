@@ -91,17 +91,18 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         static string Raw(double v) => v.ToString("R", CultureInfo.InvariantCulture);
         string Format(double v) => template.Decimals is { } d ? v.ToString("F" + d, CultureInfo.InvariantCulture) : Raw(v);
         static string Verdict(TestVerdict v) => v switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "待复核" };
-        void Add(string label, string unit, double value, double? low, double high, TestVerdict verdict)
+        void Add(string label, string unit, double value, double? low, double? high, TestVerdict verdict)
         {
-            if (!double.IsFinite(value) || !double.IsFinite(high) || low is { } min && (!double.IsFinite(min) || min > high))
+            if (!double.IsFinite(value) || high is { } max && !double.IsFinite(max) ||
+                low is { } min && (!double.IsFinite(min) || high == null || min > high))
                 throw new InvalidDataException("历史数值或限值异常。");
+            string limits = high == null ? "—" : low is { } l ? $"[{Raw(l)}, {Raw(high.Value)}]" : $"≤ {Raw(high.Value)}";
             rows.Add(new(rows.Count + 1, string.IsNullOrWhiteSpace(label) ? Missing : label, Format(value),
-                string.IsNullOrWhiteSpace(unit) ? Missing : unit, low is { } l ? $"[{Raw(l)}, {Raw(high)}]" : $"≤ {Raw(high)}",
-                Verdict(verdict), Raw(value)));
+                string.IsNullOrWhiteSpace(unit) ? Missing : unit, limits, high == null ? "仅记录" : Verdict(verdict), Raw(value)));
         }
         if (run.PlanId is "script-bench" or Visual.VisualRun.PlanId)
         {
-            foreach (var m in Scripts.ScriptBench.Measurements(run)) Add(m.Id, m.Unit, m.Value, m.Low, m.High, m.Verdict);
+            foreach (var m in Scripts.ScriptBench.Readings(run)) Add(m.Label, m.Unit, m.Value, m.Low, m.High, m.Verdict);
         }
         else
         {
@@ -118,6 +119,9 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
             $"{run.State}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
             $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary);
     }
+
+    internal static (int Passed, int Judged) Summary(ReportLine[] rows) =>
+        (rows.Count(x => x.Verdict == "合格"), rows.Count(x => x.Verdict is "合格" or "超限"));
 
     internal string Html()
     {
@@ -148,11 +152,9 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
                     .Append($"<td>{H(line.Unit)}</td><td>{H(line.Limits)}</td><td>{H(line.Verdict)}</td></tr>");
             if (Pages[i].Length == 0) builder.Append("<tr><td colspan=\"6\">无测量结果</td></tr>");
             builder.Append("</tbody></table>");
-            if (!HideSummary && Pages[i].Length > 0)
-            {
-                int passed = Pages[i].Count(x => x.Verdict == "合格");
-                builder.Append($"<p>本页合格　<meter min=0 max={Pages[i].Length} value={passed}></meter>　{passed} / {Pages[i].Length}</p>");
-            }
+            var (passed, judged) = Summary(Pages[i]);
+            if (!HideSummary && judged > 0)
+                builder.Append($"<p>本页合格　<meter min=0 max={judged} value={passed}></meter>　{passed} / {judged}</p>");
             if (Footer != null) builder.Append($"<p>{H(Footer)}</p>");
             builder.Append($"<footer>{H(Precision)}<b>第 {i + 1} / {Pages.Length} 页</b></footer>")
                 .Append($"<small>{H(Reference)}</small></section>");

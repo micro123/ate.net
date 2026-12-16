@@ -79,16 +79,15 @@ public sealed partial class VisualDesk
             foreach (var line in rows)
                 paper.Add(ReportRow(line.Id.ToString(), line.Name, line.Value, line.Unit, line.Limits, line.Verdict));
             if (rows.Length == 0) paper.Add(Section("无测量结果"));
-            else if (!report.HideSummary)
+            else if (!report.HideSummary && HistoryReport.Summary(rows) is { Passed: var passed, Judged: > 0 and var judged })
             {
-                int passed = rows.Count(x => x.Verdict == "合格");
                 var ratio = new Grid { Height = 12 };
                 ratio.ColumnSpec = (passed == 0 ? "0" : passed + "*") + "," +
-                    (passed == rows.Length ? "0" : (rows.Length - passed) + "*");
+                    (passed == judged ? "0" : (judged - passed) + "*");
                 var fail = new Border { BackgroundColor = Color.FromRgb(0xC44233) };
                 Grid.SetColumn(fail, 1);
                 ratio.Add(new Border { BackgroundColor = Color.FromRgb(0x087B62) }, fail);
-                paper.Add(Section($"本页合格   {passed} / {rows.Length}"), ratio);
+                paper.Add(Section($"本页合格   {passed} / {judged}"), ratio);
             }
             if (report.Footer != null) paper.Add(Section(report.Footer));
             paper.Add(Section(report.Precision), Section(report.Reference));
