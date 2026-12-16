@@ -163,11 +163,14 @@ public static partial class VisualRun
             }
             children.Add(new() { Id = "parallel" + entry.Index, Kind = TestNodeKind.Parallel, Children = branches });
         }
+        List<TestParameter> parameters = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
+            new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
+        if (project.Pcs != null)
+            parameters.Add(new("pcsMethod", TestValueKind.Text, Default: TestValue.String(PcsReport.Calculation)));
         var plan = registry.Compile(new()
         {
             Id = PlanId, Title = project.Name, Version = version,
-            Inputs = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
-                new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))],
+            Inputs = parameters.ToArray(),
             RunTimeout = timeout,
             Main = new() { Id = "main", Kind = TestNodeKind.Sequence, Children = children },
             Cleanup = new() { Id = "cleanup", Kind = TestNodeKind.Sequence, Children = cleanup }

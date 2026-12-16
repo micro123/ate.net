@@ -82,13 +82,18 @@ public static class ScriptBench
         finally { foreach (var seq in sequences.Values) seq.Dispose(); }
     }
 
-    public static void VerifySource(string folder, TestRunResult run)
+    public static Visual.VisualProject? VerifySource(string folder, TestRunResult run)
     {
-        if (run.PlanId == Visual.VisualRun.PlanId && Visual.VisualProject.Read(Path.Combine(folder, "source.atevis")).Digest() != run.Inputs["sourceHash"].Text)
-            throw new InvalidDataException("可视化快照摘要不一致");
+        if (run.PlanId == Visual.VisualRun.PlanId)
+        {
+            var source = Visual.VisualProject.Read(Path.Combine(folder, "source.atevis"));
+            if (source.Digest() != run.Inputs["sourceHash"].Text) throw new InvalidDataException("可视化快照摘要不一致");
+            return source;
+        }
         if (run.PlanId == "script-bench" && ScriptProject.Read(Path.Combine(folder, "source")).Digest() !=
             run.Inputs.GetValueOrDefault("sourceHash")?.Text)
             throw new InvalidDataException("脚本快照摘要不一致。");
+        return null;
     }
 
     public static MeasurementResult[] Measurements(TestRunResult run) => run.Steps
@@ -98,19 +103,20 @@ public static class ScriptBench
 
     internal sealed record Reading(string Path, string Label, string Unit, double Value, double? Low, double? High, TestVerdict Verdict);
 
-    internal static IEnumerable<Reading> Readings(TestRunResult run)
+    internal static Reading? ReadStep(string plan, TestStepResult step)
     {
-        foreach (var step in run.Steps)
-        {
-            var v = step.Outputs;
-            if (v.TryGetValue("label", out var label))
-                yield return new(step.Invocation.StepPath, label.Text!, v["unit"].Text!, v["value"].Number,
-                    v["low"].Number, v["high"].Number, step.Verdict);
-            else if (run.PlanId == Visual.VisualRun.PlanId && v.TryGetValue("record", out var record))
-                yield return new(step.Invocation.StepPath, record.Text!, v["unit"].Text!, v["value"].Number,
-                    null, null, TestVerdict.NotEvaluated);
-        }
+        var v = step.Outputs;
+        if (v.TryGetValue("label", out var label))
+            return new(step.Invocation.StepPath, label.Text!, v["unit"].Text!, v["value"].Number,
+                v["low"].Number, v["high"].Number, step.Verdict);
+        if (plan == Visual.VisualRun.PlanId && v.TryGetValue("record", out var record))
+            return new(step.Invocation.StepPath, record.Text!, v["unit"].Text!, v["value"].Number,
+                null, null, TestVerdict.NotEvaluated);
+        return null;
     }
+
+    internal static IEnumerable<Reading> Readings(TestRunResult run) =>
+        run.Steps.Select(step => ReadStep(run.PlanId,step)).OfType<Reading>();
 
     public static VerdictRow[] Rows(TestRunResult run) => Readings(run)
         .Select(r => new VerdictRow(r.Verdict, r.Label, $"{r.Value:G7} {r.Unit}",

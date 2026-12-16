@@ -65,12 +65,17 @@ public sealed record ReportTemplate(int Format, string Title, int PageSize, int?
     }
 }
 
-public sealed record ReportLine(int Id, string Name, string Value, string Unit, string Limits, string Verdict, string Raw);
+public sealed record ReportLine(int Id, string Name, string Value, string Unit, string Limits, string Verdict, string Raw)
+{
+    internal string? Node { get; init; }
+    internal string? Step { get; init; }
+}
 internal sealed record ReportHeader(string Name, string Value);
 internal sealed record HistoryReport(string Title, string Identity, string Result, string Reference, string Precision,
     ReportHeader[] Headers, ReportLine[][] Pages, string? Footer = null, bool HideSummary = false)
 {
     internal const string Missing = "〔缺失〕";
+    internal Visual.PcsReport? Pcs { get; init; }
 
     internal static HistoryReport Build(ReportTemplate template, RunKey key, ArchivedRun record)
     {
@@ -102,10 +107,14 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         }
         if (run.PlanId is "script-bench" or Visual.VisualRun.PlanId)
         {
-            foreach (var m in Scripts.ScriptBench.Readings(run)) Add(m.Label, m.Unit, m.Value, m.Low, m.High, m.Verdict);
-            foreach (var f in run.Steps.SelectMany(s => Visual.PcsFinding.Read(s.Outputs)))
-                rows.Add(new(rows.Count + 1, f.Name, f.Value is { } v ? Format(v) : f.Text, f.Unit, f.Rule, f.Status,
-                    f.Value is { } value ? Raw(value) : f.Text));
+            foreach (var step in run.Steps)
+            {
+                if (Scripts.ScriptBench.ReadStep(run.PlanId,step) is { } m) Add(m.Label,m.Unit,m.Value,m.Low,m.High,m.Verdict);
+                foreach (var f in Visual.PcsFinding.Read(step.Outputs))
+                    rows.Add(new ReportLine(rows.Count + 1, f.Name, f.Value is { } v ? Format(v) : f.Text, f.Unit, f.Rule, f.Status,
+                        f.Value is { } value ? Raw(value) : f.Text)
+                        { Node = step.Outputs["node"].Text, Step = step.Invocation.StepPath });
+            }
         }
         else
         {
@@ -120,7 +129,8 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         var digits = template.Decimals is { } places ? $"显示 {places} 位小数" : "原值";
         return new(template.Title, $"{plan.Project} v{plan.Version}    /    {run.DutId}    /    {run.Purpose}",
             $"{run.State}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
-            $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary);
+            $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary)
+            { Pcs = Visual.PcsReport.From(record,rows) };
     }
 
     internal static (int Passed, int Judged) Summary(ReportLine[] rows) =>

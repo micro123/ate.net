@@ -16,6 +16,8 @@ public sealed record ArchivedRun(TestRunResult Run, Trace? Trace, string Evidenc
 {
     public Trace[] Traces { get; init; } = [];
     public bool IntegrityVerified { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Visual.VisualProject? Snapshot { get; init; }
 }
 
 public sealed class RunArchive(string storage)
@@ -68,7 +70,8 @@ public sealed class RunArchive(string storage)
             try { using var checkedFile = data.OpenArtifact(file.ArtifactId); }
             catch (Exception error) when (error is not OutOfMemoryException) { problems.Add(file.Descriptor.Name); }
         }
-        try { Scripts.ScriptBench.VerifySource(Path.Combine(storage, key.Batch.ToString("N")), run); }
+        Visual.VisualProject? source = null;
+        try { source = Scripts.ScriptBench.VerifySource(Path.Combine(storage, key.Batch.ToString("N")), run); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("工程快照"); }
         Trace[] traces = [];
         try { traces = RunData.ReadTraces(data, run).ToArray(); }
@@ -79,7 +82,7 @@ public sealed class RunArchive(string storage)
         var events = data.ReadEvents(key.Run).Select(e => $"{e.Utc.ToLocalTime():HH:mm:ss.fff}   {e.Kind}   {e.Message}").ToArray();
         return new(run, traces.FirstOrDefault(), evidence, events, verified)
         {
-            Traces = traces, IntegrityVerified = problems.Count == 0 && run.EvidenceComplete
+            Traces = traces, Snapshot = source, IntegrityVerified = problems.Count == 0 && run.EvidenceComplete
         };
     }
 }

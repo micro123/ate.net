@@ -23,6 +23,7 @@ internal static partial class VisualChecks
         QualityChecks(root);
         RideChecks(root);
         EvidenceChecks(root);
+        PcsReports(root);
         if (!args.Contains("--model-only"))
         {
             CalculatorUi(root);
