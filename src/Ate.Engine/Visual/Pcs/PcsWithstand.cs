@@ -23,7 +23,7 @@ public sealed partial record PcsPlan
     {
         string[] test = ["基本 · 交流","基本 · 直流","双重或加强 · 交流","双重或加强 · 直流"];
         string[] port = ["直流端 · 基本或附加","直流端 · 加强","交流端 · 基本或附加","交流端 · 加强"];
-        var breakdown = new PcsMeasureField("发生击穿或破坏性放电","",0,1,true,Choices:["否","是"]);
+        var breakdown = Occurred("发生击穿或破坏性放电");
         for (int i = 0; i < 4; i++)
         {
             int column = i;
@@ -39,7 +39,7 @@ public sealed partial record PcsPlan
                         row.SystemV == 100 && index == 2 ? CheckRecord("试验电压","两表列值 1600 V，须另核该分档",v[1],"V",false) :
                         CheckRecord("试验电压",$"表 6 / 表 11，{row.Power[index]} V",v[1],"V",v[1] == row.Power[index]);
                     return [voltage,CheckRecord("保持时间",$"记录应为 {seconds} s",v[2],"s",v[2] == seconds),
-                        Limit("破坏性放电","不得击穿或发生破坏性放电",v[3],"",v[3] == 0)];
+                        Absent("击穿或破坏性放电",v[3])];
                 });
             yield return new("impulse" + column,40,port[i],
                 "按报告选择端口与绝缘类别。直流端系统电压按表中直流档填报，交流端填有效值。另核波形与测点。",
@@ -55,7 +55,7 @@ public sealed partial record PcsPlan
                     return [voltage,CheckRecord("正极性","3 次",v[2],"次",v[2] == 3),
                         CheckRecord("负极性","3 次",v[3],"次",v[3] == 3),
                         CheckRecord("最小间隔","≥ 30 s",v[4],"s",v[4] >= 30),
-                        Limit("破坏性放电","不得击穿或发生破坏性放电",v[5],"",v[5] == 0)];
+                        Absent("击穿或破坏性放电",v[5])];
                 });
         }
     }

@@ -17,6 +17,9 @@ internal static partial class VisualChecks
         var p = Laboratory();
         TestVerdict Result(PcsMeasurement row, PcsPlan? basis = null) => PcsFinding.Overall(row.Read(basis ?? p));
         TestVerdict Evaluated(PcsPlan plan) => PcsFinding.Overall(plan.Evaluate(PcsCatalog.Item(41),default));
+        foreach (var spec in PcsPlan.Measures.Values)
+            Check(spec.Fields.All(f => f.Choices == null || f.Integer && f.Min == 0 && f.Max == f.Choices.Length-1),
+                "choice range " + spec.Code);
         var bond = Measured("bond",.1);
         var first = p with { Measurements = [bond] };
         var valid = Confirmed(first,41);
@@ -52,6 +55,23 @@ internal static partial class VisualChecks
             Result(Measured("impulse2",900,6000,3,3,30,0)) == TestVerdict.Indeterminate &&
             Result(Measured("impulse3",600,8000,3,3,29.99,0)) == TestVerdict.Indeterminate &&
             Result(Measured("impulse3",36000,145000,3,3,30,1)) == TestVerdict.Fail,"port-specific impulse tiers");
+        Check(Result(Measured("surface",40,20,34,35,35,22,34,34,34,0,0)) == TestVerdict.Pass &&
+            Result(Measured("surface",40,20,34,35,35,22,38,38,38,0,0)) == TestVerdict.Fail &&
+            Result(Measured("surface",40,20,34,35,35,22,36,37,38,0,0)) == TestVerdict.Indeterminate,
+            "two corrected directions, higher temperature and unstable data");
+        Check(Result(Measured("winding",40,40,140,140,140,40,130,130,130,3,1)) == TestVerdict.Pass &&
+            Result(Measured("winding",40,40,140,140,140,40,130,130,130,3,0)) == TestVerdict.Fail, "measurement method");
+        Check(Result(Measured("cold",-40,16,-20,1,2,2,2,60)) == TestVerdict.Indeterminate &&
+            Measured("hot",70,16,40,1,2,2,2,61).Read(p).Single(r => r.Name.EndsWith("记录周期")).Verdict == TestVerdict.Indeterminate &&
+            Result(Measured("damp",48,2,.5,38,96)) == TestVerdict.Pass &&
+            Result(Measured("cyclic",48,2,.49,40)) == TestVerdict.Fail &&
+            Result(Measured("salt",2,22,4,3,2,0)) == TestVerdict.Pass, "environment report coverage");
+        Check(Result(Measured("uv",0,0,1)) == TestVerdict.Fail &&
+            Result(Measured("bracket",5,60,3,0,4)) == TestVerdict.Pass &&
+            Result(Measured("bracket",5,60,3,0,3)) == TestVerdict.Indeterminate &&
+            Result(Measured("stability",2000,10,250,0)) == TestVerdict.Pass &&
+            Result(Measured("stability",1000,10,200,0)) == TestVerdict.Pass &&
+            Result(Measured("stability",1000,10,200,1)) == TestVerdict.Fail, "mechanical evidence");
         var restored = RunPackage.Open(RunPackage.Publish(root,project)).Visual!;
         var run = VisualRun.Execute(root,restored,[new("A",p.Session.Serial)],default).GetAwaiter().GetResult();
         var html = File.ReadAllText(Path.Combine(run.Directory,"reports","A","summary.html"));
