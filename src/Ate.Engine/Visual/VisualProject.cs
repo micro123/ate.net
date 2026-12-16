@@ -85,5 +85,6 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
             if (!seen.TryAdd(b.Id, b)) throw new InvalidDataException("节点标识重复");
             if (b.Container) stack.Add(b.Id);
         }
+        SimDriver.Validate(this);
     }
 }

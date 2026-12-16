@@ -31,11 +31,13 @@ public static partial class VisualRun
             double input = b.Input == "" ? op.Argument : frame.Numbers[b.Input];
             if (observe != null) await observe(new(frame.Station.Id, b, true, input, TestVerdict.NotEvaluated), token);
             token.ThrowIfCancellationRequested();
+            double ConvertReading(double raw) => b.Device == "" ? raw :
+                SimDriver.ConvertValue(frame.Project.Devices.Single(d => d.Id == b.Device), raw);
             double value = input;
             switch (b.Kind)
             {
-                case BlockKind.Load: frame.Load = input; break;
-                case BlockKind.Supply: frame.Supply = input; break;
+                case BlockKind.Load: frame.Load = value = ConvertReading(input); break;
+                case BlockKind.Supply: frame.Supply = value = ConvertReading(input); break;
                 case BlockKind.Group:
                 case BlockKind.Sweep: break;
                 case BlockKind.Break: frame.Next = op.Exit; break;
@@ -45,7 +47,7 @@ public static partial class VisualRun
                     break;
                 case BlockKind.ErrorPercent: value = 100 * (input - b.Value) / b.Value; break;
                 case BlockKind.Retest:
-                case BlockKind.Read: value = frame.Voltage; break;
+                case BlockKind.Read: value = ConvertReading(frame.Voltage); break;
                 case BlockKind.Wait: await Task.Delay(TimeSpan.FromMilliseconds(input), token); break;
                 case BlockKind.Check:
                 case BlockKind.Note: break;

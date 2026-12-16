@@ -151,7 +151,7 @@ public sealed partial class VisualDesk
     }
     internal static double Number(TextBox box) => double.Parse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static string N(double d) => d.ToString("G", CultureInfo.InvariantCulture);
-    private static string[] Pages => ["测试序列", "流程图", "积木"];
+    private static string[] Pages => ["测试序列", "流程图", "积木", "仪器"];
     internal static Button Row(string text, Action click, bool active = false)
     {
         var button = Key(text, click);
@@ -194,7 +194,10 @@ public sealed partial class VisualDesk
         Shell.Find<Button>("Redo").IsEnabled = _redo.Count != 0;
         Status = $"仿真   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程及退出时自动保存";
         Transport();
-        Flow(tools, board, props);
+        board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        if (Page == "仪器") Instruments(tools, board, props);
+        else Flow(tools, board, props);
     }
 
     private void Flow(Panel tools, ScrollViewer board, Panel props)
@@ -233,6 +236,8 @@ public sealed partial class VisualDesk
     {
         panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
         var title = Field(panel, "显示名称", b.Title);
+        var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
+        var device = devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
         var prior = Project.Blocks.TakeWhile(x => x.Id != b.Id).ToArray();
         var choices = new[] { "" }.Concat(prior.Select(x => x.Id)).ToArray();
         var input = b.Kind is BlockKind.Sweep or BlockKind.Group or BlockKind.Break or BlockKind.Read or BlockKind.Wait or BlockKind.Retest ? null : Options(panel, "输入变量", ["固定值", ..prior.Select(x => x.Title + " · " + x.Id)],
@@ -245,6 +250,7 @@ public sealed partial class VisualDesk
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
         var apply = Key("应用参数", () => Guard(() => ReplaceBlock(b with
         {
+            Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",
             Title = title.Text, Input = input == null ? b.Input : choices[input.SelectedIndex], Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values
         })));

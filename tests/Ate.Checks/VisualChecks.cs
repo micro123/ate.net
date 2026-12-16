@@ -50,6 +50,11 @@ internal static partial class VisualChecks
                 Math.Abs(m[2].Value - (fault ? -1.6 : 4.98)) < 1e-8, "LoadSweep " + r.StationId + " " + string.Join(" ", r.Errors));
         }
         Reject(() => VisualRun.Check(p with { Blocks = [new("z", BlockKind.Break, "break")] }));
+        Instrument meter = new("M1", "电压表", "CH1", "MEAS:VOLT?", Offset: .1, Port: "VOUT", Resource: "meter");
+        var wired = p with { Devices = [meter], Blocks = [p.Blocks[0] with { Device = "M1" }, p.Blocks[1]] };
+        Reject(() => (wired with { Devices = [meter with { Command = "CURR?" }] }).Validate());
+        Reject(() => (wired with { Devices = [] }).Validate());
+        Check(VisualRun.Execute(root, wired, [inputs[0]], default).Result.Results.Single().Verdict == TestVerdict.Fail, "meter offset");
         Workspace(root, args);
         Console.WriteLine("Visual checks passed");
     }
