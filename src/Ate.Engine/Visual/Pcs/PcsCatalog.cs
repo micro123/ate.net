@@ -112,7 +112,7 @@ public sealed partial record PcsPlan
             throw new InvalidDataException("功率范围端点须在额定功率 100% 至 200% 之间，按 10% 递增");
         if (new[] { InductiveKvar, CapacitiveKvar }.Any(v => !double.IsFinite(v) || v < 0))
             throw new InvalidDataException("无功能力须填非负幅值");
-        double[] parameters = [RatedKW, RatedV, RatedA, MinDcV, MaxDcV, MaxDcA, MinimumKW];
+        double[] parameters = [RatedKW, RatedV, RatedA, MinDcV, MaxDcV, MaxDcA, MinimumKW, AuxV];
         if (parameters.Any(x => !double.IsFinite(x) || x <= 0) || RatedV > 35000 ||
             MinDcV >= MaxDcV || !double.IsFinite(MaxDcV + MinDcV) || MinimumKW > RatedKW)
             throw new InvalidDataException("请检查额定参数、最小功率和直流电压范围");

@@ -235,6 +235,7 @@ public sealed partial class VisualDesk
         var high = Field(props, "最大直流电压 (V)", N(plan.MaxDcV));
         var max = Field(props, "最大直流电流 (A)", N(plan.MaxDcA));
         var minimum = Field(props, "最小运行功率 (kW)", N(plan.MinimumKW));
+        var aux = Field(props, "外部辅助供电 (V)", N(plan.AuxV));
         var charge = Field(props, "最大充电功率 (% Pn)", N(plan.ChargeLimitPercent));
         var discharge = Field(props, "最大放电功率 (% Pn)", N(plan.DischargeLimitPercent));
         props.Add(Section("50% Pn 下的无功能力"), Hint("填写幅值，留 0 时仅供仿真估算。"));
@@ -245,6 +246,7 @@ public sealed partial class VisualDesk
             Factory = type.SelectedIndex == 1, Mode = PcsCatalog.Modes[mode.SelectedIndex],
             Category = PcsCatalog.Categories[category.SelectedIndex], Outdoor = outdoor.SelectedIndex == 1,
             RatedKW = Number(power), RatedV = Number(vac), RatedA = Number(amps),
+            AuxV = Number(aux),
             MinDcV = Number(low), MaxDcV = Number(high), MaxDcA = Number(max), MinimumKW = Number(minimum),
             ChargeLimitPercent = int.Parse(charge.Text), DischargeLimitPercent = int.Parse(discharge.Text),
             InductiveKvar = Number(ql), CapacitiveKvar = Number(qc)

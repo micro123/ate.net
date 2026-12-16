@@ -88,6 +88,7 @@ public sealed partial record PcsPlan
                 case 33: AnalyzeRecords(report, expected, token, AnalyzeIsland); break;
                 case 34 or 35: AnalyzePower(report, expected); break;
                 case 36: AnalyzeNoise(report, expected); break;
+                case 56: AnalyzeRecords(report, expected, token, AnalyzeAuxiliary); break;
             }
             if (report.Count != 0)
             {

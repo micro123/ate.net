@@ -27,6 +27,7 @@ public sealed partial record PcsPlan
         57 => ["F","InterV","FundV"],
         34 or 35 => ["Pdc", "Pac", "Paux"],
         36 => ["Noise", "Background"],
+        56 => ["Uaux", "Pac", "Run"],
         _ => []
     };
 
@@ -48,6 +49,7 @@ public sealed partial record PcsPlan
             33 => IslandCases(),
             34 or 35 => PowerCases(number),
             36 => new[] { "放电", "充电" }.Select(mode => new PcsCase("", 36, mode, 0, 100, 4, 1, [])),
+            56 => [AuxiliaryCase()],
             _ => []
         };
         return cases.Select((c, i) => c with { Id = $"T{number:00}-{i+1:00}" }).ToArray();
@@ -113,6 +115,8 @@ public sealed partial record PcsPlan
             },
             34 or 35 => PowerSignals(c),
             36 => new() { ["Noise"] = [62, 64, 69, 67], ["Background"] = [58, 57, 56, 57] },
+            56 => new() { ["Uaux"] = Samples(c, c.Setpoint), ["Run"] = Samples(c, _ => 1),
+                ["Pac"] = Samples(c, t => t is >= 360000 and < 480000 ? -RatedKW : RatedKW) },
             _ => throw new InvalidDataException("此项目需导入记录或检查证据")
         };
         return PcsCapture.Pack(this, c, "仿真", "模拟时钟", 0,

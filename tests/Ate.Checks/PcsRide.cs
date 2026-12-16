@@ -54,5 +54,8 @@ internal static partial class VisualChecks
         signals.Channel("Iac")[150] = basic.RatedA*.01;
         var slow = edge with { Capture = PcsCapture.Pack(basic, edge, "仿真", capture.Clock, 0, capture.Mapping, signals.Columns.Values.ToArray()) };
         Check(State(island with { Cases = [slow,..island.Cases[1..]] }, 33) == TestVerdict.Fail, "strict sustained current after open");
+        var aux = new PcsPlan { Category = "B3", AuxV = 100 }.SimulateMissing(56);
+        Check(State(aux, 56) == TestVerdict.Pass && Findings(aux, 56).Count(r => r.Value.HasValue) == 5 &&
+            State(basic.SimulateMissing(56), 56) == TestVerdict.Indeterminate, "auxiliary stability and ride dependency");
     }
 }
