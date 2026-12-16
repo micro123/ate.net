@@ -702,6 +702,20 @@ internal static partial class VisualChecks
         (VisualExamples.LoadSweep() with { Name = "First" }).Save(firstFile);
         (VisualExamples.LoadSweep() with { Name = "Second" }).Save(secondFile);
         desk.ChooseProjects = () => [firstFile, secondFile, firstFile];
+        void Generate(string action, params string[] values)
+        {
+            InspectClick(action);
+            var editor = Inspector().Children.OfType<Panel>().Single(item => item.Visible);
+            foreach (var (field, text) in editor.Children.OfType<TextBox>().Zip(values))
+            {
+                desk.Shell.Find<ScrollViewer>("Inspector").BringIntoView(field);
+                Type(field, text);
+            }
+            var apply = editor.Children.OfType<Button>().Single();
+            desk.Shell.Find<ScrollViewer>("Inspector").BringIntoView(apply);
+            Click(apply);
+            InspectClick("应用参数");
+        }
         Page("工程文件");
         Click(Tool("添加多个工程"));
         TreeView<int> Files() => (TreeView<int>)desk.Shell.Find<ScrollViewer>("Board").Content!;
@@ -715,6 +729,15 @@ internal static partial class VisualChecks
         }
         OpenFile(0);
         Check(desk.Project.Name == "First", "first document " + desk.Status);
+        Click(Row(1));
+        Generate("生成等间距", "0", "2", "5");
+        Check(desk.Project.Blocks[1].Values == "0, 0.5, 1, 1.5, 2", "sweep generator " + desk.Status);
+        Key("Undo");
+        Click(Row(4));
+        Generate("按公差", "5", "0.1");
+        Check(desk.Project.Blocks[4] is { Low: 4.9, High: 5.1 }, "tolerance generator " + desk.Status);
+        Key("Undo");
+        Click(Row(0));
         Type(Input(1), "5.04");
         Page("流程图");
         Page("工程文件");

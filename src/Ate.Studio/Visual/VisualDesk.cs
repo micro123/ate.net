@@ -287,10 +287,12 @@ public sealed partial class VisualDesk
     }
     private Grid? Properties(Panel panel, Block b)
     {
-        panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
+        panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = "常规    " + Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
         WatchValues(panel);
         var title = Field(panel, "显示名称", b.Title);
         var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
+        if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Kind is BlockKind.Sweep or BlockKind.Wait or BlockKind.Capture)
+            panel.Add(Section("输入与参数"));
         var device = devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
         var prior = Signals.Candidates(Project, b);
         string[] Sources() => ["未连接 / 固定值", ..prior.Select(x => x.Title + " · " + x.Id)];
@@ -310,6 +312,7 @@ public sealed partial class VisualDesk
                 input.SelectedIndex = 1 + Array.FindIndex(prior, x => x.Id == selected);
                 if (selected != "" && input.SelectedIndex == 0) Status = "单位已改变，请重新选择兼容的输入变量";
             });
+        if (b.Judge) panel.Add(Section("判定限值"));
         string[] specs = ["手动限值", ..Project.Specs.Where(s => s.Model == "" || s.Model == Project.Model).Select(s => s.Name).Distinct()];
         var binding = b.Judge && specs.Length > 1 ? Options(panel, "绑定规格", specs, b.Spec) : null;
         var low = b.Judge && b.Spec == "" ? Field(panel, "下限", N(b.Low)) : null;
@@ -324,6 +327,7 @@ public sealed partial class VisualDesk
             Title = title.Text, Input = SourceId(), Value = value == null ? b.Value : Number(value), Unit = unit?.Text ?? b.Unit,
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high), Values = points?.Text ?? b.Values
         };
+        ParameterEditor(panel, points, low, high);
         var updatePreview = SignalPreview(panel, b);
         var apply = Key("应用参数", () => Guard());
         var discard = Row("放弃本次输入", () => { Inspect(b); Status = "已放弃本次输入"; });
@@ -361,6 +365,7 @@ public sealed partial class VisualDesk
         apply.Foreground = Color.White;
         panel.Add(error, apply, discard, Row(b.Container ? "删除节点及子步骤" : "删除节点", () => Guard(DeleteSelected)));
         panel.Add(Row(b.Disabled ? "启用步骤" : "禁用步骤", () => Guard(ToggleDisabled)));
+        panel.Add(Section("调试"));
         DebugProperties(panel, b);
         if (Page != "积木") return null;
         if (low != null && high != null) return BrickFields(("下限", low), ("上限", high));
