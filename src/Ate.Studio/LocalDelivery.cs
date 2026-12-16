@@ -62,7 +62,7 @@ public sealed class LocalDelivery(string storage)
         var json = Path.Combine(path, "result.json");
         var package = Path.Combine(path, "evidence.zip");
         Scripts.ScriptBench.VerifySource(Path.Combine(storage, key.Batch.ToString("N")), result);
-        var measurements = result.PlanId == "script-bench" ? Scripts.ScriptBench.Measurements(result) : Metric.Results(result).ToArray();
+        var measurements = result.PlanId is "script-bench" or Visual.VisualRun.PlanId ? Scripts.ScriptBench.Measurements(result) : Metric.Results(result).ToArray();
         var load = result.Steps.FirstOrDefault(s => s.Invocation.StepPath == "main/load");
         WriteOnce(json, new DeliveryPayload(key, true, result.DutId, result.StationId, result.PlanId,
             result.PlanVersion, result.PlanHash, result.Verdict, result.FinishedAt, result.RetestGroupId,

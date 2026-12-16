@@ -1,3 +1,4 @@
+using Ate.Visual;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,12 +16,53 @@ public sealed class RunPackage
         RespectRequiredConstructorParameters = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false, MaxDepth = 12
     };
-    public ScriptRelease Release { get; }
+    private const string VisualFormat = "ATE.NET/Visual/1";
+    private sealed record VisualEnvelope(string Format, int Version, VisualProject Project, string Checksum);
+    private readonly ScriptRelease? _script;
+    public ScriptRelease Release => _script ?? throw new InvalidOperationException("当前运行包为可视化工程");
+    internal VisualProject? Visual { get; }
+    public string Name => Visual?.Name ?? Release.Name;
+    public int Version { get; }
+    public string Digest { get; }
+    private RunPackage(VisualEnvelope file)
+    {
+        Visual = file.Project;
+        Operation = Visual.Operator;
+        Version = file.Version;
+        Digest = Visual.Digest();
+        _designed = true;
+    }
+
+    private static string VisualChecksum(VisualProject project, int version) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new VisualEnvelope(VisualFormat, version, project, ""), VisualProject.Json)));
+
+    public static string Publish(string directory, VisualProject project)
+    {
+        VisualRun.Check(project);
+        Directory.CreateDirectory(directory);
+        using var locker = File.Open(Path.Combine(directory, ".visual-publish"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        var version = Directory.EnumerateFiles(directory, project.Name + "-v*.atepkg")
+            .Select(f => int.TryParse(Path.GetFileNameWithoutExtension(f)[(project.Name.Length + 2)..], out int n) ? n : 0)
+            .DefaultIfEmpty().Max() + 1;
+        string path = Path.Combine(directory, $"{project.Name}-v{version}.atepkg");
+        var release = new VisualEnvelope(VisualFormat, version, project, VisualChecksum(project, version));
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(release, VisualProject.Json));
+            _ = Open(temp);
+            File.Move(temp, path);
+        }
+        finally { File.Delete(temp); }
+        return path;
+    }
     public OperatorPlan Operation { get; }
     private readonly bool _designed;
     private RunPackage(ScriptRelease release, OperatorPlan? plan)
     {
-        Release = release;
+        _script = release;
+        Version = release.Version;
+        Digest = release.Digest;
         _designed = plan != null;
         Operation = plan ?? OperatorPlan.Default;
     }
@@ -32,7 +74,16 @@ public sealed class RunPackage
     {
         using var stream = File.OpenRead(path);
         if (stream.Length is < 1 or > 5_000_000) throw new InvalidDataException("运行包大小无效。");
-        var file = JsonSerializer.Deserialize<Envelope>(stream, Strict);
+        using var json = JsonDocument.Parse(stream, new() { MaxDepth = Strict.MaxDepth });
+        if (json.RootElement.TryGetProperty("Format", out var format) && format.GetString() == VisualFormat)
+        {
+            var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
+            if (visual.Version < 1 || visual.Project == null || visual.Checksum != VisualChecksum(visual.Project, visual.Version))
+                throw new InvalidDataException("可视化运行包摘要或版本无效");
+            VisualRun.Check(visual.Project);
+            return new(visual);
+        }
+        var file = json.RootElement.Deserialize<Envelope>(Strict);
         if (file?.Format != Format) throw new InvalidDataException("运行包格式或版本不受支持。");
         var r = file.Release;
         if (r is not { Name: not null, Version: > 0, Source: { Driver: not null, Items: not null, Flow: not null } } ||
@@ -57,9 +108,10 @@ public sealed class RunPackage
         OperatorAdmission? admission = null;
         if (_designed)
         {
-            admission = new(Guid.NewGuid(), DateTimeOffset.UtcNow, Release.Name, Release.Version, Release.Digest, snapshot, checks);
+            admission = new(Guid.NewGuid(), DateTimeOffset.UtcNow, Name, Version, Digest, snapshot, checks);
             if (Operation.Unique) admission.Reserve(storage);
         }
+        if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed, admission: admission);
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,
             completed ?? (_ => { }), Release.Name, admission: admission);
     }

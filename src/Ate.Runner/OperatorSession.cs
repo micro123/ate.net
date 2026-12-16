@@ -92,7 +92,7 @@ internal static class OperatorSession
                     Ok = ok, Error = error, model.Loaded, model.Running, model.Finished, model.ReceiptPending,
                     model.NeedsCheck, model.Prompt, model.Title, model.Status, model.LastDirectory,
                     model.Operation.Order, model.Operation.Layout, model.Operation.Prefix, model.Operation.Unique,
-                    Digest = model.Package?.Release.Digest,
+                    Digest = model.Package?.Digest,
                     Serials = new[] { model.SerialA, model.SerialB, model.SerialC, model.SerialD },
                     States = new[] { model.StateA, model.StateB, model.StateC, model.StateD }
                 }));

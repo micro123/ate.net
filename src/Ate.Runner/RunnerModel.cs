@@ -88,10 +88,12 @@ public sealed partial class RunnerModel : ObservableObject
         try
         {
             _package = RunPackage.Open(path);
-            var release = _package.Release;
+            var release = _package;
             Title = $"{release.Name}    /    v{release.Version}";
             Info = $"{Path.GetFileName(path)}    ·    SHA-256  {release.Digest[..16]}…";
-            Details = release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程";
+            Details = release.Visual is { } visual
+                ? $"可视化仿真   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
+                : release.Release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程";
             Loaded = true;
             Status = "请确认工程版本，输入四个不同的序列号。";
         }
@@ -139,7 +141,7 @@ public sealed partial class RunnerModel : ObservableObject
             {
                 var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
                 {
-                    Reviewed = DateTimeOffset.UtcNow, Package = _package!.Release.Digest, Stations = Inputs()
+                    Reviewed = DateTimeOffset.UtcNow, Package = _package!.Digest, Stations = Inputs()
                 });
                 string destination = Path.Combine(directory, "review.json");
                 string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";

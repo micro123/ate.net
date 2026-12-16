@@ -84,6 +84,8 @@ public static class ScriptBench
 
     public static void VerifySource(string folder, TestRunResult run)
     {
+        if (run.PlanId == Visual.VisualRun.PlanId && Visual.VisualProject.Read(Path.Combine(folder, "source.atevis")).Digest() != run.Inputs["sourceHash"].Text)
+            throw new InvalidDataException("可视化快照摘要不一致");
         if (run.PlanId == "script-bench" && ScriptProject.Read(Path.Combine(folder, "source")).Digest() !=
             run.Inputs.GetValueOrDefault("sourceHash")?.Text)
             throw new InvalidDataException("脚本快照摘要不一致。");
@@ -103,7 +105,7 @@ public static class ScriptBench
 
     public static IEnumerable<string> Describe(TestRunResult run)
     {
-        if (run.PlanId != "script-bench") yield break;
+        if (run.PlanId is not ("script-bench" or Visual.VisualRun.PlanId)) yield break;
         string version = run.Purpose == TestRunPurpose.LiveDebug ? "草稿" : $"v{run.PlanVersion}";
         yield return $"{run.Inputs.GetValueOrDefault("project")?.Text}    {version}    {run.StationId}    {run.DutId}    {run.State}    {run.Verdict}";
         int index = 0;

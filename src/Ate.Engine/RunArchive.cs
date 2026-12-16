@@ -69,7 +69,7 @@ public sealed class RunArchive(string storage)
             catch (Exception error) when (error is not OutOfMemoryException) { problems.Add(file.Descriptor.Name); }
         }
         try { Scripts.ScriptBench.VerifySource(Path.Combine(storage, key.Batch.ToString("N")), run); }
-        catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("脚本快照"); }
+        catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("工程快照"); }
         Trace[] traces = [];
         try { traces = RunData.ReadTraces(data, run).ToArray(); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("原始波形"); }

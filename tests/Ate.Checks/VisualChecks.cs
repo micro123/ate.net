@@ -29,6 +29,16 @@ internal static partial class VisualChecks
         var result = batch.Results.Single();
         Check(result.Simulation && result.Verdict == TestVerdict.Pass && result.EvidenceComplete && result.Steps.Count == 2, "native result " + result.State + string.Join(" ",result.Errors));
         Check(new RunArchive(root).ReadAsync(new(batch.Id, result.StationRunId)).Result.ReportVerified, "native report");
+        string package = RunPackage.Publish(root, p);
+        var image = RunPackage.Open(package);
+        Check(image.Version == 1 && image.Digest == p.Digest() && RunPackage.Open(RunPackage.Publish(root, p)).Version == 2, "frozen versions");
+        File.WriteAllText(package, File.ReadAllText(package).Replace("Blank", "Altered"));
+        Reject(() => RunPackage.Open(package));
+        var inputs = "ABCD".Select(c => new StationInput(c.ToString(), "SIM-" + c)).ToArray();
+        var frozen = image.RunAsync(root, inputs, default).Result;
+        Check(frozen.Results.Count == 4 && frozen.Results.All(r => r.Simulation && r.EvidenceComplete && r.Verdict == TestVerdict.Pass), "independent snapshot");
+        File.WriteAllText(Path.Combine(frozen.Directory, "source.atevis"), "{}");
+        Check(!new RunArchive(root).ReadAsync(new(frozen.Id, frozen.Results[0].StationRunId)).Result.IntegrityVerified, "archive tamper");
         Console.WriteLine("Visual checks passed");
     }
 }

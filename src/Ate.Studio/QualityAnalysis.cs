@@ -20,7 +20,7 @@ internal sealed record QualityRun(RunSummary Summary, bool Verified, IReadOnlyDi
             row.Station == run.StationId && row.Serial == run.DutId && row.State == run.State && row.Verdict == run.Verdict &&
             row.RetestGroup == run.RetestGroupId && row.Purpose == run.Purpose && row.Simulation == run.Simulation &&
             record.IntegrityVerified && record.ReportVerified;
-        if (run.PlanId == "script-bench")
+        if (run.PlanId is "script-bench" or Visual.VisualRun.PlanId)
         {
             var steps = run.Steps.Where(s => s.Outputs.ContainsKey("label")).ToArray();
             var values = ScriptBench.Measurements(run);

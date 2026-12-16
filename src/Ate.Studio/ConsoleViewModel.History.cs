@@ -101,7 +101,7 @@ public sealed partial class ConsoleViewModel
             $"复测组  {r.RetestGroupId?.ToString("N") ?? "—"}",
             $"{entry.Evidence}    报告{(entry.ReportVerified ? "已核验" : "未核验")}"
         };
-        lines.InsertRange(0, r.PlanId == "script-bench" ? Scripts.ScriptBench.Describe(r) : Metric.Describe(r));
+        lines.InsertRange(0, r.PlanId is "script-bench" or Visual.VisualRun.PlanId ? Scripts.ScriptBench.Describe(r) : Metric.Describe(r));
         if (r.Steps.FirstOrDefault(s => s.Invocation.StepPath == "main/statistics") is { } stats &&
             stats.Inputs.TryGetValue("count", out var count) && count.Kind == TestValueKind.Number)
             lines.Add($"统计起点  {stats.Inputs.GetValueOrDefault("start")?.Number ?? 0}    点数  {count.Number}");

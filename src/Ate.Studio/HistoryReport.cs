@@ -92,7 +92,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
                 string.IsNullOrWhiteSpace(unit) ? Missing : unit, low is { } l ? $"[{Raw(l)}, {Raw(high)}]" : $"≤ {Raw(high)}",
                 Verdict(verdict), Raw(value)));
         }
-        if (run.PlanId == "script-bench")
+        if (run.PlanId is "script-bench" or Visual.VisualRun.PlanId)
         {
             foreach (var m in Scripts.ScriptBench.Measurements(run)) Add(m.Id, m.Unit, m.Value, m.Low, m.High, m.Verdict);
         }

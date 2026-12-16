@@ -107,7 +107,7 @@ public sealed partial class ConsoleViewModel
             var run = record.Run;
             ReviewIdentity = $"{run.DutId}    /    {run.StationId}    /    {run.Inputs.GetValueOrDefault("project")?.Text} v{run.PlanVersion}    /    {run.Verdict}";
             ReviewDetails = $"批次 {row.Summary.Key.Batch:N}    运行 {row.Summary.Key.Run:N}\n" +
-                string.Join("\n", run.PlanId == "script-bench" ? Scripts.ScriptBench.Describe(run) : Metric.Describe(run).Concat(run.Errors));
+                string.Join("\n", run.PlanId is "script-bench" or Visual.VisualRun.PlanId ? Scripts.ScriptBench.Describe(run) : Metric.Describe(run).Concat(run.Errors));
             ReviewSummary = $"{record.Evidence}    /    报告{(record.ReportVerified ? "已核验" : "未核验")}    /    {record.Traces.Length} 路波形";
             if (record.IntegrityVerified) SetTraces(record.Traces);
             else ReviewSummary += "    证据不完整，未载入波形";
