@@ -92,8 +92,19 @@ public sealed partial record PcsPlan
                     report.Add(Pending(item.Title, "各工况数据来源不一致"));
                 if (Cases.Any(c => c.Item == item.Number && !expected.Any(p => Matches(c, p))))
                     report.Add(Pending(item.Title, "有额外或已修改工况，请复核适用性"));
-                return report.ToArray();
             }
+            else report.Add(Pending(item.Title, item.Qualification(this) ?? "缺少标准项目的检查证据"));
+            foreach (var c in Cases.Where(c => c.Item == item.Number && c.Rules.Length > 0))
+            {
+                if (c.Capture == null) { report.Add(Pending(c.Id, "自定义判据缺少记录")); continue; }
+                var data = c.Capture.Unpack(c, token);
+                foreach (var rule in c.Rules)
+                {
+                    token.ThrowIfCancellationRequested();
+                    report.Add(rule.Evaluate(data, token));
+                }
+            }
+            return report.ToArray();
         }
         return [new($"{item.Method}  {item.Title}", $"34120 §{item.Requirement}",
             TestVerdict.Indeterminate, Text: item.Qualification(this) ?? "缺少检测记录")];

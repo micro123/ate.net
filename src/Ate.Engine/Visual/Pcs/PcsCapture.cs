@@ -10,6 +10,7 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
     double PeriodMs, PcsEvent[] Events)
 {
     public PcsCapture? Capture { get; init; }
+    public PcsRule[] Rules { get; init; } = [];
     public double Initial { get; init; }
     public string TargetChannel { get; init; } = "Pac";
     public string Description => Mode + (DcV == 0 ? "" : $"   {DcV:G6} V") + $"   {Level:G6}%";
@@ -35,6 +36,10 @@ public sealed record PcsCase(string Id, int Item, string Mode, double DcV, doubl
             string.IsNullOrEmpty(TargetChannel) || !PcsCapture.Channels.ContainsKey(TargetChannel))
             throw new InvalidDataException("工况编号、模式、设定值或采样参数无效");
         _ = Count;
+        if (Rules is not { Length: <= 64 } || Rules.Any(r => r == null) ||
+            Rules.Select(r => r.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Rules.Length)
+            throw new InvalidDataException("每组工况最多 64 条判据，名称不能重复");
+        foreach (var rule in Rules) rule.Validate(this);
         double previous = -1, end = 0;
         foreach (var e in Events)
         {

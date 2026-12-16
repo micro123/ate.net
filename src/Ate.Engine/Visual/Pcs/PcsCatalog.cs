@@ -121,5 +121,7 @@ public sealed partial record PcsPlan
             if (condition.Capture != null) values += (long)condition.Count * condition.Capture.Mapping.Length;
         }
         if (values > 12_000_000) throw new InvalidDataException("单个工程最多保留 1200 万个通道数值，请分批归档");
+        if (Cases.GroupBy(c => c.Item).Any(g => g.Sum(c => c.Rules.Length) > 256))
+            throw new InvalidDataException("每个项目最多可设置 256 条自定义判据");
     }
 }
