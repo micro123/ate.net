@@ -214,6 +214,9 @@ public static partial class VisualRun
         }
         List<TestParameter> parameters = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
+        if (project.Inspections is { } inspections)
+            parameters.Add(new("inspectionMethod", TestValueKind.Text,
+                Default:TestValue.String(inspections.Library(project).Content.Catalog!.Calculation)));
         if (project.Pcs != null)
             parameters.Add(new("pcsMethod", TestValueKind.Text, Default: TestValue.String(PcsReport.Calculation)));
         var plan = registry.Compile(new()
@@ -244,6 +247,12 @@ public static partial class VisualRun
     {
         token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
+        if (project.Inspections != null)
+        {
+            project.Operation.ValidateSerials(stations);
+            if (project.RequiredSerial != "" && stations[0].Serial != project.RequiredSerial)
+                throw new InvalidDataException("序列号与检测记录不一致");
+        }
         var id = admission?.Batch ?? Guid.NewGuid();
         using var extensions = new ExtensionExecution(approved ?? ExtensionStore.Verify(project));
         var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions));

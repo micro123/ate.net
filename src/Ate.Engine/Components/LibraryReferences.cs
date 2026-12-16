@@ -96,6 +96,8 @@ public static class LibraryReferences
 
     public static VisualProject RemoveLibrary(this VisualProject project, string package)
     {
+        if (project.Inspections?.Package == package)
+            throw new InvalidDataException(package + " 仍关联检测方案、工况和检查证据");
         var affected = project.Affected(package);
         if (affected.Length != 0) throw new InvalidDataException($"{package} 仍被引用 · " + string.Join("，",affected));
         return Update(project,(project.Libraries ?? []).Where(l => l.Pin.Id != package));
@@ -111,6 +113,7 @@ public static class LibraryReferences
         {
             if (!LibraryFile.Encode(old).AsSpan().SequenceEqual(LibraryFile.Encode(next))) changes.Add(label);
         }
+        Diff("检测目录、表单与方法",current.Content.Catalog,candidate.Catalog);
         Diff("依赖",current.Content.Dependencies,candidate.Dependencies);
         var a = current.Content.Nodes.ToDictionary(n => n.Key);
         var b = candidate.Nodes.ToDictionary(n => n.Key);

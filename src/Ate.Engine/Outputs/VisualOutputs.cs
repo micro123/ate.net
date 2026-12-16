@@ -69,7 +69,11 @@ public sealed class VisualOutputs
             {
                 var node = project.ResolveComponent(call);
                 var pin = project.Libraries!.Single(l => l.Pin.Id == call.Package).Pin;
-                if (fields.GetValueOrDefault("digest")?.Text != pin.Digest || fields.GetValueOrDefault("library")?.Text != pin.ToString() ||
+                var scope = InspectionSet.Binding(project,b);
+                if (fields.GetValueOrDefault("basis")?.Text != scope?.Basis ||
+                    fields.GetValueOrDefault("rules")?.Text != scope?.Rules ||
+                    fields.GetValueOrDefault("clause")?.Text != node.Clause ||
+                    fields.GetValueOrDefault("digest")?.Text != pin.Digest || fields.GetValueOrDefault("library")?.Text != pin.ToString() ||
                     fields.GetValueOrDefault("component")?.Text != call.Node ||
                     fields.GetValueOrDefault("extension")?.Text != node.Managed?.ToString() ||
                     fields.GetValueOrDefault("extensionHash")?.Text != node.Managed?.Module.Digest)

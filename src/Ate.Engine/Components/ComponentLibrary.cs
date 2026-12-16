@@ -57,6 +57,7 @@ public sealed record ComponentDefinition(string Key, string Title, Inlet[] Input
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ManagedCall? Managed { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ConditionProgram? Conditions { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Checklist { get; init; }
     public bool Public { get; init; } = true;
     public int Stations { get; init; }
     public string Clause { get; init; } = "";
@@ -66,6 +67,7 @@ public sealed record ComponentDefinition(string Key, string Title, Inlet[] Input
 
 public sealed record ComponentLibrary(string Id, int Version, string Title, ComponentDefinition[] Nodes)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public InspectionCatalog? Catalog { get; init; }
     public int Schema { get; init; } = 1;
     public int Engine { get; init; } = 1;
     public int Controls { get; init; } = 1;
@@ -97,6 +99,7 @@ public sealed record ComponentLibrary(string Id, int Version, string Title, Comp
             }
             catch (InvalidDataException e) { throw new InvalidDataException($"{Id}@{Version} / {node.Key} / {e.Message}", e); }
         }
+        Catalog?.Check(this);
         if (LibraryFile.Encode(this).Length > LibraryFile.Maximum)
             throw new InvalidDataException($"组件包 {Id} 过大");
     }

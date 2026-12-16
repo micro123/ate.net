@@ -74,7 +74,7 @@ internal static class PcsSelection
     internal static int[] EnabledInspections(this VisualProject project)
     {
         var disabled = project.DisabledSteps();
-        return project.Blocks.Where(b => b.Kind == BlockKind.Inspection && !disabled.Contains(b.Id))
+        return project.Blocks.Where(b => b.IsPcsItem() && !disabled.Contains(b.Id))
             .Select(b => PcsCatalog.Resolve(b).Number).Distinct().ToArray();
     }
 }

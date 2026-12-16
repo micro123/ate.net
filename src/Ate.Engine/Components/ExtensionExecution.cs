@@ -55,20 +55,21 @@ internal sealed class ExtensionExecution(Dictionary<string,ExtensionStore.Instal
         }
     }
 
-    private sealed class Inputs(IReadOnlyDictionary<string,ExtensionSignal> signals) : IExtensionInputs
+    private sealed class Inputs(IReadOnlyDictionary<string,ExtensionSignal> signals,InspectionInput? inspection) : IExtensionInputs
     {
+        public InspectionInput? Inspection => inspection;
         public ExtensionSignal Signal(string input) => signals.TryGetValue(input,out var signal)
             ? signal : throw new InvalidDataException($"未连接通道 {input}");
     }
 
     internal async Task<ComponentResult> Execute(ComponentDefinition node,TestStepContext context,
-        IReadOnlyDictionary<string,ExtensionSignal> signals,CancellationToken token)
+        IReadOnlyDictionary<string,ExtensionSignal> signals,InspectionInput? inspection,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var call = node.Managed!;
         var extension = Get(call.Module.Id).Create();
         var algorithm = approved[call.Module.Id].Resolve(call);
-        var registration = extension.Register(algorithm,new Inputs(signals));
+        var registration = extension.Register(algorithm,new Inputs(signals,inspection));
         var expected = algorithm.Register(registration.Create);
         if (registration.TypeId != expected.TypeId || registration.Version != expected.Version ||
             !Matches(registration.Inputs,expected.Inputs) || !Matches(registration.Outputs,expected.Outputs) ||

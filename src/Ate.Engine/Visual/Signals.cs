@@ -45,7 +45,7 @@ public static class Signals
                 foreach (var row in table.Rows.Items)
                     if (row.Fields.GetValueOrDefault(field.Key)?.Text is { } reference)
                         yield return (reference,field.Type.Unit);
-        foreach (var row in (project.Pcs?.Cases ?? []).Where(r => !r.Ordinal && r.Count > 1))
+        foreach (var row in (project.InspectionPlan()?.Cases ?? []).Where(r => !r.Ordinal && r.Count > 1))
             foreach (var m in row.Capture?.Mapping ?? [])
                 yield return (row.Id + "/" + m.Channel, PcsCapture.Channels[m.Channel]);
     }
@@ -76,7 +76,7 @@ public static class Signals
                     throw new InvalidDataException("此运算要求固定采样周期，原始时间戳记录请使用记录表窗口统计");
                 return new(Enumerable.Range(0,series.Count).Select(i => series[i]).ToArray(),series.PeriodMs.Value,b.Unit,series.Start);
             }
-            var row = project.Pcs?.Cases.FirstOrDefault(r => r.Id == key[0]);
+            var row = project.InspectionPlan()?.Cases.FirstOrDefault(r => r.Id == key[0]);
             if (key.Length != 2 || row?.Capture == null || row.Ordinal || row.Count < 2)
                 throw new InvalidDataException("请选择有时序记录的工况与通道");
             return new(row.Capture.Unpack(row, token).Channel(key[1]), row.PeriodMs, b.Unit);

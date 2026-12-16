@@ -52,6 +52,7 @@ public sealed record ExtensionSignal(string Unit, double StartMs, double PeriodM
 public interface IExtensionInputs
 {
     ExtensionSignal Signal(string input);
+    InspectionInput? Inspection { get; }
 }
 
 public interface IExtensionType

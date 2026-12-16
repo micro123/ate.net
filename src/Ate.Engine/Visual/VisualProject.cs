@@ -86,11 +86,16 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public LockedLibrary[]? Libraries { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RecordSet[]? Tables { get; init; }
-    [JsonIgnore] public OperatorPlan Operation => Pcs == null ? Operator : Operator.PcsLayout();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InspectionSet? Inspections { get; init; }
+
+    [JsonIgnore] public string RequiredSerial => Inspections?.Serial ?? Pcs?.Session.Serial ?? "";
+    [JsonIgnore] public OperatorPlan Operation => Inspections?.Library(this).Content.Catalog is { } catalog
+        ? Operator.ApplyPolicy(catalog) : Pcs == null ? Operator : Operator.PcsLayout();
     public VisualProject WithDisplay(ViewDesign? design) => (this with { Display = design }).WithSchema();
     internal VisualProject WithSchema() => this with { Schema = RequiresNewReader ? 2 : 1 };
-    private bool RequiresNewReader => Display != null || Libraries != null || Tables != null || Blocks?.Any(b => b?.Sampling != null || b?.Component != null) == true;
-    internal int MaximumBytes => Pcs != null || Tables != null ? 64_000_000 : Libraries == null ? 4_000_000 : 12_000_000;
+    private bool RequiresNewReader => Inspections != null || Display != null || Libraries != null || Tables != null || Blocks?.Any(b => b?.Sampling != null || b?.Component != null) == true;
+    internal int MaximumBytes => Pcs != null || Tables != null || Inspections != null ? 64_000_000 : Libraries == null ? 4_000_000 : 12_000_000;
 
     internal static readonly JsonSerializerOptions Json = new(RunPackage.Strict) { IgnoreReadOnlyProperties = true, MaxDepth = 48 };
     public byte[] Bytes() => JsonSerializer.SerializeToUtf8Bytes(this, Json);
@@ -159,9 +164,10 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
             if (Libraries.Length == 0) throw new InvalidDataException("空引用表应省略");
             LibraryReferences.Check(Libraries);
         }
+        Inspections?.Validate(this);
         DashboardLayout.Validate(Dashboard);
         Display?.ValidateShape();
-        if (Pcs != null && Dashboard.Any(t => t.Field != "文本" && !t.Field.EndsWith(" A")))
+        if (Operation.Order.Length == 1 && Dashboard.Any(t => t.Field != "文本" && !t.Field.EndsWith(" A")))
             throw new InvalidDataException("单台 PCS 仅使用 A 工位，请先调整操作台信息卡绑定");
         Template?.Validate();
         var stack = new List<string> { "" };

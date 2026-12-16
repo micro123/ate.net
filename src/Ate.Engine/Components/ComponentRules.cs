@@ -51,7 +51,13 @@ internal static partial class ComponentRules
             if (!type.Numeric && type.Kind is not (OutputKind.Text or OutputKind.Status or OutputKind.Verdict))
                 throw new InvalidDataException("报告列需要读数或文字");
         }
-        if (node.Managed != null) node.Managed.Check(node);
+        if (node.Checklist)
+        {
+            if (node.Managed != null || node.Conditions != null || node.Steps.Length != 0 ||
+                node.Inputs is not [{ Key:"records",Type.Kind:OutputKind.Table }] || node.Outputs.Length != 1)
+                throw new InvalidDataException("检查单节点不允许附加算法");
+        }
+        else if (node.Managed != null) node.Managed.Check(node);
         else if (node.Conditions != null) node.Conditions.Check(node);
         else ScalarContract(node);
     }
@@ -86,6 +92,8 @@ internal static partial class ComponentRules
                 if (resolved.Unit != block.Unit) throw new InvalidDataException("主输出单位已变化，请重绑");
                 CheckParameters(node,call);
                 node.Conditions?.CheckBinding(project,node,call);
+                if (InspectionSet.Binding(project,block) == null && node.Checklist)
+                    throw new InvalidDataException("检查单节点需要检测目录和证据范围");
             }
             catch (InvalidDataException e)
             {

@@ -15,6 +15,8 @@ public sealed record RecordedTime(string Recipe,DateTimeOffset Started,byte[] Ti
 public sealed record SignalRecord(string Row,string Source,string Clock,string SourceHash,string ConditionHash,
     int Count,double Start,double? PeriodMs,SignalColumn[] Columns,byte[] Data,string Digest,RecordedTime? Timing = null)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? TimeColumn { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? TimeUnit { get; init; }
     internal static bool Hash(string? text) => text is { Length:64 } && text.All(char.IsAsciiHexDigit);
 
     internal void Check()

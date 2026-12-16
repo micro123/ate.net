@@ -31,7 +31,7 @@ public sealed partial class RunnerModel : ObservableObject
 
     internal RunPackage? Package => _package;
     public OperatorPlan Operation => _package?.Operation ?? OperatorPlan.Default;
-    internal bool Single => _package?.Visual?.Pcs != null;
+    internal bool Single => Operation.Order.Length == 1;
     [Observable] private string _pcsSummary = "";
     public string? LastDirectory { get; private set; }
     public int Confirmed { get; private set; }
@@ -110,10 +110,10 @@ public sealed partial class RunnerModel : ObservableObject
             Title = $"{release.Name}    /    v{release.Version}";
             Info = $"{Path.GetFileName(path)}    ·    SHA-256  {release.Digest[..16]}…";
             Details = release.Visual is { } visual
-                ? $"{(visual.Pcs == null ? "可视化仿真" : "记录复算")}   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
+                ? $"{(visual.InspectionPlan() == null ? "可视化仿真" : "记录复算")}   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
                 : release.Release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程";
             Loaded = true;
-            if (release.Visual?.Pcs is { } pcs)
+            if (release.Visual?.InspectionPlan() is { } pcs)
             {
                 var sources = pcs.Cases.Where(c => c.Capture != null).GroupBy(c => c.Capture!.Source)
                     .Select(g => $"{g.Key} {g.Count()} 组");
@@ -290,7 +290,7 @@ public sealed partial class RunnerModel : ObservableObject
                     }
                 var frame = composed ? VisualOutputs.Frame(pages) : null;
                 var text = string.Join("\n\n", batch.Results.Select(r => string.Join("\n", ScriptBench.Describe(r))));
-                var summary = package.Visual is { Pcs: not null } source &&
+                var summary = package.Visual is { } source && source.InspectionPlan() != null &&
                     batch.Results.Single() is { State: TestRunState.Completed, EvidenceComplete: true } result
                     ? PcsReport.RunSummary(source,result) : null;
                 _post(() =>

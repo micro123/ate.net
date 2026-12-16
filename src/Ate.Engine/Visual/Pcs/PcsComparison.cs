@@ -7,7 +7,7 @@ internal static class PcsComparison
 {
     private static string Definition(VisualProject project)
     {
-        var p = project.Pcs!;
+        var p = project.InspectionPlan()!;
         var definition = p with
         {
             Session = p.Session with { Serial = "", Date = null, Inspector = "" },
@@ -22,17 +22,24 @@ internal static class PcsComparison
                 Capture = capture with { Data = [], StartMs = 0, SourceHash = "", Checksum = "", Timing = null }
             }).ToArray()
         };
-        return (project with { Pcs = definition }).Digest();
+        if (project.Inspections == null) return (project with { Pcs = definition }).Digest();
+        var owned = project.Inspections.Scopes.Select(scope => scope.Table).ToHashSet();
+        return (project with
+        {
+            Pcs=definition,Inspections=null,Display=null,Tables=project.Tables!.Where(t => !owned.Contains(t.Key)).ToArray()
+        }).Digest();
     }
 
     internal static bool Compatible(ArchivedRun a, ArchivedRun b)
     {
         if (!a.IntegrityVerified || !b.IntegrityVerified || a.Run.PlanId != b.Run.PlanId ||
             a.Run.PlanVersion != b.Run.PlanVersion ||
-            a.Run.Inputs.GetValueOrDefault("pcsMethod")?.Text != b.Run.Inputs.GetValueOrDefault("pcsMethod")?.Text)
+            a.Run.Inputs.GetValueOrDefault("pcsMethod")?.Text != b.Run.Inputs.GetValueOrDefault("pcsMethod")?.Text ||
+            a.Run.Inputs.GetValueOrDefault("inspectionMethod")?.Text != b.Run.Inputs.GetValueOrDefault("inspectionMethod")?.Text)
             return false;
         if (PlanIdentity.Of(a.Run) == PlanIdentity.Of(b.Run)) return true;
-        return a.Snapshot is { Pcs: not null } left && b.Snapshot is { Pcs: not null } right &&
+        return a.Snapshot is { } left && b.Snapshot is { } right &&
+            left.InspectionPlan() != null && right.InspectionPlan() != null &&
             Definition(left) == Definition(right);
     }
 
@@ -45,6 +52,12 @@ internal static class PcsComparison
             if (ScriptBench.ReadStep(run.PlanId,step) is { } read)
                 values[(path,read.Label,read.Unit,0)] = read.Value;
             var seen = new Dictionary<string,int>();
+            foreach (var line in Components.ComponentLine.Read(step.Outputs))
+            {
+                int index = seen.GetValueOrDefault(line.Name);
+                seen[line.Name] = index + 1;
+                if (line.Number is { } number) values[(path,line.Name,line.Unit,index)] = number;
+            }
             foreach (var f in PcsFinding.Read(step.Outputs))
             {
                 int index = seen.GetValueOrDefault(f.Name);

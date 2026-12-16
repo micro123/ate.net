@@ -76,7 +76,9 @@ public static class PcsCatalog
     public static PcsItem Item(int number) => number >= 1 && number <= All.Length
         ? All[number - 1] : throw new InvalidDataException("未知的储能变流器检测项目");
 
-    public static PcsItem Resolve(Block node) => int.TryParse(node.Values, out int id) ? Item(id)
+    public static PcsItem Resolve(Block node) => node.Component is { Package:PcsLibrary.Id } call
+        ? All.SingleOrDefault(i => PcsLibrary.Key(i.Number) == call.Node) ?? throw new InvalidDataException("未识别的检测项目")
+        : int.TryParse(node.Values, out int id) ? Item(id)
         : throw new InvalidDataException("请选择检测项目");
 }
 

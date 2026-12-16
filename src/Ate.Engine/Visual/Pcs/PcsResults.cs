@@ -120,19 +120,24 @@ public sealed partial record PcsPlan
                 report.Add(Pending(item.Title, "本机回环仅验证通信"));
             if (Cases.Any(c => c.Item == item.Number && c.Capture?.Timing != null && c.Input?.Protocol != PcsProtocol.TimedTcp))
                 report.Add(Pending(item.Title, "接收时刻无法证明仪器硬件同步"));
-            foreach (var c in Cases.Where(c => c.Item == item.Number && c.Rules.Length > 0))
-            {
-                if (c.Capture == null) { report.Add(Pending(c.Id, "自定义判据缺少记录")); continue; }
-                var data = c.Capture.Unpack(c, token);
-                foreach (var rule in c.Rules)
-                {
-                    token.ThrowIfCancellationRequested();
-                    report.Add(rule.Evaluate(data, token));
-                }
-            }
+            AddRules(report,item.Number,token);
             return report.ToArray();
         }
         return [new($"{item.Method}  {item.Title}", $"34120 §{item.Requirement}",
             TestVerdict.Indeterminate, Text: item.Qualification(this) ?? "缺少检测记录")];
+    }
+
+    internal void AddRules(List<PcsFinding> report,int number,CancellationToken token)
+    {
+        foreach (var c in Cases.Where(c => c.Item == number && c.Rules.Length > 0))
+        {
+            if (c.Capture == null) { report.Add(Pending(c.Id, "自定义判据缺少记录")); continue; }
+            var data = c.Capture.Unpack(c, token);
+            foreach (var rule in c.Rules)
+            {
+                token.ThrowIfCancellationRequested();
+                report.Add(rule.Evaluate(data, token));
+            }
+        }
     }
 }

@@ -40,9 +40,9 @@ internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapte
     {
         var run = record.Run;
         var source = record.Snapshot;
-        if (source?.Pcs is not { } plan)
+        if (source?.InspectionPlan() is not { } plan)
         {
-            if (rows.Any(r => r.Node != null) || run.Inputs.ContainsKey("pcsMethod"))
+            if (rows.Any(r => r.Node != null) || run.Inputs.ContainsKey("pcsMethod") || run.Inputs.ContainsKey("inspectionMethod"))
                 throw new InvalidDataException("缺少 PCS 工程快照");
             return null;
         }
@@ -57,7 +57,10 @@ internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapte
         if (clauses.Sum(c => c.Rows.Length) != rows.Count(r => r.Node != null))
             throw new InvalidDataException("检测记录未关联到快照中的条款");
         var selected = clauses.Where(ch => ch.Status != "停用").Select(ch => ch.Item.Number);
-        return new(plan, run.Inputs.GetValueOrDefault("pcsMethod")?.Text ?? "历史版本未记录",
+        var method = run.Inputs.GetValueOrDefault(source.Inspections == null ? "pcsMethod" : "inspectionMethod")?.Text;
+        if (source.Inspections is { } inspections && method != inspections.Library(source).Content.Catalog!.Calculation)
+            throw new InvalidDataException("报告计算版与方案不一致");
+        return new(plan, method ?? "历史版本未记录",
             clauses.ToArray(),plan.LabIssues(selected).ToArray(),template.PcsSections ?? DefaultSections(),template.Plots ?? new());
     }
 
@@ -65,8 +68,8 @@ internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapte
         VisualProject source, TestRunResult run)
     {
         var disabled = source.DisabledSteps();
-        var inspections = source.Blocks.Where(b => b.Kind == BlockKind.Inspection).ToArray();
-        var results = run.Steps.Where(s => s.Outputs.ContainsKey("findings")).ToArray();
+        var inspections = source.Blocks.Where(b => b.IsPcsItem()).ToArray();
+        var results = run.Steps.Where(s => s.Outputs.ContainsKey("findings") || s.Outputs.ContainsKey("basis")).ToArray();
         foreach (var group in inspections.GroupBy(b => PcsCatalog.Resolve(b).Number))
         {
             int number = group.Key;

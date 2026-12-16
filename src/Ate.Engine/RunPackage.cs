@@ -124,8 +124,8 @@ public sealed class RunPackage
     public void ValidateInputs(StationInput[] inputs)
     {
         Operation.ValidateSerials(inputs);
-        if (Visual?.Pcs?.Session.Serial is { Length: > 0 } serial && inputs[0].Serial != serial)
-            throw new ArgumentException("序列号与本包冻结的 PCS 试验记录不一致。");
+        if (Visual?.RequiredSerial is { Length: > 0 } serial && inputs[0].Serial != serial)
+            throw new ArgumentException("序列号与本包冻结的试验记录不一致。");
     }
 
     public Task<BatchResult> RunAsync(string storage, StationInput[] inputs, CancellationToken token,

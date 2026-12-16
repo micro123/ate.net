@@ -34,7 +34,7 @@ public sealed partial class RunnerBindings
             Stations.Items = order.Select(id => $"工位 {id}").ToArray();
             Stations.SelectedIndex = 0;
             Stations.IsEnabled = order.Length > 1;
-            _conditions = _model.Package?.Visual?.Pcs?.Cases.Where(c => c.Capture != null).ToArray() ?? [];
+            _conditions = _model.Package?.Visual?.InspectionPlan()?.Cases.Where(c => c.Capture != null).ToArray() ?? [];
             Source.Visible = _conditions.Length > 0;
             Source.Items = new[] { "执行读数" }.Concat(_conditions.Select(c => $"{c.Id}    {c.Capture!.Source}")).ToArray();
             Source.SelectedIndex = 0;

@@ -10,7 +10,7 @@ internal static class EfficiencyLibrary
 {
     private static OutputType Number(string unit) => OutputType.Basic(OutputKind.Number,unit);
     private static OutputType Text => OutputType.Basic(OutputKind.Text);
-    private static OutputType Cases => new("pcs","power",1,OutputKind.Table)
+    internal static OutputType Cases => new("pcs","power",1,OutputKind.Table)
     {
         RowKey="caseId",StableRows=true,Fields=[
             new("caseId","工况",OutputType.Basic(OutputKind.Identifier)),new("mode","方向",Text),
@@ -108,12 +108,12 @@ internal static class EfficiencyLibrary
         return (next with { Blocks=[..next.Blocks,b] }).WithSchema();
     }
 
-    internal static RecordSet Import(PcsPlan plan,string key)
+    internal static RecordSet Import(PcsPlan plan,string key,bool suite = false)
     {
-        plan.Validate();
+        if (!suite) plan.Validate();
         var cases = plan.Cases.Where(c => c.Item == 34).ToArray();
-        if (cases.Any(c => c.Rules.Length != 0) || plan.Evidence.Any(e => PcsCheck.For(34).Any(c => c.Id == e.CheckId)) ||
-            plan.MeasurementsFor(34).Any())
+        if (!suite && (cases.Any(c => c.Rules.Length != 0) || plan.Evidence.Any(e => PcsCheck.For(34).Any(c => c.Id == e.CheckId)) ||
+            plan.MeasurementsFor(34).Any()))
             throw new InvalidDataException("工况另有自定义判据或人工证据，请保留原完整方案及其复核范围");
         var captures = new List<SignalRecord>();
         var warnings = new List<string>();
@@ -122,11 +122,7 @@ internal static class EfficiencyLibrary
             var cap = c.Capture;
             if (cap != null)
             {
-                var timing = cap.Timing;
-                captures.Add(new(c.Id,cap.Source,cap.Clock,cap.SourceHash,cap.ConditionHash,c.Count,cap.StartMs,c.PeriodMs,
-                    cap.Mapping.Select(m => new SignalColumn(m.Channel,PcsCapture.Channels[m.Channel],m.Source,m.Unit,m.Scale,m.Offset)).ToArray(),
-                    cap.Data.ToArray(),cap.Checksum,timing == null ? null : new(timing.Recipe,timing.Started,timing.Times.ToArray(),
-                        timing.Hash,timing.MaxErrorMs,c.Input!.TolerancePercent)));
+                captures.Add(PcsTable.Record(c));
             }
             TestValue Channel(string name) => cap?.Mapping.Any(m => m.Channel == name) == true
                 ? TestValue.String($"{key}/{c.Id}/{name}") : TestValue.Null;
@@ -144,7 +140,7 @@ internal static class EfficiencyLibrary
         if (cases.Any(c => c.Capture?.Source == "回环")) warnings.Add("本机回环仅验证通信");
         if (cases.Any(c => c.Capture?.Timing != null && c.Input?.Protocol != PcsProtocol.TimedTcp))
             warnings.Add("接收时刻无法证明仪器硬件同步");
-        if (cases.Any(c => c.Capture is { Source:not "仿真" }))
+        if (!suite && cases.Any(c => c.Capture is { Source:not "仿真" }))
             warnings.AddRange(plan.Review(PcsCatalog.Item(34),[]).Where(f => f.Verdict == TestVerdict.Indeterminate)
                 .Select(f => f.Name + " · " + f.Text));
         var rows = TestValue.List(cases.Select(Row));

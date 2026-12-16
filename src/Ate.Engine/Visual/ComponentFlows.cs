@@ -70,6 +70,7 @@ public static partial class VisualRun
             var ports = definition.Outputs.Select(p => p.Type.Port("out_" + p.Key,nullable:true)).Concat(Scalars(op)).ToArray();
             TestParameter[] metadata = [new("node",TestValueKind.Text,false),new("title",TestValueKind.Text,false),
                 new("library",TestValueKind.Text,false),new("digest",TestValueKind.Text,false),
+                new("basis",TestValueKind.Text,false),new("rules",TestValueKind.Text,false),
                 new("extension",TestValueKind.Text,false),new("extensionHash",TestValueKind.Text,false),
                 new("component",TestValueKind.Text,false),new("clause",TestValueKind.Text,false),ComponentLine.Schema,ComponentResult.NoticePort,
                 new("primaryVerdict",TestValueKind.Text,false),new("label",TestValueKind.Text,false),new("unit",TestValueKind.Text,false),new("value",TestValueKind.Number,false),
@@ -116,6 +117,8 @@ public static partial class VisualRun
         var node = frame.Project.ResolveComponent(call);
         var library = frame.Project.Libraries!.Single(l => l.Pin.Id == call.Package).Pin;
         foreach (var input in node.Inputs) input.Check(context.Inputs[input.Key]);
+        var scope = InspectionSet.Binding(frame.Project,block);
+        var inspection = scope == null ? null : InspectionFormats.For(frame.Project,node,scope);
         ComponentResult result;
         if (node.Managed != null)
         {
@@ -128,7 +131,14 @@ public static partial class VisualRun
                     throw new InvalidDataException($"{block.Title} / {port.Key} 波形来源与本次调用不一致");
                 signals.Add(port.Key,new(wave.Unit,wave.StartMs,wave.PeriodMs,Array.AsReadOnly(wave.Values)));
             }
-            result = await frame.Extensions.Execute(node,context,signals,token);
+            result = await frame.Extensions.Execute(node,context,signals,inspection,token);
+            if (inspection != null) result = InspectionResults.Bind(result,context.Inputs["records"]);
+        }
+        else if (inspection != null)
+        {
+            var catalog = frame.Project.Inspections!.Library(frame.Project).Content.Catalog!;
+            var calculated = node.Conditions?.Execute(frame.Project,node,call,context.Inputs,token);
+            result = InspectionFormats.Resolve(catalog.Format).Review(inspection,context.Inputs["records"],calculated,token);
         }
         else result = node.Conditions != null
             ? node.Conditions.Execute(frame.Project,node,call,context.Inputs,token)
@@ -142,6 +152,11 @@ public static partial class VisualRun
             ["digest"]=TestValue.String(library.Digest), ["clause"]=TestValue.String(node.Clause),
             ["observations"]=TestValue.List(result.Lines.Select(l => l.Encode()))
         };
+        if (scope != null)
+        {
+            fields["basis"] = TestValue.String(scope.Basis);
+            fields["rules"] = TestValue.String(scope.Rules);
+        }
         if (node.Managed is { } managed)
         {
             fields["extension"] = TestValue.String(managed.ToString());

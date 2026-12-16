@@ -11,6 +11,13 @@ public sealed record OperatorPlan(int Schema, string Caption, string Layout, str
 {
     public static OperatorPlan Default { get; } = new(1, "四工位仿真", "rows", "ABCD", "", false, [], false, "启动四工位");
 
+    internal OperatorPlan ApplyPolicy(Components.InspectionCatalog catalog) => this with
+    {
+        Caption = Caption == Default.Caption ? catalog.Caption : Caption,
+        StartLabel = StartLabel == Default.StartLabel ? catalog.StartLabel : StartLabel,
+        Order = catalog.Stations == 1 ? "A" : Order, Layout = catalog.Stations == 1 ? "rows" : Layout
+    };
+
     public OperatorPlan PcsLayout() => this with
     {
         Caption = Caption == Default.Caption ? "单台 PCS · 仿真与记录复算" : Caption,
