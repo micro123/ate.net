@@ -39,6 +39,17 @@ internal static partial class VisualChecks
         Check(frozen.Results.Count == 4 && frozen.Results.All(r => r.Simulation && r.EvidenceComplete && r.Verdict == TestVerdict.Pass), "independent snapshot");
         File.WriteAllText(Path.Combine(frozen.Directory, "source.atevis"), "{}");
         Check(!new RunArchive(root).ReadAsync(new(frozen.Id, frozen.Results[0].StationRunId)).Result.IntegrityVerified, "archive tamper");
+        var sweep = VisualExamples.LoadSweep();
+        var scan = VisualRun.Execute(root, sweep, inputs, default).Result;
+        foreach (var r in scan.Results)
+        {
+            var m = Ate.Scripts.ScriptBench.Measurements(r);
+            bool fault = r.StationId == "D";
+            Check(r.EvidenceComplete && r.Verdict == (fault ? TestVerdict.Fail : TestVerdict.Pass) &&
+                m.Length == 3 && Math.Abs(m[1].Value - (fault ? 4.92 : 4.995)) < 1e-8 &&
+                Math.Abs(m[2].Value - (fault ? -1.6 : 4.98)) < 1e-8, "LoadSweep " + r.StationId + " " + string.Join(" ", r.Errors));
+        }
+        Reject(() => VisualRun.Check(p with { Blocks = [new("z", BlockKind.Break, "break")] }));
         Console.WriteLine("Visual checks passed");
     }
 }

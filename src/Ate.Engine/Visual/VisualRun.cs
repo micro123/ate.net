@@ -14,27 +14,10 @@ public static partial class VisualRun
         public readonly StationInput Station = station;
         public readonly Dictionary<string, double> Numbers = [];
         public readonly Dictionary<string, bool> Passed = [];
+        public int Next;
         public double Load;
         public double Supply = project.Nominal;
         public double Voltage => Supply - Load * (Project.Resistance + (Station.Id == Project.FaultStation ? 0.15 : 0));
-    }
-
-    private sealed record Instruction(Block Node, double Argument);
-    private static Instruction[] Compile(VisualProject project)
-    {
-        project.Validate();
-        var program = new List<Instruction>();
-        foreach (var b in project.Blocks)
-        {
-            if (b.Kind is not (BlockKind.Read or BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.Note))
-                throw new InvalidDataException($"{b.Title} 尚无执行器");
-            if (b.Kind == BlockKind.Check && (b.Input == "" || b.Low > b.High) ||
-                b.Kind == BlockKind.Wait && b.Value is < 0 or > 30000)
-                throw new InvalidDataException($"{b.Title} 输入或范围无效");
-            program.Add(new(b, b.Value));
-        }
-        if (!program.Any(i => i.Node.Judge)) throw new InvalidDataException("至少需要一项判定");
-        return [..program];
     }
 
     private sealed class NativeStep(Instruction op, Dictionary<string, Frame> frames,
@@ -44,6 +27,7 @@ public static partial class VisualRun
         {
             var frame = frames[context.Invocation.StationId];
             var b = op.Node;
+            if (op.Index < frame.Next) return TestStepOutput.Empty;
             double input = b.Input == "" ? op.Argument : frame.Numbers[b.Input];
             if (observe != null) await observe(new(frame.Station.Id, b, true, input, TestVerdict.NotEvaluated), token);
             token.ThrowIfCancellationRequested();
@@ -52,6 +36,15 @@ public static partial class VisualRun
             {
                 case BlockKind.Load: frame.Load = input; break;
                 case BlockKind.Supply: frame.Supply = input; break;
+                case BlockKind.Group:
+                case BlockKind.Sweep: break;
+                case BlockKind.Break: frame.Next = op.Exit; break;
+                case BlockKind.IfPass:
+                case BlockKind.IfFail:
+                    if (frame.Passed[b.Input] != (b.Kind == BlockKind.IfPass)) frame.Next = op.Exit;
+                    break;
+                case BlockKind.ErrorPercent: value = 100 * (input - b.Value) / b.Value; break;
+                case BlockKind.Retest:
                 case BlockKind.Read: value = frame.Voltage; break;
                 case BlockKind.Wait: await Task.Delay(TimeSpan.FromMilliseconds(input), token); break;
                 case BlockKind.Check:
@@ -88,8 +81,8 @@ public static partial class VisualRun
         {
             string type = $"visual.{index}";
             registry.Register(new TestStepRegistration(type, 1, [],
-                [new("node", TestValueKind.Text), new("title", TestValueKind.Text), new("value", TestValueKind.Number),
-                 new("label", TestValueKind.Text, false), new("unit", TestValueKind.Text),
+                [new("node", TestValueKind.Text, false), new("title", TestValueKind.Text, false), new("value", TestValueKind.Number, false),
+                 new("label", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
                  new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false)],
                 () => new NativeStep(op, frames, observe)));
             return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,
