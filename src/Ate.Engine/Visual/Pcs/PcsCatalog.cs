@@ -101,6 +101,7 @@ public sealed partial record PcsPlan
     internal void Validate()
     {
         ValidateLab();
+        ValidateMeasurements();
         ValidateEvidence();
         if (Regulation == null) throw new InvalidDataException("调频参数缺失");
         Regulation.Validate();

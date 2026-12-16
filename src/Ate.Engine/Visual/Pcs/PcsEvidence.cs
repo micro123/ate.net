@@ -88,9 +88,11 @@ public sealed partial record PcsPlan
 
     public string ReviewScope(int item)
     {
+        var readings = MeasurementsFor(item).ToArray();
         var basis = this with
         {
             Evidence = [],
+            Measurements = readings.Length == 0 ? null : readings,
             Cases = Cases.Where(c => c.Item == item).Select(c =>
                 c.Capture == null ? c : c with { Capture = c.Capture with { Data = [] } }).ToArray()
         };
@@ -103,7 +105,8 @@ public sealed partial record PcsPlan
         var checks = PcsCheck.For(item.Number);
         var records = checks.Select(c => (Check: c, Entry: Evidence.FirstOrDefault(e => e.CheckId == c.Id))).ToArray();
         bool real = Cases.Any(c => c.Item == item.Number && c.Capture is { Source: not "仿真" });
-        if (!real && records.All(p => p.Entry == null)) return calculated;
+        var readings = MeasurementsFor(item.Number).ToArray();
+        if (!real && readings.Length == 0 && records.All(p => p.Entry == null)) return calculated;
         string scope = ReviewScope(item.Number);
         List<PcsFinding> manual = [];
         foreach (var (check, e) in records)
@@ -125,13 +128,18 @@ public sealed partial record PcsPlan
         }
         bool independent = item.Number is >= 4 and <= 9 || Preset(item.Number).Length == 0;
         var result = new List<PcsFinding>();
-        if (!independent || Cases.Any(c => c.Item == item.Number))
+        bool confirmed = manual.All(r => r.Verdict is TestVerdict.Pass or TestVerdict.NotEvaluated)
+            && manual.Any(r => r.Verdict == TestVerdict.Pass);
+        PcsFinding Reviewed(PcsFinding row) => row.Reviewable && confirmed
+            ? row with { Verdict = TestVerdict.NotEvaluated, Rule = "另见人工复核 · " + row.Rule } : row;
+        if (!independent || Cases.Any(c => c.Item == item.Number)) result.AddRange(calculated.Select(Reviewed));
+        foreach (var row in readings)
         {
-            bool confirmed = manual.All(r => r.Verdict is TestVerdict.Pass or TestVerdict.NotEvaluated)
-                && manual.Any(r => r.Verdict == TestVerdict.Pass);
-            result.AddRange(calculated.Select(r => r.Reviewable && confirmed ?
-                r with { Verdict = TestVerdict.NotEvaluated, Rule = "另见人工复核 · " + r.Rule } : r));
+            result.Add(new(row.Location + " · 专项报告", row.Spec.Label, Text:row.Reference));
+            result.AddRange(row.Read(this).Select(Reviewed));
         }
+        if (manual.All(r => r.Verdict == TestVerdict.NotEvaluated))
+            result.Add(Pending(item.Title, "检查子项均标为不适用，需复核项目范围"));
         result.AddRange(manual);
         if (LabIssues([item.Number]).FirstOrDefault() is { } issue) result.Add(Pending("4–6 试验条件", issue));
         return result.ToArray();

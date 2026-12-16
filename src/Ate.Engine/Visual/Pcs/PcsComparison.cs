@@ -12,6 +12,11 @@ internal static class PcsComparison
         {
             Session = p.Session with { Serial = "", Date = null, Inspector = "" },
             Evidence = [],
+            Measurements = p.Measurements?.Select(m => m with
+            {
+                Reference = "",
+                Values = m.Values.Select((v,i) => m.Spec.Fields[i].Parameter ? v : 0d).ToArray()
+            }).ToArray(),
             Cases = p.Cases.Select(c => c.Capture is not { } capture ? c : c with
             {
                 Capture = capture with { Data = [], StartMs = 0, SourceHash = "", Checksum = "", Timing = null }

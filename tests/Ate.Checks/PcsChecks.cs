@@ -23,6 +23,7 @@ internal static partial class VisualChecks
         QualityChecks(root);
         RideChecks(root);
         EvidenceChecks(root);
+        MeasurementChecks(root);
         PcsReports(root);
         PcsBulk(root);
         if (args.Contains("--sample")) PcsDelivery(root);

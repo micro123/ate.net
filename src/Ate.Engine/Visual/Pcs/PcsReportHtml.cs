@@ -171,6 +171,14 @@ internal sealed partial record PcsReport
         {
             string scope = Plan.ReviewScope(ch.Item.Number);
             b.Append($"<h3>{H(ch.Heading)}</h3>");
+            if (ch.Measurements.Length > 0)
+            {
+                Table(b,"专项测点","读数类型","原始值","报告编号");
+                foreach (var row in ch.Measurements)
+                    Row(b,row.Location,row.Spec.Label,
+                        string.Join("　",row.Spec.Fields.Select((f,i) => f.Name + " " + N(row.Values[i],f.Unit))),row.Reference);
+                b.Append("</tbody></table>");
+            }
             Table(b,"检查项","结论 / 实测","检查与复核","材料编号 / 观测");
             foreach (var check in ch.Checks)
             {

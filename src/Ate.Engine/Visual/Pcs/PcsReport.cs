@@ -3,10 +3,10 @@ using SimpleSharp.TestEngine;
 namespace Ate.Visual;
 
 internal sealed record PcsChapter(PcsItem Item, string Status, int Executions, ReportLine[] Rows,
-    PcsCase[] Cases, PcsCheck[] Checks)
+    PcsCase[] Cases, PcsCheck[] Checks, PcsMeasurement[] Measurements)
 {
     internal string Sources => string.Join("、", Cases.Where(c => c.Capture != null)
-        .Select(c => c.Capture!.Source).Distinct());
+        .Select(c => c.Capture!.Source).Distinct().Concat(Measurements.Length == 0 ? [] : new[] { "专项报告" }));
     internal string Coverage => $"{Cases.Count(c => c.Capture != null)} / {Cases.Length}";
     internal string Heading => $"{Item.Number:00}  {Item.Title}";
 }
@@ -22,7 +22,7 @@ internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapte
         ["events"]="指令与时序", ["rules"]="自定义判据", ["charts"]="记录曲线", ["checks"]="检查与证据"
     };
     internal static ReportField[] DefaultSections() => Sections.Keys.Select(k => new ReportField(k,true)).ToArray();
-    internal const string Calculation = "PCS-2023.1";
+    internal const string Calculation = "PCS-2023.2";
     internal string Summary => $"共 {Chapters.Length} 项    合格 {Chapters.Count(i => i.Status == "合格")}    " +
         $"超限 {Chapters.Count(i => i.Status == "超限")}    待复核 {Chapters.Count(i => i.Status == "待复核")}    " +
         $"未执行或停用 {Chapters.Count(i => i.Executions == 0)}";
@@ -52,7 +52,7 @@ internal sealed partial record PcsReport(PcsPlan Plan, string Version, PcsChapte
                 executed.All(s => s.Verdict == TestVerdict.Pass && s.State == TestStepState.Completed) ? "合格" : "待复核";
             clauses.Add(new(PcsCatalog.Item(number),status,executed.Length,
                 rows.Where(r => r.Node != null && ids.Contains(r.Node)).ToArray(),
-                plan.Cases.Where(c => c.Item == number).ToArray(), PcsCheck.For(number)));
+                plan.Cases.Where(c => c.Item == number).ToArray(), PcsCheck.For(number),plan.MeasurementsFor(number).ToArray()));
         }
         if (clauses.Sum(c => c.Rows.Length) != rows.Count(r => r.Node != null))
             throw new InvalidDataException("检测记录未关联到快照中的条款");
