@@ -158,14 +158,19 @@ return DesktopThread.Run(() =>
 
 public static class ConsoleBindings
 {
-    public static (int Width, int Height) LaunchSize(Application app)
+    public static (int Width, int Height) LaunchSize(Application app) =>
+        LaunchSize(app.TryGetScreenGeometryAt(new ScreenPoint(0, 0), out var screen) ? screen : default);
+
+    internal static (int Width, int Height) LaunchSize(ScreenGeometry screen)
     {
         const int width = 1920, height = 1080;
-        if (!app.TryGetScreenGeometryAt(new ScreenPoint(0, 0), out var screen) || screen.Scale <= 0)
+        // X11 desktops without a window manager can omit _NET_WORKAREA.
+        var area = screen.WorkArea is { Width: > 0, Height: > 0 } ? screen.WorkArea : screen.Monitor;
+        if (screen.Scale <= 0 || area.Width <= 0 || area.Height <= 0)
             return (width, height);
         // Native window creation takes logical units. Leave space for the OS frame on smaller desktops.
-        int w = Math.Min((int)(width / screen.Scale), (int)(screen.WorkArea.Width / screen.Scale) - 24);
-        int h = Math.Min((int)(height / screen.Scale), (int)(screen.WorkArea.Height / screen.Scale) - 64);
+        int w = Math.Min((int)(width / screen.Scale), (int)(area.Width / screen.Scale) - 24);
+        int h = Math.Min((int)(height / screen.Scale), (int)(area.Height / screen.Scale) - 64);
         return (Math.Max(800, w), Math.Max(480, h));
     }
 

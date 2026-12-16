@@ -31,6 +31,12 @@ internal static partial class VisualChecks
 
     private static string Workspace(string root, string[] args)
     {
+        var desktop = new ScreenGeometry(default, new(0,0,1600,1000), default, 1);
+        Check(ConsoleBindings.LaunchSize(desktop) == (1576,936), "missing desktop work area");
+        Check(ConsoleBindings.LaunchSize(desktop with { WorkArea = new(0,0,1500,900), Scale = 1.25f }) ==
+            (1176,656), "scaled working area takes priority");
+        Check(ConsoleBindings.LaunchSize(desktop with { Monitor = new(0,0,800,480) }) == (800,480),
+            "minimum launch dimensions");
         string recovery = Path.Combine(root, "visual", "recovery");
         string orphan = Path.Combine(recovery, "2147483647-draft.atevis");
         VisualExamples.LoadSweep().Save(orphan);
