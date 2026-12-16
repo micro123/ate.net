@@ -9,6 +9,7 @@ public sealed record NodeEvent(string Station, Block Block, bool Before, double 
 {
     public TimeSpan Elapsed { get; init; }
     internal PcsFinding[] Findings { get; init; } = [];
+    internal Trace? Capture { get; init; }
 }
 
 public static partial class VisualRun
@@ -28,7 +29,7 @@ public static partial class VisualRun
     }
 
     private sealed class NativeStep(Instruction op, Dictionary<string, Frame> frames,
-        Func<NodeEvent, CancellationToken, Task>? observe) : ITestStep
+        Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading) : ITestStep
     {
         public async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
         {
@@ -38,13 +39,19 @@ public static partial class VisualRun
             double input = b.Input == "" ? op.Argument : frame.Numbers[b.Input];
             if (observe != null) await observe(new(frame.Station.Id, b, true, input, TestVerdict.NotEvaluated), token);
             token.ThrowIfCancellationRequested();
-            long started = observe == null ? 0 : Stopwatch.GetTimestamp();
+            bool monitored = observe != null || reading != null;
+            long started = monitored ? Stopwatch.GetTimestamp() : 0;
+            async Task Notify(NodeEvent e)
+            {
+                reading?.Invoke(e);
+                if (observe != null) await observe(e, token);
+            }
             if (b.Kind == BlockKind.Inspection)
             {
                 var findings = frame.Project.Pcs!.Evaluate(PcsCatalog.Resolve(b), token);
                 var state = PcsFinding.Overall(findings);
-                if (observe != null) await observe(new(frame.Station.Id, b, false, 0, state)
-                    { Elapsed = Stopwatch.GetElapsedTime(started), Findings = findings }, token);
+                if (monitored) await Notify(new(frame.Station.Id, b, false, 0, state)
+                    { Elapsed = Stopwatch.GetElapsedTime(started), Findings = findings });
                 return new(new Dictionary<string, TestValue>
                 {
                     ["node"] = TestValue.String(b.Id), ["title"] = TestValue.String(b.Title),
@@ -56,6 +63,7 @@ public static partial class VisualRun
             double ConvertReading(double raw) => device == null ? raw : SimDriver.Exchange(device, raw).Value;
             double value = input;
             TestValue? capture = null;
+            Trace? trace = null;
             switch (b.Kind)
             {
                 case BlockKind.Load: frame.Load = value = ConvertReading(input); break;
@@ -84,7 +92,12 @@ public static partial class VisualRun
                     var wave = frame.Waves[b.Id] = Signals.Wave(frame.Project, b, frame.Waves.GetValueOrDefault(b.Input), token);
                     // Channel sources are already in the frozen project. Only new acquisitions need an artifact.
                     if (b.Kind == BlockKind.Capture)
+                    {
                         capture = await RunData.WriteWaveAsync(context, wave.Values, wave.PeriodMs / 1000, b.Id, wave.Unit, token);
+                        if (monitored)
+                            trace = new(Guid.Parse(capture.Text!), wave.Values, wave.PeriodMs / 1000, wave.Unit, b.Id,
+                                Run: context.Invocation.StationRunId, Label: b.Title);
+                    }
                     else value = wave.Values.Max(Math.Abs);
                     break;
                 case BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum or BlockKind.Mean
@@ -127,14 +140,14 @@ public static partial class VisualRun
                 output["low"] = TestValue.Numeric(b.Low);
                 output["high"] = TestValue.Numeric(b.High);
             }
-            if (observe != null) await observe(new(frame.Station.Id, b, false, value, verdict)
-                { Elapsed = Stopwatch.GetElapsedTime(started) }, token);
+            if (monitored) await Notify(new(frame.Station.Id, b, false, value, verdict)
+                { Elapsed = Stopwatch.GetElapsedTime(started), Capture = trace });
             return new(output, verdict);
         }
     }
 
     private static (TestRegistry Registry, CompiledTestPlan Plan) Build(VisualProject project, int version,
-        Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe)
+        Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading = null)
     {
         var program = Compile(project);
         var registry = new TestRegistry();
@@ -147,7 +160,7 @@ public static partial class VisualRun
                  new("label", TestValueKind.Text, false), new("record", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
                  new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false),
                  new("wave", TestValueKind.Artifact, false), PcsFinding.Schema],
-                () => new NativeStep(op, frames, observe)));
+                () => new NativeStep(op, frames, observe, reading)));
             return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,
                 Timeout = op.Node.Kind == BlockKind.Wait ? timeout : TimeSpan.FromMinutes(observe == null ? 1 : 5) };
         }).ToArray();
@@ -195,12 +208,12 @@ public static partial class VisualRun
 
     internal static async Task<BatchResult> Execute(string storage, VisualProject project, StationInput[] inputs,
         CancellationToken token, int version = 0, Action<TestRunResult>? completed = null,
-        Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null)
+        Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null, Action<NodeEvent>? reading = null)
     {
         token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
         var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s));
-        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe);
+        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading);
         var id = admission?.Batch ?? Guid.NewGuid();
         string folder = Path.Combine(storage, id.ToString("N"));
         project.Save(Path.Combine(folder, "source.atevis"));

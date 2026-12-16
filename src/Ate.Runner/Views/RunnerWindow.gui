@@ -1,4 +1,5 @@
 namespace Ate.Runner
+using Ate.Controls
 
 component RunnerWindow {
     viewmodel RunnerModel
@@ -16,6 +17,7 @@ component RunnerWindow {
         }
         Grid {
             Grid.Row: 1
+            Visible: !Monitoring
             Margin: "16,8"
             ColumnSpec: "*,156"
             RowSpec: "*,*"
@@ -23,8 +25,26 @@ component RunnerWindow {
             TextBlock { Grid.Row: 1; Text: Info; Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center; FontSize: 15 }
             Button BrowseKey { Grid.Column: 1; Grid.RowSpan: 2; Text: "打开运行包"; IsEnabled: !Running && !ReceiptPending; on Click: bind(BrowseCommand) }
         }
+        Grid MonitorBar {
+            Grid.Row: 1
+            Margin: "16,10"
+            Visible: Monitoring
+            ColumnSpec: "*,auto,auto"
+            ColumnSpacing: 12
+            TextBlock MonitorTitle { Wrap: false; ScrollOnOverflow: true; FontSize: 17; VerticalAlignment: Center; Foreground: theme.Accent }
+            ComboBox MonitorSource { Grid.Column: 1; Width: 212; Height: 38; VerticalAlignment: Center; AccessibleName: "工况记录" }
+            ComboBox MonitorStation { Grid.Column: 2; Width: 130; Height: 38; VerticalAlignment: Center; AccessibleName: "选择工位" }
+        }
+        Border {
+            Grid.Row: 2
+            Visible: Monitoring
+            BackgroundColor: theme.Surface
+            Margin: "16,0"
+            MonitorView Monitor {}
+        }
         Grid Body {
             Grid.Row: 2
+            Visible: !Monitoring
             Margin: "16,0"
             ColumnSpacing: 14
             ColumnSpec: "3*,2*"
@@ -114,6 +134,7 @@ component RunnerWindow {
             ColumnSpec: "156,*,156,240"
             ColumnSpacing: 12
             Button ReportKey { Text: "报告目录"; IsEnabled: CanReport && !Running; on Click: bind(ReportsCommand) }
+            Button MonitorKey { Grid.Column: 1; Text: MonitorLabel; IsEnabled: Running || Finished; on Click: bind(ToggleMonitorCommand) }
             Button StopKey { Grid.Column: 2; Text: "取消运行"; IsEnabled: Running; on Click: bind(StopCommand) }
             Button ReceiptKey { Grid.Column: 3; use PrimaryKey; Text: "确认已复核"; Visible: ReceiptPending; IsEnabled: !Running; on Click: bind(AcceptResultsCommand) }
             Button NextKey { Grid.Column: 3; use PrimaryKey; Text: "下一批"; Visible: Finished && !ReceiptPending; IsEnabled: !Running; on Click: bind(NextBatchCommand) }

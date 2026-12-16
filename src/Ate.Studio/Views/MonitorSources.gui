@@ -1,0 +1,42 @@
+namespace Ate.Views
+
+style MonitorLink for Button {
+    Height: 32
+    Padding: "7,0,5,0"
+    HorizontalContentAlignment: Start
+    NormalColor: theme.Surface
+    Foreground: theme.Foreground
+    BorderColor: theme.Surface
+    CornerRadius: 2
+}
+
+style MonitorNote for TextBlock {
+    Wrap: true
+    Foreground: theme.MutedForeground
+    Margin: "5,3"
+}
+
+component MonitorSources {
+    Panel {
+        Spacing: 4
+        TextBlock Heading { Text: "数据来源"; Margin: "5,4"; Foreground: theme.Accent }
+        TextBlock ArchiveProject { use MonitorNote; Visible: false }
+        Button Results { use MonitorLink; Text: "执行读数" }
+        Panel Records {
+            Spacing: 4
+            TextBlock { use MonitorNote; Text: "工况记录" }
+            ComboBox Cases { Height: 32 }
+            Button Traces { use MonitorLink; Text: "查看工况通道" }
+            TextBlock Origin { use MonitorNote }
+            TextBlock Clock { use MonitorNote }
+        }
+        Button History { use MonitorLink; Text: "运行历史" }
+        Button Current { use MonitorLink; Text: "查看当前工程" }
+        Panel Identity {
+            Spacing: 3
+            TextBlock Station { Foreground: theme.Accent; Margin: "5,4" }
+            TextBlock Serial { use MonitorNote }
+            TextBlock StartTime { use MonitorNote }
+        }
+    }
+}

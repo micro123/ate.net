@@ -186,9 +186,10 @@ public sealed record PcsCapture(string Source, string Clock, double StartMs, str
     }
 
     // Project checks consume the same bytes as analysis without allocating each channel.
-    internal void ReadSamples(PcsCase condition, CancellationToken token, Dictionary<string, double[]>? columns = null)
+    internal void ReadSamples(PcsCase condition, CancellationToken token, Dictionary<string, double[]>? columns = null,
+        Action<int, double>? visitTime = null)
     {
-        Timing?.CheckSamples(condition, StartMs, token);
+        Timing?.CheckSamples(condition, StartMs, token, visitTime);
         using var stream = new MemoryStream(Data, writable: false);
         using var zip = new ZLibStream(stream, CompressionMode.Decompress);
         int points = condition.Count;

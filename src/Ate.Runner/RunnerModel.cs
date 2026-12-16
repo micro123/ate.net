@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using Ate.Scripts;
 using Ate.Visual;
 using SimpleSharp.Gui.Core;
@@ -34,6 +35,10 @@ public sealed partial class RunnerModel : ObservableObject
     public string? LastDirectory { get; private set; }
     public int Confirmed { get; private set; }
     internal VerdictRow[] PcsRows { get; private set; } = [];
+    internal Dictionary<string, MeasurementSeries[]> Readings { get; private set; } = [];
+    internal event Action<NodeEvent>? Reading;
+    [Observable] private bool _monitoring;
+    [Observable] private string _monitorLabel = "数值监视";
     public event Action? LayoutChanged;
     public event Action? EditingDone;
     [Observable] private bool _needsCheck;
@@ -81,6 +86,7 @@ public sealed partial class RunnerModel : ObservableObject
     {
         if (Running || ReceiptPending) return;
         EditingDone?.Invoke();
+        ClearMonitor();
         PcsRows = [];
         Loaded = CanReport = Finished = false;
         SerialA = SerialB = SerialC = SerialD = "";
@@ -184,6 +190,7 @@ public sealed partial class RunnerModel : ObservableObject
     [Command] public void NextBatch()
     {
         if (!Loaded || Running || !Finished || ReceiptPending) return;
+        ClearMonitor();
         SerialA = SerialB = SerialC = SerialD = "";
         StateA = StateB = StateC = StateD = "等待";
         SummaryA = SummaryB = SummaryC = SummaryD = "";
@@ -195,6 +202,20 @@ public sealed partial class RunnerModel : ObservableObject
         ResetChecks();
     }
 
+    private void ClearMonitor()
+    {
+        Monitoring = false;
+        MonitorLabel = "数值监视";
+        Readings = [];
+    }
+
+    [Command] private void ToggleMonitor()
+    {
+        if (!Running && !Finished) return;
+        Monitoring = !Monitoring;
+        MonitorLabel = Monitoring ? "返回操作台" : "数值监视";
+    }
+
     [Command] public void Start()
     {
         if (_package is not { } package || Running || Finished) return;
@@ -204,6 +225,8 @@ public sealed partial class RunnerModel : ObservableObject
         catch (ArgumentException e) { Status = e.Message; return; }
         if (NeedsCheck) { Status = "请先按顺序核对准备步骤。"; return; }
         var confirmed = Operation.Checks.Take(Confirmed).ToArray();
+        ClearMonitor();
+        bool monitor = Reading != null;
         Running = true;
         CanReport = false;
         StateA = StateB = StateC = StateD = "运行中";
@@ -217,8 +240,21 @@ public sealed partial class RunnerModel : ObservableObject
             Task<BatchResult>? execution = null;
             try
             {
-                execution = package.RunAsync(_storage, inputs, token, result => _post(() => Display(result)), confirmed);
+                execution = package.RunAsync(_storage, inputs, token, result => _post(() => Display(result)), confirmed,
+                    monitor ? QueueReadings() : null);
                 var batch = await execution;
+                var measurements = new Dictionary<string, MeasurementSeries[]>();
+                if (monitor)
+                    foreach (var r in batch.Results)
+                    {
+                        Trace[] waves = [];
+                        if (r.Steps.Any(s => s.Outputs.ContainsKey("wave")))
+                        {
+                            var record = await new RunArchive(_storage).ReadAsync(new(batch.Id, r.StationRunId));
+                            if (record.IntegrityVerified) waves = record.Traces;
+                        }
+                        measurements[r.StationId] = MeasurementBook.Read(r, package.Visual, waves);
+                    }
                 var text = string.Join("\n\n", batch.Results.Select(r => string.Join("\n", ScriptBench.Describe(r))));
                 var summary = package.Visual is { Pcs: not null } source &&
                     batch.Results.Single() is { State: TestRunState.Completed, EvidenceComplete: true } result
@@ -226,6 +262,7 @@ public sealed partial class RunnerModel : ObservableObject
                 _post(() =>
                 {
                     LastDirectory = batch.Directory;
+                    Readings = measurements;
                     _reports = Path.Combine(batch.Directory, "reports");
                     CanReport = Directory.Exists(_reports);
                     Details = text;
@@ -251,6 +288,7 @@ public sealed partial class RunnerModel : ObservableObject
                     if (execution == null && !token.IsCancellationRequested)
                     {
                         StateA = StateB = StateC = StateD = "未接纳";
+                        ClearMonitor();
                         Status = "未启动    " + e.Message;
                         ResetChecks();
                         return;
@@ -266,6 +304,23 @@ public sealed partial class RunnerModel : ObservableObject
             }
             finally { _post(() => { Running = false; _stop?.Dispose(); _stop = null; }); }
         });
+    }
+
+    // At most one UI message per burst, even when four stations finish steps concurrently.
+    private Action<NodeEvent> QueueReadings()
+    {
+        var queue = new ConcurrentQueue<NodeEvent>();
+        int posted = 0;
+        return e =>
+        {
+            queue.Enqueue(e);
+            if (Interlocked.Exchange(ref posted, 1) != 0) return;
+            _post(() =>
+            {
+                Interlocked.Exchange(ref posted, 0);
+                while (queue.TryDequeue(out var value)) Reading?.Invoke(value);
+            });
+        };
     }
 
     private void Display(TestRunResult r)

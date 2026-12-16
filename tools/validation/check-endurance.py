@@ -80,13 +80,13 @@ def check_application(directory, app, installed=None):
         libraries = {d.split("/")[0] for d in deps}
         require(deps == meta["dependencies"] and len(libraries) == len(deps) and
                 all(d + ".dll" in files for d in libraries) and
-                {d for d in libraries if d.startswith("Ate.")} == {app, "Ate.Engine"}, name + " dependencies")
+                {d for d in libraries if d.startswith("Ate.")} == {app, "Ate.Engine", "Ate.Controls"}, name + " dependencies")
         if installed is not None:
             # The session header fingerprints the exact Runner metadata and assemblies used by the test.
             for field, filename in HASHES.items():
                 require(digest(z.read(filename)) == installed[field], filename + " differs from the installed Runner")
             require(meta["bytes"] < 50*MIB and path.stat().st_size < 25*MIB, name + " size")
-            require(libraries == {"Ate.Runner", "Ate.Engine", "Acornima", "Jint", "SimpleSharp.Core",
+            require(libraries == {"Ate.Runner", "Ate.Engine", "Ate.Controls", "Acornima", "Jint", "SimpleSharp.Core",
                                   "SimpleSharp.Gui", "SimpleSharp.Gui.Platform", "SimpleSharp.TestEngine"},
                     name + " unexpected development dependency")
         for filename, entry in files.items():

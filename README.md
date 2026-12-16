@@ -6,7 +6,7 @@
 
 ## 可视化开发
 
-[功能进度与待办](docs/studio-progress.md) · [储能变流器使用说明](docs/pcs-guide.md) · [PCS 验收记录](docs/pcs-progress.md)
+[功能进度与待办](docs/studio-progress.md) · [数值监视与归档回放](docs/monitoring.md) · [储能变流器使用说明](docs/pcs-guide.md) · [PCS 验收记录](docs/pcs-progress.md)
 
 想试用储能变流器工程，可打开“检测方案”，点“PCS · 效率与损耗仿真”后按 F5。选择“PCS · 完整检测方案”可编排 60 个项目，在“准备清单”查看缺口。PCS 运行包只使用 A 工位，Runner 复算已保存记录。
 
@@ -15,6 +15,8 @@
 双击序列容器行展开或折叠，F2 改名，Ctrl+D 禁用。可以将工具箱中的步骤拖入序列、流程图、数据流或积木。属性可点“应用参数”，切换步骤或保存时也会提交有效修改。Ctrl+Shift+S 另存，异常退出后从文件菜单恢复已提交的修改。
 
 选择工位后点“仿真”。在运行输出中按 Ctrl+F 搜索，结合来源和类型筛选。双击记录定位步骤，Ctrl+C 复制当前行，Ctrl+Shift+C 复制筛选结果，Ctrl+E 导出筛选结果。需要脚本时打开“脚本工具”或使用 `--scripts`。
+
+在负载扫描示例中切到 D 工位，打开“数值监视”并按 F5。点“仅异常”，选择“输出电压”，可看到 4.92 V 低于下限 0.03 V。在“运行历史”查询 Studio 或 Runner 的记录，选中一条后点“回放测量数据”，可从异常点追溯到对应的执行记录。
 
 按 F1 查看使用引导，F6 检查工程，F5 仿真或继续，F8 暂停，F10 单步，Shift+F5 停止。检查和发布在后台执行，含采集记录时状态栏显示核验进度。可点“停止”取消，已保存的工程仍会保留。Ctrl+Alt+T 切换蓝色和青绿主题。工程文件页可一次加入多个工程，切换前保存当前工程，回到原文件后保留本次会话的撤销记录。
 
@@ -158,6 +160,7 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --network --publi
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --debugger --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --specifications --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --signals --published --win32 --capture
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --monitor
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --quality --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --reports --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --operator --published --win32 --capture

@@ -1,0 +1,49 @@
+namespace Ate.Views
+using Ate
+
+style JournalCell for TextBlock {
+    Wrap: false
+    VerticalAlignment: Center
+    ScrollOnOverflow: true
+    FontSize: 14
+}
+
+component RunJournal {
+    viewmodel JournalModel
+    Grid {
+        Padding: 10
+        RowSpec: "34,30,*,48"
+        RowSpacing: 4
+        Grid {
+            ColumnSpec: "118,118,*,auto"
+            ColumnSpacing: 8
+            Button Return { Text: "返回查询结果" }
+            ComboBox Mode { Grid.Column: 1; AccessibleName: "过程记录类型"; Items: ["测试步骤", "引擎事件"]; SelectedIndex: 0 }
+            TextBox Search { Grid.Column: 2; AccessibleName: "搜索过程记录"; ToolTipText: "搜索时间、路径、测项、状态和内容" }
+            TextBlock { use JournalCell; Grid.Column: 3; Text: Count; Foreground: theme.MutedForeground }
+        }
+        TextBlock { use JournalCell; Grid.Row: 1; Text: Identity; Foreground: theme.Accent }
+        DataGrid<int> Entries {
+            Grid.Row: 2
+            ColumnDefinitions: bind(Columns)
+            ItemHeight: 32
+            HeaderHeight: 32
+            AlternatingRowBackground: Color.FromRgb(0xF4F8FC)
+            repeat row: JournalEntry in Lines key row.Index {
+                DataGridRow {
+                    TextBlock { use JournalCell; Text: Time }
+                    TextBlock { use JournalCell; Text: Path }
+                    TextBlock { use JournalCell; Text: Title }
+                    TextBlock { use JournalCell; Text: Value }
+                    TextBlock { use JournalCell; Text: Status; Foreground: Ink }
+                    TextBlock { use JournalCell; Text: Elapsed }
+                }
+            }
+        }
+        ScrollViewer {
+            Grid.Row: 3
+            HorizontalScrollBarVisibility: Disabled
+            TextBlock { Text: Detail; Wrap: true; Foreground: theme.MutedForeground; FontSize: 14 }
+        }
+    }
+}

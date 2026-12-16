@@ -67,15 +67,7 @@ public sealed partial class VisualDesk
                     Status = "原步骤已变更    " + line.Detail;
                     return;
                 }
-                while (node.Parent != "")
-                {
-                    _collapsed.Remove(node.Parent);
-                    node = Project.Blocks.Single(b => b.Id == node.Parent);
-                }
-                Page = "测试序列";
-                Select(step.Id);
-                var tree = (TreeDataGrid<string>)Shell.Find<ScrollViewer>("Board").Content!;
-                if (tree.SelectedIndex >= 0) tree.ScrollIntoView(tree.SelectedIndex);
+                LocateStep(node.Id);
                 Status = line.Detail;
             });
         };
@@ -89,7 +81,12 @@ public sealed partial class VisualDesk
             Shell.Find<MenuItem>(key + "Menu").Click += (_, _) => Guard(action);
         }
         Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) => await Shell.Find<DockLayout>("Workspace").Workspace.ResetAsync();
-        Shell.Find<Button>("Target").Click += (_, _) => Guard(() => { Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString(); _variables.Clear(); _preview = null; Refresh(); });
+        Shell.Find<Button>("Target").Click += (_, _) => Guard(() =>
+        {
+            Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString();
+            ResetReadings();
+            Refresh();
+        });
         bool teal = false;
         Shell.Find<MenuItem>("ThemeMenu").Click += (_, _) => Application.Current!.Theme = ConsoleBindings.StudioTheme(teal = !teal);
         Shell.Find<MenuItem>("GuideMenu").Click += (_, _) => Guard(() => { Page = "使用引导"; Refresh(); });
@@ -107,6 +104,20 @@ public sealed partial class VisualDesk
         Replace(Project, null);
         RecentProjects();
         RecoveryMenu();
+    }
+
+    private void LocateStep(string id)
+    {
+        var node = Project.Blocks.Single(b => b.Id == id);
+        while (node.Parent != "")
+        {
+            _collapsed.Remove(node.Parent);
+            node = Project.Blocks.Single(b => b.Id == node.Parent);
+        }
+        Page = "测试序列";
+        Select(id);
+        var tree = (TreeDataGrid<string>)Shell.Find<ScrollViewer>("Board").Content!;
+        if (tree.SelectedIndex >= 0) tree.ScrollIntoView(tree.SelectedIndex);
     }
 
     internal void Guard(Action? action = null)
@@ -129,6 +140,7 @@ public sealed partial class VisualDesk
         _path = path;
         _saved = ProjectDigest;
         _breakpoints.Clear(); _watched.Clear(); _variables.Clear(); _preview = null;
+        ResetMonitor();
         _copied = [];
         _channelIndex = 0;
         _pcsPage = "项目清单";
@@ -154,7 +166,7 @@ public sealed partial class VisualDesk
     internal bool CanClose()
     {
         if (Busy) { Stop(); Status = "正在停止，请稍后关闭"; return false; }
-        try { CommitDraft(); if (Dirty) Save(); SaveWorkspace(); return true; }
+        try { CommitDraft(); if (Dirty) Save(); SaveWorkspace(); LeaveMonitor(); return true; }
         catch (Exception e) { Status = e.Message; return false; }
     }
 
@@ -237,8 +249,10 @@ public sealed partial class VisualDesk
     };
     internal void Refresh()
     {
+        LeaveMonitor();
+        Journal?.Dispose();
+        Journal = null;
         if (Project.Pcs != null) Station = "A";
-        Shell.Find<Button>("Target").IsEnabled = Project.Pcs == null;
         _draft = null;
         _treeBinding?.Dispose();
         _treeBinding = null;
@@ -246,7 +260,24 @@ public sealed partial class VisualDesk
         Button? active = null;
         foreach (var (page, icon) in Pages)
         {
-            var tab = Row(page, () => Guard(() => { if (page == "工程文件" && Page != page) _lastEditor = Page; Page = page; Refresh(); }), page == Page);
+            var tab = Row(page, () =>
+            {
+                if (_running && page is "数值监视" or "测试序列")
+                {
+                    if (Page == page) return;
+                    string status = Status;
+                    if (page == "测试序列" && Paused) LocateStep(Selected);
+                    else { Page = page; Refresh(); }
+                    Status = status;
+                    return;
+                }
+                Guard(() =>
+                {
+                    if (page == "工程文件" && Page != page) _lastEditor = Page;
+                    Page = page;
+                    Refresh();
+                });
+            }, page == Page);
             Decorate(tab, icon, true);
             tabs.Add(tab);
             if (page == Page) active = tab;
@@ -271,6 +302,7 @@ public sealed partial class VisualDesk
         if (Page == "使用引导") { Guide(board); return; }
         if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
         if (Page == "运行历史") { History(tools, board, props); return; }
+        if (Page == "数值监视") { Monitor(tools, board, props); return; }
         if (Page == "检测方案") { PcsWorkspace(tools, board, props); return; }
         if (Page == "仪器") Instruments(tools, board, props);
         else if (Page == "台架") Bench(tools, board, props);
@@ -471,27 +503,34 @@ public sealed partial class VisualDesk
 
     private void Transport()
     {
+        string? archivedStation = _review?.Run.StationId ?? Journal?.ViewModel.Station;
         Shell.Find<Button>("Pause").Text = Paused ? "继续" : "暂停";
         Shell.Find<Button>("Pause").IsEnabled = Shell.Find<MenuItem>("PauseMenu").IsEnabled = _running;
         Shell.Find<Button>("Check").IsEnabled = Shell.Find<MenuItem>("CheckMenu").IsEnabled = !Busy;
         Shell.Find<Button>("Publish").IsEnabled = Shell.Find<MenuItem>("PublishMenu").IsEnabled = !Busy;
         Name.IsEnabled = !Busy;
-        Shell.Find<Button>("Step").IsEnabled = !Busy || Paused;
+        Shell.Find<Button>("Step").IsEnabled = Shell.Find<MenuItem>("StepMenu").IsEnabled = archivedStation == null && (!Busy || Paused);
         Shell.Find<ScrollViewer>("Inspector").IsEnabled = !Busy;
         Shell.Find<ScrollViewer>("Board").IsEnabled = !Busy || Page != "积木";
-        Shell.Find<Button>("Target").Text = "工位  " + Station;
+        var target = Shell.Find<Button>("Target");
+        target.Text = "工位  " + (archivedStation ?? Station);
+        target.IsEnabled = !Busy && Project.Pcs == null && archivedStation == null;
         Shell.Find<Button>("Run").Text = Project.Pcs == null ? "仿真" : "复算";
-        Shell.Find<Button>("Run").IsEnabled = !Busy;
+        Shell.Find<Button>("Run").IsEnabled = archivedStation == null && !Busy;
+        Shell.Find<MenuItem>("RunMenu").IsEnabled = archivedStation == null && (!Busy || Paused);
         Shell.Find<Button>("Stop").IsEnabled = Busy;
     }
     private void Stop() => _stop?.Cancel();
     internal void Start()
     {
         _variables.Clear(); _preview = null;
+        ResetMonitor();
+        _liveReadings = new();
         var source = Project;
         var station = Station;
         _running = true;
         var token = (_stop = new()).Token;
+        if (Page == "数值监视") Refresh();
         string operation = source.Pcs == null ? "仿真" : "复算";
         Status = $"正在{operation}…"; Transport();
         Log.Write("开始", source.Name + "    草稿" + operation, station);
@@ -499,17 +538,22 @@ public sealed partial class VisualDesk
         {
             HistoryReport? preview = null;
             TestRunResult? result = null;
+            MeasurementSeries[]? readings = null;
             string level, message;
             try
             {
                 var serial = source.Pcs?.Session.Serial is { Length: > 0 } known ? known : "SIM-" + station;
                 var batch = await VisualRun.Execute(_storage, source, [new(station, serial)], token, observe: Observe);
                 result = batch.Results.Single();
-                if (source.Template != null && result.State == TestRunState.Completed && result.EvidenceComplete)
+                ArchivedRun? record = null;
+                if (source.Template != null || result.Steps.Any(s => s.Outputs.ContainsKey("wave")))
                 {
                     var key = new RunKey(batch.Id, result.StationRunId);
-                    preview = HistoryReport.Build(source.Template, key, await new RunArchive(_storage).ReadAsync(key));
+                    record = await new RunArchive(_storage).ReadAsync(key);
+                    if (source.Template != null && result.State == TestRunState.Completed && result.EvidenceComplete)
+                        preview = HistoryReport.Build(source.Template, key, record);
                 }
+                readings = MeasurementBook.Read(result, source, record is { IntegrityVerified: true } ? record.Traces : []);
                 level = result.State switch
                 {
                     TestRunState.Cancelled => "停止",
@@ -529,6 +573,7 @@ public sealed partial class VisualDesk
                 _stop?.Dispose();
                 _stop = null;
                 _preview = preview;
+                FinishMonitor(result, readings);
                 if (Page == "报告") Refresh();
                 else
                 {
@@ -550,6 +595,7 @@ public sealed partial class VisualDesk
         _dispatcher.TryPost(() =>
         {
             var b = e.Block;
+            MonitorReading(e);
             if (b.HasOutput) _variables[b.Id] = e.Value;
             Log.WriteFindings(e);
             string level = e.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限",

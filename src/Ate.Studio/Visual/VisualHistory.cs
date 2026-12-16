@@ -1,3 +1,4 @@
+using Ate.Views;
 using Ate.Visual;
 using Ate.Scripts;
 using SimpleSharp.Gui;
@@ -74,6 +75,65 @@ public sealed partial class VisualDesk
         });
     }
 
+    internal RunJournal? Journal;
+
+    private void ShowJournal(ScrollViewer board, ArchivedRun record, Guid? invocation = null)
+    {
+        if (Journal != null) return;
+        var previous = board.Content;
+        var offset = board.VerticalOffset;
+        var scroll = board.VerticalScrollBarVisibility;
+        var model = new JournalModel(record);
+        var page = Journal = new RunJournal(model);
+        Transport();
+        var mode = page.Find<ComboBox>("Mode");
+        var query = page.Find<TextBox>("Search");
+        var entries = page.Find<DataGrid<int>>("Entries");
+        void Focus(int index)
+        {
+            entries.SelectedKey = index;
+            _dispatcher.TryPost(() =>
+            {
+                if (Journal == page && entries.SelectedKey == index && entries.SelectedIndex >= 0)
+                    entries.ScrollIntoView(entries.SelectedIndex);
+            });
+        }
+        void Update()
+        {
+            model.Resize(mode.SelectedIndex == 1, entries.Bounds.Width);
+            model.Filter(mode.SelectedIndex == 1, query.Text);
+            if (model.Lines.Length > 0) Focus(model.Lines[0].Index);
+        }
+        var back = page.Find<Button>("Return");
+        if (invocation != null) back.Text = "返回数值监视";
+        back.Click += (_, _) =>
+        {
+            board.VerticalScrollBarVisibility = scroll;
+            board.Content = previous;
+            board.VerticalOffset = offset;
+            Journal = null;
+            page.Dispose();
+            Transport();
+        };
+        mode.SelectionChanged += (_, _) => Update();
+        query.Observe(TextBox.TextProperty, _ => Update());
+        entries.Observe(Control.BoundsProperty, e =>
+        {
+            if (e.NewValue.Width != e.OldValue.Width) model.Resize(mode.SelectedIndex == 1, e.NewValue.Width);
+        });
+        entries.SelectionChanged += (_, _) =>
+        {
+            if ((uint)entries.SelectedIndex < model.Lines.Length)
+                model.Detail = model.Lines[entries.SelectedIndex].Detail;
+        };
+        board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        board.Content = page.Root;
+        Update();
+        if (invocation != null)
+            Focus(record.Run.Steps.Select((s, index) => (s, index))
+                .Single(pair => pair.s.Invocation.InvocationId == invocation).index);
+    }
+
     private void History(Panel tools, ScrollViewer board, Panel props)
     {
         var source = Options(tools, "数据目录", ["Studio", "Runner"], "Studio");
@@ -127,6 +187,9 @@ public sealed partial class VisualDesk
                 lines.Add(Section($"{plan.Project}  v{plan.Version}    工位 {row.Station}    {row.Serial}"),
                     Section(record.Evidence), Section((record.IntegrityVerified ? "归档校验通过" : "归档待复核") +
                         (record.ReportVerified ? "    报告校验通过" : "    报告未核验")));
+                if (record.IntegrityVerified)
+                    lines.Add(Row("回放测量数据", () => Guard(() => OpenMonitor(record))));
+                lines.Add(Row("查看过程记录", () => Guard(() => ShowJournal(board, record))));
                 if (record.IntegrityVerified && record.Run.PlanId == VisualRun.PlanId && record.Run.State == TestRunState.Completed)
                 {
                     lines.Add(Row("设为比较基准", () =>
@@ -192,6 +255,10 @@ public sealed partial class VisualDesk
             var archive = new RunArchive(storage);
             string text = query.Text;
             int choice = filter.SelectedIndex;
+            Journal?.Dispose();
+            Journal = null;
+            Transport();
+            board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             board.Content = result;
             Shell.Find<ScrollViewer>("Inspector").Content = props;
             Read(() => archive.SearchAsync(text), index =>

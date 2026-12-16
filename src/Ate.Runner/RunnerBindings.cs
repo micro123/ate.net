@@ -5,7 +5,7 @@ using SimpleSharp.Gui.Controls;
 namespace Ate.Runner;
 
 // Reposition the four existing editors, keeping each station's binding and keyboard focus.
-public sealed class RunnerBindings : IDisposable
+public sealed partial class RunnerBindings : IDisposable
 {
     private readonly GuiWindow _window;
     private readonly RunnerWindow _view;
@@ -22,6 +22,7 @@ public sealed class RunnerBindings : IDisposable
         _model.LayoutChanged += Apply;
         _model.PropertyChanged += UpdateVerdict;
         _model.EditingDone += Dismiss;
+        SetupMonitor();
         _inputs = "ABCD".Select(station => view.Find<TextBox>("Input" + station)).ToArray();
         foreach (var input in _inputs) input.KeyDown += Next;
         window.VirtualKeyboard.BindLayout(SerialKeyboard());
@@ -45,6 +46,7 @@ public sealed class RunnerBindings : IDisposable
 
     private void UpdateVerdict(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
     {
+        UpdateMonitor(change.PropertyName);
         if (change.PropertyName == nameof(RunnerModel.Finished)) BindResults();
         if (change.PropertyName?.StartsWith("State") == true || change.PropertyName?.StartsWith("Serial") == true ||
             change.PropertyName?.StartsWith("Summary") == true) UpdateCards();
@@ -243,6 +245,8 @@ public sealed class RunnerBindings : IDisposable
 
     public void Dispose()
     {
+        _model.Reading -= OnReading;
+        _channelRequest?.Cancel();
         _resize.Dispose();
         _tableBinding?.Dispose();
         _model.LayoutChanged -= Apply;

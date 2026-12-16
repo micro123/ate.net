@@ -15,7 +15,7 @@ MANIFEST = "ate-release.json"
 APPS = ("Ate.Studio", "Ate.Runner")
 NATIVE = set(("brotlicommon brotlidec bz2 freetype harfbuzz icudt78 icuuc78 libpng16 "
               "libsharpyuv libwebp libwebpdemux simple_sharp_media simple_sharp_native z").split())
-BASE = set("Acornima Ate.Engine Jint SimpleSharp.Core SimpleSharp.Gui SimpleSharp.Gui.Platform SimpleSharp.TestEngine".split())
+BASE = set("Acornima Ate.Controls Ate.Engine Jint SimpleSharp.Core SimpleSharp.Gui SimpleSharp.Gui.Platform SimpleSharp.TestEngine".split())
 EXTRA = set(("SimpleSharp.Communication SimpleSharp.Data SimpleSharp.Data.Analysis SimpleSharp.Data.Pipeline "
              "SimpleSharp.Gui.Charts SimpleSharp.Gui.Charts.Common SimpleSharp.TestEngine.Analysis "
              "SimpleSharp.TestEngine.Communication SimpleSharp.Values").split())

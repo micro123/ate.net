@@ -117,7 +117,8 @@ public sealed class RunPackage
     }
 
     public Task<BatchResult> RunAsync(string storage, StationInput[] inputs, CancellationToken token,
-        Action<SimpleSharp.TestEngine.TestRunResult>? completed = null, IReadOnlyList<string>? confirmed = null)
+        Action<SimpleSharp.TestEngine.TestRunResult>? completed = null, IReadOnlyList<string>? confirmed = null,
+        Action<NodeEvent>? reading = null)
     {
         var snapshot = inputs.ToArray();
         ValidateInputs(snapshot);
@@ -131,7 +132,8 @@ public sealed class RunPackage
             admission = new(Guid.NewGuid(), DateTimeOffset.UtcNow, Name, Version, Digest, snapshot, checks);
             if (Operation.Unique) admission.Reserve(storage);
         }
-        if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed, admission: admission);
+        if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed,
+            admission: admission, reading: reading);
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,
             completed ?? (_ => { }), Release.Name, admission: admission);
     }

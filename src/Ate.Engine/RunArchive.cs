@@ -17,6 +17,8 @@ public sealed record ArchivedRun(TestRunResult Run, Trace? Trace, string Evidenc
     public Trace[] Traces { get; init; } = [];
     public bool IntegrityVerified { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
+    internal IReadOnlyList<TestRunEvent> Journal { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
     public Visual.VisualProject? Snapshot { get; init; }
 }
 
@@ -82,10 +84,12 @@ public sealed class RunArchive(string storage)
         bool verified = new TestReportService(data).Jobs(key.Run).Any(TestReports.VerifyDelivery);
         string evidence = problems.Count > 0 ? "缺失或损坏  " + string.Join("、", problems.Distinct())
             : $"附件 {files.Count} 件    证据{(run.EvidenceComplete ? "完整" : "待复核")}";
-        var events = data.ReadEvents(key.Run).Select(e => $"{e.Utc.ToLocalTime():HH:mm:ss.fff}   {e.Kind}   {e.Message}").ToArray();
+        var journal = data.ReadEvents(key.Run);
+        var events = journal.Select(e =>
+            $"#{e.Sequence}   {e.Utc.ToLocalTime():HH:mm:ss.fff}   {e.Kind}   {e.Invocation?.StepPath}   {e.Message}").ToArray();
         return new(run, traces.FirstOrDefault(), evidence, events, verified)
         {
-            Traces = traces, Snapshot = source, IntegrityVerified = problems.Count == 0 && run.EvidenceComplete
+            Journal = journal, Traces = traces, Snapshot = source, IntegrityVerified = problems.Count == 0 && run.EvidenceComplete
         };
     }
 }

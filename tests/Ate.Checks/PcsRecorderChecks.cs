@@ -30,6 +30,10 @@ internal static partial class VisualChecks
         Check(cap is { Timing.MaxErrorMs: .0625, StartMs: 130 } &&
             cap.Unpack(c).Channel("Pac").SequenceEqual([1.5, 1, .5, 0, -.5]), "pretrigger ring and source buffer reuse");
         var data = c with { Capture = cap };
+        var channel = MeasurementBook.Channels(data, default).Single(s => s.Title == "Pac");
+        Check(channel.Position(0) == 130 && channel.Position(3) == 160.0625 && channel[0] == 1.5 &&
+            channel.State(0) == ReadingState.Unrated && channel.WithBand(new(0,1)).Position(3) == 160.0625,
+            "monitor keeps actual timestamps and normalized values");
         var project = (plan with { Cases = [data] }).Create("Recorded", [6]);
         var frozen = RunPackage.Open(RunPackage.Publish(root, project)).Visual!.Pcs!;
         Check(frozen.Cases.Single().Capture!.Timing!.Recipe == input.Digest() &&

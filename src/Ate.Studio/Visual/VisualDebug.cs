@@ -26,6 +26,7 @@ public sealed partial class VisualDesk
 
     private void ResetReadings()
     {
+        ResetMonitor();
         _variables.Clear();
         _preview = null;
         var blocks = Project.Blocks.ToDictionary(b => b.Id);
@@ -117,7 +118,7 @@ public sealed partial class VisualDesk
                 table.SelectedKey = Selected;
                 if (table.SelectedIndex >= 0) table.ScrollIntoView(table.SelectedIndex);
             }
-            Inspect(e.Block);
+            if (Page != "数值监视") Inspect(e.Block);
             Transport();
             string path = StepPath(e.Block);
             Status = $"工位 {e.Station}    已暂停    {path}    输入 {e.Value:G7}";

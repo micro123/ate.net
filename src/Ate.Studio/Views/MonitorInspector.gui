@@ -1,0 +1,42 @@
+namespace Ate.Views
+
+component MonitorInspector {
+    Panel {
+        Spacing: 6
+        TextBlock { Text: "测量详情"; Margin: "5,4"; Foreground: theme.Accent }
+        TextBlock Name { use MonitorNote }
+        TextBlock CursorValue { use MonitorNote }
+        Panel Criteria {
+            Spacing: 4
+            TextBlock RuleTitle { Foreground: theme.Accent; Margin: "5,4" }
+            TextBlock Rule { use MonitorNote }
+        }
+        Panel ObserveBand {
+            Spacing: 5
+            Panel EditRange {
+                Spacing: 5
+                TextBlock { Text: "临时观察范围"; Margin: "5,4"; Foreground: theme.Accent }
+                Grid {
+                    ColumnSpec: "*,*"
+                    ColumnSpacing: 8
+                    RowSpec: "26,34"
+                    TextBlock { Text: "下限"; VerticalAlignment: Center }
+                    TextBlock { Text: "上限"; Grid.Column: 1; VerticalAlignment: Center }
+                    TextBox Low { Grid.Row: 1; AccessibleName: "观察下限" }
+                    TextBox High { Grid.Row: 1; Grid.Column: 1; AccessibleName: "观察上限" }
+                }
+                Button Apply { Text: "应用观察范围"; Height: 34 }
+            }
+            Button Clear { Text: "清除观察范围"; Height: 34 }
+            TextBlock { use MonitorNote; Text: "仅用于当前视图，不改变判定和报告。" }
+        }
+        Button Locate { use MonitorLink; Text: "定位测试步骤" }
+        Button TraceStep { use MonitorLink; Text: "查看对应执行记录" }
+        Button Export { use MonitorLink; Text: "导出读数 CSV" }
+        Panel Archive {
+            Spacing: 4
+            TextBlock { Text: "运行标识"; Margin: "5,4"; Foreground: theme.Accent }
+            TextBlock RunId { use MonitorNote }
+        }
+    }
+}

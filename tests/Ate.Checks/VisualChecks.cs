@@ -119,9 +119,15 @@ internal static partial class VisualChecks
             reopened.Traces.All(t => t.Label == "模拟信号" && t.Channel == "wave" && t.Unit == "V" &&
                 t.Run == captureKey.Run && t.Period == original.PeriodMs / 1000 && t.Samples.SequenceEqual(original.Values)),
             "visual capture round trip per invocation");
+        var waveSeries = MeasurementBook.Read(reopened).Where(s => s.PeriodMs != null).ToArray();
+        Check(waveSeries.Length == 2 && waveSeries[0].Invocation(0) != waveSeries[1].Invocation(0) &&
+            waveSeries[0].Invocation(63) == waveSeries[0].Invocation(0) &&
+            waveSeries[0].Position(63) == 63 * original.PeriodMs && waveSeries[0][5] == original.Values[5],
+            "captured chart references its own invocation");
         File.WriteAllBytes(Path.Combine(captured.Directory, "data", "content", $"{reopened.Traces[1].Source:N}.bin"), [0]);
         var damaged = new RunArchive(root).ReadAsync(captureKey).Result;
         Check(!damaged.IntegrityVerified && damaged.Traces.Length == 0, "corrupt capture rejected");
+        Reject(() => MeasurementBook.Read(damaged));
         var metrics = new[] { BlockKind.Mean, BlockKind.Minimum, BlockKind.Maximum, BlockKind.StdDev };
         var analyzed = signals with { Blocks = [..signals.Blocks, ..metrics.Select(kind =>
             new Block(kind.ToString(), kind, kind.ToString(), Input: "wave", Unit: "V"))] };

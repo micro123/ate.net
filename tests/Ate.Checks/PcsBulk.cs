@@ -1,4 +1,5 @@
 using Ate;
+using Ate.Controls;
 using Ate.Visual;
 using SimpleSharp.Gui;
 using System.Globalization;
@@ -151,6 +152,18 @@ internal static partial class VisualChecks
         Check(desk.Log.ItemCount > 0 && desk.Log.ItemCount == desk.Log.Lines.Count(l => l.Level == "待复核" &&
             l.Step?.Id == "pcs60"), "search clause and level");
         desk.Log.ResetFilters();
+        app.Page("数值监视");
+        var monitor = (MonitorView)app.View("Board").Content!;
+        var table = monitor.Channels;
+        int last = table.ItemCount - 1;
+        Check(last >= 1000, $"full plan has {table.ItemCount} numeric results");
+        if (monitor.SwitchPane.Visible) app.Click(monitor.SwitchPane);
+        table.ScrollIntoView(last);
+        app.Ui.WaitForIdle();
+        app.Click(table.GetRealizedItem(last)!);
+        Check(table.SelectedIndex == last && monitor.Selected?.Key == table.SelectedKey &&
+            monitor.Selected?.Invocation(0) != null, "last numeric result in full plan");
+        Console.WriteLine($"Full plan monitor verified {table.ItemCount} numeric results and last step link");
         app.Page("报告");
         if (args.Contains("--capture")) app.Capture("pcs-full");
         string launch = Path.Combine(root,"start.atevis");

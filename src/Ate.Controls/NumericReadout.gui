@@ -1,0 +1,14 @@
+namespace Ate.Controls
+
+layout for NumericReadout {
+    Grid {
+        ColumnSpec: "4*,5*"
+        RowSpec: "24,20,20"
+        ColumnSpacing: 10
+        TextBlock Title { use MonitorText; FontSize: 15; Foreground: Color.FromRgb(0x173550) }
+        TextBlock Value { use MonitorText; Grid.Row: 1; Grid.RowSpan: 2; FontSize: 26 }
+        TextBlock State { use MonitorText; Grid.Column: 1; FontSize: 16 }
+        LimitGauge Gauge { Grid.Row: 1; Grid.Column: 1; Height: 20; VerticalAlignment: Center }
+        TextBlock Rule { use MonitorText; Grid.Row: 2; Grid.Column: 1; FontSize: 13 }
+    }
+}

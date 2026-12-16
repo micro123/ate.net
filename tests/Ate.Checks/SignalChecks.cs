@@ -81,6 +81,18 @@ internal static class SignalChecks
             var r = opened.Traces[1];
             Check(l.Channel == "L" && r.Channel == "R" && l.FirstSample == 100 && l.Clock == "Stereo" &&
                 SignalReading.Aligned(l, r) && l.Run == row.Key.Run, "metadata");
+            var playback = MeasurementBook.Read(opened);
+            Check(playback.Length == 4, "keep both script channels and their two waveforms");
+            foreach (var trace in opened.Traces)
+            {
+                var step = opened.Run.Steps.Single(s => s.Outputs.GetValueOrDefault("channel")?.Text == trace.Channel);
+                var wave = playback.Single(s => s.PeriodMs != null && s.Node == trace.Channel);
+                var value = playback.Single(s => s.PeriodMs == null && s.Invocation(0) == step.Invocation.InvocationId);
+                Check(wave.Count == 1024 && wave.Position(0) == 100 * 1000d / 8192 &&
+                    wave.Position(1023) == 1123 * 1000d / 8192 && wave[500] == trace.Samples[500] &&
+                    wave.Invocation(500) == step.Invocation.InvocationId && value[0] == step.Outputs["value"].Number,
+                    "replay preserves the script time base and exact acquisition step");
+            }
             var left = SignalReading.Analyze(l);
             var right = SignalReading.Analyze(r);
             foreach (var (y, peak, angle) in new[] { (left, 2d, -20d), (right, 0.5, 40d) })

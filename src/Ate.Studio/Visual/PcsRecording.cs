@@ -31,6 +31,7 @@ public sealed partial class VisualDesk
         if (keys.Length > 0) tools.Add(Row("导出 CSV 表头", () => Guard(() => Export(true))));
         if (c.Capture is { } cap)
         {
+            tools.Add(Row("查看数值监视", () => Guard(() => OpenMonitor(condition: c.Id))));
             var series = cap.Unpack(c);
             var names = series.Columns.Keys.ToArray();
             var channel = Options(props, "预览通道", names, c.Item == 20 ? "Iharm" : c.Item == 57 ? "InterV" : names[0]);
