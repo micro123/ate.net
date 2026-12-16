@@ -21,10 +21,10 @@ public sealed partial class VisualDesk
         {
             var path = ChooseRecording?.Invoke(c.Id + (template ? "-template.csv" : ".csv"));
             if (path == null) return;
-            PcsCsv.Export(path, c, template);
+            PcsCsv.Export(path, c, template, plan);
             Status = "已导出 " + Path.GetFileName(path);
         }
-        var keys = PcsPlan.Channels(c.Item);
+        var keys = plan.RequiredChannels(c);
         list.Add(Hint(c.Item == 36 ? $"{c.Id}    前、右、后、左，用 0、1、2、3 表示位置"
             : c.Ordinal ? $"{c.Id}    频谱 {c.Count} 行    由 0 开始按序号录入"
             : $"{c.Id}    {c.Count} 点   ·   周期 {N(c.PeriodMs)} ms    ·   时长 {N(c.DurationMs / 1000)} s"));

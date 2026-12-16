@@ -9,6 +9,21 @@ public sealed partial class VisualDesk
     private bool _showFindings;
     private int _findingsPage;
 
+    private void RideFields(PcsPlan plan, Panel props)
+    {
+        props.Add(Section("穿越试验参数"));
+        var fault = Options(props, "不对称故障", PcsPlan.UnbalancedFaults, plan.UnbalancedFault);
+        var gap = Field(props, "两次跌落间隔 (ms)", N(plan.FaultGapMs));
+        var limit = Field(props, "无功输出能力 (% In)", N(plan.IqCapacityPercent));
+        var lower = Field(props, "高穿最低直流电压 (V)，0 取下限", N(plan.HighRideDcV));
+        props.Add(Key("应用穿越参数", () => Guard(() =>
+        {
+            var next = plan with { UnbalancedFault = (string)fault.SelectedItem!, FaultGapMs = int.Parse(gap.Text),
+                IqCapacityPercent = Number(limit), HighRideDcV = Number(lower) };
+            Edit(Project with { Pcs = next });
+        })), Hint("更改前请核对已有工况。预设均对应 1 ms 步进的 20 ms 滑窗仪表数据。"));
+    }
+
     private void RegulationFields(PcsPlan plan, Panel list)
     {
         var r = plan.Regulation;
@@ -72,6 +87,7 @@ public sealed partial class VisualDesk
             21 or 23 => "可导入仪表输出的 10 min 汇总值，或更改周期导入等间隔指标序列。相位偏差单位为度。",
             24 => "导入 3 s 周期的负序电压不平衡度，10 min 共 200 点。P95 采用升序第 190 点。",
             25 => "Pst 每 10 min 一行。连续分档 12 行，额定档占最后 3 行。启停前后各 5 min，共 24 行。",
+            27 or 28 or 29 => "按图示轮廓预设。先导入空载电压曲线，与同来源负载记录配对。负值充电，正值放电。",
             57 => "F 为间谐波频率，InterV 和 FundV 分别为间谐波与基波电压有效值。每个频点一行。",
             34 => "充电   Pdc ÷ (Pac + Paux)      放电   Pac ÷ (Pdc + Paux)      先求均值，各取三组最大值。",
             35 => "(Pdc + Pac + Paux) ÷ Pn   流入为正。待机取三组最大值，空载合取六组最大值。",
@@ -83,14 +99,31 @@ public sealed partial class VisualDesk
         if (item.Number is 12 or 13) RegulationFields(plan, list);
         if (cases.Length == 0)
         {
+            if (item.Number is 27 or 28 or 29) RideFields(plan, props);
             list.Add(Hint(preset.Length != 0 ? "点击左侧“补齐标准工况”，再导入采集记录或生成仿真数据。"
                 : "可新增自定义工况，或提供本项检查记录。"));
             return;
         }
         bool positions = item.Number == 36, spectrum = item.Number is 20 or 57;
-        const string cols = "1.15*,1.3*,*,0.9*,*,*,*";
+        const string cols = "1.25*,2*,*,0.9*,*,*,*";
+        const int pageSize = 15;
+        int index = Array.IndexOf(cases, current!);
+        int page = index / pageSize;
+        if (cases.Length > pageSize)
+        {
+            int pages = (cases.Length + pageSize-1) / pageSize;
+            void Move(int value)
+            {
+                _caseId = cases[Math.Clamp(value, 0, pages-1)*pageSize].Id;
+                Refresh();
+            }
+            var jump = PcsChoice(Enumerable.Range(1,pages).Select(i => $"第 {i} 页").ToArray(), $"第 {page+1} 页");
+            ChangePcsSelection(jump, Move);
+            list.Add(PcsLine("90,125,90,*", Key("上一页", () => Guard(() => Move(page-1))), jump,
+                Key("下一页", () => Guard(() => Move(page+1))), PcsCell($"共 {pages} 页")));
+        }
         list.Add(PcsBand(SpecLine(cols, ["编号", "模式", "直流 V", "功率 %", positions ? "位置数" : "时长 s", spectrum ? "谱线行" : positions ? "序号步长" : "周期 ms", "记录"])));
-        foreach (var c in cases)
+        foreach (var c in cases.Skip(page * pageSize).Take(pageSize))
         {
             var select = Row(c.Id, () => Guard(() => { _caseId = c.Id; Refresh(); }), c == current);
             select.ToolTipText = c.Id;
@@ -148,5 +181,6 @@ public sealed partial class VisualDesk
         props.Add(Row("复制工况", () => Guard(() => SetCase(plan, null, current with
             { Id = PcsPlan.FreeId(current.Id, plan.Cases), Capture = null }))));
         if (current.Capture == null) props.Add(Row("删除工况", () => Guard(() => SetCase(plan, current, null))));
+        if (item.Number is 27 or 28 or 29) RideFields(plan, props);
     }
 }

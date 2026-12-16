@@ -40,6 +40,7 @@ public sealed partial record PcsPlan
                 .Select(v => new PcsCase("", number, "充电", v, 100, 120000, 200, [])),
             >= 20 and <= 24 or 26 or 57 => QualityCases(number),
             25 => FlickerCases(),
+            27 or 28 or 29 => RideCases(number),
             34 or 35 => PowerCases(number),
             36 => new[] { "放电", "充电" }.Select(mode => new PcsCase("", 36, mode, 0, 100, 4, 1, [])),
             _ => []
@@ -48,7 +49,7 @@ public sealed partial record PcsPlan
     }
 
     private static bool Matches(PcsCase a, PcsCase b) =>
-        a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level &&
+        a.Item == b.Item && a.Mode == b.Mode && a.DcV == b.DcV && a.Level == b.Level && a.Ride == b.Ride &&
         (a.Item is 21 or 23 || a.PeriodMs == b.PeriodMs) && a.Initial == b.Initial && a.TargetChannel == b.TargetChannel &&
         (a.Item == 3 ? a.Events.Length == 2 && a.Events[0].Target == b.Events[0].Target &&
             a.Events[1].Target == 0 && a.Events.All(e => e.RampMs == 0) &&
@@ -94,6 +95,7 @@ public sealed partial record PcsPlan
             15 or 16 or 17 => TransferSignals(c),
             >= 20 and <= 24 or 26 or 57 => QualitySignals(c),
             25 => new() { ["Pst"] = Samples(c, t => .1 + .01 * (t / c.PeriodMs)) },
+            27 or 28 or 29 => RideSignals(c),
             18 or 19 => new()
             {
                 ["Iripple"] = Samples(c, t => MaxDcA * (.01 + .002 * Math.Sin(t / 5000))),
@@ -141,8 +143,7 @@ public sealed partial record PcsPlan
             {
                 if (Record(report, target, token) is not { } data) continue;
                 var c = data.Condition;
-                foreach (string key in Channels(c.Item))
-                    if (c.Item != 23 || c.Mode == "离网" || key != "Phase") data.Channel(key);
+                foreach (string key in RequiredChannels(c)) data.Channel(key);
                 report.Add(new(c.Id + "  " + c.Description, c.Capture!.Clock, Text: c.Capture.Source));
                 analyze(report, data);
             }

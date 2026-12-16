@@ -26,7 +26,8 @@ public sealed record PcsItem(int Number, string Title, string Requirement, strin
     {
         12 when plan.Category is "B2" or "B3" => "按产品功能复核一次调频支持",
         13 when plan.Category is not ("A1" or "A2") => "按产品功能复核惯量响应支持",
-        27 or 28 or 29 or 30 or 31 when plan.Category == "B3" => "需另核 B3 类适用条件",
+        29 when plan.Category is not ("A1" or "A2") => "8.1.8.4 连续故障指标针对 A1、A2 类",
+        27 or 28 or 30 or 31 when plan.Category == "B3" => "需另核 B3 类适用条件",
         33 when plan.Category is "A1" or "A2" => "8.1.10 对 A1、A2 未要求防孤岛保护",
         48 when !plan.Outdoor => "请核对安装环境和盐雾要求",
         50 when !plan.Outdoor => "请核对户外塑料外壳适用性",
@@ -101,6 +102,10 @@ public sealed partial record PcsPlan
     {
         if (Regulation == null) throw new InvalidDataException("调频参数缺失");
         Regulation.Validate();
+        if (FaultGapMs is < 200 or > 2000 || !UnbalancedFaults.Contains(UnbalancedFault) ||
+            !double.IsFinite(IqCapacityPercent) || IqCapacityPercent < 105 || !double.IsFinite(HighRideDcV) ||
+            HighRideDcV != 0 && (HighRideDcV < MinDcV || HighRideDcV >= MaxDcV))
+            throw new InvalidDataException("请核对穿越增益、电压、间隔和故障类型");
         if (!PcsCatalog.Categories.Contains(Category) || !PcsCatalog.Modes.Contains(Mode))
             throw new InvalidDataException("未知的 PCS 类别或并网方式");
         if (new[] { ChargeLimitPercent, DischargeLimitPercent }.Any(v => v is < 100 or > 200 || v % 10 != 0))
@@ -111,7 +116,7 @@ public sealed partial record PcsPlan
         if (parameters.Any(x => !double.IsFinite(x) || x <= 0) || RatedV > 35000 ||
             MinDcV >= MaxDcV || !double.IsFinite(MaxDcV + MinDcV) || MinimumKW > RatedKW)
             throw new InvalidDataException("请检查额定参数、最小功率和直流电压范围");
-        if (Cases is not { Length: <= 512 }) throw new InvalidDataException("工况不能超过 512 组");
+        if (Cases is not { Length: <= 1024 }) throw new InvalidDataException("工况不能超过 1024 组");
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long values = 0;
         foreach (var condition in Cases)
@@ -120,7 +125,7 @@ public sealed partial record PcsPlan
             condition.Validate(this);
             if (condition.Capture != null) values += (long)condition.Count * condition.Capture.Mapping.Length;
         }
-        if (values > 12_000_000) throw new InvalidDataException("单个工程最多保留 1200 万个通道数值，请分批归档");
+        if (values > 48_000_000) throw new InvalidDataException("单个工程最多保留 4800 万个通道数值，请分批归档");
         if (Cases.GroupBy(c => c.Item).Any(g => g.Sum(c => c.Rules.Length) > 256))
             throw new InvalidDataException("每个项目最多可设置 256 条自定义判据");
     }

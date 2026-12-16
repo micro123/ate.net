@@ -18,7 +18,7 @@ public sealed partial class VisualDesk
     {
         var editing = c.Rules.FirstOrDefault(r => ReferenceEquals(_rule, r));
         var data = c.Capture?.Unpack(c);
-        string[] keys = data?.Columns.Keys.ToArray() ?? PcsPlan.Channels(c.Item);
+        string[] keys = data?.Columns.Keys.ToArray() ?? plan.RequiredChannels(c);
         string[] all = [..keys, ..PcsCapture.Channels.Keys.Except(keys)];
         list.Add(Hint("自定义判据会追加到条款结果。时间窗含起点、不含终点。留空上下限即可只记录读数。"));
         if (c.Rules.Length > 0)

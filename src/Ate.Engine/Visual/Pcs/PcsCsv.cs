@@ -83,10 +83,10 @@ public static class PcsCsv
         return PcsCapture.Pack(plan, condition, "文件回放", clock, start, mapping, columns, hash, timeColumn, timeUnit);
     }
 
-    public static void Export(string file, PcsCase condition, bool template = false)
+    public static void Export(string file, PcsCase condition, bool template = false, PcsPlan? plan = null)
     {
         var series = template ? null : condition.Capture?.Unpack(condition) ?? throw new InvalidDataException("请先取得采集记录");
-        var names = series?.Columns.Keys.ToArray() ?? PcsPlan.Channels(condition.Item);
+        var names = series?.Columns.Keys.ToArray() ?? plan?.RequiredChannels(condition) ?? PcsPlan.Channels(condition.Item);
         if (names.Length == 0) throw new InvalidDataException("此项目请按实际通道编写表头");
         using var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
         using var csv = new StreamWriter(stream, new UTF8Encoding(true));

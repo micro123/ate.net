@@ -232,5 +232,16 @@ internal static partial class VisualChecks
         Check(Rows()[0].Rules.Single().Bounds.Last().High == 102, "apply envelope " + desk.Status);
         app.Button("Undo");
         Check(Rows()[0].Rules.Length == 0, "undo rule");
+        string rig = Path.Combine(root, "faults.atevis");
+        new PcsPlan { Category = "A1" }.AddPreset(27).Create("Faults", [27]).Save(rig);
+        app.Open(rig);
+        app.Page("检测方案");
+        app.Section("工况表");
+        var jump = app.Panel("Board").Children.OfType<Grid>().SelectMany(g => g.Children).OfType<ComboBox>().Single();
+        jump.SelectedIndex = 11;
+        app.Ui.WaitForIdle();
+        Check(app.Panel("Board").Children.OfType<Grid>().SelectMany(g => g.Children)
+            .OfType<Button>().Any(b => b.Text == "T27-170"), "last page of ride conditions");
+        if (args.Contains("--capture")) app.Capture("pcs-fault");
     }
 }
