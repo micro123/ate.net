@@ -35,11 +35,21 @@ component VisualShell {
                 }
                 MenuButton {
                     Text: "视图"
+                    MenuItem ThemeMenu { Text: "切换主题 · 蓝色 / 青绿"; Shortcut: "Ctrl+Alt+T" }
+                    MenuItem GuideMenu { Text: "使用引导"; Shortcut: "F1" }
                     MenuItem ResetMenu { Text: "恢复默认停靠布局" }
                 }
                 MenuButton {
+                    Text: "调试"
+                    MenuItem CheckMenu { Text: "检查"; Shortcut: "F6" }
+                    MenuItem RunMenu { Text: "仿真或继续"; Shortcut: "F5" }
+                    MenuItem PauseMenu { Text: "暂停或继续"; Shortcut: "F8" }
+                    MenuItem StepMenu { Text: "单步"; Shortcut: "F10" }
+                    MenuItem StopMenu { Text: "停止"; Shortcut: "Shift+F5" }
+                }
+                MenuButton {
                     Text: "发布"
-                    MenuItem PublishMenu { Text: "生成独立运行包" }
+                    MenuItem PublishMenu { Text: "生成独立运行包"; Shortcut: "Ctrl+Shift+B" }
                 }
             }
             TextBlock Header { Wrap: false; ScrollOnOverflow: true; Grid.Column: 2; Margin: "16,0"; Foreground: theme.MutedForeground; VerticalAlignment: Center }

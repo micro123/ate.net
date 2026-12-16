@@ -37,16 +37,24 @@ public sealed partial class VisualDesk
 
     private void DebugControls()
     {
-        Shell.Find<Button>("Pause").Click += (_, _) =>
+        void Command(string id, Action action)
         {
+            Shell.Find<Button>(id).Click += (_, _) => action();
+            Shell.Find<MenuItem>(id + "Menu").Click += (_, _) => action();
+        }
+        Command("Run", () => { if (Paused) Resume(false); else Guard(Start); });
+        Command("Stop", Stop);
+        Command("Pause", () =>
+        {
+            if (!Busy) return;
             if (Paused) Resume(false);
             else { _pause = true; Status = "将在下一步前暂停"; }
-        };
-        Shell.Find<Button>("Step").Click += (_, _) =>
+        });
+        Command("Step", () =>
         {
             if (!Busy) Guard(() => { _pause = true; Start(); });
-            else Resume(true);
-        };
+            else if (Paused) Resume(true);
+        });
     }
 
     private void Resume(bool step)

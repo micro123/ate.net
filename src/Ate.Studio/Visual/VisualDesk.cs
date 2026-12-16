@@ -75,9 +75,10 @@ public sealed partial class VisualDesk
         }
         Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) => await Shell.Find<DockLayout>("Workspace").Workspace.ResetAsync();
         Shell.Find<Button>("Target").Click += (_, _) => Guard(() => { Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString(); _variables.Clear(); _preview = null; Refresh(); });
-        Shell.Find<Button>("Run").Click += (_, _) => Guard(Start);
-        Shell.Find<Button>("Stop").Click += (_, _) => Stop();
-        Shell.Find<Button>("Check").Click += (_, _) => Guard(() => { VisualRun.Check(Project); Status = "执行计划检查通过"; });
+        bool teal = false;
+        Shell.Find<MenuItem>("ThemeMenu").Click += (_, _) => Application.Current!.Theme = ConsoleBindings.StudioTheme(teal = !teal);
+        Shell.Find<MenuItem>("GuideMenu").Click += (_, _) => Guard(() => { Page = "使用引导"; Refresh(); });
+        Bind("Check", () => { VisualRun.Check(Project); Status = "执行计划检查通过"; });
         Bind("New", () => Replace(new("Untitled", []), null));
         Bind("Open", () => { if (Choose?.Invoke() is { } path) OpenProject(path); });
         Bind("Example", () => Replace(VisualExamples.LoadSweep(), null));
@@ -239,6 +240,7 @@ public sealed partial class VisualDesk
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        if (Page == "使用引导") { Guide(board); return; }
         if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
         if (Page == "运行历史") { History(tools, board, props); return; }
         if (Page == "仪器") Instruments(tools, board, props);
@@ -263,7 +265,7 @@ public sealed partial class VisualDesk
     private void Flow(Panel tools, ScrollViewer board, Panel props)
     {
         Border? overview = null;
-        if (Page is "流程图" or "数据流" && Project.Blocks.Length != 0)
+        if (Page is "流程图" or "数据流" && Project.Blocks.Length > 1)
             tools.Add(overview = new Border { Height = 94 });
         if (Page == "测试序列" && ProductModels.All.FirstOrDefault(m => m.Id == Project.Model) is { } product)
             ProductTools(tools, product);

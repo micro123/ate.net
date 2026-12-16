@@ -11,7 +11,7 @@ public sealed partial class VisualDesk
     {
         ["测试序列"] = "sequence", ["流程图"] = "flow", ["积木"] = "blocks",
         ["仪器"] = "instrument", ["台架"] = "bench", ["规格库"] = "limits",
-        ["数据流"] = "signal", ["操作台"] = "dashboard", ["报告"] = "report", ["产品模板"] = "templates", ["工程文件"] = "templates", ["运行历史"] = "report"
+        ["数据流"] = "signal", ["操作台"] = "dashboard", ["报告"] = "report", ["产品模板"] = "templates", ["工程文件"] = "files", ["使用引导"] = "guide", ["运行历史"] = "history"
     };
 
     private readonly Dictionary<string, BitmapImage> _icons = [];
@@ -30,7 +30,12 @@ public sealed partial class VisualDesk
     private void Decorate(Button button, string icon, bool navigation = false)
     {
         var content = new Panel { Orientation = Orientation.Horizontal, Spacing = navigation ? 9 : 4 };
-        content.Add(Icon(icon, navigation ? 20 : 18), new TextBlock
+        Control image = icon is "files" or "guide" or "history" ? new SymbolIcon
+        {
+            Symbol = icon switch { "files" => Symbol.List, "guide" => Symbol.Flag, _ => Symbol.Calendar },
+            IconSize = 17, Width = 20, VerticalAlignment = Alignment.Center
+        } : Icon(icon, navigation ? 20 : 18);
+        content.Add(image, new TextBlock
         {
             Text = button.Text, Foreground = button.Foreground, Wrap = false, VerticalAlignment = Alignment.Center
         });

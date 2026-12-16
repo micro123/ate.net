@@ -151,10 +151,19 @@ public static class ConsoleBindings
         return (Math.Max(800, w), Math.Max(480, h));
     }
 
-    public static Theme StudioTheme()
+    public static Theme StudioTheme(bool teal = false)
     {
         var theme = new ThemeBuilder(ConsoleTheme.Value);
         theme.Define(Theme.Keys.FontSize, _ => 14f);
+        if (teal)
+        {
+            theme.Define(Theme.Keys.Accent, _ => Color.FromRgb(0x006859));
+            theme.Define(Theme.Keys.AccentHover, _ => Color.FromRgb(0x005B4E));
+            theme.Define(Theme.Keys.AccentPressed, _ => Color.FromRgb(0x004B40));
+            theme.Define(Theme.Keys.FocusRing, _ => Color.FromRgb(0x087B62));
+            theme.Define(Theme.Keys.WindowBackground, _ => Color.FromRgb(0xE4F0EB));
+            theme.Define(Theme.Keys.SelectionBackground, _ => Color.FromRgb(0xB5E9D7));
+        }
         return theme.Build();
     }
 

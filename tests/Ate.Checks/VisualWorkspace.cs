@@ -428,7 +428,7 @@ internal static partial class VisualChecks
             while (!desk.Paused && timer.ElapsedMilliseconds < 5000) { ui.Pump(); Thread.Sleep(1); }
             Check(desk.Paused && desk.Selected == id, "pause " + id + " " + desk.Status);
         }
-        Key("Step");
+        ui.PressKey(SimpleSharp.Gui.Key.F10);
         WaitPause("supply");
         Key("Step");
         WaitPause("amps");
@@ -437,7 +437,7 @@ internal static partial class VisualChecks
         Key("Step");
         WaitPause("load");
         Check(desk.Status.Contains("负载扫描 › 负载设定") && desk.Log.Lines[^1].Step?.Id == "load", "scope path " + desk.Status);
-        Key("Stop");
+        ui.PressKey(SimpleSharp.Gui.Key.F5, KeyModifiers.Shift);
         Check(desk.Pending.Wait(10000), "stop paused");
         ui.WaitForIdle();
         Check(!desk.Busy && desk.Log.Lines[^1].Level == "停止", "stop debug " + desk.Status);
@@ -459,7 +459,7 @@ internal static partial class VisualChecks
         Click(props.Children.OfType<Button>().Single(b => b.Text.Contains("设置断点")));
         Key("Run");
         WaitPause("supply");
-        Key("Pause");
+        ui.PressKey(SimpleSharp.Gui.Key.F5);
         Check(desk.Pending.Wait(10000), "continue");
         ui.WaitForIdle();
         Check(!desk.Busy && desk.Log.Lines[^1].Level == "失败", "resume debug");
@@ -752,6 +752,20 @@ internal static partial class VisualChecks
         Key("Undo");
         Check(desk.Project.Blocks[0].Value == 5.01, "restore document undo history");
         Page("测试序列");
+        ui.PressKey(SimpleSharp.Gui.Key.F6);
+        Check(desk.Status.Contains("检查通过"), "check shortcut " + desk.Status);
+        ui.PressKey(SimpleSharp.Gui.Key.F1);
+        ui.WaitForIdle();
+        Check(desk.Page == "使用引导", "guide shortcut");
+        var accent = Application.Current!.Theme.Accent;
+        ui.PressKey(SimpleSharp.Gui.Key.T, KeyModifiers.Ctrl | KeyModifiers.Alt);
+        ui.WaitForIdle();
+        Check(!Application.Current!.Theme.Accent.Equals(accent), "switch theme");
+        ui.PressKey(SimpleSharp.Gui.Key.T, KeyModifiers.Ctrl | KeyModifiers.Alt);
+        ui.WaitForIdle();
+        Check(Application.Current!.Theme.Accent.Equals(accent), "restore theme");
+        Click(HistoryRows().Children.OfType<Button>().Single(b => b.Text == "打开测试序列"));
+        Check(desk.Page == "测试序列", "guide navigation");
         var workspace = desk.Shell.Find<DockLayout>("Workspace").Workspace;
         Check(workspace.Resize("content", .62f).Succeeded, "resize output");
         ui.WaitForIdle();
