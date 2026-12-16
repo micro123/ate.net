@@ -82,6 +82,36 @@ internal static partial class VisualChecks
         ui.WaitForIdle();
         Check(model.Status.Contains("共 2 项") && model.Status.Contains("待复核 2") && model.StateA.Contains("待复核"),
             "pending project summary " + model.Status);
+        if (args.Contains("--sample"))
+        {
+            model.Load(Path.GetFullPath("build/validation/pcs/PCS-Simulation-v1.atepkg"));
+            model.SerialA = "SIM-ALL";
+            model.Start();
+            Check(model.Pending.Wait(60000), "full runner timeout");
+            ui.WaitForIdle();
+            Check(model.Finished && model.CanReport && model.StateA.Contains("待复核") &&
+                model.Status.Contains("共 60 项") && model.Status.Contains("合格 18") &&
+                model.Status.Contains("超限 0") && model.Status.Contains("待复核 42") && model.PcsRows.Length > 2000,
+                $"full result {model.Status} {model.PcsRows.Length} rows");
+            var full = (Grid)view.Find<Border>("ResultTable").Child!;
+            var grid = (DataGrid<int>)full.Children[0];
+            Check(grid.WindowBounds.Height >= 110 && grid.SelectedKey == 0, "first result " + grid.WindowBounds);
+            if (args.Contains("--capture"))
+            {
+                using var file = File.Create("build/validation/pcs-runner-full.png");
+                PngImage.Write(file, (int)ui.Window.PixelSize.Width, (int)ui.Window.PixelSize.Height, ui.Screenshot());
+            }
+            int last = model.PcsRows.Length - 1;
+            grid.ScrollIntoView(last);
+            ui.WaitForIdle();
+            var bounds = grid.GetRealizedItem(last)!.WindowBounds;
+            Check(bounds.Bottom <= grid.WindowBounds.Bottom + 1 && bounds.Y >= grid.WindowBounds.Y + grid.HeaderHeight,
+                "last row " + bounds);
+            ui.ClickAt(bounds.X + 96, bounds.Y + bounds.Height / 2);
+            ui.WaitForIdle();
+            Check(grid.SelectedKey == last && ((TextBlock)full.Children[1]).Text.Contains(model.PcsRows[last].Label) &&
+                ((TextBlock)full.Children[2]).Text == model.PcsRows[last].Rule, "selected final recording");
+        }
         model.Load(RunPackage.Publish(root, VisualExamples.LoadSweep()));
         ui.WaitForIdle();
         Check("ABCD".All(id => view.Find<Grid>("Slot"+id).Visible) && !view.Find<TextBlock>("PcsProfile").Visible &&
