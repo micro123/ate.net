@@ -30,6 +30,13 @@ def check(archive, root):
     reject(lambda: deploy["verify"]({**data, exe.name: b"wrong machine"}))
     if app != deploy["HEADLESS"]:
         reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != "Ate.Controls.dll"}))
+        if rid == "win-x64":
+            runtime = {name: body for name, body in data.items() if name != deploy["MANIFEST"]}
+            def check_windows(items):
+                deploy["host_checklist"](items, app, meta["version"], rid)
+            check_windows(runtime)
+            reject(lambda: check_windows({**runtime, "z.dll": data[exe.name], "zlib1.dll": data[exe.name]}))
+            reject(lambda: check_windows({k: v for k, v in runtime.items() if k not in {"z.dll", "zlib1.dll"}}))
         print(app, rid, "desktop manifest passed")
         return
     reject(lambda: deploy["verify"]({**data, "SimpleSharp.Gui.dll": b"unwanted"}))

@@ -19,6 +19,9 @@ PORTABLE = "ATE.NET/Host/3"
 RIDS = ("win-x64", "linux-x64", "linux-arm64")
 NATIVE = set(("brotlicommon brotlidec bz2 freetype harfbuzz icudt78 icuuc78 libpng16 "
               "libsharpyuv libwebp libwebpdemux simple_sharp_media simple_sharp_native z").split())
+# The newer Windows desktop toolchain links libpng to zlib1 and builds
+# SimpleSharp without ICU. Both profiles are exact sets, never mixed.
+NATIVE_NO_ICU = (NATIVE - {"icudt78", "icuuc78", "z"}) | {"zlib1"}
 PREVIOUS = "ATE.NET/Windows/1"
 CURRENT = "ATE.NET/Windows/2"
 LEGACY_BASE = set("Acornima Ate.Engine Jint SimpleSharp.Core SimpleSharp.Gui SimpleSharp.Gui.Platform SimpleSharp.TestEngine".split())
@@ -130,7 +133,13 @@ def host_checklist(data, app, version, rid):
         expected.update(BASE)
         other.add("SimpleSharp.Gui.Pinyin-LICENSE.txt")
         if rid == "win-x64":
-            native.update(name + ".dll" for name in NATIVE)
+            windows = NATIVE_NO_ICU if "zlib1.dll" in data else NATIVE
+            if windows == NATIVE_NO_ICU:
+                require(b"zlib1.dll" in data.get("libpng16.dll", b"").lower(),
+                        "wrong zlib variant for libpng")
+                require(not any(b"icuuc78.dll" in data.get(name + ".dll", b"").lower()
+                                for name in windows), "ICU dependency missing")
+            native.update(name + ".dll" for name in windows)
         else:
             native.add("libsimple_sharp_native.so")
     if app == APPS[0]:
