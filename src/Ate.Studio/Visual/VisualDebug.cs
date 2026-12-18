@@ -8,16 +8,7 @@ namespace Ate;
 
 public sealed partial class VisualDesk
 {
-    private sealed record Breakpoint(int Comparison, double Threshold)
-    {
-        internal bool Matches(double value) => Comparison switch
-        {
-            1 => value >= Threshold, 2 => value <= Threshold, 3 => value > Threshold, 4 => value < Threshold,
-            _ => true
-        };
-    }
-
-    private readonly Dictionary<string, Breakpoint> _breakpoints = [];
+    private readonly Dictionary<string, VisualBreakpoint> _breakpoints = [];
     private readonly HashSet<string> _watched = [];
     private readonly Dictionary<string, double> _variables = [];
     private volatile bool _pause;
@@ -32,7 +23,7 @@ public sealed partial class VisualDesk
         var blocks = Project.Blocks.ToDictionary(b => b.Id);
         _watched.RemoveWhere(id => !blocks.ContainsKey(id));
         foreach (var (id, stop) in _breakpoints)
-            if (!blocks.TryGetValue(id, out var b) || stop.Comparison != 0 && !b.Loop && b.Input == "")
+            if (!blocks.TryGetValue(id, out var b) || !stop.Valid(b))
                 _breakpoints.Remove(id);
     }
 

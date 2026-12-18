@@ -85,7 +85,7 @@ internal static class RunnerCommand
             finally
             {
                 Console.CancelKeyPress -= Cancel;
-                var pending = await host.Bench.Invoke(() => { host.StopAll(); return host.Bench.Pending; });
+                var pending = await host.Bench.Invoke(() => { host.StopAll(); return host.Pending; });
                 await pending;
             }
             return 0;

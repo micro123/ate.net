@@ -15,6 +15,7 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args.Contains("--remote-debug")) { StationChecks.DebugRemote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--remote")) { StationChecks.Remote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--runner-core")) { StationChecks.Core(root); return 0; }
         if (args.Contains("--stations")) { StationChecks.Run(root, output, args); return 0; }

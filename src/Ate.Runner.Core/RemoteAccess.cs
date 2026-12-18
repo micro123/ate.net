@@ -119,7 +119,15 @@ internal sealed partial class RemoteAccess
         ResetTransfers();
         _requests.Clear();
         _operations.Clear();
-        ReleaseOwner();
+        _expiry.Clear();
+        AllowActivate = AllowHistory = false;
+        _last = null;
+        if (_debug is { } session)
+        {
+            _owner = null;
+            StopDebug(session.Ticket.DebugId);
+        }
+        else ReleaseOwner();
         Discovery = "未启用";
         Audit("Disabled", listener.Target.ListenerId);
         Changed?.Invoke();
@@ -145,7 +153,8 @@ internal sealed partial class RemoteAccess
         return new(Target!, 1, 0, _host.Mode == "desktop" ? "desktop" : "headless",
             OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : "Other",
             RuntimeInformation.ProcessArchitecture.ToString(), peer.Dynamic,
-            ["ATE.NET/Visual/1","ATE.NET/Visual/2",RunPackage.Format], [],
+            ["ATE.NET/Visual/1","ATE.NET/Visual/2",RunPackage.Format],
+            peer.Dynamic ? ["StartDebug","Pause","Step","Continue","Stop","Reattach"] : [],
             RunPackage.MaximumBytes, FrameLimit, State(peer));
     }
 
@@ -158,12 +167,16 @@ internal sealed partial class RemoteAccess
         Changed?.Invoke();
     }
 
-    private HashSet<Guid> VisibleBatches() =>
-        Bench.Jobs.Where(j => j.BatchId.HasValue).Select(j => j.BatchId!.Value).ToHashSet();
+    private HashSet<Guid> VisibleBatches()
+    {
+        var batches = Bench.Jobs.Where(j => j.BatchId.HasValue).Select(j => j.BatchId!.Value).ToHashSet();
+        if ((_debug?.State ?? _last) is { } debug) batches.Add(debug.BatchId);
+        return batches;
+    }
 
     private string? Reason => _host.Ledger.Blocked || Bench.Recovering ? "RecoveryRequired" :
         Library.Damaged ? "PackageDamaged" : Library.NeedsConfirmation || Bench.BlockReason != null ? "ConfirmStations" :
-        Bench.LoadFailed ? "LoadFailed" : Bench.Occupied ? "RunnerBusy" :
+        Bench.LoadFailed ? "LoadFailed" : Bench.Occupied || _debug != null ? "RunnerBusy" :
         _owner != null || !Bench.LocalAllowed ? "Controlled" : null;
 
     internal Snapshot State(Peer peer, long? through = null)
@@ -183,7 +196,7 @@ internal sealed partial class RemoteAccess
             Bench.Profile == null ? "default" : "configured", plan == null ? Bench.Profile?.Mode.ToString() :
             plan.Independent ? "Independent" : "Batch", plan?.MaxParallel ?? Bench.Profile?.MaxParallel ?? 0,
             ids, order, rows, Bench.Package == null ? null : PackageLibrary.Info(Bench.Package), AllowActivate,
-            AllowHistory, Controller, Reason == null && peer.Dynamic, Reason, null, through ?? _live.Cursor, Policy);
+            AllowHistory, Controller, Reason == null && peer.Dynamic, Reason, VisibleDebug(peer), through ?? _live.Cursor, Policy);
     }
 
     internal Subscription Subscribe(Peer peer, Subscribe request)

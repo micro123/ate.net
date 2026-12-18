@@ -21,6 +21,7 @@ internal sealed class Peer(TcpClient socket, CancellationToken stop)
     internal long After;
     internal long Revision;
     internal long Policy;
+    internal HashSet<Guid> DebugBatches { get; } = [];
     internal HashSet<Guid> Queried { get; } = [];
     private readonly Channel<(byte[] Bytes, long? Policy)> _output =
         Channel.CreateBounded<(byte[], long?)>(new BoundedChannelOptions(12) { SingleReader = true });
@@ -38,7 +39,12 @@ internal sealed class Peer(TcpClient socket, CancellationToken stop)
         var stream = socket.GetStream();
         await foreach (var item in _output.Reader.ReadAllAsync(stop))
         {
-            if (item.Policy != null && item.Policy != policy()) continue;
+            if (item.Policy != null && item.Policy != policy())
+            {
+                // A reader with an obsolete grant must never receive queued data.
+                socket.Dispose();
+                return;
+            }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
             timeout.CancelAfter(TimeSpan.FromSeconds(6));
             await stream.WriteAsync(item.Bytes, timeout.Token);

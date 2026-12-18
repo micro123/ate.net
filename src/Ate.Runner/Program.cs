@@ -46,6 +46,6 @@ return await RunnerCommand.Run(args, (instance, profile, package) => DesktopThre
         return result.Paths.Single();
     };
     try { app.Run(window); }
-    finally { host.StopAll(); model.Pending.GetAwaiter().GetResult(); }
+    finally { host.StopAll(); host.Pending.GetAwaiter().GetResult(); }
     return 0;
 }));

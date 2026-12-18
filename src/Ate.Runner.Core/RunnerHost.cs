@@ -15,7 +15,7 @@ internal sealed partial class RunnerHost : IDisposable
     internal Task Shutdown => _exit.Task;
     internal void RequestExit() => _exit.TrySetResult();
 
-    internal RunnerHost(RunnerInstance instance, Action<Action> post, StationProfile? profile, string mode, string? explicitFile = null)
+    internal RunnerHost(RunnerInstance instance, Action<Action> post, StationProfile? profile, string mode, string? explicitFile = null, TimeProvider? clock = null)
     {
         Instance = instance;
         Mode = mode;
@@ -29,7 +29,7 @@ internal sealed partial class RunnerHost : IDisposable
             if (explicitFile != null && !Library.Damaged) Bench.Load(explicitFile);
             else Library.Restore(Bench);
         }
-        Access = new(this);
+        Access = new(this, clock);
         if (mode != "desktop") _control = new LocalControl(this);
     }
 
@@ -55,6 +55,9 @@ internal sealed partial class RunnerHost : IDisposable
                 Access.Enable(address, port);
                 break;
             case ["disable"]: Access.Disable(); break;
+            case ["stop-debug", var debugId] when Guid.TryParse(debugId, out var debug):
+                Access.StopDebug(debug);
+                break;
             case ["permissions", var activate, var history] when bool.TryParse(activate, out var allow) &&
                     bool.TryParse(history, out var read):
                 Access.SetPolicy(allow, read);
@@ -71,11 +74,13 @@ internal sealed partial class RunnerHost : IDisposable
         {
             RunnerId = Instance.Id, Instance.BootId, Mode, Listening = Access.Endpoint != null,
             Address = Access.Endpoint?.ToString(), Access.Connections, Access.Controller, Access.Discovery,
-            Access.AllowActivate, Access.AllowHistory, Access.AuditFailed, Bench.BlockReason,
+            Debug = Access.ActiveDebug, Access.AllowActivate, Access.AllowHistory, Access.AuditFailed, Bench.BlockReason,
             Bench.AnyRunning, Bench.AnyReceipt, Bench.Revision, Bench.LocalAllowed, Bench.Recovering, Ledger.Holds,
             Stations = Bench.Ids.Select(id => new { Id = id, Bench[id].State, Bench[id].Job.BatchId, Bench[id].Job.Phase, Bench[id].Job.ReceiptPending })
         });
     }
+
+    internal Task Pending => Task.WhenAll(Bench.Pending, Access.Pending);
 
     internal void StopAll()
     {

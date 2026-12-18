@@ -161,6 +161,18 @@ public sealed class RunPackage
             throw new ArgumentException("序列号与本包冻结的试验记录不一致。");
     }
 
+    internal Task<BatchResult> DebugAsync(string storage, StationInput input, PublishedDebug debug,
+        Func<NodeEvent, CancellationToken, Task> observe, CancellationToken token)
+    {
+        if (Visual == null || !Stations.Ids.Contains(input.Id) || debug.PackageId != PackageId ||
+            debug.Batch == Guid.Empty || debug.DebugId == Guid.Empty || Operation.Unique || Operation.Review ||
+            !Operation.Checks.IsEmpty || Visual.HasInspectionPlan)
+            throw new InvalidOperationException("运行包或工位不支持单工位调试。");
+        RunData.ValidateSerials([input], Operation.Prefix);
+        return VisualRun.Execute(storage, Visual, [input], token, Version, observe:observe,
+            stationsPlan:Stations, debug:debug);
+    }
+
     public Task<BatchResult> RunAsync(string storage, StationInput[] inputs, CancellationToken token,
         Action<SimpleSharp.TestEngine.TestRunResult>? completed = null, IReadOnlyList<string>? confirmed = null,
         Action<NodeEvent>? reading = null, Action? admitted = null)

@@ -75,7 +75,11 @@ internal sealed class RemoteClient : IDisposable
             try { await Protocol.Send(_stream, request, deadline.Token).ConfigureAwait(false); }
             catch { Dispose(); throw; }
             finally { _writer.Release(); }
-            var reply = await response.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
+            // A rejected handshake is followed immediately by EOF. Resolve
+            // cancellation on the same completion as the received reply so a
+            // later close cannot replace the peer's diagnostic.
+            using var cancel = deadline.Token.Register(() => response.TrySetCanceled(deadline.Token));
+            var reply = await response.Task.ConfigureAwait(false);
             if (reply.Error != null) throw new RemoteError(reply.Error);
             var value = reply.Data.As<T>();
             if (value is Snapshot snapshot) Validate(snapshot);

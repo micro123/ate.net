@@ -151,7 +151,8 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         var pages = rows.Chunk(template.PageSize).ToArray();
         string status = run.State == TestRunState.Completed ? Verdict(run.Verdict) : "待复核";
         var digits = template.Decimals is { } places ? $"显示 {places} 位小数" : "原值";
-        string version = run.Purpose == TestRunPurpose.LiveDebug ? "草稿" : "v" + plan.Version;
+        string version = run.Purpose == TestRunPurpose.LiveDebug && !run.Inputs.ContainsKey("packageId") ?
+            "草稿" : "v" + plan.Version;
         var pcs = Visual.PcsReport.From(record,rows,template);
         string purpose = pcs == null ? run.Purpose.ToString() : run.Purpose == TestRunPurpose.LiveDebug ? "Studio 调试" : "Runner 复算";
         string state = pcs == null ? run.State.ToString() : run.State == TestRunState.Completed ? "已完成" : "未完成";

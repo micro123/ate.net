@@ -17,6 +17,7 @@ internal sealed record ExecutionIdentity(Guid Batch, string PackageId, string Pr
         var input = Stations.SingleOrDefault(s => s.Id == run.StationId);
         if (input == null || run.DutId != input.Serial || run.CampaignId != Batch || !run.Simulation ||
             run.Purpose != Purpose || run.PlanVersion != Version ||
+            Purpose == TestRunPurpose.LiveDebug && run.Inputs.GetValueOrDefault("packageId")?.Text != PackageId ||
             run.Inputs.GetValueOrDefault("sourceHash")?.Text != Digest ||
             run.Inputs.GetValueOrDefault("project")?.Text != Project ||
             run.Inputs.ContainsKey("stationProfileHash") != (StationProfileHash != null) ||

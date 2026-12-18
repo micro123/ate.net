@@ -202,7 +202,8 @@ public static partial class VisualRun
     }
 
     private static (TestRegistry Registry, CompiledTestPlan Plan) Build(VisualProject project, int version,
-        Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading = null, StationPlan? stationsPlan = null)
+        Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading = null, StationPlan? stationsPlan = null,
+        PublishedDebug? debug = null)
     {
         var program = Compile(project);
         var registry = new TestRegistry();
@@ -244,6 +245,11 @@ public static partial class VisualRun
         }
         List<TestParameter> parameters = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
+        if (debug != null)
+        {
+            parameters.Add(new("packageId", TestValueKind.Text, Default: TestValue.String(debug.PackageId)));
+            parameters.Add(new("debugId", TestValueKind.Text, Default: TestValue.String(debug.DebugId.ToString("N"))));
+        }
         if (stationsPlan?.Digest is { } digest)
             parameters.Add(new("stationProfileHash", TestValueKind.Text, Default: TestValue.String(digest)));
         if (project.Inspections is { } inspections)
@@ -275,7 +281,8 @@ public static partial class VisualRun
     internal static async Task<BatchResult> Execute(string storage, VisualProject project, StationInput[] inputs,
         CancellationToken token, int version = 0, Action<TestRunResult>? completed = null,
         Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null, Action<NodeEvent>? reading = null,
-        Dictionary<string,ExtensionStore.Installed>? approved = null, StationPlan? stationsPlan = null)
+        Dictionary<string,ExtensionStore.Installed>? approved = null, StationPlan? stationsPlan = null,
+        PublishedDebug? debug = null)
     {
         token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
@@ -285,12 +292,12 @@ public static partial class VisualRun
             if (project.RequiredSerial != "" && stations[0].Serial != project.RequiredSerial)
                 throw new InvalidDataException("序列号与检测记录不一致");
         }
-        var id = admission?.Batch ?? Guid.NewGuid();
+        var id = debug?.Batch ?? admission?.Batch ?? Guid.NewGuid();
         using var extensions = new ExtensionExecution(approved ?? ExtensionStore.Verify(project));
         stationsPlan ??= StationPlan.For(project);
         using var reservation = new BenchReservation(stationsPlan, stations);
         var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions) { Plan = stationsPlan });
-        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan);
+        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan, debug);
         string folder = Path.Combine(storage, id.ToString("N"));
         project.Save(Path.Combine(folder, "source.atevis"));
         stationsPlan.Save(folder);
@@ -302,7 +309,7 @@ public static partial class VisualRun
             foreach (var s in stations) host.ConfigureStation(new(s.Id, []));
             runs = await Task.WhenAll(stations.Select(async s =>
             {
-                var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
+                var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 || debug != null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
                     Report: new("visual", 1, project.Name), ReportDirectory: Path.Combine(folder, "reports", s.Id), ReportRequired: true);
                 var ticket = host.Submit(s.Id, s.Serial, plan, cancellationToken: token, options: options);
                 stationsPlan.Submitted?.Invoke(s.Id, ticket.Id);

@@ -10,27 +10,61 @@ internal sealed partial class RemoteAccess
     private sealed record RequestEntry(Guid Owner, string Fingerprint, TaskCompletionSource<Reply> Completion);
     private readonly Dictionary<Guid, RequestEntry> _requests = [];
     private readonly Dictionary<Guid, (Guid RecoveryId, Operation Operation)> _operations = [];
+    private readonly Queue<(long At, Guid Id)> _expiry = [];
     private Peer? _owner;
     private Guid _recovery;
     private long _epoch;
     private long _renewed;
 
+    // A running operation never expires. Finish schedules a new retention
+    // period for its start and each successful reattachment.
+    private void ExpireRequests()
+    {
+        while (_expiry.TryPeek(out var first) && _time.GetElapsedTime(first.At) >= TimeSpan.FromDays(1))
+        {
+            _expiry.Dequeue();
+            if (_operations.TryGetValue(first.Id, out var known))
+            {
+                if (known.Operation.State is "running" or "pending") continue;
+                if (known.Operation.BatchId is { } batch)
+                    foreach (var peer in _peers) peer.DebugBatches.Remove(batch);
+                foreach (var peer in _peers) peer.Queried.Remove(first.Id);
+                _operations.Remove(first.Id);
+            }
+            _requests.Remove(first.Id);
+        }
+    }
+
     private void CheckTime()
     {
-        if (_owner != null && _time.GetElapsedTime(_renewed) >= TimeSpan.FromSeconds(15)) LostOwner();
+        ExpireRequests();
+        var elapsed = _time.GetElapsedTime(_renewed);
+        if (_owner != null && !_owner.Live) LostOwner();
+        if (_owner != null && _debug?.State.Lost != true && elapsed >= TimeSpan.FromSeconds(15)) LostOwner();
+        if (_debug is { } active && active.State.Phase is not ("stopping" or "archiving") &&
+            (active.PauseExpired() || active.State.Lost && elapsed >= TimeSpan.FromSeconds(30)))
+            StopDebug(active.Ticket.DebugId);
     }
 
     private void ReleaseOwner()
     {
-        if (_owner == null) return;
-        Audit("Release", _owner.Id);
+        if (_owner == null && _recovery == Guid.Empty) return;
+        Audit("Release", _owner?.Id);
         _owner = null;
         _recovery = Guid.Empty;
         Bench.SetLocalAllowed(true);
         Changed?.Invoke();
     }
 
-    private void LostOwner() => ReleaseOwner();
+    private void LostOwner()
+    {
+        if (_debug == null) { ReleaseOwner(); return; }
+        _owner = null;
+        _debug.Disconnected(true);
+        Bench.Advance();
+        Audit("ConnectionLost", _debug.Ticket.DebugId);
+        Changed?.Invoke();
+    }
 
     private void Expected(long revision, string? hash)
     {
@@ -61,8 +95,18 @@ internal sealed partial class RemoteAccess
     private Empty LeaseAction(Peer peer, string method, Control request)
     {
         RequireLease(peer, request.LeaseEpoch);
-        if (method == "Renew") _renewed = _time.GetTimestamp();
-        else ReleaseOwner();
+        if (method == "Renew")
+        {
+            if (_debug?.State.Lost == true)
+            {
+                Require(_debug.State.Phase is not ("stopping" or "archiving"), "DebugEnding");
+                _debug.Disconnected(false);
+                Bench.Advance();
+                Changed?.Invoke();
+            }
+            _renewed = _time.GetTimestamp();
+        }
+        else { Require(_debug == null, "RunnerBusy"); ReleaseOwner(); }
         return new();
     }
 
@@ -71,6 +115,7 @@ internal sealed partial class RemoteAccess
         if (!_operations.TryGetValue(query.OriginalRequestId, out var known) || known.RecoveryId != query.RecoveryId)
             return new("unknown");
         peer.Queried.Add(query.OriginalRequestId);
+        if (known.Operation.DebugId != null && known.Operation.BatchId is { } batch) peer.DebugBatches.Add(batch);
         return known.Operation;
     }
 
@@ -78,7 +123,7 @@ internal sealed partial class RemoteAccess
     {
         RequireLease(peer, command.LeaseEpoch);
         Require(AllowActivate, "ActivationDenied");
-        Require(!Bench.Occupied && !Bench.Blocked && !Bench.Recovering && !Library.Damaged &&
+        Require(_debug == null && !Bench.Occupied && !Bench.Blocked && !Bench.Recovering && !Library.Damaged &&
             !Bench.LoadFailed && !Library.NeedsConfirmation, "RunnerBusy");
         Expected(command.ExpectedRevision, command.ExpectedStationProfileHash);
         Require(command.ExpectedEffective == Bench.Package?.PackageId && command.ExpectedCurrent == Library.Versions.Current,
@@ -118,11 +163,15 @@ internal sealed partial class RemoteAccess
         }
     }
 
-    private async Task<object> Dispatch(RunnerListener listener, Peer peer, Command command)
+    private async Task<object> Dispatch(RunnerListener listener, Peer peer, Command command, long policy)
     {
         var args = command.Data;
         switch (command.Method)
         {
+            case "Result": return await Result(listener, peer, args.As<RunQuery>(), policy);
+            case "History": return await History(listener, peer, args.As<Page>(), policy);
+            case "Artifact": return await Artifact(listener, peer, args.As<ArtifactQuery>(), policy);
+            case "StartDebug": return await StartDebug(listener, peer, command.RequestId, args.As<DebugPlan>());
             case "BeginUpload":
                 var upload = args.As<Upload>();
                 var ready = await Post(listener, () => BeginUpload(peer, upload));
@@ -152,6 +201,8 @@ internal sealed partial class RemoteAccess
                 "Packages" => Library.Describe(Bench, args.As<Page>()),
                 "Acquire" => Acquire(peer, args.As<Acquire>()),
                 "Renew" or "Release" => LeaseAction(peer, command.Method, args.As<Control>()),
+                "Pause" or "Continue" or "Stop" or "Step" => DebugAction(peer, command.Method, args.As<DebugAction>()),
+                "Reattach" => Reattach(peer, command.RequestId, args.As<Reattach>()),
                 "OperationStatus" => Query(peer, args.As<StatusQuery>()),
                 _ => throw new RemoteError("UnknownCommand")
             };
@@ -174,6 +225,7 @@ internal sealed partial class RemoteAccess
         var id = command.RequestId;
         bool mutation = command.Method is "BeginUpload" or "CommitUpload" or "Acquire" or "Activate" or "Renew"
             or "Release" or "StartDebug" or "Pause" or "Step" or "Continue" or "Stop" or "Reattach";
+        long policy = Policy;
         RequestEntry? entry = null;
         Reply result;
         try
@@ -186,6 +238,7 @@ internal sealed partial class RemoteAccess
                 var fresh = new RequestEntry(peer.Id, hash, new(TaskCreationOptions.RunContinuationsAsynchronously));
                 var recorded = await Post(listener, () =>
                 {
+                    ExpireRequests();
                     if (_requests.TryGetValue(id, out var prior)) return prior;
                     Require(_requests.Count < 32768, "Capacity");
                     _requests.Add(id, fresh);
@@ -194,12 +247,19 @@ internal sealed partial class RemoteAccess
                 if (recorded != fresh)
                 {
                     Require(recorded.Owner == peer.Id && recorded.Fingerprint == hash, "RequestConflict");
-                    peer.Send(await recorded.Completion.Task);
+                    var prior = await recorded.Completion.Task;
+                    if (prior.Error == null && command.Method is "StartDebug" or "Pause" or "Step" or "Continue" or "Stop")
+                    {
+                        var view = prior.Data.As<DebugState>();
+                        if (view.Pause != null && !await Post(listener, () => _owner == peer && _debug?.Ticket.DebugId == view.DebugId))
+                            prior = prior with { Data = Json(view with { Pause = null }) };
+                    }
+                    peer.Send(prior);
                     return;
                 }
                 entry = fresh;
             }
-            var value = await Dispatch(listener, peer, command);
+            var value = await Dispatch(listener, peer, command, policy);
             result = new(id, null, Json(value));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -207,7 +267,21 @@ internal sealed partial class RemoteAccess
             result = new(id, ErrorCode(error), Json(new Empty()));
         }
         if (mutation && command.Method != "Renew") Audit(command.Method, id, result.Error ?? "accepted");
-        entry?.Completion.TrySetResult(result);
-        if (peer.Live) peer.Send(result);
+        if (entry != null)
+        {
+            entry.Completion.TrySetResult(result);
+            try
+            {
+                await Post(listener, () =>
+                {
+                    if (!_operations.TryGetValue(id, out var state) || state.Operation.State is not ("pending" or "running"))
+                        _expiry.Enqueue((_time.GetTimestamp(), id));
+                    return true;
+                });
+            }
+            catch (Exception e) when (e is RemoteError or ObjectDisposedException) { return; }
+        }
+        if (peer.Live) peer.Send(result, result.Error == null &&
+            command.Method is "History" or "Result" or "Artifact" ? policy : null);
     }
 }

@@ -11,6 +11,7 @@ internal sealed partial class RunnerLedger
 
     internal async Task Recover(RunnerBench bench)
     {
+        await RecoverDebug().ConfigureAwait(false);
         if (!HasPending) return;
         var records = new List<RecoveredRun>();
         var occupied = new HashSet<string>();
@@ -69,7 +70,7 @@ internal sealed partial class RunnerLedger
         if (!_holds.TryGetValue(batch, out var cause) || string.IsNullOrWhiteSpace(reason) || reason.Length > 256 ||
             reason.Any(char.IsControl))
             throw new InvalidOperationException("仅可对未决批次登记中断，请提供处理理由。");
-        var pending = FileFor(batch);
+        var pending = File.Exists(DebugFile(batch)) ? DebugFile(batch) : FileFor(batch);
         string destination = Path.Combine(instance.State, "interrupted", batch.ToString("N"));
         Directory.CreateDirectory(destination);
         Durable.Write(Path.Combine(destination, "resolution.json"), new
