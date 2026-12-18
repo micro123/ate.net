@@ -10,6 +10,20 @@ internal static class CommunicationChecks
     {
         var definition = VoltageSourceChecks.Plan(0.02);
         var source = BuiltInDriver.Read("source");
+        foreach (short raw in new short[] { 235, -123 })
+        {
+            var (result, quarantined) = await TemperatureProbe.MeasureAsync(Path.Combine(root, "probe-" + raw), raw);
+            if (quarantined || result.State != TestRunState.Completed || !result.EvidenceComplete ||
+                !result.Outputs["temperature"].Equals(TestValue.Numeric(raw / 10d, "degC")))
+                throw new Exception("Bad temperature: " + string.Join(" ", result.Errors));
+        }
+        foreach (var fault in new[] { "crc", "short", "write" })
+        {
+            var (result, quarantined) = await TemperatureProbe.MeasureAsync(Path.Combine(root, fault), 235,
+                fault == "crc", fault == "short", fault == "write" ? BuiltInDriver.Read("temperature").Replace("[1, 3,", "[1, 6,") : null);
+            if (!quarantined || result.State != TestRunState.Error) throw new Exception("Invalid sensor response accepted.");
+        }
+        Console.WriteLine("UART · 23.5 / -12.3 °C · invalid CRC, partial response and write rejected");
         foreach (var (name, script, tcp) in new[] { ("managed-tcp", false, true), ("script-tcp", true, true), ("script-uart", true, false) })
         {
             await using var bench = new DeviceBench(Path.Combine(root, name), script, tcp, terminator: tcp ? "lf" : "crlf");
