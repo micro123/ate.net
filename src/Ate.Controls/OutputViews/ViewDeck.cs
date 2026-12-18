@@ -67,7 +67,7 @@ public sealed partial class ViewDeck : ContainerControl
     public void Configure(ViewPage[] pages,OutputPort[] ports,string order,string? historicalStation = null)
     {
         Clear();
-        foreach (var p in pages) p.RequireValid(ports,order);
+        ViewPage.RequireValid(pages,ports,order);
         _pages = pages;
         _ports = ports;
         _order = order;

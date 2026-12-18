@@ -52,10 +52,12 @@ public sealed record ViewPage(string Id, string Name, PageView[] Views)
         }
     }
 
-    public PageIssue[] Check(IEnumerable<OutputPort> ports, string order = "ABCD")
+    public PageIssue[] Check(IEnumerable<OutputPort> ports, string order = "ABCD") =>
+        Check(ports.ToDictionary(p => (p.Instance,p.Output)), order);
+
+    private PageIssue[] Check(Dictionary<(string Instance,string Output),OutputPort> directory, string order)
     {
         ValidateShape();
-        var directory = ports.ToDictionary(p => (p.Instance,p.Output));
         var index = Views.ToDictionary(v => v.Id);
         var errors = new List<PageIssue>();
         foreach (var v in Views)
@@ -97,10 +99,18 @@ public sealed record ViewPage(string Id, string Name, PageView[] Views)
         return errors.ToArray();
     }
 
-    public void RequireValid(IEnumerable<OutputPort> ports, string order = "ABCD")
+    public void RequireValid(IEnumerable<OutputPort> ports, string order = "ABCD") =>
+        RequireValid([this], ports, order);
+
+    // Raw results can have one page per port. Index the catalog once for the whole set.
+    public static void RequireValid(IEnumerable<ViewPage> pages, IEnumerable<OutputPort> ports, string order = "ABCD")
     {
-        var issues = Check(ports,order);
-        if (issues.Length > 0) throw new InvalidDataException(string.Join("；",issues.Select(e => e.ToString())));
+        var directory = ports.ToDictionary(p => (p.Instance,p.Output));
+        foreach (var page in pages)
+        {
+            var issues = page.Check(directory,order);
+            if (issues.Length > 0) throw new InvalidDataException(string.Join("；",issues.Select(e => e.ToString())));
+        }
     }
 
     public ViewBounds? Space(int width, int height)

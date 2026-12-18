@@ -114,9 +114,9 @@ public sealed record ViewDesign(ViewPage[] Pages, ViewTemplate[] Templates, int 
         ValidateShape();
         var ports = OutputCatalog.For(project);
         foreach (var port in ports) ViewContract.CheckPublicTypes(port.Type);
+        ViewPage.RequireValid(Pages,ports,project.Operation.Order);
         foreach (var page in Pages)
         {
-            page.RequireValid(ports,project.Operation.Order);
             foreach (var group in page.Views.Where(v => v.Origin!=null).GroupBy(v => v.Origin!.Group))
                 Components.ComponentViews.CheckGroup(page,group.ToArray());
             foreach (var view in page.Views)

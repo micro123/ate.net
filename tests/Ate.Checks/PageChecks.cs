@@ -21,6 +21,7 @@ internal static partial class VisualChecks
     {
         PageRoundTrip(root,args);
         RunnerPages(root,args);
+        CheckRawPageCatalog();
         var port = new OutputPort("initial","result","同名",ResultRecord.PublicType());
         var second = port with { Instance = "repeat" };
         var ports = new[] { port,second };
@@ -62,6 +63,22 @@ internal static partial class VisualChecks
         Reject(() => (reusable with { Views=reassigned.Views }).Validate());
         CheckAsyncViews(port,ports,page,args);
         Console.WriteLine("Page diagnostics, cross-source rejection, templates, shared cursors and cancellation passed");
+    }
+
+    private static void CheckRawPageCatalog()
+    {
+        var ports = Enumerable.Range(0, 4096).Select(i =>
+            new OutputPort("source"+i, "result", "电压", OutputType.Basic(OutputKind.Number,"V"))).ToArray();
+        var pages = OutputCatalog.RawPages(ports);
+        int passes = 0;
+        IEnumerable<OutputPort> ReadPorts()
+        {
+            passes++;
+            foreach (var port in ports) yield return port;
+        }
+        ViewPage.RequireValid(pages,ReadPorts());
+        Check(pages.Length == ports.Length && passes == 1, "validate all raw pages with a single port index");
+        Reject(() => ViewPage.RequireValid(pages,ports[..^1]));
     }
 
     private static void CheckAsyncViews(OutputPort port,OutputPort[] ports,ViewPage page,string[] args)
