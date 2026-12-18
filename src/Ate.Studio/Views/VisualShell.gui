@@ -49,6 +49,7 @@ component VisualShell {
                 }
                 MenuButton {
                     Text: "调试"
+                    MenuItem RemoteMenu { Text: "管理远程目标…" }
                     MenuItem CheckMenu { Text: "检查"; Shortcut: "F6" }
                     MenuItem RunMenu { Text: "仿真或继续"; Shortcut: "F5" }
                     MenuItem PauseMenu { Text: "暂停或继续"; Shortcut: "F8" }
@@ -80,6 +81,7 @@ component VisualShell {
             Button Undo { use WorkKey; Width: 36; Text: "撤销"; ToolTipText: "撤销" }
             Button Redo { use WorkKey; Width: 36; Text: "重做"; ToolTipText: "重做" }
             Separator { Orientation: Vertical; Margin: "5,9" }
+            Button RemoteKey { use WorkKey; Width: 76; Text: "目标"; ToolTipText: "管理本机和远程 Runner" }
             Button Target { use WorkKey; Width: 82 }
             Button Run { Text: "仿真"; Width: 76; NormalColor: Color.FromRgb(0x11745C); Foreground: Color.White; HoverColor: Color.FromRgb(0x095A47) }
             Button Pause { use WorkKey; Text: "暂停"; Width: 60 }
@@ -158,6 +160,10 @@ component VisualShell {
             Grid.Row: 3
             BackgroundColor: theme.Accent
             TextBlock Message { Wrap: false; ScrollOnOverflow: true; Margin: "12,0"; VerticalAlignment: Center; Foreground: Color.White }
+        }
+        Border RemotePage {
+            Grid.Row: 2
+            Visible: false; BackgroundColor: theme.WindowBackground
         }
         Border StationSettings {
             Grid.Row: 1; Grid.RowSpan: 3

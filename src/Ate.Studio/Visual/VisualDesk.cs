@@ -39,7 +39,7 @@ public sealed partial class VisualDesk
     internal string Status { get => Shell.Find<TextBlock>("Message").Text; set => Shell.Find<TextBlock>("Message").Text = value; }
     internal LogView Log { get; }
     internal string? LastPackage { get; private set; }
-    internal bool Busy => _stop != null;
+    internal bool Busy => _stop != null || _targets?.Locked == true;
     private string Folder => Path.Combine(_storage, "visual");
     private VisualProject? _checkedSnapshot;
     private string _checkedDigest = "";
@@ -81,9 +81,14 @@ public sealed partial class VisualDesk
             });
         };
         Shell.Find<Border>("Output").Child = Log;
-        Name.Observe(TextBox.TextProperty, _ => UpdateHeader());
+        Name.Observe(TextBox.TextProperty, _ =>
+        {
+            UpdateHeader();
+            if (RemoteSelected) Transport();
+        });
         DebugControls();
         _pauseIcon = ToolbarIcons();
+        InitTargets();
         void Bind(string key, Action action)
         {
             Shell.Find<Button>(key).Click += (_, _) => Guard(action);
@@ -93,6 +98,7 @@ public sealed partial class VisualDesk
         Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) => await Shell.Find<DockLayout>("Workspace").Workspace.ResetAsync();
         Shell.Find<Button>("Target").Click += (_, _) => Guard(() =>
         {
+            if (RemoteSelected) { ToggleTargets(); return; }
             var ids = StationIds;
             SelectTarget(ids[(Array.IndexOf(ids, Station) + 1) % ids.Length]);
             Refresh();
@@ -190,7 +196,7 @@ public sealed partial class VisualDesk
     {
         try
         {
-            if (Shell.Find<Border>("StationSettings").Visible) return;
+            if (Shell.Find<Border>("StationSettings").Visible || Shell.Find<Border>("RemotePage").Visible) return;
             if (Busy) { Status = "请先停止当前任务"; return; }
             CommitDraft();
             action?.Invoke();
@@ -325,7 +331,7 @@ public sealed partial class VisualDesk
         Journal = null;
         var ids = StationIds;
         if (!ids.Contains(Station)) Station = ids[0];
-        Log.SetStations(ids);
+        Log.SetStations(RemoteSelected ? _targets!.Stations : ids);
         _draft = null;
         _treeBinding?.Dispose();
         _treeBinding = null;
@@ -337,8 +343,6 @@ public sealed partial class VisualDesk
         var board = Shell.Find<ScrollViewer>("Board");
         Shell.Find<ScrollViewer>("Tools").Content = tools;
         Shell.Find<ScrollViewer>("Inspector").Content = props;
-        Shell.Find<Button>("Undo").IsEnabled = _undo.Count != 0;
-        Shell.Find<Button>("Redo").IsEnabled = _redo.Count != 0;
         Status = $"{(!Project.HasInspectionPlan ? "仿真" : "PCS")}   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程时自动保存，退出时确认修改";
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
@@ -547,6 +551,7 @@ public sealed partial class VisualDesk
                 apply.IsEnabled = false;
             }
             UpdateHeader();
+            if (RemoteSelected) Transport();
         }
         foreach (var box in panel.Children.OfType<TextBox>()) box.Observe(TextBox.TextProperty, _ => Changed());
         foreach (var combo in panel.Children.OfType<ComboBox>()) combo.SelectionChanged += (_, _) => Changed();
@@ -582,9 +587,16 @@ public sealed partial class VisualDesk
         _pauseIcon.Bitmap = DesktopIcons.Bitmap(Paused ? "play" : "pause");
         Shell.Find<Button>("Pause").Text = Paused ? "继续" : "暂停";
         Shell.Find<Button>("Pause").IsEnabled = Shell.Find<MenuItem>("PauseMenu").IsEnabled = _running;
-        Shell.Find<Button>("Check").IsEnabled = Shell.Find<MenuItem>("CheckMenu").IsEnabled = !Busy;
-        Shell.Find<Button>("Publish").IsEnabled = Shell.Find<MenuItem>("PublishMenu").IsEnabled = !Busy;
-        Name.IsEnabled = !Busy;
+        bool overlay = Shell.Find<Border>("RemotePage").Visible;
+        bool edit = !Busy && !overlay;
+        foreach (string id in new[] { "New","Open","Save","Example","Scripts","Publish","Check" })
+            Shell.Find<Button>(id).IsEnabled = Shell.Find<MenuItem>(id + "Menu").IsEnabled = edit;
+        foreach (string id in new[] { "SaveAsMenu","StationMenu","GuideMenu","ResetMenu" })
+            Shell.Find<MenuItem>(id).IsEnabled = edit;
+        Shell.Find<Button>("Undo").IsEnabled = Shell.Find<MenuItem>("UndoMenu").IsEnabled =
+            edit && (_draft != null || _undo.Count > 0);
+        Shell.Find<Button>("Redo").IsEnabled = Shell.Find<MenuItem>("RedoMenu").IsEnabled = edit && _redo.Count > 0;
+        Name.IsEnabled = edit;
         Shell.Find<Button>("Step").IsEnabled = Shell.Find<MenuItem>("StepMenu").IsEnabled = archivedStation == null && (!Busy || Paused);
         Shell.Find<ScrollViewer>("Inspector").IsEnabled = !Busy;
         Shell.Find<ScrollViewer>("Board").IsEnabled = !Busy || Page != "积木";
@@ -595,11 +607,34 @@ public sealed partial class VisualDesk
         Shell.Find<Button>("Run").Text = !Project.HasInspectionPlan ? "仿真" : "复算";
         Shell.Find<Button>("Run").IsEnabled = archivedStation == null && !Busy;
         Shell.Find<MenuItem>("RunMenu").IsEnabled = archivedStation == null && (!Busy || Paused);
-        Shell.Find<Button>("Stop").IsEnabled = Busy;
+        Shell.Find<Button>("Stop").IsEnabled = Shell.Find<MenuItem>("StopMenu").IsEnabled = Busy;
+        var entry = Shell.Find<Button>("RemoteKey");
+        entry.Text = _targets?.Label ?? "目标";
+        entry.IsEnabled = Shell.Find<MenuItem>("RemoteMenu").IsEnabled = _stop == null;
+        entry.Foreground = _targets?.Stale == true ? Color.FromRgb(0xB42339) : Application.Current!.Theme.Foreground;
+        entry.ToolTipText = RemoteSelected ? _targets!.NameOfTarget : "管理本机和远程 Runner";
+        if (RemoteSelected) RemoteTransport(archivedStation != null);
+        else Shell.Find<MenuItem>("RunMenu").Text = "仿真或继续";
+        if (overlay)
+        {
+            target.IsEnabled = false;
+            if (!RemoteSelected)
+            {
+                Shell.Find<Button>("Run").IsEnabled = Shell.Find<MenuItem>("RunMenu").IsEnabled = false;
+                Shell.Find<Button>("Step").IsEnabled = Shell.Find<MenuItem>("StepMenu").IsEnabled = false;
+            }
+        }
     }
-    private void Stop() => _stop?.Cancel();
+
+    private void Stop()
+    {
+        if (_stop != null) _stop.Cancel();
+        else if (_targets?.CanSignal == true) _targets.Signal("Stop");
+        else if (_targets is { Locked:false }) _targets.CancelWork();
+    }
     internal void Start()
     {
+        if (RemoteSelected) { RequestDebug(false); return; }
         if (ArchivedDeck != null) throw new InvalidOperationException("历史只读，请先返回工程");
         _variables.Clear(); _preview = null;
         _viewResult = null;

@@ -76,6 +76,8 @@ public sealed partial class VisualDesk
     {
         string source = _review != null ? "归档回放" : !string.IsNullOrEmpty(_monitorCase) ? "工程记录" :
             _running ? "运行中" : _latestRun == null ? "当前工程" : _latestRun.State == TestRunState.Completed ? "最近运行" : "未完成";
+        if (_review == null && _remoteReadingSource != null)
+            source = (_targets?.Stale == true ? "数据已过期  " : "远程  ") + _remoteReadingSource;
         Shell.Find<DockItem>("FlowDocument").Title = $"数值监视  /  {source}";
     }
 

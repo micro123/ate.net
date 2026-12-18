@@ -15,6 +15,9 @@ return DesktopThread.Run(() =>
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
     try
     {
+        if (args is ["--remote-desktop",var bind,var port,var target])
+        { StationChecks.DesktopPeer(root,bind,int.Parse(port),target); return 0; }
+        if (args is ["--remote-studio-ui" or "--remote-peer", ..]) { StationChecks.RemoteStudioUI(root, output, args); return 0; }
         if (args.Contains("--remote-runner-ui")) { StationChecks.RemoteRunnerUI(root, output, args); return 0; }
         if (args.Contains("--remote-debug")) { StationChecks.DebugRemote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--remote")) { StationChecks.Remote(root).GetAwaiter().GetResult(); return 0; }

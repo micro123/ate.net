@@ -15,14 +15,15 @@ public sealed partial class VisualDesk
     {
         Shell.Find<MenuItem>("ExitMenu").Click += (_, _) => window.RequestClose();
         window.CloseRequested += request => ValueTask.FromResult(PrepareClose(request));
-        window.Closed += (_, _) => { LeaveMonitor(); LeaveDesigner(); };
+        window.Closed += (_, _) => { ShutdownTarget(); LeaveMonitor(); LeaveDesigner(); };
     }
 
     private CloseDecision PrepareClose(CloseRequest request)
     {
         var discard = _discardOnce;
         _discardOnce = null;
-        if (Busy) { Stop(); Status = "正在停止，请稍后关闭"; return CloseDecision.Cancel(); }
+        bool CanExit() => !Busy || _targets?.CanCloseOffline == true;
+        if (!CanExit()) { Stop(); Status = "正在停止，请稍后关闭"; return CloseDecision.Cancel(); }
         try { CommitDraft(); }
         catch (Exception e) { Status = e.Message; return CloseDecision.Cancel(); }
         var digest = ProjectDigest;
@@ -42,7 +43,7 @@ public sealed partial class VisualDesk
             request.Cancellation.Register(() => request.Window.Closed -= Discard);
         }
         SaveWorkspace();
-        return CloseDecision.Allow(() => !Busy && _draft == null && ProjectDigest == digest && Name.Text == name);
+        return CloseDecision.Allow(() => CanExit() && _draft == null && ProjectDigest == digest && Name.Text == name);
     }
 
     private void PromptClose(GuiWindow window, string digest, string name)
@@ -102,7 +103,7 @@ public sealed partial class VisualDesk
                     Status = "无法完成退出确认    " + (done.Exception?.GetBaseException().Message ?? "对话框已关闭");
                     return;
                 }
-                if (Busy || _draft != null || ProjectDigest != digest || Name.Text != name)
+                if (Busy && _targets?.CanCloseOffline != true || _draft != null || ProjectDigest != digest || Name.Text != name)
                 {
                     _closePrompting = false;
                     Status = "确认期间内容有变化，请重新检查后再退出";

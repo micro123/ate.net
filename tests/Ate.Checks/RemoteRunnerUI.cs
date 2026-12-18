@@ -24,6 +24,66 @@ internal static partial class StationChecks
         return task.GetAwaiter().GetResult();
     }
 
+    // Explicit, bounded bench for the opposite OS. Exercise the real desktop
+    // control path, including enabling and disabling on the selected address.
+    public static void DesktopPeer(string root, string address, int port, string station)
+    {
+        using var instance = new RunnerInstance(Path.Combine(root, "peer"));
+        RunnerHost host = null!;
+        RunnerWindow view = null!;
+        var profile = station switch
+        {
+            "D" => null,
+            "S08" => StationProfile.Read(Path.GetFullPath("examples/stations/load-sweep-8.atestations")),
+            _ => throw new ArgumentException("select D or S08")
+        };
+        using var ui = TestSession.Start("Runner Desktop", () =>
+        {
+            var dispatcher = Application.Current!.Dispatcher;
+            host = new(instance,action => dispatcher.TryPost(action),profile,"desktop");
+            view = new(new RunnerModel(host.Bench));
+            return view.Root;
+        },1024,600,backend:BackendKind.Offscreen,initialize:app => app.Theme = RunnerTheme.Value);
+        using var lifetime = host;
+        using var bindings = new RunnerBindings(ui.Window,view,host);
+        Click(ui,view.Find<Button>("RemoteKey"));
+        var panel = (RemotePanel)view.Find<Border>("RemoteHost").Child!;
+        int index = panel.InterfacePick.Items!.Cast<string>().ToList().FindIndex(t => t.StartsWith(address + " "));
+        Check(index >= 0 && host.Access.Endpoint == null, "explicit local address and default off");
+        panel.InterfacePick.SelectedIndex = index;
+        panel.PortInput.Text = port.ToString();
+        Click(ui,panel.ListenKey);
+        Check(host.Access.Endpoint?.Port == port && host.Access.Endpoint.Address.ToString() == address,
+            "desktop listener " + panel.Notice.Text);
+        Console.WriteLine("Desktop peer ready, station " + station);
+        try
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            string completed = Path.Combine(instance.State, "debug-completed");
+            while (watch.Elapsed < TimeSpan.FromMinutes(2))
+            {
+                ui.Pump(15);
+                if (Directory.Exists(completed) && host.Access.Connections == 0 && host.Bench.LocalAllowed &&
+                    Directory.EnumerateFiles(completed,"*.json").Count() >= 2) break;
+            }
+            Check(host.Bench.LocalAllowed && !host.Bench.Occupied && !host.Ledger.Blocked &&
+                !host.Access.AllowActivate && !host.Access.AllowHistory, "desktop returned to idle");
+            var records = new RunArchive(instance.Storage).SearchAsync("").GetAwaiter().GetResult();
+            Check(records.Rows.Length == 2 && records.Rows.All(r => r.Station == station) &&
+                records.Rows.Count(r => r.State == SimpleSharp.TestEngine.TestRunState.Completed) == 1 &&
+                records.Rows.Count(r => r.State == SimpleSharp.TestEngine.TestRunState.Cancelled) == 1,
+                "desktop expected a completion and a cancellation on the selected station");
+            Click(ui,panel.ListenKey);
+            Check(host.Access.Endpoint == null, "desktop disable");
+            Console.WriteLine("Desktop peer verified two single-station records and local disable");
+        }
+        finally
+        {
+            host.StopAll();
+            Until(ui, () => host.Pending.IsCompleted, () => "shutdown after debug");
+        }
+    }
+
     public static void RemoteRunnerUI(string root, string output, string[] args)
     {
         var source = RunPackage.Publish(root, VisualExamples.LoadSweep());

@@ -19,6 +19,7 @@ internal sealed class RemoteClient : IDisposable
     internal event Action<Feed>? Updated;
     internal event Action? Disconnected;
     internal bool Connected => !_closed.IsCancellationRequested;
+    internal CancellationToken Closed => _closed.Token;
 
     private RemoteClient(TcpClient tcp)
     {
@@ -45,6 +46,8 @@ internal sealed class RemoteClient : IDisposable
             Protocol.Require(welcome.Major == 1, "VersionMismatch");
             Protocol.Require(expectedRunnerId == null || expectedRunnerId == welcome.Target.RunnerId, "DifferentRunner");
             Protocol.Require(announcedListener == null || announcedListener == welcome.Target.ListenerId, "StaleDiscovery");
+            Protocol.Require(welcome.Target.RunnerId != Guid.Empty && welcome.Target.BootId != Guid.Empty &&
+                welcome.Target.ListenerId != Guid.Empty && welcome.FrameLimit > 0 && welcome.MaximumBytes > 0, "IncompleteSnapshot");
             Validate(welcome.Snapshot);
             client.Welcome = welcome;
             return client;
@@ -54,10 +57,12 @@ internal sealed class RemoteClient : IDisposable
 
     internal static void Validate(Snapshot snapshot)
     {
-        Protocol.Require(snapshot.StationIds.Length <= 256 &&
-            snapshot.Stations.Select(s => s.StationId).SequenceEqual(snapshot.StationIds) &&
+        Protocol.Require(snapshot.StationIds.Length <= 256 && snapshot.ThroughSeq >= 0 &&
+            snapshot.StationIds.All(id => !string.IsNullOrWhiteSpace(id)) &&
+            snapshot.Stations.Select(s => s?.StationId).SequenceEqual(snapshot.StationIds) &&
             snapshot.StationIds.Distinct().Count() == snapshot.StationIds.Length &&
-            snapshot.ScanOrder.Order().SequenceEqual(snapshot.StationIds.Order()), "IncompleteSnapshot");
+            snapshot.ScanOrder.Order(StringComparer.Ordinal).SequenceEqual(snapshot.StationIds.Order(StringComparer.Ordinal)) &&
+            (snapshot.Effective == null || Protocol.IsDigest(snapshot.Effective.PackageId)), "IncompleteSnapshot");
     }
 
     internal async Task<T> Call<T>(string method, object data, CancellationToken token = default,
@@ -110,7 +115,8 @@ internal sealed class RemoteClient : IDisposable
         finally { Dispose(); }
     }
 
-    internal async Task<ReleaseInfo> Upload(byte[] bytes, string format, CancellationToken token = default)
+    internal async Task<ReleaseInfo> Upload(byte[] bytes, string format, CancellationToken token = default,
+        Action? verifying = null)
     {
         var id = Convert.ToHexString(SHA256.HashData(bytes));
         Protocol.Require(bytes.Length <= Welcome.MaximumBytes, "PackageTooLarge");
@@ -123,6 +129,7 @@ internal sealed class RemoteClient : IDisposable
         var ticket = ready.Ticket ?? throw new RemoteError("UnknownTransfer");
         Protocol.Require(ticket.ObjectId == id && ticket.Length == bytes.Length && ticket.Direction == "upload", "TransferMismatch");
         await Transfer(ticket, bytes, token).ConfigureAwait(false);
+        verifying?.Invoke();
         var result = await Call<ReleaseInfo>("CommitUpload", new Commit(ticket.TransferId), token).ConfigureAwait(false);
         Protocol.Require(result.PackageId == id, "PackageMismatch");
         return result;

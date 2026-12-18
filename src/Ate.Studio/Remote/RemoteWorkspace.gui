@@ -1,0 +1,194 @@
+namespace Ate.Views
+using Ate.Controls
+
+style LinkText for TextBlock {
+    FontSize: 14
+    Wrap: false
+    ScrollOnOverflow: true
+    VerticalAlignment: Alignment.Center
+}
+
+style LinkButton for Button {
+    FontSize: 14
+    Padding: "4,0"
+    CornerRadius: 4
+}
+
+layout for RemoteWorkspace {
+    Grid {
+        Padding: "10,4,10,6"
+        RowSpec: "34,28,*,28"
+        RowSpacing: 5
+        Grid {
+            ColumnSpec: "92,128,110,104,*,102,112"
+            ColumnSpacing: 6
+            Button ConnectTab { use LinkButton; Text: "连接"; on Click { Page(0) } }
+            Button ProgramTab { Grid.Column: 1; use LinkButton; Text: "程序与工位"; on Click { Page(1) } }
+            Button ObserveTab { Grid.Column: 2; use LinkButton; Text: "现场监视"; on Click { Page(2) } }
+            Button ResultsTab { Grid.Column: 3; use LinkButton; Text: "结果回放"; on Click { Page(3) } }
+            Button LocalKey { Grid.Column: 5; use LinkButton; Text: "切回本机"; on Click { Local() } }
+            Button BackKey { Grid.Column: 6; use LinkButton; Text: "返回工程"; on Click { ClosePage() } }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "*,auto"
+            ColumnSpacing: 8
+            TextBlock Identity { use LinkText; Foreground: theme.Accent }
+            TextBlock LinkState { Grid.Column: 1; use LinkText; Foreground: theme.MutedForeground }
+        }
+        Grid Network {
+            Grid.Row: 2; ColumnSpec: "*,*"; ColumnSpacing: 10
+            Border {
+                BackgroundColor: theme.Surface; CornerRadius: 5; Padding: "12,8"
+                Grid {
+                    RowSpec: "26,34,26,34,34,*,34"; RowSpacing: 5
+                    TextBlock { use LinkText; Text: "连接到 Runner"; FontSize: 16 }
+                    Grid {
+                        Grid.Row: 1; ColumnSpec: "*,80"; ColumnSpacing: 6
+                        ComboBox SavedPick { AccessibleName: "已保存的远程目标" }
+                        Button ForgetKey { Grid.Column: 1; use LinkButton; Text: "移除"; on Click { Forget() } }
+                    }
+                    Grid {
+                        Grid.Row: 2; ColumnSpec: "*,80"; ColumnSpacing: 6
+                        TextBlock { use LinkText; Text: "主机名或 IP 地址"; Foreground: theme.MutedForeground }
+                        TextBlock { Grid.Column: 1; use LinkText; Text: "端口"; Foreground: theme.MutedForeground }
+                    }
+                    Grid {
+                        Grid.Row: 3; ColumnSpec: "*,80"; ColumnSpacing: 6
+                        TextBox HostInput { Text: "127.0.0.1"; AccessibleName: "远程地址" }
+                        TextBox PortInput { Grid.Column: 1; Text: "48020"; AccessibleName: "远程端口" }
+                    }
+                    Grid {
+                        Grid.Row: 4; ColumnSpec: "48,*,80"; ColumnSpacing: 6
+                        TextBlock { use LinkText; Text: "别名"; Foreground: theme.MutedForeground }
+                        TextBox AliasInput { Grid.Column: 1; ToolTipText: "目标别名"; AccessibleName: "目标别名" }
+                        Button SaveKey { Grid.Column: 2; use LinkButton; Text: "保存"; on Click { SaveTarget() } }
+                    }
+                    TextBlock SavedHint { Grid.Row: 5; use LinkText; Foreground: theme.MutedForeground; Text: "连接后可保存地址和 Runner 标识" }
+                    Grid {
+                        Grid.Row: 6; ColumnSpec: "*,*"; ColumnSpacing: 8
+                        Button ConnectKey { use PrimaryKey; FontSize: 14; Padding: "4,0"; Foreground: theme.OnAccent; Text: "连接"; on Click { Connect() } }
+                        Button DisconnectKey { Grid.Column: 1; use LinkButton; Text: "断开"; on Click { Disconnect() } }
+                    }
+                }
+            }
+            Border {
+                Grid.Column: 1; BackgroundColor: theme.Surface; Padding: "12,8"; CornerRadius: 5
+                Grid {
+                    RowSpec: "26,34,26,34,*,34"; RowSpacing: 5
+                    TextBlock { use LinkText; Text: "局域网发现"; FontSize: 16 }
+                    Grid {
+                        Grid.Row: 1; ColumnSpec: "*,90"; ColumnSpacing: 6
+                        ComboBox NetworkPick { AccessibleName: "发现使用的本机网卡" }
+                        Button SearchKey { Grid.Column: 1; use LinkButton; Text: "查找"; on Click { Browse() } }
+                    }
+                    TextBlock SearchStatus { Grid.Row: 2; use LinkText; Foreground: theme.MutedForeground }
+                    ComboBox FoundPick { Grid.Row: 3; AccessibleName: "发现的 Runner" }
+                    TextBlock NetworkHint { Grid.Row: 4; Wrap: true; FontSize: 14; Foreground: theme.MutedForeground; VerticalAlignment: Center; Text: "请先在 Runner 开启远程调试。仅限受控网络，连接为明文，不验证对端身份。" }
+                    Grid {
+                        Grid.Row: 5; ColumnSpec: "*,*"; ColumnSpacing: 8
+                        Button UseFound { use LinkButton; Text: "使用所选地址"; on Click { SelectFound() } }
+                        Button RecoverKey { Grid.Column: 1; use LinkButton; Text: "查询原任务"; on Click { Recover() } }
+                    }
+                }
+            }
+        }
+        Grid Delivery {
+            Grid.Row: 2; Visible: false; ColumnSpec: "*,*"; ColumnSpacing: 10
+            Border {
+                BackgroundColor: theme.Surface; CornerRadius: 5; Padding: "12,8"
+                Grid {
+                    RowSpec: "26,34,26,26,34,*,34"; RowSpacing: 5
+                    TextBlock { use LinkText; Text: "运行包下载"; FontSize: 16 }
+                    Grid {
+                        Grid.Row: 1; ColumnSpec: "*,*"; ColumnSpacing: 8
+                        Button BuildKey { use LinkButton; Text: "检查并生成"; on Click { Prepare(true) } }
+                        Button FileKey { Grid.Column: 1; use LinkButton; Text: "选择运行包"; on Click { Prepare(false) } }
+                    }
+                    TextBlock LocalPackage { Grid.Row: 2; use LinkText; Text: "可从当前工程生成，或选择已有的 .atepkg" }
+                    TextBlock Contents { Grid.Row: 3; use LinkText; Foreground: theme.MutedForeground; Text: "下载只添加候选包，常规运行包保持不变" }
+                    Button SendKey { Grid.Row: 4; use PrimaryKey; FontSize: 14; Padding: "4,0"; Foreground: theme.OnAccent; Text: "下载到 Runner"; on Click { SendPackage() } }
+                    TextBlock Effective { Grid.Row: 5; use LinkText; VerticalAlignment: End }
+                    TextBlock Current { Grid.Row: 6; use LinkText; Foreground: theme.MutedForeground }
+                }
+            }
+            Border {
+                Grid.Column: 1; BackgroundColor: theme.Surface; CornerRadius: 5; Padding: "12,8"
+                Grid {
+                    RowSpec: "26,34,26,34,*,34,34"; RowSpacing: 5
+                    TextBlock { use LinkText; Text: "候选包与工位"; FontSize: 16 }
+                    Grid {
+                        Grid.Row: 1; ColumnSpec: "*,78"; ColumnSpacing: 6
+                        ComboBox CandidatePick { AccessibleName: "Runner 候选包" }
+                        Button ReloadKey { Grid.Column: 1; use LinkButton; Text: "刷新"; on Click { Reload() } }
+                    }
+                    TextBlock PlanText { Grid.Row: 2; use LinkText; Foreground: theme.MutedForeground }
+                    Grid {
+                        Grid.Row: 3; ColumnSpec: "66,*,146"; ColumnSpacing: 6
+                        TextBlock { use LinkText; Text: "调试工位" }
+                        ComboBox StationPick { Grid.Column: 1; AccessibleName: "候选包的调试工位" }
+                        Button DebugKey { Grid.Column: 2; use PrimaryKey; FontSize: 14; Padding: "4,0"; Foreground: theme.OnAccent; Text: "开始调试"; on Click { StartKey() } }
+                    }
+                    TextBlock Restriction { Grid.Row: 4; use LinkText; Foreground: theme.MutedForeground }
+                    TextBlock Previous { Grid.Row: 5; use LinkText; Foreground: theme.MutedForeground }
+                    Grid {
+                        Grid.Row: 6; ColumnSpec: "*,*"; ColumnSpacing: 8
+                        Button ActivateKey { use LinkButton; Text: "设为常规版本"; on Click { ConfirmSwitch(false) } }
+                        Button RollbackKey { Grid.Column: 1; use LinkButton; Text: "回退上一版"; on Click { ConfirmSwitch(true) } }
+                    }
+                }
+            }
+        }
+        Grid ObservePage {
+            Grid.Row: 2; Visible: false; RowSpec: "34,*"; RowSpacing: 6
+            Grid {
+                ColumnSpec: "160,*,170"; ColumnSpacing: 10
+                ComboBox WatchPick { AccessibleName: "查看工位" }
+                TextBlock StationStatus { Grid.Column: 1; use LinkText }
+                TextBlock LastReading { Grid.Column: 2; use LinkText; Foreground: theme.MutedForeground }
+            }
+            MonitorView LiveView { Grid.Row: 1 }
+        }
+        Grid ResultsPage {
+            Grid.Row: 2; Visible: false; RowSpec: "34,30,*"; RowSpacing: 4
+            Grid {
+                ColumnSpec: "92,*,72,72,96,94"; ColumnSpacing: 6
+                Button LastKey { use LinkButton; Text: "本次调试"; on Click { LastResult() } }
+                ComboBox ResultPick { Grid.Column: 1; AccessibleName: "归档工位运行" }
+                Button OlderKey { Grid.Column: 2; use LinkButton; Text: "上页"; on Click { History(-1) } }
+                Button NewerKey { Grid.Column: 3; use LinkButton; Text: "下页"; on Click { History(1) } }
+                Button HistoryKey { Grid.Column: 4; use LinkButton; Text: "查归档"; on Click { History(0) } }
+                Button ReadKey { Grid.Column: 5; use LinkButton; Text: "读结果"; on Click { ReadResult() } }
+            }
+            Grid {
+                Grid.Row: 1; ColumnSpec: "*,170,100"; ColumnSpacing: 6
+                TextBlock ResultInfo { use LinkText; Foreground: theme.MutedForeground }
+                ComboBox WavePick { Grid.Column: 1; AccessibleName: "本次运行的波形" }
+                Button WaveKey { Grid.Column: 2; use LinkButton; Text: "读取波形"; on Click { ReadWave() } }
+            }
+            MonitorView ResultView { Grid.Row: 2 }
+        }
+        Grid {
+            Grid.Row: 3; ColumnSpec: "*,132"; ColumnSpacing: 8
+            TextBlock Notice { use LinkText; Foreground: theme.MutedForeground }
+            Button CancelKey { Grid.Column: 1; use LinkButton; Visible: false; Text: "取消操作"; on Click { CancelWork() } }
+        }
+        Border Approval {
+            Grid.Row: 1; Grid.RowSpan: 3
+            Visible: false; BackgroundColor: theme.Surface; Padding: "18,12"
+            Grid {
+                RowSpec: "34,*,*,*,34,36"
+                TextBlock ConfirmTitle { use LinkText; FontSize: 18 }
+                TextBlock ConfirmFrom { Grid.Row: 1; Wrap: true; FontSize: 14; VerticalAlignment: Center }
+                TextBlock ConfirmTo { Grid.Row: 2; Wrap: true; FontSize: 14; VerticalAlignment: Center }
+                TextBlock ConfirmScope { Grid.Row: 3; Wrap: true; FontSize: 14; VerticalAlignment: Center }
+                TextBlock { Grid.Row: 4; use LinkText; Text: "切换后不会自动开始测试。请核对目标和完整的运行包摘要。"; Foreground: theme.MutedForeground }
+                Grid {
+                    Grid.Row: 5; ColumnSpec: "*,138,108"; ColumnSpacing: 10
+                    Button ConfirmKey { Grid.Column: 1; use PrimaryKey; FontSize: 14; Padding: "4,0"; Foreground: theme.OnAccent; Text: "确认切换"; on Click { Confirmed() } }
+                    Button DeclineKey { Grid.Column: 2; use LinkButton; Text: "取消"; on Click { ClearConfirmation() } }
+                }
+            }
+        }
+    }
+}

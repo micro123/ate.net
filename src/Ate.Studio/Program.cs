@@ -68,6 +68,10 @@ return DesktopThread.Run(() =>
             Filters=[new("组件包","*.atelib")] }).Paths.ToArray();
         desk.ExportLibrary = name => PickVisualFile("导出组件包",name,"atelib","组件包");
         desk.ChooseSavePath = name => PickVisualFile("另存为新工程", name, "atevis", "可视化工程");
+        desk.ChooseRemotePackage = () => platform.Files.OpenFile(window, new()
+        {
+            Title = "选择要下载的运行包", Filters = [new("ATE.NET 运行包", "*.atepkg")]
+        }).Paths.FirstOrDefault();
         desk.ChooseStations = save => save ? PickVisualFile("导出工位配置", "bench", "atestations", "工位配置")
             : platform.Files.OpenFile(window, new() { Title = "打开工位配置", Filters = [new("工位配置", "*.atestations")] }).Paths.FirstOrDefault();
         desk.ChooseSpecFile = save => save ? PickVisualFile("导出规格", "规格.xlsx", "xlsx", "Excel 工作簿")
@@ -107,7 +111,8 @@ return DesktopThread.Run(() =>
         if (files is [var project] && project.EndsWith(".atevis", StringComparison.OrdinalIgnoreCase))
             desk.OpenInitialProject(project);
         app.Dispatcher.TryPost(() => _ = desk.RestoreWorkspace());
-        app.Run(window);
+        try { app.Run(window); }
+        finally { desk.ShutdownTarget(); }
         return 0;
     }
     var model = new ConsoleViewModel(storage, app.Dispatcher, engineer: !args.Contains("--operator"));

@@ -13,10 +13,11 @@ public sealed partial class VisualDesk
     private readonly Dictionary<string, double> _variables = [];
     private volatile bool _pause;
     private TaskCompletionSource? _gate;
-    internal bool Paused => _gate != null;
+    internal bool Paused => _gate != null || _targets?.Paused == true;
 
     private void ResetReadings()
     {
+        _remoteReadingSource = null;
         ResetMonitor();
         _variables.Clear();
         _preview = null;
@@ -34,16 +35,32 @@ public sealed partial class VisualDesk
             Shell.Find<Button>(id).Click += (_, _) => action();
             Shell.Find<MenuItem>(id + "Menu").Click += (_, _) => action();
         }
-        Command("Run", () => { if (Paused) Resume(false); else Guard(Start); });
+        Command("Run", () =>
+        {
+            if (RemoteSelected)
+            {
+                if (Paused) _targets!.Signal("Continue");
+                else RequestDebug(false);
+            }
+            else if (Paused) Resume(false);
+            else Guard(Start);
+        });
         Command("Stop", Stop);
         Command("Pause", () =>
         {
+            if (RemoteSelected) { _targets!.Signal(Paused ? "Continue" : "Pause"); return; }
             if (!_running) return;
             if (Paused) Resume(false);
             else { _pause = true; Status = "将在下一步前暂停"; }
         });
         Command("Step", () =>
         {
+            if (RemoteSelected)
+            {
+                if (Paused) _targets!.Signal("Step");
+                else RequestDebug(true);
+                return;
+            }
             if (!Busy) Guard(() => { _pause = true; Start(); });
             else if (Paused) Resume(true);
         });
@@ -121,7 +138,7 @@ public sealed partial class VisualDesk
     private void WatchValues(Panel panel)
     {
         if (_watched.Count == 0) return;
-        panel.Add(Section($"工位 {Station}   变量监视"));
+        panel.Add(Section($"工位 {DisplayStation}   变量监视"));
         foreach (var step in Project.Blocks.Where(x => _watched.Contains(x.Id)))
         {
             string reading = _variables.TryGetValue(step.Id, out var value) ? $"{value:G7} {step.Unit}" : "等待执行";
@@ -133,7 +150,7 @@ public sealed partial class VisualDesk
     private void DebugProperties(Panel panel, Block b)
     {
         bool enabled = _breakpoints.TryGetValue(b.Id, out var stop);
-        bool scalar = b.Loop || b.Input != "" && !Signals.WaveInput(b.Kind) && b.Kind != BlockKind.Call;
+        bool scalar = VisualBreakpoint.HasScalarInput(b);
         var comparison = new ComboBox
         {
             Items = new[] { "始终暂停", "输入 ≥", "输入 ≤", "输入 >", "输入 <" },
@@ -166,7 +183,7 @@ public sealed partial class VisualDesk
                 Inspect(Project.Blocks.Single(x => x.Id == b.Id));
             })));
         if (_variables.Keys.All(_watched.Contains)) return;
-        panel.Add(Section("工位 " + Station + "   最近值"));
+        panel.Add(Section("工位 " + DisplayStation + "   最近值"));
         foreach (var pair in _variables.Where(p => !_watched.Contains(p.Key)))
             panel.Add(new TextBlock { Text = $"{pair.Key}   {pair.Value:G7}", Wrap = false, ScrollOnOverflow = true });
     }
