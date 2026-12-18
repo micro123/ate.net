@@ -17,8 +17,19 @@ internal sealed class StationSubmission
     {
         var ticket = host.Submit(input.Id,input.Serial,plan,options:options);
         using var cancel = token.Register(ticket.Cancel);
+        try
+        {
+            // Persist and publish the run identity before the first event. In
+            // particular, a late "running" must never replace an entry pause.
+            submitted?.Invoke(input.Id,ticket.Id);
+        }
+        catch
+        {
+            ticket.Cancel();
+            await ticket.Completion.ConfigureAwait(false);
+            throw;
+        }
         if (!token.IsCancellationRequested) _ready.TrySetResult();
-        submitted?.Invoke(input.Id,ticket.Id);
         return await ticket.Completion.ConfigureAwait(false);
     }
 }

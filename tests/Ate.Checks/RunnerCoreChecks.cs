@@ -73,6 +73,7 @@ internal static partial class StationChecks
         Console.WriteLine("Runner lifecycle, local management, directory ownership, discard and headless batch passed");
         Recovery(root, headless, desktop);
         CancelAfterAdmission(root).GetAwaiter().GetResult();
+        FailedSubmission(root).GetAwaiter().GetResult();
         FailedVerification(root).GetAwaiter().GetResult();
         CrashRecovery(root, headless);
     }
@@ -173,6 +174,27 @@ internal static partial class StationChecks
             ledger.Handoff(batch.Id);
         }
         Console.WriteLine("Cancellation during admission preserves all station results in visual and script batches");
+    }
+
+    private static async Task FailedSubmission(string root)
+    {
+        var image = RunPackage.Open(RunPackage.Publish(root,Ate.Visual.VisualExamples.LoadSweep()));
+        int events = 0;
+        var failure = new IOException("injected journal write failure");
+        image.Stations.Submitted = (_,_) => throw failure;
+        try
+        {
+            await image.DebugAsync(Path.Combine(root,"unrecorded"),new("A","TEST-1"),
+                new(Guid.NewGuid(),Guid.NewGuid(),image.PackageId), (_,_) =>
+                {
+                    Interlocked.Increment(ref events);
+                    return Task.CompletedTask;
+                }, default).WaitAsync(TimeSpan.FromSeconds(10));
+            throw new Exception("missing journal entry did not stop the station");
+        }
+        catch (IOException error) when (error == failure) { }
+        Check(events == 0, "failed submission published a debug step");
+        Console.WriteLine("Failed run identity persistence cancels the ticket before the first debug step");
     }
 
     private static async Task FailedVerification(string root)

@@ -158,6 +158,10 @@ internal static partial class StationChecks
         var state = await Snapshot(client);
         var lease = await Take(client,state);
         var plan = new DebugPlan(lease.LeaseEpoch, lease.Revision, state.StationProfileHash,image.PackageId,"A",[],[]);
+        await Error("DebugPlanInvalid", () => client.Call<DebugState>("StartDebug",
+            plan with { Breakpoints = [new("wave",1,0)] }));
+        await Error("DebugPlanInvalid", () => client.Call<DebugState>("StartDebug",
+            plan with { Watches = ["wave"] }));
         var running = await client.Call<DebugState>("StartDebug",plan);
         var finished = await WaitDebug(client,running.DebugId,d => d.Phase == "completed");
         var query = new RunQuery(finished.BatchId,finished.StationRunId!.Value);

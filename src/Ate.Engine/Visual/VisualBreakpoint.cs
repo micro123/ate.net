@@ -8,8 +8,11 @@ internal sealed record VisualBreakpoint(int Comparison, double Threshold)
         4 => value < Threshold, _ => false
     };
 
+    internal static bool HasScalarInput(Block block) => block.Loop ||
+        block.Input != "" && !Signals.WaveInput(block.Kind) && block.Kind != BlockKind.Call;
+
     internal bool Valid(Block block) => Comparison is >= 0 and <= 4 && double.IsFinite(Threshold) &&
-        (Comparison == 0 || block.Loop || block.Input != "");
+        (Comparison == 0 || HasScalarInput(block));
 }
 
 internal sealed record PublishedDebug(Guid Batch, Guid DebugId, string PackageId);
