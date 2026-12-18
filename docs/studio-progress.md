@@ -6,9 +6,9 @@
 
 ## 当前进度
 
-[动态工位与仪器分配](dynamic-stations.md)已接入 Studio、桌面 Runner 和无界面本机会话。可复用同一个运行包，按台架设置扫码顺序、整批或独立启动、并发上限、整机分时和独立通道。两份负载扫描示例配置、单批 33 件、独立换件与签收、离屏交互和回放通过软件验证。256 工位只验证配置与布局，尚未验收实物设备和跨机调度。
+[动态工位与仪器分配](dynamic-stations.md)已接入 Studio、桌面 Runner 和无界面本机会话。可复用同一个运行包，按台架设置扫码顺序、整批或独立启动、并发上限、整机分时和独立通道。两份负载扫描示例配置、单批 33 件、独立换件与签收、离屏交互和回放通过软件验证。256 工位覆盖配置、布局和模拟状态帧，跨机调试实测到八工位配置中的单工位。实物设备和 256 工位并发未验收。
 
-[远程下载和调试设计 v0.5](studio-runner-remote-design.md)已通过[独立静态复审](studio-runner-remote-independent-review.md)。[验收计划](studio-runner-remote-review.md)包含原十项与十二项动态工位条件。桌面和无界面 Runner 本机启用后才可发现与连接。常规任务期间允许查看和暂存，调试与切换版本要求整台空闲。[实施与验收](remote-implementation.md)分别跟踪共享核心、发现与下载、调试及跨平台实测。
+[远程下载和调试设计 v0.5](studio-runner-remote-design.md)已通过[独立静态复审](studio-runner-remote-independent-review.md)。[验收计划](studio-runner-remote-review.md)包含原十项与十二项动态工位条件。桌面和无界面 Runner 本机启用后才可发现与连接。常规任务期间允许查看和暂存，调试与切换版本要求整台空闲。Studio 的“目标”已接入发现与直连、候选包下载、常规版本切换与回退、单工位调试、现场监视和结果回放。Linux x64 与 Windows x64 双向连接桌面和无界面 Runner 的离屏实测已通过。Linux ARM64 已做仿真验证。具体场景、命令和限制见[实施与验收](remote-implementation.md)。
 
 2026-12-18　[应用标题栏与图标](#应用标题栏与图标)已接入 Studio 和 Runner。离屏布局与 Linux 桌面交互通过。配套 GuiNet 修复了模态确认框打开时的悬停提示崩溃，以及 X11 标题栏动作和 Wayland 窗口还原。
 

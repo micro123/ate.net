@@ -43,6 +43,15 @@
 
 要试用同一程序的两种部署方式，在 Studio 载入负载扫描示例并发布。Runner 打开同一包，分别导入[双工位整批](examples/stations/load-sweep-2.atestations)和[八工位独立](examples/stations/load-sweep-8.atestations)配置。[详细说明](docs/dynamic-stations.md)包含多台仪器的接线、无界面使用和归档校验。当前使用模拟设备。
 
+### 从 Studio 下载到另一台 Runner 并调试
+
+1. 在受控局域网内，点 Runner 标题栏的“远程调试”，选本机网卡和端口并开启。无界面版可执行 `Ate.Runner.Headless --remote-debug <本机IPv4> 48020 --service <数据目录>`。默认不监听，连接为明文，无身份认证。
+2. 在 Studio 点“目标”或“调试 → 管理远程目标”。在“连接”页选网卡并点“查找”，核对发现的设备，或手填地址和端口，再点“连接”。
+3. 在“程序与工位”点“检查并生成”或“选择运行包”，再点“下载到 Runner”。下载只添加候选包。现场常规任务可继续运行。
+4. 等 Runner 整台空闲后，选择与当前可视化工程匹配的候选包和一个工位，点“调试”。可用 F10 单步、F5 继续，在“现场监视”和“结果回放”查看数据。远程切换常规版本还需要 Runner 本机单独授权。
+
+[操作与验收说明](docs/remote-implementation.md)包含停点接回、版本回退、权限和跨平台验证范围。首次联调可用负载扫描示例，默认工位 D 会模拟电压超限。
+
 ## 四类产品快速体验
 
 将独立发布的 Runner 和示例压缩包分别解压，在 Runner 打开示例包内 packages 目录的 .atepkg。选择 Converter、Temperature、DigitalIO 或 Amplifier，按[模拟件编号表](docs/virtual-products.md#用-runner-运行一批)录入合格、超限或异常件并逐项确认。项目源码与四种模型参数放在示例包的 projects 目录，Studio 可直接打开。示例包与两个应用均可按下文重新生成。

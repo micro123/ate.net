@@ -4,7 +4,7 @@
 
 **v0.5 自审结论**　保留桌面和无界面 Runner 共用执行核心的方案。按工位处理常规任务，按整台 Runner 决定是否可以调试和切换版本。新增[十二项动态工位验收条件](#动态工位验收条件)，保留 v0.4 的[十项验收条件](#初评问题的验收条件)。首版建议在两个平台方向分别调试默认 D 和八工位台架的 S08。
 
-本次为设计者静态自审，依据现有源码、检查用例与文档。没有修改产品代码、构建原型、联机或进行实机验收。下文自审风险按实施优先级排列，与独立初评的编号分开。独立结论见[评审记录](studio-runner-remote-independent-review.md)。
+以下内容保留 v0.5 静态自审时的源码基线、风险和预期，独立结论见[评审记录](studio-runner-remote-independent-review.md)。后续实施的[操作与验收结果](remote-implementation.md#复验)按场景列出已覆盖的行为和平台边界。
 
 ## 已确认的设计边界
 
@@ -102,7 +102,7 @@
 
 ## 动态工位验收条件
 
-静态核对的依据为 [StationPlan](../src/Ate.Engine/StationProfile.cs)、[RunnerJob](../src/Ate.Runner.Core/RunnerJob.cs)、[独立工位本机会话](../tests/Ate.Checks/StationSessions.cs)、[资源与归档用例](../tests/Ate.Checks/StationChecks.cs)和[离屏操作用例](../tests/Ate.Checks/StationDesktop.cs)。现有验证范围见[动态工位验收结果](dynamic-stations.md#验收结果)。下表是对共用核心及远程能力的**新增验收要求，尚未执行**。
+静态核对的依据为 [StationPlan](../src/Ate.Engine/StationProfile.cs)、[RunnerJob](../src/Ate.Runner.Core/RunnerJob.cs)、[独立工位本机会话](../tests/Ate.Checks/StationSessions.cs)、[资源与归档用例](../tests/Ate.Checks/StationChecks.cs)和[离屏操作用例](../tests/Ate.Checks/StationDesktop.cs)。现有验证范围见[动态工位验收结果](dynamic-stations.md#验收结果)。下表为共用核心及远程能力的验收要求。实际覆盖见[用例映射](remote-implementation.md#用例映射)。
 
 ### 现场操作与恢复
 
@@ -132,7 +132,7 @@
 
 ## 初评问题的验收条件
 
-下表对应[独立初评](studio-runner-remote-independent-review.md)中的四项 P0、四项 P1 和起草方两项补充。每行描述实施后必须复现的情形与预期结果。均未执行。
+下表对应[独立初评](studio-runner-remote-independent-review.md)中的四项 P0、四项 P1 和起草方两项补充。每行描述实施后需要复现的情形与预期结果。实际覆盖见[用例映射](remote-implementation.md#用例映射)。
 
 |编号及设计依据|操作|预期结果|
 |---|---|---|
