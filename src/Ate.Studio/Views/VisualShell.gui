@@ -5,9 +5,14 @@ component VisualShell {
     viewmodel VisualDesk
     Grid {
         RowSpec: "36,44,*,26"
-        Grid {
-            ColumnSpec: "158,*,0.6*"
-            Border {
+        WindowTitleBar Chrome {
+            BarHeight: 36
+            ButtonWidth: 42
+            BackgroundColor: theme.Surface
+            Foreground: theme.Foreground
+            [left] Border {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                Width: 158
                 BackgroundColor: theme.ConsoleBar
                 Grid {
                     ColumnSpec: "38,*"
@@ -15,8 +20,8 @@ component VisualShell {
                     TextBlock { Grid.Column: 1; Text: "ATE.NET Studio"; Foreground: theme.OnAccent; VerticalAlignment: Center; HorizontalAlignment: Start; Wrap: false }
                 }
             }
-            MenuBar {
-                Grid.Column: 1
+            [left] MenuBar Menus {
+                WindowTitleBar.HitMode: TitleBarHitMode.Client
                 MenuButton {
                     Text: "文件"
                     MenuItem NewMenu { Shortcut: "Ctrl+N"; Text: "新建可视化工程" }
@@ -54,13 +59,13 @@ component VisualShell {
                     MenuItem PublishMenu { Text: "生成独立运行包"; Shortcut: "Ctrl+Shift+B" }
                 }
             }
-            Grid {
-                Grid.Column: 2
-                ColumnSpec: "*,152"
+            [center] Grid {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                ColumnSpec: "*,auto"
                 ColumnSpacing: 8
                 Margin: "10,0"
                 TextBlock HeaderProject { Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center }
-                TextBlock Header { Grid.Column: 1; Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                TextBlock Header { Grid.Column: 1; Wrap: false; Foreground: theme.MutedForeground; VerticalAlignment: Center }
             }
         }
         Toolbar {
@@ -68,22 +73,22 @@ component VisualShell {
             Spacing: 2
             BackgroundColor: theme.WindowBackground
             BorderColor: theme.Strip
-            Button New { use WorkKey; Text: "新建"; Width: 62 }
-            Button Open { use WorkKey; Text: "打开"; Width: 62 }
-            Button Save { use WorkKey; Text: "保存"; Width: 62 }
-            Button Undo { use WorkKey; Width: 36; Text: "撤销"; ToolTipText: "撤销"; SymbolIcon { Symbol: Back; IconSize: 17 } }
-            Button Redo { use WorkKey; Width: 36; Text: "重做"; ToolTipText: "重做"; SymbolIcon { Symbol: Forward; IconSize: 17 } }
+            Button New { use WorkKey; Text: "新建"; Width: 60 }
+            Button Open { use WorkKey; Text: "打开"; Width: 60 }
+            Button Save { use WorkKey; Text: "保存"; Width: 60 }
+            Button Undo { use WorkKey; Width: 36; Text: "撤销"; ToolTipText: "撤销" }
+            Button Redo { use WorkKey; Width: 36; Text: "重做"; ToolTipText: "重做" }
             Separator { Orientation: Vertical; Margin: "5,9" }
-            Button Target { use WorkKey; Width: 86 }
-            Button Run { Text: "▶  仿真"; Width: 90; NormalColor: Color.FromRgb(0x11745C); Foreground: Color.White; HoverColor: Color.FromRgb(0x095A47) }
-            Button Pause { use WorkKey; Text: "暂停"; Width: 52 }
-            Button Step { use WorkKey; Text: "单步"; Width: 52 }
-            Button Stop { use WorkKey; Text: "停止"; Width: 56 }
-            Button Check { use WorkKey; Text: "检查"; Width: 62 }
+            Button Target { use WorkKey; Width: 82 }
+            Button Run { Text: "仿真"; Width: 76; NormalColor: Color.FromRgb(0x11745C); Foreground: Color.White; HoverColor: Color.FromRgb(0x095A47) }
+            Button Pause { use WorkKey; Text: "暂停"; Width: 60 }
+            Button Step { use WorkKey; Text: "单步"; Width: 60 }
+            Button Stop { use WorkKey; Text: "停止"; Width: 60 }
+            Button Check { use WorkKey; Text: "检查"; Width: 60 }
             Separator { Orientation: Vertical; Margin: "5,9" }
-            Button Publish { use PrimaryKey; Text: "发布运行包"; Width: 108 }
-            Button Example { use WorkKey; Text: "载入示例"; Width: 82 }
-            Button Scripts { use WorkKey; Text: "脚本工具"; Width: 88 }
+            Button Publish { use PrimaryKey; Foreground: theme.OnAccent; Text: "发布运行包"; Width: 106 }
+            Button Example { use WorkKey; Text: "载入示例"; Width: 86 }
+            Button Scripts { use WorkKey; Text: "脚本工具"; Width: 86 }
         }
         DockLayout Workspace {
             Grid.Row: 2

@@ -105,7 +105,7 @@ public sealed partial class VisualDesk
         foreach (var (name,i) in ConditionSections.Select((name,i) => (name,i)))
         {
             var button = Row(name,() => Guard(() => { Keep(); Change(i); }),i == draft.Section);
-            Decorate(button,new[] { "templates","sequence","scope","flow","limits","signal","dashboard" }[i],true);
+            Decorate(button,new[] { "templates","sequence","scope","flow","limits","signal","dashboard" }[i]);
             tools.Add(button);
         }
         tools.Add(Section("组件草稿"));

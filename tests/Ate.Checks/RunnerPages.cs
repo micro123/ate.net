@@ -42,10 +42,12 @@ internal static partial class VisualChecks
         model.SerialA="PAGE-A"; model.SerialB="PAGE-B"; model.SerialC="PAGE-C"; model.SerialD="PAGE-D";
         ui.WaitForIdle();
         Check(key.Visible && !key.IsEnabled && model.NeedsCheck,"page never bypasses confirmation");
+        CheckIcon(key, "dashboard");
         Click(window.Find<Button>("ConfirmKey"));
         Click(window.Find<Button>("StartKey"));
         Click(key);
         Loaded(ui,() => deck.Canvas?.Source("stationA_v1") != null && !deck.Canvas.Loading);
+        CheckIcon(key, "home");
         Check(model.Viewing && !model.Monitoring && model.Running && deck.Canvas!.Page.Views.Length == 16,
             "running station overview");
         Click(deck.Freeze);
@@ -74,6 +76,8 @@ internal static partial class VisualChecks
             ui.WaitForIdle();
             var area = deck.Area.WindowBounds;
             var receipt = window.Find<Button>("ReceiptKey");
+            CheckIcon(receipt, "inspection");
+            CheckIcon(key, "home");
             Check(area.Height > 200 && deck.Decision.WindowBounds.Bottom < area.Y &&
                 receipt.WindowBounds.Y >= area.Bottom && receipt.WindowBounds.Bottom <= height &&
                 key.WindowBounds.Right < width && deck.Canvas!.View("latest").WindowBounds.Width > 225 &&

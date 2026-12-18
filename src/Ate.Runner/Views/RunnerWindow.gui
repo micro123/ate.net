@@ -5,14 +5,28 @@ component RunnerWindow {
     viewmodel RunnerModel
     Grid {
         RowSpec: "58,88,*,56,86"
-        Border {
-            BackgroundColor: theme.ConsoleBar
-            Padding: "20,0"
-            Grid {
-                ColumnSpec: "212,*,90"
-                TextBlock Brand { Text: "ATE.NET Runner"; Wrap: false; FontSize: 19; Foreground: theme.OnAccent; VerticalAlignment: Center }
-                TextBlock { Grid.Column: 1; Text: Caption; Wrap: false; ScrollOnOverflow: true; Foreground: theme.OnAccent; VerticalAlignment: Center }
-                TextBlock SourceMode { Grid.Column: 2; Text: "仅仿真"; Wrap: false; Foreground: theme.Cyan; HorizontalAlignment: End; VerticalAlignment: Center }
+        WindowTitleBar Chrome {
+            BarHeight: 58
+            BackgroundColor: theme.Surface
+            Foreground: theme.Foreground
+            [left] Border {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                BackgroundColor: theme.ConsoleBar
+                Padding: "14,0,18,0"
+                Panel {
+                    Orientation: Horizontal; Spacing: 10
+                    Border Logo { VerticalAlignment: Center }
+                    TextBlock Brand { Text: "ATE.NET Runner"; Wrap: false; FontSize: 19; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                }
+            }
+            [center] TextBlock PackageCaption {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                Text: Caption; Wrap: false; ScrollOnOverflow: true; Foreground: theme.Foreground; VerticalAlignment: Center
+            }
+            [right] Border {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                BackgroundColor: theme.SoftKey; CornerRadius: 4; Padding: "10,4"; Margin: "0,0,14,0"; VerticalAlignment: Center
+                TextBlock SourceMode { Text: "仅仿真"; Wrap: false; Foreground: theme.Accent; VerticalAlignment: Center }
             }
         }
         Grid {
@@ -143,10 +157,10 @@ component RunnerWindow {
             Button MonitorKey { Grid.Column: 1; Text: MonitorLabel; IsEnabled: Running || Finished; on Click: bind(ToggleMonitorCommand) }
             Button PageKey { Grid.Column: 2; Width: 126; Text: PageLabel; Visible: HasPages; IsEnabled: Running || Finished; on Click: bind(TogglePagesCommand) }
             Button StopKey { Grid.Column: 3; Text: "取消运行"; IsEnabled: Running; on Click: bind(StopCommand) }
-            Button ReceiptKey { Grid.Column: 4; use PrimaryKey; Text: "确认已复核"; Visible: ReceiptPending; IsEnabled: !Running; on Click: bind(AcceptResultsCommand) }
-            Button NextKey { Grid.Column: 4; use PrimaryKey; Text: "下一批"; Visible: Finished && !ReceiptPending; IsEnabled: !Running; on Click: bind(NextBatchCommand) }
-            Button ConfirmKey { Grid.Column: 4; use PrimaryKey; Text: "确认此步骤"; Visible: NeedsCheck && !Finished; IsEnabled: !Running; on Click: bind(ConfirmStepCommand) }
-            Button StartKey { Grid.Column: 4; Visible: !Finished && !NeedsCheck; use PrimaryKey; Text: StartText; IsEnabled: Loaded && !Running && !Finished; on Click: bind(StartCommand) }
+            Button ReceiptKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认已复核"; Visible: ReceiptPending; IsEnabled: !Running; on Click: bind(AcceptResultsCommand) }
+            Button NextKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "下一批"; Visible: Finished && !ReceiptPending; IsEnabled: !Running; on Click: bind(NextBatchCommand) }
+            Button ConfirmKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认此步骤"; Visible: NeedsCheck && !Finished; IsEnabled: !Running; on Click: bind(ConfirmStepCommand) }
+            Button StartKey { Grid.Column: 4; Visible: !Finished && !NeedsCheck; use PrimaryKey; Foreground: theme.OnAccent; Text: StartText; IsEnabled: Loaded && !Running && !Finished; on Click: bind(StartCommand) }
         }
     }
 }

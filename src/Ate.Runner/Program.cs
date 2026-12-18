@@ -1,4 +1,5 @@
 using Ate;
+using Ate.Controls;
 using Ate.Runner;
 using Ate.Scripts;
 using SimpleSharp.Gui;
@@ -39,7 +40,13 @@ return DesktopThread.Run(() =>
 {
     using var app = new Application(BackendKind.Auto) { Theme = RunnerTheme.Value };
     using var platform = PlatformContext.Attach(app, new() { Identity = new("net.ate.runner") });
-    using var window = platform.CreateWindow("ATE.NET Runner   |   测试操作台", 1080, 680);
+    var size = DesktopLayout.LaunchSize(app);
+    using var window = platform.CreateWindow("ATE.NET Runner   |   测试操作台",
+        Math.Min(size.Width, 1080), Math.Min(size.Height, 680), new() { Style = WindowStyle.Resizable });
+    var logo = DesktopIcons.Bitmap("runner");
+    var desktop = platform.ForWindow(window);
+    desktop.SetIcons(new(new PlatformImage(logo.Width, logo.Height, logo.Pixels.Span)));
+    desktop.SetSizeConstraints(new(DesktopLayout.MinimumSize));
     var model = new RunnerModel(app.Dispatcher, storage);
     var view = new RunnerWindow(model);
     window.Mount(view);

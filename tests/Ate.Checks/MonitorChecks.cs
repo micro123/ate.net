@@ -290,6 +290,7 @@ internal static partial class VisualChecks
         model.Start();
         Click(open);
         Until(() => monitor.Selected != null && monitor.Selected.Count > 0);
+        CheckIcon(open, "home");
         Check(monitor.Live && monitor.Freeze.Visible && model.Running, "live Runner monitor " + model.Status);
         Click(monitor.Freeze);
         var frozen = monitor.Selected;
@@ -313,6 +314,7 @@ internal static partial class VisualChecks
         }
         Click(window.Find<Button>("NextKey"));
         Check(!model.Monitoring && !open.IsEnabled && monitor.Selected == null && model.SerialA == "", "reset batch");
+        CheckIcon(open, "monitor");
         model.Load(RunPackage.Publish(root, PcsExamples.Control()));
         model.SerialA = "PCS-A";
         while (model.NeedsCheck) model.ConfirmStep();

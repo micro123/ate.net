@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Ate.Controls;
 using Ate.Scripts;
 using Ate.Views;
 using SimpleSharp.Gui;
@@ -31,6 +32,21 @@ internal sealed partial class StudioDock : IDisposable
 
     public StudioDock(StudioShell shell, GuiWindow window)
     {
+        shell.Find<Border>("Brand").Child = DesktopIcons.Create("studio", 26);
+        DesktopIcons.Command(shell, "NewTool", "new", true);
+        DesktopIcons.Command(shell, "SaveKey", "save", true);
+        DesktopIcons.Command(shell, "UndoKey", "undo", true);
+        DesktopIcons.Command(shell, "DiffKey", "compare");
+        DesktopIcons.Command(shell, "CheckKey", "check");
+        DesktopIcons.Command(shell, "TargetKey", "station");
+        DesktopIcons.Command(shell, "RunKey", "play");
+        DesktopIcons.Command(shell, "StepKey", "into");
+        DesktopIcons.Command(shell, "OverKey", "over");
+        DesktopIcons.Command(shell, "OutKey", "out");
+        DesktopIcons.Command(shell, "GoKey", "play");
+        DesktopIcons.Command(shell, "StopKey", "stop");
+        DesktopIcons.Command(shell, "PublishKey", "publish");
+        DesktopIcons.Command(shell, "ExportKey", "export");
         _model = shell.ViewModel;
         _recipe = new(_model, shell.Find<ComponentHost>("RecipeView").MountedComponent!.Find<TreeDataGrid<int>>("RecipeGrid"));
         _window = window;

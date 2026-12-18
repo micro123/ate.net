@@ -96,7 +96,15 @@ public sealed partial class VisualDesk
             foreach (var kind in kinds)
             {
                 var button = Row(Label(kind), () => Guard(() => Add(kind)));
-                Decorate(button, icon, true);
+                Decorate(button, kind switch
+                {
+                    BlockKind.Sweep or BlockKind.Repeat => "loop",
+                    BlockKind.IfFail or BlockKind.IfPass or BlockKind.IfInside or BlockKind.IfOutside => "branch",
+                    BlockKind.Supply => "supply", BlockKind.Load => "load", BlockKind.Read => "instrument",
+                    BlockKind.Wait => "wait", BlockKind.Note => "note", BlockKind.Retest => "retry",
+                    BlockKind.Report => "report", BlockKind.Capture => "scope",
+                    _ => icon
+                });
                 button.ToolTipText = Label(kind) + (ScalarMath.Binary(kind) ? "   " + ScalarMath.Formula(kind) : "") +
                     (kind == BlockKind.Report ? "   写入报告，不参与判定" : "") + "    单击添加，右键收藏";
                 button.ContextMenu = new([new MenuAction(_favorites.Contains(kind) ? "取消收藏" : "添加到收藏", () => Guard(() =>
@@ -120,14 +128,14 @@ public sealed partial class VisualDesk
             {
                 var item = new PaletteEntry(BlockKind.Component,library.Pin.Id,node.Key);
                 var button = Row(node.Title,() => Guard(() => AddTool(item)));
-                Decorate(button,"templates",true);
+                Decorate(button,"library");
                 button.ToolTipText = library.Pin + " / " + node.Key + "    单击或拖入流程";
                 group.Buttons.Add(button);
                 tools.Add(button);
                 palette[button] = item;
             }
         }
-        Group("收藏", "templates", _favorites.Order());
+        Group("收藏", "favorite", _favorites.Order());
         Group("流程控制", "flow", [BlockKind.Group, BlockKind.Sweep, BlockKind.IfFail, BlockKind.IfPass, BlockKind.Break]);
         Group("仪器操作", "instrument", [BlockKind.Supply, BlockKind.Load, BlockKind.Read]);
         Group("测试与判定", "check", [BlockKind.Check, BlockKind.ErrorPercent, BlockKind.Wait, BlockKind.Note, BlockKind.Retest, BlockKind.Report]);

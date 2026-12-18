@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ate.Controls;
 using Ate.Views;
 using Ate.Outputs;
 using Ate.Visual;
@@ -21,6 +22,7 @@ public sealed partial class VisualDesk
     private readonly string _storage;
     private readonly IUiDispatcher _dispatcher;
     private readonly Stack<VisualProject> _undo = [], _redo = [];
+    private readonly Image _pauseIcon;
     private Panel? _navigation;
     private readonly Dictionary<string, Button> _navigationTabs = [];
     private string? _activePage;
@@ -78,7 +80,7 @@ public sealed partial class VisualDesk
         Shell.Find<Border>("Output").Child = Log;
         Name.Observe(TextBox.TextProperty, _ => UpdateHeader());
         DebugControls();
-        ToolbarIcons();
+        _pauseIcon = ToolbarIcons();
         void Bind(string key, Action action)
         {
             Shell.Find<Button>(key).Click += (_, _) => Guard(action);
@@ -136,7 +138,7 @@ public sealed partial class VisualDesk
                         Refresh();
                     });
                 });
-                Decorate(tab, icon, true);
+                Decorate(tab, icon);
                 tabs.Add(tab);
                 _navigationTabs[page] = tab;
             }
@@ -154,8 +156,6 @@ public sealed partial class VisualDesk
             bool selected = page == Page;
             tab.NormalColor = tab.BorderColor = selected ? Color.FromRgb(0xDCECFB) : Color.White;
             tab.Foreground = Color.FromRgb(selected ? 0x075FABu : 0x253950u);
-            if (tab.Content is Panel content)
-                foreach (var label in content.Children.OfType<TextBlock>()) label.Foreground = tab.Foreground;
         }
         BringActiveTab();
     }
@@ -564,6 +564,7 @@ public sealed partial class VisualDesk
     private void Transport()
     {
         string? archivedStation = ArchivedDeck?.CurrentStation ?? _review?.Run.StationId ?? Journal?.ViewModel.Station;
+        _pauseIcon.Bitmap = DesktopIcons.Bitmap(Paused ? "play" : "pause");
         Shell.Find<Button>("Pause").Text = Paused ? "继续" : "暂停";
         Shell.Find<Button>("Pause").IsEnabled = Shell.Find<MenuItem>("PauseMenu").IsEnabled = _running;
         Shell.Find<Button>("Check").IsEnabled = Shell.Find<MenuItem>("CheckMenu").IsEnabled = !Busy;

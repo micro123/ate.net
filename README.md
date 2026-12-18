@@ -50,7 +50,11 @@
 
 ## 构建与部署
 
-使用支持 net10.0 的 .NET SDK 和 .NET 10 运行时。开发期默认与 GuiNet 源码仓库并列，可用 MSBuild 属性或环境变量 `SimpleSharpRoot` 指向 SimpleSharp 仓库根。数据视图与组件工程使用 GuiNet 的 `32c951c8` 验证。先按该仓库说明准备匹配的 Windows Release 原生库和依赖，默认取自其 `build/windows/Release`，可设置 `SimpleSharpNativeDir`。操作台与验收程序共用本项目的 `build/managed` 输出布局。
+使用支持 net10.0 的 .NET SDK 和 .NET 10 运行时。开发期默认与 GuiNet 源码仓库并列，可用 MSBuild 属性或环境变量 `SimpleSharpRoot` 指向 SimpleSharp 仓库根。应用标题栏在 GuiNet `1dceac9e` 上验证。更新 GuiNet 后请同步构建原生库，旧库缺少 X11 标题栏动作和 Wayland 尺寸还原修复。操作台与验收程序共用本项目的 `build/managed` 输出布局。
+
+Linux 开发时将环境变量 `SIMPLESHARP_NATIVE_DIR` 设为包含 `libsimple_sharp_native.so` 的目录。构建后可运行 `dotnet run --project tests/Ate.Checks --no-build -- --desktop --capture` 检查四种顶栏布局，离屏图像保存在 `build/validation/`。桌面动作验收见[开发进度](docs/studio-progress.md#应用标题栏与图标)。
+
+Windows 先按 GuiNet 说明准备匹配的 Release 原生库和依赖，默认取自其 `build/windows/Release`，可设置 `SimpleSharpNativeDir`。
 
 在本仓库根执行以下命令。
 

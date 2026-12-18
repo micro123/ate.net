@@ -1,4 +1,5 @@
 using Ate;
+using Ate.Controls;
 using Ate.Views;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
@@ -52,7 +53,11 @@ return DesktopThread.Run(() =>
     bool fullscreen = args.Contains("--fullscreen");
     var size = ConsoleBindings.LaunchSize(app);
     using var window = new GuiWindow(app, legacy ? "ATE.NET  |  四工位操作台" : "ATE.NET Studio  |  测试工程开发", size.Width, size.Height,
-        fullscreen ? WindowTarget.Fullscreen : WindowTarget.Window);
+        fullscreen ? WindowTarget.Fullscreen : WindowTarget.Window, (uint)WindowStyle.Resizable);
+    var logo = DesktopIcons.Bitmap("studio");
+    var desktop = platform.ForWindow(window);
+    desktop.SetIcons(new(new PlatformImage(logo.Width, logo.Height, logo.Pixels.Span)));
+    if (!fullscreen) desktop.SetSizeConstraints(new(DesktopLayout.MinimumSize));
     if (!legacy && !args.Contains("--lab") && !args.Contains("--scripts"))
     {
         var desk = new VisualDesk(storage, app.Dispatcher);
@@ -173,21 +178,7 @@ return DesktopThread.Run(() =>
 
 public static class ConsoleBindings
 {
-    public static (int Width, int Height) LaunchSize(Application app) =>
-        LaunchSize(app.TryGetScreenGeometryAt(new ScreenPoint(0, 0), out var screen) ? screen : default);
-
-    internal static (int Width, int Height) LaunchSize(ScreenGeometry screen)
-    {
-        const int width = 1920, height = 1080;
-        // X11 desktops without a window manager can omit _NET_WORKAREA.
-        var area = screen.WorkArea is { Width: > 0, Height: > 0 } ? screen.WorkArea : screen.Monitor;
-        if (screen.Scale <= 0 || area.Width <= 0 || area.Height <= 0)
-            return (width, height);
-        // Native window creation takes logical units. Leave space for the OS frame on smaller desktops.
-        int w = Math.Min((int)(width / screen.Scale), (int)(area.Width / screen.Scale) - 24);
-        int h = Math.Min((int)(height / screen.Scale), (int)(area.Height / screen.Scale) - 64);
-        return (Math.Max(800, w), Math.Max(480, h));
-    }
+    public static (int Width, int Height) LaunchSize(Application app) => DesktopLayout.LaunchSize(app);
 
     public static Theme StudioTheme(bool teal = false)
     {
@@ -230,6 +221,14 @@ public static class ConsoleBindings
 
     public static IDisposable Attach(GuiWindow window, OperatorConsole console)
     {
+        console.Find<Border>("Logo").Child = DesktopIcons.Create("studio", 30);
+        DesktopIcons.Command(console, "HistoryKey", "history");
+        DesktopIcons.Command(console, "EngineeringKey", "files");
+        DesktopIcons.Command(console, "LineKey", "loop");
+        DesktopIcons.Command(console, "ModeKey", "station", size: 22);
+        DesktopIcons.Command(console, "ReviewKey", "report", size: 22);
+        DesktopIcons.Command(console, "StopKey", "stop", size: 22);
+        DesktopIcons.Command(console, "StartKey", "play", size: 22);
         var scope = console.Find<WaveformView>("Scope");
         console.ViewModel.FitRequested += () => window.Application.Dispatcher.TryPost(() =>
         {

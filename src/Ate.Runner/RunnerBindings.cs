@@ -1,3 +1,4 @@
+using Ate.Controls;
 using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
@@ -12,6 +13,7 @@ public sealed partial class RunnerBindings : IDisposable
     private readonly RunnerModel _model;
     private readonly IDisposable _resize;
     private readonly TextBox[] _inputs;
+    private readonly Image _monitorIcon, _pageIcon;
     private bool? _compact;
 
     public RunnerBindings(GuiWindow window, RunnerWindow view)
@@ -19,6 +21,17 @@ public sealed partial class RunnerBindings : IDisposable
         _window = window;
         _view = view;
         _model = view.ViewModel;
+        view.Find<Border>("Logo").Child = DesktopIcons.Create("runner", 32);
+        Image Command(string key, string icon) => DesktopIcons.Command(view, key, icon, size: 22, spacing: 6);
+        Command("BrowseKey", "open");
+        Command("ReportKey", "report");
+        _monitorIcon = Command("MonitorKey", "monitor");
+        _pageIcon = Command("PageKey", "dashboard");
+        Command("StopKey", "stop");
+        Command("ReceiptKey", "inspection");
+        Command("NextKey", "step");
+        Command("ConfirmKey", "check");
+        Command("StartKey", "play");
         _model.LayoutChanged += Apply;
         _model.PropertyChanged += UpdateVerdict;
         _model.EditingDone += Dismiss;
@@ -47,6 +60,10 @@ public sealed partial class RunnerBindings : IDisposable
 
     private void UpdateVerdict(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
     {
+        if (change.PropertyName == nameof(RunnerModel.Monitoring))
+            _monitorIcon.Bitmap = DesktopIcons.Bitmap(_model.Monitoring ? "home" : "monitor");
+        if (change.PropertyName == nameof(RunnerModel.Viewing))
+            _pageIcon.Bitmap = DesktopIcons.Bitmap(_model.Viewing ? "home" : "dashboard");
         UpdateMonitor(change.PropertyName);
         UpdatePages(change.PropertyName);
         if (change.PropertyName == nameof(RunnerModel.Finished)) BindResults();

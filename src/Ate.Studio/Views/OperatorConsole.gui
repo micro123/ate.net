@@ -8,19 +8,40 @@ component OperatorConsole {
         BackgroundColor: theme.WindowBackground
         Grid {
             RowSpec: "56,*"
-            Border {
-                BackgroundColor: theme.ConsoleBar
-                Padding: "20,0"
-                Grid {
-                    ColumnSpec: "110,*,auto,80,80,80,76"; ColumnSpacing: 10
-                    TextBlock { Text: "ATE.NET"; Foreground: theme.Cyan; FontSize: 23; VerticalAlignment: Center }
-                    TextBlock { Grid.Column: 1; Text: PageTitle; Foreground: theme.OnAccent; FontSize: 19; VerticalAlignment: Center }
-                    Button HistoryKey { Grid.Column: 3; Text: "历史"; Height: 44; VerticalAlignment: Center; IsEnabled: AtHome; on Click: bind(HistoryCommand) }
-                    Button EngineeringKey { Grid.Column: 4; Text: "工程"; Height: 44; VerticalAlignment: Center; IsEnabled: CanEngineer; on Click: bind(EngineeringCommand) }
-                    Button LineKey { Grid.Column: 5; Text: "连续"; Height: 44; VerticalAlignment: Center; IsEnabled: CanOperate; on Click: bind(LineCommand) }
-                    Button ExitKey { Grid.Column: 6; Text: "退出"; Height: 44; VerticalAlignment: Center; IsEnabled: !Busy; on Click: bind(ExitCommand) }
-                    TextBlock { Grid.Column: 2; Visible: StudioOpen || ScriptMode; Text: "仅仿真    /    JavaScript"; Foreground: theme.Cyan; VerticalAlignment: Center }
-                    TextBlock { Grid.Column: 2; Visible: !StudioOpen && !ScriptMode; Text: "仅仿真    /    TCP · SCPI"; Foreground: theme.Cyan; VerticalAlignment: Center }
+            WindowTitleBar Chrome {
+                BarHeight: 56
+                MinimumCenterWidth: 84
+                BackgroundColor: theme.Surface
+                Foreground: theme.Foreground
+                [left] Border {
+                    WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                    BackgroundColor: theme.ConsoleBar
+                    Padding: "12,0,16,0"
+                    Panel {
+                        Orientation: Horizontal; Spacing: 8
+                        Border Logo { VerticalAlignment: Center }
+                        TextBlock { Text: "ATE.NET"; Foreground: theme.OnAccent; FontSize: 19; VerticalAlignment: Center }
+                    }
+                }
+                [center] TextBlock ConsoleCaption {
+                    WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                    Text: PageTitle; Wrap: false; ScrollOnOverflow: true; Foreground: theme.Foreground; FontSize: 18; VerticalAlignment: Center
+                }
+                [right] TextBlock { Text: "仅仿真"; Foreground: theme.Accent; VerticalAlignment: Center; Margin: "0,0,10,0" }
+                [right] Panel {
+                    WindowTitleBar.CollapseBelowWidth: 1040
+                    Margin: "0,0,16,0"
+                    TextBlock { Visible: StudioOpen || ScriptMode; Text: "/    JavaScript"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                    TextBlock { Visible: !StudioOpen && !ScriptMode; Text: "/    TCP · SCPI"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                    VerticalAlignment: Center
+                }
+                [right] Grid {
+                    WindowTitleBar.HitMode: TitleBarHitMode.Client
+                    ColumnSpec: "74,74,74,74"; ColumnSpacing: 6; Margin: "0,6,10,6"
+                    Button HistoryKey { Text: "历史"; IsEnabled: AtHome; on Click: bind(HistoryCommand) }
+                    Button EngineeringKey { Grid.Column: 1; Text: "工程"; IsEnabled: CanEngineer; on Click: bind(EngineeringCommand) }
+                    Button LineKey { Grid.Column: 2; Text: "连续"; IsEnabled: CanOperate; on Click: bind(LineCommand) }
+                    Button ExitKey { Grid.Column: 3; Text: "退出"; IsEnabled: !Busy; on Click: bind(ExitCommand) }
                 }
             }
             view ScriptStudio StudioView { Grid.Row: 1; Margin: "16,10"; Visible: StudioOpen && !SequenceOpen }
@@ -84,7 +105,7 @@ component OperatorConsole {
                         Button ModeKey { Text: Mode; IsEnabled: CanOperate && !ScriptMode; on Click: bind(SwitchModeCommand) }
                         Button ReviewKey { Grid.Column: 1; Text: "结果复核"; IsEnabled: HasBatch; on Click: bind(ReviewCommand) }
                         Button StopKey { Grid.Column: 3; Text: "取消测试"; IsEnabled: CanStop; on Click: bind(StopCommand) }
-                        Button StartKey { Grid.Column: 4; use PrimaryKey; Text: "开始测试"; IsEnabled: CanOperate; on Click: bind(StartCommand) }
+                        Button StartKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "开始测试"; IsEnabled: CanOperate; on Click: bind(StartCommand) }
                     }
                 }
                 Grid {

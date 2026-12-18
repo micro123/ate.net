@@ -1,6 +1,7 @@
 using SimpleSharp.Gui.Charts;
 using Ate;
 using Ate.Visual;
+using Ate.Controls;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Automation;
 using SimpleSharp.Gui.Controls;
@@ -41,11 +42,13 @@ internal static partial class VisualChecks
     private static string Workspace(string root, string[] args)
     {
         var desktop = new ScreenGeometry(default, new(0,0,1600,1000), default, 1);
-        Check(ConsoleBindings.LaunchSize(desktop) == (1576,936), "missing desktop work area");
-        Check(ConsoleBindings.LaunchSize(desktop with { WorkArea = new(0,0,1500,900), Scale = 1.25f }) ==
+        Check(DesktopLayout.LaunchSize(desktop) == (1576,936), "missing desktop work area");
+        Check(DesktopLayout.LaunchSize(desktop with { WorkArea = new(0,0,1500,900), Scale = 1.25f }) ==
             (1176,656), "scaled working area takes priority");
-        Check(ConsoleBindings.LaunchSize(desktop with { Monitor = new(0,0,800,480) }) == (800,480),
+        Check(DesktopLayout.LaunchSize(desktop with { Monitor = new(0,0,800,480) }) == (800,480),
             "minimum launch dimensions");
+        Check(DesktopLayout.LaunchSize(desktop with { Monitor = new(0,0,1920,1080), Scale = 2 }) == (936,480),
+            "scaled output size without a global work area");
         string recovery = Path.Combine(root, "visual", "recovery");
         string orphan = Path.Combine(recovery, "2147483647-draft.atevis");
         VisualExamples.LoadSweep().Save(orphan);
@@ -269,15 +272,11 @@ internal static partial class VisualChecks
         {
             ui.Window.RequestResize(width,height);
             ui.WaitForIdle();
-            foreach (string key in new[] { "New", "Open", "Save", "Check", "Scripts" })
+            foreach (string key in new[] { "New", "Open", "Save", "Target", "Run", "Pause", "Step", "Stop", "Check", "Publish", "Example", "Scripts" })
             {
                 var command = desk.Shell.Find<Button>(key);
-                var group = (Panel)command.Content!;
-                var image = (Image)group.Children[0];
-                var text = (TextBlock)group.Children[1];
-                Check(image.Bitmap is { Width: 48, Height: 48 } && image.WindowBounds.Right <= text.WindowBounds.X &&
-                    text.WindowBounds.Right <= command.WindowBounds.Right + 1 && command.WindowBounds.Right <= width,
-                    $"toolbar icon {key} {width}");
+                CheckIcon(command);
+                Check(command.WindowBounds.Right <= width, $"toolbar icon {key} {width}");
             }
             var rows = Table();
             var first = Row(0).Children;
@@ -473,6 +472,9 @@ internal static partial class VisualChecks
         }
         ui.PressKey(SimpleSharp.Gui.Key.F10);
         WaitPause("supply");
+        ui.WaitForIdle();
+        CheckIcon(desk.Shell.Find<Button>("Pause"), "play");
+        Check(desk.Shell.Find<Button>("Pause").Text == "继续", "pause command changes to resume");
         Key("Step");
         WaitPause("amps");
         Check(desk.Log.Lines[^2] is { Step.Id: "supply", Level: "执行" } completed && completed.Message.EndsWith(" ms"),
@@ -830,7 +832,10 @@ internal static partial class VisualChecks
             if (veto) vetoes++;
             return ValueTask.FromResult(veto ? CloseDecision.Cancel() : CloseDecision.Allow());
         };
-        Check(Cancelled() && desk.Status.Contains("保存"), "confirm dirty close " + desk.Status);
+        var chrome = desk.Shell.Find<WindowTitleBar>("Chrome");
+        Click(chrome.Children.OfType<Button>().Single(b => b.Name == "WindowClose"));
+        Check(ui.Window.TitleBarStatus.LastAction == "Close" && !ui.Window.IsClosed && desk.Status.Contains("保存"),
+            "confirm dirty close from title bar " + desk.Status);
         ui.WaitForIdle();
         Button[] PromptButtons() => ((Panel)desk.ClosePrompt!.Content!).Children.OfType<Panel>().Single()
             .Children.OfType<Button>().ToArray();

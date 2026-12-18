@@ -108,7 +108,7 @@ public sealed partial class VisualDesk
         {
             var button = Row(item.Pin.ToString(),() => Guard(() => ShowLibrary(item.Pin.Id)),
                 item == selected && _candidate == null && _extract == null);
-            Decorate(button,"templates",true);
+            Decorate(button,"library");
             button.ToolTipText = item.Content.Title;
             tools.Add(button);
         }

@@ -5,14 +5,23 @@ component StudioShell {
     viewmodel ConsoleViewModel
     Grid {
         RowSpec: "36,50,auto,*,28"
-        Grid {
-            ColumnSpec: "138,*,auto"
-            Border {
+        WindowTitleBar Chrome {
+            BarHeight: 36
+            ButtonWidth: 42
+            BackgroundColor: theme.Surface
+            Foreground: theme.Foreground
+            [left] Border {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                Width: 158
                 BackgroundColor: theme.ConsoleBar
-                TextBlock { Text: "ATE.NET Studio"; Foreground: theme.OnAccent; HorizontalAlignment: Center; VerticalAlignment: Center }
+                Grid {
+                    ColumnSpec: "38,*"
+                    Border Brand { HorizontalAlignment: Center; VerticalAlignment: Center }
+                    TextBlock { Grid.Column: 1; Text: "ATE.NET Studio"; Foreground: theme.OnAccent; VerticalAlignment: Center; HorizontalAlignment: Start; Wrap: false }
+                }
             }
-            MenuBar {
-                Grid.Column: 1
+            [left] MenuBar Menus {
+                WindowTitleBar.HitMode: TitleBarHitMode.Client
                 IsEnabled: !SequenceOpen
                 MenuButton {
                     Text: "文件"
@@ -80,7 +89,11 @@ component StudioShell {
                     MenuItem { Text: "导出运行包…"; IsEnabled: CanExportScript; on Click: bind(ExportPackageCommand) }
                 }
             }
-            TextBlock { Grid.Column: 2; Text: ScriptTitle; VerticalAlignment: Center; Margin: "12,0" }
+            [center] TextBlock ScriptCaption {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                Text: ScriptTitle; Wrap: false; ScrollOnOverflow: true
+                VerticalAlignment: Center; Foreground: theme.MutedForeground
+            }
         }
         Toolbar MainTools {
             Grid.Row: 1
@@ -88,22 +101,22 @@ component StudioShell {
             Spacing: 4
             BackgroundColor: theme.WindowBackground
             BorderColor: theme.Strip
-            Button NewTool { use WorkKey; Width: 44; Text: "新建空白工程"; ToolTipText: "使用左侧工程名新建空白工程"; SymbolIcon { Symbol: Add; IconSize: 18 } IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
-            Button SaveKey { use WorkKey; Width: 44; Text: "保存"; ToolTipText: "保存全部  Ctrl+S"; SymbolIcon { Symbol: Save; IconSize: 18 } IsEnabled: CanSaveScript; on Click: bind(SaveScriptsCommand) }
-            Button UndoKey { use WorkKey; Width: 44; Text: "撤销"; ToolTipText: "撤销上一步"; SymbolIcon { Symbol: Back; IconSize: 18 } IsEnabled: CanUndoScript; on Click: bind(UndoChangeCommand) }
-            Button DiffKey { Width: 52; use WorkKey; Text: "差异"; IsEnabled: !Busy; on Click: bind(DifferencesCommand) }
+            Button NewTool { use WorkKey; Width: 44; Text: "新建空白工程"; ToolTipText: "使用左侧工程名新建空白工程"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
+            Button SaveKey { use WorkKey; Width: 44; Text: "保存"; ToolTipText: "保存全部  Ctrl+S"; IsEnabled: CanSaveScript; on Click: bind(SaveScriptsCommand) }
+            Button UndoKey { use WorkKey; Width: 44; Text: "撤销"; ToolTipText: "撤销上一步"; IsEnabled: CanUndoScript; on Click: bind(UndoChangeCommand) }
+            Button DiffKey { Width: 60; use WorkKey; Text: "差异"; IsEnabled: !Busy; on Click: bind(DifferencesCommand) }
             Separator { Orientation: Vertical; Margin: "5,10" }
-            Button CheckKey { Width: 52; use WorkKey; Text: "检查"; IsEnabled: CanRunScript; on Click: bind(CheckScriptsCommand) }
-            Button TargetKey { Width: 68; Text: ScriptTarget; IsEnabled: !Busy; on Click: bind(NextTargetCommand) }
-            Button RunKey { Width: 76; use WorkKey; Text: "▶  仿真"; ToolTipText: "运行仿真  Ctrl+F5"; Foreground: Color.FromRgb(0x087342); IsEnabled: CanRunScript; on Click: bind(RunScriptsCommand) }
-            Button StepKey { Width: 52; use WorkKey; Text: "步入"; ToolTipText: "步入  F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
-            Button OverKey { Width: 52; use WorkKey; Text: "步过"; ToolTipText: "步过  F10"; IsEnabled: ScriptPaused; on Click: bind(StepOverCommand) }
-            Button OutKey { Width: 52; use WorkKey; Text: "跳出"; ToolTipText: "跳出  Shift+F11"; IsEnabled: ScriptPaused; on Click: bind(StepOutCommand) }
-            Button GoKey { Width: 52; use WorkKey; Text: "继续"; IsEnabled: ScriptPaused; on Click: bind(ResumeScriptCommand) }
-            Button StopKey { Width: 52; use WorkKey; Text: "停止"; ToolTipText: "停止  Shift+F5"; IsEnabled: CanStop; on Click: bind(StopCommand) }
+            Button CheckKey { Width: 60; use WorkKey; Text: "检查"; IsEnabled: CanRunScript; on Click: bind(CheckScriptsCommand) }
+            Button TargetKey { Width: 84; Text: ScriptTarget; IsEnabled: !Busy; on Click: bind(NextTargetCommand) }
+            Button RunKey { Width: 76; use WorkKey; Text: "仿真"; ToolTipText: "运行仿真  Ctrl+F5"; Foreground: Color.FromRgb(0x087342); IsEnabled: CanRunScript; on Click: bind(RunScriptsCommand) }
+            Button StepKey { Width: 60; use WorkKey; Text: "步入"; ToolTipText: "步入  F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
+            Button OverKey { Width: 60; use WorkKey; Text: "步过"; ToolTipText: "步过  F10"; IsEnabled: ScriptPaused; on Click: bind(StepOverCommand) }
+            Button OutKey { Width: 60; use WorkKey; Text: "跳出"; ToolTipText: "跳出  Shift+F11"; IsEnabled: ScriptPaused; on Click: bind(StepOutCommand) }
+            Button GoKey { Width: 60; use WorkKey; Text: "继续"; IsEnabled: ScriptPaused; on Click: bind(ResumeScriptCommand) }
+            Button StopKey { Width: 60; use WorkKey; Text: "停止"; ToolTipText: "停止  Shift+F5"; IsEnabled: CanStop; on Click: bind(StopCommand) }
             Separator { Orientation: Vertical; Margin: "5,10" }
-            Button PublishKey { Width: 52; use WorkKey; Text: "发布"; IsEnabled: CanPublishScript; on Click: bind(PublishScriptsCommand) }
-            Button ExportKey { Width: 104; use PrimaryKey; Text: "导出运行包"; IsEnabled: CanExportScript; on Click: bind(ExportPackageCommand) }
+            Button PublishKey { Width: 60; use WorkKey; Text: "发布"; IsEnabled: CanPublishScript; on Click: bind(PublishScriptsCommand) }
+            Button ExportKey { Width: 116; use PrimaryKey; Foreground: theme.OnAccent; Text: "导出运行包"; IsEnabled: CanExportScript; on Click: bind(ExportPackageCommand) }
         }
         Border {
             Grid.Row: 2

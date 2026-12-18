@@ -191,7 +191,7 @@ public sealed partial class ConsoleViewModel
             catch (Exception e) { LabInfo = e.Message; ProjectTree += LabInfo; }
         }
         string version = _scriptVersion == 0 ? "未发布" : $"已发布 v{_scriptVersion}";
-        ScriptTitle = $"{Path.GetFileName(_scriptFolder)}   {version}    /    {FileName(_scriptIndex)}{(ScriptDirty ? "    ·    未保存" : "")}";
+        ScriptTitle = $"{ProjectInfo} {version} / {FileName(_scriptIndex)}{(ScriptDirty ? " · 未保存" : "")}";
     }
 
     private void UpdateScript()
