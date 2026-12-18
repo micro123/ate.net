@@ -283,10 +283,10 @@ internal static partial class VisualChecks
         var open = window.Find<Button>("MonitorKey");
         var monitor = window.Find<MonitorView>("Monitor");
         model.Load(file);
-        model.SerialA = "MON-A";
-        model.SerialB = "MON-B";
-        model.SerialC = "MON-C";
-        model.SerialD = "MON-D";
+        model["A"].Serial = "MON-A";
+        model["B"].Serial = "MON-B";
+        model["C"].Serial = "MON-C";
+        model["D"].Serial = "MON-D";
         model.Start();
         Click(open);
         Until(() => monitor.Selected != null && monitor.Selected.Count > 0);
@@ -295,7 +295,7 @@ internal static partial class VisualChecks
         Click(monitor.Freeze);
         var frozen = monitor.Selected;
         Until(() => !model.Running);
-        Check(monitor.Frozen && monitor.Selected == frozen && model.Finished && model.StateD.StartsWith("超限"), "freeze without pausing");
+        Check(monitor.Frozen && monitor.Selected == frozen && model.Finished && model["D"].State.StartsWith("超限"), "freeze without pausing");
         Click(monitor.Freeze);
         Check(!monitor.Frozen && !monitor.Live && monitor.Selected is { Count: 3, Failures: 0 }, $"thaw after run {monitor.Frozen} {monitor.Live} {monitor.Selected?.Key} {monitor.Selected?.Count} {monitor.Selected?.Failures} {model.Status}");
         window.Find<ComboBox>("MonitorStation").SelectedIndex = 3;
@@ -313,10 +313,10 @@ internal static partial class VisualChecks
             PngImage.Write(output, (int)ui.Window.PixelSize.Width, (int)ui.Window.PixelSize.Height, ui.Screenshot());
         }
         Click(window.Find<Button>("NextKey"));
-        Check(!model.Monitoring && !open.IsEnabled && monitor.Selected == null && model.SerialA == "", "reset batch");
+        Check(!model.Monitoring && !open.IsEnabled && monitor.Selected == null && model["A"].Serial == "", "reset batch");
         CheckIcon(open, "monitor");
         model.Load(RunPackage.Publish(root, PcsExamples.Control()));
-        model.SerialA = "PCS-A";
+        model["A"].Serial = "PCS-A";
         while (model.NeedsCheck) model.ConfirmStep();
         model.Start();
         Until(() => model.Finished && !model.Running);

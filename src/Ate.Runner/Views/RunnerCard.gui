@@ -1,0 +1,12 @@
+namespace Ate.Runner
+
+layout for RunnerCard {
+    Grid Slot {
+        ColumnSpacing: 8
+        TextBlock NameLabel { Wrap: false; ScrollOnOverflow: true; Foreground: theme.Accent; VerticalAlignment: Center }
+        Button Pick { Visible: false; Padding: "4,0"; on Click { SelectStation() } }
+        TextBox SerialEditor { Grid.Column: 1 }
+        TextBlock Result { Grid.Column: 2; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+        TextBlock Note { Grid.Row: 2; Grid.ColumnSpan: 2; Wrap: false; ScrollOnOverflow: true; FontSize: 15; VerticalAlignment: Center; Foreground: theme.MutedForeground; Visible: false }
+    }
+}

@@ -37,6 +37,7 @@ public sealed class RunPackage
     {
         Visual = file.Project;
         Operation = Visual.Operation;
+        Stations = StationPlan.For(Visual);
         Version = file.Version;
         Digest = Visual.Digest();
         _designed = true;
@@ -74,14 +75,23 @@ public sealed class RunPackage
         return path;
     }
     public OperatorPlan Operation { get; }
+    public StationPlan Stations { get; private set; }
+
+    public RunPackage WithStations(StationProfile? profile)
+    {
+        var bound = (RunPackage)MemberwiseClone();
+        bound.Stations = new(Operation, Visual, _script?.Source.DevicePlan(), profile);
+        return bound;
+    }
     private readonly bool _designed;
-    private RunPackage(ScriptRelease release, OperatorPlan? plan)
+    private RunPackage(ScriptRelease release, LabPlan? plan)
     {
         _script = release;
         Version = release.Version;
         Digest = release.Digest;
-        _designed = plan != null;
-        Operation = plan ?? OperatorPlan.Default;
+        _designed = plan?.Operator != null;
+        Operation = plan?.Operator ?? OperatorPlan.Default;
+        Stations = new(Operation, null, release.Source.DevicePlan(), null);
     }
 
     internal static string Checksum(ScriptRelease release) =>
@@ -118,25 +128,32 @@ public sealed class RunPackage
         r.Source.CheckSize();
         var plan = r.Source.Lab == null ? null : LabPlan.Parse(r.Source.Lab);
         _ = new ModuleGraph(r.Source);
-        return new(r, plan?.Operator);
+        return new(r, plan);
     }
 
     public void ValidateInputs(StationInput[] inputs)
     {
-        Operation.ValidateSerials(inputs);
+        Stations.Validate(inputs, Operation.Prefix);
         if (Visual?.RequiredSerial is { Length: > 0 } serial && inputs[0].Serial != serial)
             throw new ArgumentException("序列号与本包冻结的试验记录不一致。");
     }
 
     public Task<BatchResult> RunAsync(string storage, StationInput[] inputs, CancellationToken token,
         Action<SimpleSharp.TestEngine.TestRunResult>? completed = null, IReadOnlyList<string>? confirmed = null,
-        Action<NodeEvent>? reading = null)
+        Action<NodeEvent>? reading = null, Action? admitted = null)
     {
         var snapshot = inputs.ToArray();
         ValidateInputs(snapshot);
         var checks = confirmed?.ToArray() ?? [];
         if (!checks.SequenceEqual(Operation.Checks))
             throw new InvalidOperationException("必须按操作台流程逐项确认后再启动。");
+        Task<BatchResult> Execute() => RunAdmitted(storage, snapshot, token, completed, checks, reading, admitted);
+        return Stations.Independent ? Stations.Dispatch(snapshot[0], token, Execute) : Execute();
+    }
+
+    private Task<BatchResult> RunAdmitted(string storage, StationInput[] snapshot, CancellationToken token,
+        Action<SimpleSharp.TestEngine.TestRunResult>? completed, string[] checks, Action<NodeEvent>? reading, Action? admitted)
+    {
         token.ThrowIfCancellationRequested();
         var approved = Visual == null ? null : Components.ExtensionStore.Verify(Visual);
         OperatorAdmission? admission = null;
@@ -145,9 +162,10 @@ public sealed class RunPackage
             admission = new(Guid.NewGuid(), DateTimeOffset.UtcNow, Name, Version, Digest, snapshot, checks);
             if (Operation.Unique) admission.Reserve(storage);
         }
+        admitted?.Invoke();
         if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed,
-            admission: admission, reading: reading, approved: approved);
+            admission: admission, reading: reading, approved: approved, stationsPlan: Stations);
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,
-            completed ?? (_ => { }), Release.Name, admission: admission);
+            completed ?? (_ => { }), Release.Name, admission: admission, stationsPlan: Stations);
     }
 }

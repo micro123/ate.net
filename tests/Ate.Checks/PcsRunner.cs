@@ -44,14 +44,14 @@ internal static partial class VisualChecks
         }, 1080, 680, backend: BackendKind.Offscreen, initialize: app => app.Theme = RunnerTheme.Value);
         using var bindings = new RunnerBindings(ui.Window, view);
         model.Load(path);
-        model.SerialA = serial;
+        model["A"].Serial = serial;
         ui.WaitForIdle();
-        Check(view.Find<Grid>("SlotA").Visible && "BCD".All(id => !view.Find<Grid>("Slot"+id).Visible), "hidden serial slots");
+        Check(bindings.Cards.Keys.SequenceEqual(["A"]), "hidden serial slots");
         model.ConfirmStep();
         model.Start();
         Check(model.Pending.Wait(15000), "single runner timeout");
         ui.WaitForIdle();
-        Check(model.Finished && model.ReceiptPending && model.StateA.StartsWith("合格"), model.Status);
+        Check(model.Finished && model.ReceiptPending && model["A"].State.StartsWith("合格"), model.Status);
         Check(model.Status.Contains("共 1 项") && model.Status.Contains("合格 1"), "summary counts clauses " + model.Status);
         var body = (Grid)view.Find<Border>("ResultTable").Child!;
         var rows = (DataGrid<int>)body.Children[0];
@@ -67,7 +67,7 @@ internal static partial class VisualChecks
             ui.WaitForIdle();
             Check(rows.WindowBounds.Width >= 414 && rows.WindowBounds.Height >= 110 &&
                 view.Find<TextBlock>("Brand").WindowBounds.Height < 40 &&
-                view.Find<TextBox>("InputA").WindowBounds.Right < rows.WindowBounds.X,
+                bindings.Input("A").WindowBounds.Right < rows.WindowBounds.X,
                 $"result table bounds {rows.WindowBounds}");
             if (!args.Contains("--capture")) continue;
             using var file = File.Create($"build/validation/pcs-runner{(width == 800 ? "-small" : "")}.png");
@@ -76,20 +76,20 @@ internal static partial class VisualChecks
         model.AcceptResults();
         var pending = new PcsPlan().Create("Pending",[1,2]);
         model.Load(RunPackage.Publish(root,pending));
-        model.SerialA = "REVIEW-01";
+        model["A"].Serial = "REVIEW-01";
         model.Start();
         Check(model.Pending.Wait(15000),"pending runner");
         ui.WaitForIdle();
-        Check(model.Status.Contains("共 2 项") && model.Status.Contains("待复核 2") && model.StateA.Contains("待复核"),
+        Check(model.Status.Contains("共 2 项") && model.Status.Contains("待复核 2") && model["A"].State.Contains("待复核"),
             "pending project summary " + model.Status);
         if (args.Contains("--sample"))
         {
             model.Load(Path.GetFullPath("build/validation/pcs/PCS-Simulation-v1.atepkg"));
-            model.SerialA = "SIM-ALL";
+            model["A"].Serial = "SIM-ALL";
             model.Start();
             Check(model.Pending.Wait(60000), "full runner timeout");
             ui.WaitForIdle();
-            Check(model.Finished && model.CanReport && model.StateA.Contains("待复核") &&
+            Check(model.Finished && model.CanReport && model["A"].State.Contains("待复核") &&
                 model.Status.Contains("共 60 项") && model.Status.Contains("合格 18") &&
                 model.Status.Contains("超限 0") && model.Status.Contains("待复核 42") && model.PcsRows.Length > 2000,
                 $"full result {model.Status} {model.PcsRows.Length} rows");
@@ -114,7 +114,7 @@ internal static partial class VisualChecks
         }
         model.Load(RunPackage.Publish(root, VisualExamples.LoadSweep()));
         ui.WaitForIdle();
-        Check("ABCD".All(id => view.Find<Grid>("Slot"+id).Visible) && !view.Find<TextBlock>("PcsProfile").Visible &&
+        Check(bindings.Cards.Keys.SequenceEqual(["A","B","C","D"]) && !view.Find<TextBlock>("PcsProfile").Visible &&
             !view.Find<Border>("ResultTable").Visible && view.Find<ScrollViewer>("LegacyDetails").Visible,
             "restore four visible slots");
     }

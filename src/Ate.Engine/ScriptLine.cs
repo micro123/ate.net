@@ -33,7 +33,7 @@ public sealed class ScriptLine : ILineSession
 
     private void Validate(string station, string serial, bool retest)
     {
-        if (_closed || station is not ("A" or "B" or "C" or "D") || _running.ContainsKey(station))
+        if (_closed || !StationProfile.ValidId(station) || _running.ContainsKey(station))
             throw new InvalidOperationException("工位不可用。");
         if (serial.Length is 0 or > 48 || serial.Any(char.IsControl) || serial.Trim() != serial)
             throw new ArgumentException("请先录入有效序列号。");

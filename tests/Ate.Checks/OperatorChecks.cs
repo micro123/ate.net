@@ -104,7 +104,7 @@ internal static class OperatorChecks
             session.WaitForIdle();
         }
         void Button(string id) => Tap(view.Find<Button>(id));
-        TextBox Input(char station) => view.Find<TextBox>("Input" + station);
+        TextBox Input(char station) => bindings.Input(station.ToString());
         model.SelectPackage = () => package;
         Button("BrowseKey");
         Check(model.Loaded && model.NeedsCheck && model.StartText == "开始终测" && model.Caption.Contains("终测") && !Directory.Exists(storage),
@@ -121,7 +121,7 @@ internal static class OperatorChecks
         session.Touch(++touch, TouchPhase.Down, new(keyboard.X + 26, keyboard.Y + 26));
         session.Touch(touch, TouchPhase.Up, new(keyboard.X + 26, keyboard.Y + 26));
         session.WaitForIdle();
-        Check(model.SerialD == "Q", "on-screen key commits");
+        Check(model["D"].Serial == "Q", "on-screen key commits");
         session.Window.VirtualKeyboard.Hide();
         Input('D').Select(0, 1);
         foreach (char station in "DBCA")
@@ -132,14 +132,14 @@ internal static class OperatorChecks
             session.PressKey(Key.Enter);
             session.WaitForIdle();
         }
-        Check(!model.Running && model.Confirmed == 0 && model.SerialD == "SN-GUID", "scanner must not launch");
-        model.SerialC = model.SerialB.ToLowerInvariant();
+        Check(!model.Running && model.Confirmed == 0 && model["D"].Serial == "SN-GUID", "scanner must not launch");
+        model["C"].Serial = model["B"].Serial.ToLowerInvariant();
         Button("ConfirmKey");
         Check(model.Confirmed == 0 && !Directory.Exists(storage), "same-batch duplicate");
-        model.SerialC = "SN-GUIC";
+        model["C"].Serial = "SN-GUIC";
         Button("ConfirmKey");
         Check(model.Confirmed == 1 && model.Prompt.Contains("核对工位"), "first step");
-        model.SerialB = "SN-GUIB2";
+        model["B"].Serial = "SN-GUIB2";
         Check(model.Confirmed == 0, "changing a serial invalidates preflight");
         Button("ConfirmKey");
         Button("ConfirmKey");
@@ -153,7 +153,7 @@ internal static class OperatorChecks
             var watch = Stopwatch.StartNew();
             while (model.Running && watch.Elapsed.TotalSeconds < 10) session.Pump(5);
             session.WaitForIdle();
-            Check(model.Loaded && model.Finished && model.StateA.Contains("合格") && model.StateD.Contains("超限") &&
+            Check(model.Loaded && model.Finished && model["A"].State.Contains("合格") && model["D"].State.Contains("超限") &&
                 model.ReceiptPending && model.CanReport, model.Status);
             var directory = model.LastDirectory!;
             Capture("runner-review");
@@ -162,7 +162,7 @@ internal static class OperatorChecks
             Button("ReceiptKey");
             Check(File.Exists(Path.Combine(directory, "review.json")), "receipt");
             Button("NextKey");
-            Check(!model.Finished && model.NeedsCheck && model.SerialA == "", "ready for next four");
+            Check(!model.Finished && model.NeedsCheck && model["A"].Serial == "", "ready for next four");
         }
         model.Load(Path.Combine(Path.GetDirectoryName(package)!, "rows.atepkg"));
         session.WaitForIdle();

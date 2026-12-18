@@ -6,18 +6,21 @@ namespace Ate;
 // Design-only examples. No execution steps, project recordings or device services are involved.
 internal static class ViewSamples
 {
-    internal static OutputFrame Build(IEnumerable<OutputPort> ports, string stations, bool abnormal)
+    internal static OutputFrame Build(IEnumerable<OutputPort> ports, string stations, bool abnormal) =>
+        Build(ports, StationProfile.Legacy(stations), abnormal);
+
+    internal static OutputFrame Build(IEnumerable<OutputPort> ports, IEnumerable<string> stations, bool abnormal)
     {
         var batch = Guid.NewGuid();
         var snapshots = new List<OutputSnapshot>();
-        foreach (char station in stations)
+        foreach (var station in stations)
         {
             var run = Guid.NewGuid();
-            bool alert = abnormal || station == 'D';
+            bool alert = abnormal || station == "D";
             var verdict = alert ? TestVerdict.Fail : TestVerdict.Pass;
             foreach (var p in ports)
             {
-                var id = new OutputIdentity(batch,run,station.ToString(),p.Instance,p.Output,Guid.NewGuid(),1);
+                var id = new OutputIdentity(batch,run,station,p.Instance,p.Output,Guid.NewGuid(),1);
                 var type = p.Type.PublicType();
                 var sources = new Dictionary<string,(OutputType Type,int Index)>();
                 TestValue Build(OutputType t,int index)

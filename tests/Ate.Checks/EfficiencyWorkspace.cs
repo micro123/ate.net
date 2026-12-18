@@ -68,7 +68,7 @@ internal static partial class VisualChecks
         }
         var deck = window.Find<ViewDeck>("Deck");
         model.Load(path);
-        model.SerialA="EFF-A"; model.SerialB="EFF-B"; model.SerialC="EFF-C"; model.SerialD="EFF-D";
+        model["A"].Serial="EFF-A"; model["B"].Serial="EFF-B"; model["C"].Serial="EFF-C"; model["D"].Serial="EFF-D";
         ui.WaitForIdle();
         Click(window.Find<Button>("StartKey"));
         Loaded(ui,() => !model.Running && model.Finished);

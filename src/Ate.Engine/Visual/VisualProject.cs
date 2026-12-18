@@ -154,7 +154,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         ScriptRelease.ValidName(Name);
         if (Schema != (RequiresNewReader ? 2 : 1) || Blocks is not { Length: <= 512 } || Devices == null || Specs == null ||
             Dashboard == null || Report == null || Operator == null || !double.IsFinite(Nominal) ||
-            !double.IsFinite(Resistance) || Resistance < 0 || FaultStation is not ("" or "A" or "B" or "C" or "D"))
+            !double.IsFinite(Resistance) || Resistance < 0 || (FaultStation != "" && !StationProfile.ValidId(FaultStation)))
             throw new InvalidDataException("工程版本、模型或规模无效");
         if (TimeoutMinutes is < 1 or > 1440) throw new InvalidDataException("运行时限应为 1 至 1440 分钟");
         Operator.Validate();
@@ -168,7 +168,8 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         Inspections?.Validate(this);
         DashboardLayout.Validate(Dashboard);
         Display?.ValidateShape();
-        if (Operation.Order.Length == 1 && Dashboard.Any(t => t.Field != "文本" && !t.Field.EndsWith(" A")))
+        if (Operation.Order.Length == 1 && Dashboard.Any(t => t.Field != "文本" &&
+            !t.Field.EndsWith(" A") && !t.Field.EndsWith(" " + DashboardLayout.Current)))
             throw new InvalidDataException("单台 PCS 仅使用 A 工位，请先调整操作台信息卡绑定");
         Template?.Validate();
         var stack = new List<string> { "" };

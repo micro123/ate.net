@@ -90,8 +90,8 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
         if (SdkVersion is not (null or ScriptSdk.Version))
             throw new InvalidDataException("lab.json 不支持脚本 SDK 版本 " + SdkVersion);
         if (!Name(Product) || !Model(Nominal, Resistance) || Products is { Length: > 32 } ||
-            UnseatedStation is not ("" or "A" or "B" or "C" or "D") ||
-            FaultStation is not ("" or "A" or "B" or "C" or "D") ||
+            (UnseatedStation != "" && !StationProfile.ValidId(UnseatedStation)) ||
+            (FaultStation != "" && !StationProfile.ValidId(FaultStation)) ||
             Routes is not { Length: <= 16 } || Library is not { Length: <= 64 } || Sequence is not { Length: <= 64 })
             throw new InvalidDataException("lab.json 产品、故障工位或容量无效。");
         var roles = new HashSet<string>();

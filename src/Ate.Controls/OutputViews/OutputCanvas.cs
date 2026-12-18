@@ -25,9 +25,11 @@ public sealed partial class OutputCanvas : ContainerControl, IDisposable
     public OutputSnapshot? Source(string id) => _sources.GetValueOrDefault(id);
     public event Action<string>? Activated;
 
-    public OutputCanvas(ViewPage page, OutputPort[] ports, string order = "ABCD")
+    public OutputCanvas(ViewPage page, OutputPort[] ports, string order = "ABCD",
+        string[]? stations = null, string? selected = null, bool editing = false, bool compact = false)
     {
         page.RequireValid(ports,order);
+        if (stations != null && selected != null) page = ViewExamples.Overview(page, stations, selected, editing, compact);
         Page = page;
         // Only validated grid coordinates enter the DSL. All identifiers below are generated locally.
         var controls = new RuntimeControlRegistry();
@@ -63,7 +65,7 @@ public sealed partial class OutputCanvas : ContainerControl, IDisposable
             if (window == null) CancelReads();
             else if (!_disposed && _frame.Snapshots.Count > 0) Refresh(true);
         };
-        Show(_frame,order[..1]);
+        Show(_frame,selected ?? order[..1]);
     }
 
     protected override Size OnMeasure(Size available) => _page.Root.Measure(available);

@@ -68,6 +68,8 @@ return DesktopThread.Run(() =>
             Filters=[new("组件包","*.atelib")] }).Paths.ToArray();
         desk.ExportLibrary = name => PickVisualFile("导出组件包",name,"atelib","组件包");
         desk.ChooseSavePath = name => PickVisualFile("另存为新工程", name, "atevis", "可视化工程");
+        desk.ChooseStations = save => save ? PickVisualFile("导出工位配置", "bench", "atestations", "工位配置")
+            : platform.Files.OpenFile(window, new() { Title = "打开工位配置", Filters = [new("工位配置", "*.atestations")] }).Paths.FirstOrDefault();
         desk.ChooseSpecFile = save => save ? PickVisualFile("导出规格", "规格.xlsx", "xlsx", "Excel 工作簿")
             : platform.Files.OpenFile(window, new() { Title = "导入规格", Filters = [new("Excel 工作簿", "*.xlsx")] }).Paths.FirstOrDefault();
         desk.ChoosePreviewPath = () => PickVisualFile("导出打印版", "仿真报告.html", "html", "HTML 报告");

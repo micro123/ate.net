@@ -6,7 +6,7 @@
 
 ## 可视化开发
 
-[功能进度与待办](docs/studio-progress.md) · [数值监视与归档回放](docs/monitoring.md) · [储能变流器使用说明](docs/pcs-guide.md) · [PCS 验收记录](docs/pcs-progress.md)
+[功能进度与待办](docs/studio-progress.md) · [动态工位与仪器接线](docs/dynamic-stations.md) · [数值监视与归档回放](docs/monitoring.md) · [储能变流器使用说明](docs/pcs-guide.md) · [PCS 验收记录](docs/pcs-progress.md)
 
 ### 组件、页面与历史
 
@@ -35,6 +35,14 @@
 
 工程保存在 Studio 数据目录的 `visual/*.atevis`，发布包位于 `visual/packages`。在 Runner 打开运行包，按提示扫码、确认并执行。可视化模板默认在 D 工位模拟偏差。详见[可视化开发与验证](docs/visual-studio.md)。
 
+### 同一程序在多个工位上运行
+
+1. 在 Studio 的“视图 → 工位与仪器”或 Runner 的“工位与仪器”设置工位、扫码顺序和最大并发数。选择“独立启动”可逐件确认、取消、签收和换件。选择“整批启动”可一次启动全组。
+2. 选中程序中的仪器或采集节点。共享一台表用“整机分时”，设备支持独立并发采集时用“独立通道”。填写实际资源名、路数和各工位通道。
+3. 先点“导出配置”保存独立的 `.atestations` 文件，再点“应用配置”。Runner 可打开同一配置，也可以用启动参数指定。本机接线与运行包分开保存。旧包不指定配置时仍使用原工位。
+
+要试用同一程序的两种部署方式，在 Studio 载入负载扫描示例并发布。Runner 打开同一包，分别导入[双工位整批](examples/stations/load-sweep-2.atestations)和[八工位独立](examples/stations/load-sweep-8.atestations)配置。[详细说明](docs/dynamic-stations.md)包含多台仪器的接线、无界面使用和归档校验。当前使用模拟设备。
+
 ## 四类产品快速体验
 
 将独立发布的 Runner 和示例压缩包分别解压，在 Runner 打开示例包内 packages 目录的 .atepkg。选择 Converter、Temperature、DigitalIO 或 Amplifier，按[模拟件编号表](docs/virtual-products.md#用-runner-运行一批)录入合格、超限或异常件并逐项确认。项目源码与四种模型参数放在示例包的 projects 目录，Studio 可直接打开。示例包与两个应用均可按下文重新生成。
@@ -43,7 +51,7 @@
 
 1. 启动 `Ate.Studio.exe --lab`，首次会创建 VirtualLab。切换到 driver.js，选择右侧断点行 5，点“调试”。点“继续”可以在卸载时再次暂停。在“台架与测试项”点“编辑设备接线”修改设备角色对应的驱动、通道与资源，点“应用接线”写入草稿。退出前请保存。
 2. 在 Studio 点“保存 → 发布 → 导出运行包”，选择新的 `.atepkg` 文件。文件含冻结的脚本源码和台架。导出不覆盖现有文件。旧工程仍可从同一工程目录打开。
-3. 仅将 Runner 发布目录和运行包交给操作端。启动 `Ate.Runner.exe` 后点“打开运行包”，或将文件路径作为启动参数传入。装载不会运行脚本。输入四个不同的序列号后点“启动四工位”。VirtualLab 默认 A 至 C 合格，D 电压和纹波超限。可打开报告目录，再点“下一批”。
+3. 仅将 Runner 发布目录和运行包交给操作端。启动 `Ate.Runner.exe` 后点“打开运行包”，或将文件路径作为启动参数传入。装载不会运行脚本。使用默认配置时，输入四个不同的序列号后点“启动四工位”。VirtualLab 默认 A 至 C 合格，D 电压和纹波超限。可打开报告目录，再点“下一批”。
 4. Runner 使用独立的用户数据目录 `<local-app-data>/Ate.Net/Runner/Simulation`。Studio 的工程与调试记录仍在 `<local-app-data>/Ate.Net/Simulation`。将占位符替换为当前用户的本地应用数据目录。
 
 运行包是带格式版本、工程版本和 SHA-256 校验的 UTF-8 JSON。校验可发现意外损坏，不提供发布者身份认证或保密。请只运行可信来源的包，脚本子进程具有当前用户的权限。
@@ -60,6 +68,7 @@ Windows 先按 GuiNet 说明准备匹配的 Release 原生库和依赖，默认�
 
 ```powershell
 dotnet build tests/Ate.Checks/Ate.Checks.csproj -c Release
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --stations
 dotnet publish src/Ate.Runner -c Release --no-build
 dotnet publish src/Ate.Studio -c Release -r win-x64 --self-contained false
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --products --published --win32 --sample
@@ -110,6 +119,8 @@ Runner 还支持显式命令行执行。将示例中的相对路径替换为运�
 ./Ate.Runner.exe --run ./VirtualLab-v1.atepkg ./results SN01 SN02 SN03 SN04
 $LASTEXITCODE
 ```
+
+使用本机配置时将 `--stations <配置文件>` 放在最前。独立启动的单次执行还需在输出目录后指定 `--station <工位名> <编号>`。需要确认或签收时，请使用窗口或[本机标准输入会话](docs/dynamic-stations.md#无界面操作)。
 
 ## Studio 工作区
 

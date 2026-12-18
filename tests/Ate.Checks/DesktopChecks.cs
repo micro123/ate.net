@@ -115,7 +115,7 @@ internal static partial class VisualChecks
             using var bindings = new RunnerBindings(runner, view);
             model.Load(RunPackage.Publish(root, project));
             Check(model.Loaded, "load package " + model.Status);
-            model.SerialA = "DC5-001"; model.SerialB = "DC5-002"; model.SerialC = "DC5-003"; model.SerialD = "DC5-004";
+            model["A"].Serial = "DC5-001"; model["B"].Serial = "DC5-002"; model["C"].Serial = "DC5-003"; model["D"].Serial = "DC5-004";
             Present(runner, view, 1080, 680, "runner");
             model.StartText = "确认并启动四工位测试";
             model.Caption = "直流电源自动检查与负载扫描  /  产品测试与复核操作台";

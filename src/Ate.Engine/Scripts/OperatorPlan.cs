@@ -54,8 +54,14 @@ internal sealed record OperatorAdmission(Guid Batch, DateTimeOffset Accepted, st
 
     private string Checksum() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)));
 
-    // One writer per project in this data directory. Fail closed on a torn or corrupt line.
+    // Independent stations may reach the same serial ledger simultaneously.
+    private static readonly Lock Ledger = new();
     internal void Reserve(string storage)
+    {
+        lock (Ledger) ReserveOnce(storage);
+    }
+
+    private void ReserveOnce(string storage)
     {
         string folder = Path.Combine(storage, "admissions");
         Directory.CreateDirectory(folder);

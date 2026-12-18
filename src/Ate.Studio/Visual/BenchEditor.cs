@@ -29,7 +29,7 @@ public sealed partial class VisualDesk
             SimDriver.CheckPort(next, false);
             Edit(Project with { Devices = Project.Devices.Select(i => i == d ? next : i).ToArray() });
         }
-        tools.Add(Section("接线诊断"));
+        tools.Add(Row("工位与仪器", () => Guard(ConfigureStations)), Section("接线诊断"));
         foreach (var group in Project.Devices.Where(d => d.Kind != "电压表" && d.Port != "").GroupBy(d => d.Port))
             if (group.Count() > 1) tools.Add(Section($"请复核 {group.Key} 多路连接    " + string.Join("、", group.Select(d => d.Id))));
         foreach (var d in Project.Devices)
@@ -84,7 +84,7 @@ public sealed partial class VisualDesk
         var model = Field(props, "产品型号", Project.Model);
         var nominal = Field(props, "标称电压 (V)", N(Project.Nominal));
         var resistance = Field(props, "输出电阻 (Ω)", N(Project.Resistance));
-        string[] stations = ["无", "A", "B", "C", "D"];
+        string[] stations = ["无", ..StationIds];
         var fault = Options(props, "附加 0.15 Ω 的工位", stations, Project.FaultStation);
         props.Add(Key("应用模型", () => Guard(() => Edit(Project with
         {

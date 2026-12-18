@@ -1,0 +1,20 @@
+{
+  "Schema": 1,
+  "Stations": ["L", "R"],
+  "Mode": "Batch",
+  "MaxParallel": 2,
+  "Mappings": [
+    {
+      "Role": "#supply", "Resource": "Supply", "Access": "Channels", "Capacity": 2,
+      "Ports": { "L": 1, "R": 2 }
+    },
+    {
+      "Role": "#load", "Resource": "Load", "Access": "Channels", "Capacity": 2,
+      "Ports": { "L": 1, "R": 2 }
+    },
+    {
+      "Role": "#meter", "Resource": "DAQ", "Access": "Channels", "Capacity": 2,
+      "Ports": { "L": 1, "R": 2 }
+    }
+  ]
+}

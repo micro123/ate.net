@@ -108,6 +108,7 @@ internal sealed class ScriptRuntime : IDisposable
     private readonly ScriptDebugger? _debugger;
     private readonly string _station;
     private readonly LabPlan? _lab;
+    private readonly Route? _bench;
     private readonly SignalModel? _signals;
     private double[]? _samples;
     private double _period;
@@ -122,9 +123,11 @@ internal sealed class ScriptRuntime : IDisposable
         var modules = new ModuleGraph(project);
         var debugger = _debugger = init.Debug == null ? null : new ScriptDebugger(project, init.Debug);
         _lab = project.DevicePlan();
+        if (_lab == null) _bench = init.Routes?.Single();
+        else if (init.Routes != null) _lab = _lab with { Routes = init.Routes };
         if (_lab?.Network != null) _signals = new(_lab.Network, _lab.Routes, _station);
         var frame = _lab?.SdkVersion != null || _lab?.Variables != null || _lab?.Sequence.Any(x => x.Bindings != null) == true
-            ? new VariableFrame(_lab!, _station, init.Serial!) : null;
+            ? new VariableFrame(_lab!, _station, init.Serial!, init.StationIndex) : null;
         string? sdk = _lab?.SdkVersion == null ? null : ScriptSdk.Configuration(init, frame!);
         string config = JsonSerializer.Serialize(frame?.Resolved ?? _lab);
         string variables = frame == null ? "" : "\nconst vars = Object.freeze(" + JsonSerializer.Serialize(frame.At("station")) + ");";
@@ -190,8 +193,9 @@ internal sealed class ScriptRuntime : IDisposable
     {
         var parts = request.Command.Split('.', 2);
         var route = _lab?.Routes.Single(r => r.Role == parts[0]);
+        var effective = _bench == null ? route : _bench with { Unit = request.Unit };
         var json = _driver.Call("readDriver", route?.Driver ?? "exchange", route == null ? request.Command : parts[1],
-            request.Argument, _station, JsonSerializer.Serialize(route)).AsString();
+            request.Argument, _station, JsonSerializer.Serialize(effective)).AsString();
         if (json.Length > 65536) throw new InvalidDataException("driver.js 波形过长。");
         using var response = JsonDocument.Parse(json);
         var root = response.RootElement;

@@ -21,11 +21,26 @@ internal sealed class ScriptSequence : IDisposable
     private int _count;
     internal Action<int>? StepStarted { get; init; }
     internal readonly LabPlan? Lab;
+    private readonly StationPlan? _plan;
 
-    public ScriptSequence(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug = null)
+    public ScriptSequence(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug = null, StationPlan? stationsPlan = null)
     {
         Lab = project.DevicePlan();
-        Worker = new ScriptWorker(project, station, serial, token, debug);
+        _plan = stationsPlan;
+        Route[]? routes = null;
+        int? index = null;
+        if (stationsPlan?.Digest != null)
+        {
+            index = stationsPlan.Ids.IndexOf(station) + 1;
+            routes = Lab?.Routes.Select(route =>
+            {
+                var port = stationsPlan.Port(station, route.Role)!;
+                return route with { Channel = port.Channel, Resource = port.Resource };
+            }).ToArray();
+            if (Lab == null && stationsPlan.Port(station, "bench") is { Capacity: > 0 } bench)
+                routes = [new("bench", "exchange", bench.Channel, bench.Resource, "")];
+        }
+        Worker = new ScriptWorker(project, station, serial, token, debug, stationIndex: index, routes: routes);
         try { Next = Request(Worker.First.Next) ?? throw new InvalidDataException("flow.js 没有测试项。"); }
         catch { Worker.Dispose(); throw; }
     }
@@ -64,8 +79,8 @@ internal sealed class ScriptSequence : IDisposable
             ? route : throw new InvalidDataException("flow.js 设备角色未绑定 " + request.Command);
     }
 
-    public static CompiledTestPlan Prepare(TestRegistry registry, string digest, IReadOnlyDictionary<string, ScriptSequence> sequences,
-        string name = "draft", int version = 1, bool debug = false)
+    public static CompiledTestPlan Prepare(TestRegistry registry, string digest, Func<string, ScriptSequence> sequence,
+        string name = "draft", int version = 1, bool debug = false, string? profileHash = null)
     {
         registry.Register(new TestStepRegistration("ate.js", 1, [],
             [new("label", TestValueKind.Text), new("command", TestValueKind.Text), new("argument", TestValueKind.Number),
@@ -73,13 +88,18 @@ internal sealed class ScriptSequence : IDisposable
              new("unit", TestValueKind.Text), new("low", TestValueKind.Number), new("high", TestValueKind.Number),
              new("resource", TestValueKind.Text), new("channel", TestValueKind.Text), new("signal", TestValueKind.Text, Required: false),
              new("waitMs", TestValueKind.Number, Unit: "ms"), new("wave", TestValueKind.Artifact, Required: false),
-             new("recipeNumber", TestValueKind.Number), new("done", TestValueKind.Boolean)], () => new Step(sequences),
+             new("recipeNumber", TestValueKind.Number), new("done", TestValueKind.Boolean)], () => new Step(sequence),
             RequiredDeviceCapabilities: new Dictionary<string, string> { ["bench"] = "exchange" }));
+        var parameters = new List<TestParameter>
+        {
+            new("sourceHash", TestValueKind.Text, Default: TestValue.String(digest)),
+            new("project", TestValueKind.Text, Default: TestValue.String(name))
+        };
+        if (profileHash != null) parameters.Add(new("stationProfileHash", TestValueKind.Text, Default: TestValue.String(profileHash)));
         return registry.Compile(new()
         {
             Id = "script-bench", Version = version, Title = "JavaScript / " + name, RunTimeout = TimeSpan.FromSeconds(debug ? 600 : 30),
-            Inputs = [new("sourceHash", TestValueKind.Text, Default: TestValue.String(digest)),
-                new("project", TestValueKind.Text, Default: TestValue.String(name))],
+            Inputs = parameters,
             Main = new()
             {
                 Id = "main", Kind = TestNodeKind.Repeat, Iterations = StepLimit + 1,
@@ -91,10 +111,10 @@ internal sealed class ScriptSequence : IDisposable
         });
     }
 
-    private sealed class Step(IReadOnlyDictionary<string, ScriptSequence> sequences) : ITestStep
+    private sealed class Step(Func<string, ScriptSequence> sequence) : ITestStep
     {
         public Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token) =>
-            sequences[context.Invocation.StationId].ExecuteAsync(context, token);
+            sequence(context.Invocation.StationId).ExecuteAsync(context, token);
     }
 
     private async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
@@ -109,7 +129,9 @@ internal sealed class ScriptSequence : IDisposable
             ["command"] = TestValue.String(request.Command), ["argument"] = TestValue.Numeric(request.Argument)
         };
         var route = RouteFor(request);
-        string resource = route.Resource.Replace("{station}", context.Invocation.StationId);
+        var station = context.Invocation.StationId;
+        var port = _plan?.Port(station, route.Role) ??
+            new InstrumentPort(route.Resource.Replace("{station}", station), route.Channel, InstrumentAccess.Exclusive);
         double raw;
         using (var operation = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
@@ -117,7 +139,7 @@ internal sealed class ScriptSequence : IDisposable
             if (Lab?.SdkVersion != null && !Worker.Debugging) operation.CancelAfter(request.TimeoutMs);
             try
             {
-                using var lease = await VirtualLease.EnterAsync(resource, operation.Token);
+                using var lease = await VirtualLease.EnterAsync(port.LeaseKey, operation.Token);
                 values["waitMs"] = TestValue.Numeric(lease.WaitMs, "ms");
                 var response = await context.DeviceAsync("bench", "exchange", values, operation.Token);
                 operation.Token.ThrowIfCancellationRequested();
@@ -129,11 +151,11 @@ internal sealed class ScriptSequence : IDisposable
             }
         }
         if (Lab?.Network != null) values["signal"] = TestValue.String(Lab.Network.Cables.Single(c => c.Role == route.Role).Net);
-        values["channel"] = TestValue.String(route.Channel);
-        values["resource"] = TestValue.String(resource);
+        values["channel"] = TestValue.String(port.Channel);
+        values["resource"] = TestValue.String(port.Resource);
         var computed = Worker.Ask(new("evaluate", Request: request, Raw: raw), token);
         if (computed.Samples is { } samples)
-            values["wave"] = await RunData.WriteWaveAsync(context, samples, computed.Period, route.Channel, route.Unit,
+            values["wave"] = await RunData.WriteWaveAsync(context, samples, computed.Period, port.Channel, route.Unit,
                 token, context.ArtifactDeviceSource("bench"), computed.Clock, computed.FirstSample);
         double value = computed.Value;
         bool pass = value >= request.Low && value <= request.High;
@@ -153,5 +175,11 @@ internal sealed class ScriptSequence : IDisposable
         return new(values, pass ? TestVerdict.Pass : TestVerdict.Fail);
     }
 
-    public void Dispose() => Worker.Dispose();
+    private bool _disposed;
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Worker.Dispose();
+    }
 }

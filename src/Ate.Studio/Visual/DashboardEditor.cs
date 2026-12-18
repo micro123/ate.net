@@ -55,7 +55,8 @@ public sealed partial class VisualDesk
         }
         tools.Add(Row("返回工位布局", () => Guard(() => { _designCards = false; Refresh(); })),
             Section("拖到右侧网格"));
-        foreach (var field in new[] { "文本", "状态 A", "序列号 A", "摘要 A" })
+        string source = Stations == null ? "A" : DashboardLayout.Current;
+        foreach (var field in new[] { "文本", "状态 " + source, "序列号 " + source, "摘要 " + source })
         {
             var tile = new Tile(field, 0, 0, 6, 2, field == "文本" ? "说明" : "");
             var add = Row("添加" + field.Split(' ')[0], () => Guard(() =>
@@ -71,8 +72,9 @@ public sealed partial class VisualDesk
         }
         tools.Add(Section($"预览缩放    {_zoom}%"), Row("放大", () => { _zoom = Math.Min(175, _zoom + 25); Refresh(); }),
             Row("缩小", () => { _zoom = Math.Max(50, _zoom - 25); Refresh(); }));
-        string Preview(Tile tile) => DashboardLayout.Display(tile, c =>
-            (Project.Operator.Prefix + "001-" + c, c == 'D' ? "超限" : "合格", c == 'D' ? "4.92 V" : "5.01 V"));
+        string Preview(Tile tile) => DashboardLayout.Display(tile, Station, id =>
+            (Project.Operator.Prefix + "001-" + id, id == Project.FaultStation ? "超限" : "合格",
+                id == Project.FaultStation ? "4.92 V" : "5.01 V"));
         for (int i = 0; i < tiles.Length; ++i)
         {
             int index = i;
@@ -93,7 +95,8 @@ public sealed partial class VisualDesk
         if (_card < 0 || _card >= tiles.Length) return;
         var selected = tiles[_card];
         var active = grid.Children.OfType<Button>().ElementAt(_card);
-        var bindings = DashboardLayout.Bindings.Where(b => Project.Operation.Order.Length > 1 || b == "文本" || b.EndsWith(" A")).ToArray();
+        var ids = Stations?.Stations ?? StationProfile.Legacy(Project.Operation.Order).Order().ToArray();
+        var bindings = DashboardLayout.BindingsFor(ids).Append(selected.Field).Distinct().ToArray();
         var binding = Options(props, "字段绑定", bindings, selected.Field);
         var label = Field(props, "文字（留空使用字段名）", selected.Text);
         var width = Field(props, "宽度（3 至 12 格）", selected.Width.ToString());

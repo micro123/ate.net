@@ -1,0 +1,99 @@
+namespace Ate.Controls
+
+layout for StationEditor {
+    Grid {
+        Padding: "14,10"
+        RowSpec: "42,40,40,*,44"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "*,108,108,128"
+            ColumnSpacing: 8
+            TextBlock Heading { Text: "工位与仪器"; Foreground: Color.FromRgb(0x123758); FontSize: 20; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+            Button Import { Grid.Column: 1; use MonitorButton; Text: "打开配置"; on Click { OpenFile() } }
+            Button Export { Grid.Column: 2; use MonitorButton; Text: "导出配置"; on Click { SaveFile() } }
+            Button DefaultKey { Grid.Column: 3; use MonitorButton; Text: "使用程序默认"; ToolTipText: "取消本机工位和仪器分配，立即返回程序默认配置"; on Click { UseDefault() } }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "58,64,100,*,58,148,64,68"
+            ColumnSpacing: 8
+            TextBlock { use MonitorText; Text: "工位数" }
+            TextBox CountInput { Grid.Column: 1; AccessibleName: "生成数量" }
+            Button Generate { Grid.Column: 2; use MonitorButton; Text: "生成工位"; ToolTipText: "生成 S01、S02 等工位"; on Click { GenerateIds() } }
+            TextBlock Total { Grid.Column: 3; use MonitorText; Margin: "6,0" }
+            TextBlock { Grid.Column: 4; use MonitorText; Text: "启动方式" }
+            ComboBox Mode { Grid.Column: 5; AccessibleName: "启动方式" }
+            TextBlock { Grid.Column: 6; use MonitorText; Text: "并发上限" }
+            TextBox ParallelInput { Grid.Column: 7; AccessibleName: "最大并发数" }
+        }
+        Grid {
+            Grid.Row: 2
+            ColumnSpec: "58,*,100"
+            ColumnSpacing: 8
+            TextBlock { use MonitorText; Text: "扫码顺序" }
+            TextBox Names { Grid.Column: 1; AccessibleName: "按顺序输入工位名称"; ToolTipText: "用逗号或空格分隔。工位名支持英文、数字、横线和下划线" }
+            Button UpdateIds { Grid.Column: 2; use MonitorButton; Text: "更新列表"; on Click { UpdateOrder() } }
+        }
+        Grid {
+            Grid.Row: 3
+            ColumnSpec: "*,3*"
+            ColumnSpacing: 12
+            Border {
+                Padding: 10
+                BackgroundColor: Color.FromRgb(0xE7F0F8)
+                Grid {
+                    RowSpec: "26,38,*,38"
+                    RowSpacing: 4
+                    TextBlock { use MonitorText; Text: "程序中的仪器或采集节点"; Foreground: Color.FromRgb(0x12538A) }
+                    ComboBox Role { Grid.Row: 1; AccessibleName: "程序中的仪器" }
+                    TextBlock RoleHint { Grid.Row: 2; use MonitorText; Wrap: true; ScrollOnOverflow: false }
+                    Button ClearWiring { Grid.Row: 3; use MonitorButton; Text: "恢复该项默认接线"; on Click { ClearRole() } }
+                }
+            }
+            Grid Table {
+                Grid.Column: 1
+                RowSpec: "38,30,*"
+                RowSpacing: 4
+                Grid {
+                    ColumnSpec: "38,*,124,38,56,86,86"
+                    ColumnSpacing: 6
+                    TextBlock { use MonitorText; Text: "批量" }
+                    TextBox Device { Grid.Column: 1; AccessibleName: "批量分配的仪器名"; ToolTipText: "同一台物理仪器请填写相同的资源名" }
+                    ComboBox Access { Grid.Column: 2; AccessibleName: "仪器共享方式" }
+                    TextBlock { Grid.Column: 3; use MonitorText; Text: "路数" }
+                    TextBox Capacity { Grid.Column: 4; AccessibleName: "仪器通道总数"; ToolTipText: "仪器支持的通道总数" }
+                    Button Same { Grid.Column: 5; use MonitorButton; Text: "共用 CH1"; ToolTipText: "整机分时，共用同一输入"; on Click { Fill(false) } }
+                    Button Sequential { Grid.Column: 6; use MonitorButton; Text: "依次分配"; ToolTipText: "按扫码顺序从 CH1 开始分配"; on Click { Fill(true) } }
+                }
+                Border {
+                    Grid.Row: 1
+                    Padding: "0,0,12,0"
+                    BackgroundColor: Color.FromRgb(0xDFEBF5)
+                    Grid {
+                        ColumnSpec: "*,2*,126,66,70"
+                        ColumnSpacing: 6
+                        TextBlock { use MonitorText; Text: "工位"; Margin: "6,0" }
+                        TextBlock { Grid.Column: 1; use MonitorText; Text: "实际仪器名" }
+                        TextBlock { Grid.Column: 2; use MonitorText; Text: "共享方式" }
+                        TextBlock { Grid.Column: 3; use MonitorText; Text: "总通道" }
+                        TextBlock { Grid.Column: 4; use MonitorText; Text: "通道号" }
+                    }
+                }
+                ScrollViewer Rows { Grid.Row: 2; VerticalScrollBarVisibility: ScrollBarVisibility.Visible; AccessibleName: "各工位的仪器接线" }
+            }
+            TextBlock NoRoles { Grid.Column: 1; use MonitorText; Wrap: true; HorizontalAlignment: Center; Visible: false }
+        }
+        Grid {
+            Grid.Row: 4
+            ColumnSpec: "*,100,122"
+            ColumnSpacing: 8
+            TextBlock Feedback { use MonitorText; Wrap: true; ScrollOnOverflow: false }
+            Button CancelKey { Grid.Column: 1; use MonitorButton; Text: "取消"; on Click { Cancel() } }
+            Button ApplyKey {
+                Grid.Column: 2; use MonitorButton; Text: "应用配置"; on Click { Apply() }
+                NormalColor: Color.FromRgb(0x075FAB); BorderColor: Color.FromRgb(0x075FAB)
+                HoverColor: Color.FromRgb(0x075599); PressedColor: Color.FromRgb(0x06477F); Foreground: Color.White
+            }
+        }
+    }
+}

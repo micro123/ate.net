@@ -1,0 +1,24 @@
+{
+  "Schema": 1,
+  "Stations": ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08"],
+  "Mode": "Independent",
+  "MaxParallel": 4,
+  "Mappings": [
+    {
+      "Role": "#supply", "Resource": "Supply-A", "Access": "Channels", "Capacity": 4,
+      "Ports": { "S01": 1, "S02": 2, "S03": 3, "S04": 4 }
+    },
+    {
+      "Role": "#supply", "Resource": "Supply-B", "Access": "Channels", "Capacity": 4,
+      "Ports": { "S05": 1, "S06": 2, "S07": 3, "S08": 4 }
+    },
+    {
+      "Role": "#load", "Resource": "Load", "Access": "Channels", "Capacity": 8,
+      "Ports": { "S01": 1, "S02": 2, "S03": 3, "S04": 4, "S05": 5, "S06": 6, "S07": 7, "S08": 8 }
+    },
+    {
+      "Role": "#meter", "Resource": "Meter", "Access": "Exclusive", "Capacity": 8,
+      "Ports": { "S01": 1, "S02": 2, "S03": 3, "S04": 4, "S05": 5, "S06": 6, "S07": 7, "S08": 8 }
+    }
+  ]
+}

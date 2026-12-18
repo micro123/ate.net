@@ -7,7 +7,7 @@ namespace Ate.Scripts;
 
 internal sealed record WorkerInput(string Action, ScriptProject? Project = null, string? Station = null,
     string? Serial = null, DebugPlan? Debug = null, ScriptRequest? Request = null, double Value = 0,
-    bool Pass = false, double Raw = 0, string? Expression = null);
+    bool Pass = false, double Raw = 0, string? Expression = null, int? StationIndex = null, Route[]? Routes = null);
 internal sealed record WorkerReply(string? Next = null, double Value = 0, double[]? Samples = null,
     double Period = 0, string? Error = null, ScriptPause? Pause = null, string? Clock = null, int FirstSample = 0);
 
@@ -19,8 +19,9 @@ internal sealed class ScriptWorker : IDisposable
     private readonly CancellationToken _token;
     public bool Debugging => _debug != null;
     public int ProcessId => _process.Id;
-    public ScriptWorker(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug, bool manual = false)
-        : this(new WorkerInput(manual ? "manual" : "init", project, station, serial, debug?.Plan), token, debug) { }
+    public ScriptWorker(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug, bool manual = false,
+        int? stationIndex = null, Route[]? routes = null)
+        : this(new WorkerInput(manual ? "manual" : "init", project, station, serial, debug?.Plan, StationIndex: stationIndex, Routes: routes), token, debug) { }
 
     internal static double Calculate(string expression, double input, CancellationToken token)
     {

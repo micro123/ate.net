@@ -66,12 +66,12 @@ internal static partial class VisualChecks
             }
             model.Load(path);
             ui.WaitForIdle();
-            Check(model.Single && model.NeedsCheck && model.HasPages && "BCD".All(s => !window.Find<Grid>("Slot"+s).Visible),
+            Check(model.Single && model.NeedsCheck && model.HasPages && bindings.Cards.Keys.SequenceEqual(["A"]),
                 "single device "+model.Status);
-            model.SerialA="OTHER";
+            model["A"].Serial="OTHER";
             Tap("Confirm");
             Check(model.NeedsCheck && !model.Running && model.Status.Contains("序列号"),"serial protection");
-            model.SerialA=plan.Session.Serial;
+            model["A"].Serial=plan.Session.Serial;
             Tap("Confirm");
             Tap("Start");
             Tap("Page");
@@ -119,20 +119,20 @@ internal static partial class VisualChecks
             Tap("Receipt");
             Check(!model.ReceiptPending && File.Exists(Path.Combine(model.LastDirectory!,"review.json")),"review");
             Tap("Next");
-            Check(!model.Finished && model.PcsRows.Length == 0 && model.SerialA == "" && model.NeedsCheck && model.CompletedOutputs == null,"clear batch");
+            Check(!model.Finished && model.PcsRows.Length == 0 && model["A"].Serial == "" && model.NeedsCheck && model.CompletedOutputs == null,"clear batch");
             AppContext.SetData("Ate.ExtensionRoot",Path.Combine(root,"uninstalled"));
             model.Load(path);
             ui.WaitForIdle();
             Check(!model.Loaded && !model.HasPages && model.Status.Contains("pcs.analysis") && deck.Canvas == null,"missing dependency "+model.Status);
             model.Load(ordinary);
             ui.WaitForIdle();
-            Check(model.Loaded && !model.Single && "ABCD".All(s => window.Find<Grid>("Slot"+s).Visible) &&
+            Check(model.Loaded && !model.Single && bindings.Cards.Keys.SequenceEqual(["A","B","C","D"]) &&
                 !window.Find<Border>("ResultTable").Visible && !window.Find<TextBlock>("PcsProfile").Visible,"return to ordinary");
-            model.SerialA="SIM-A"; model.SerialB="SIM-B"; model.SerialC="SIM-C"; model.SerialD="SIM-D";
+            model["A"].Serial="SIM-A"; model["B"].Serial="SIM-B"; model["C"].Serial="SIM-C"; model["D"].Serial="SIM-D";
             if (model.NeedsCheck) Tap("Confirm");
             Tap("Start");
             Finish();
-            Check(model.StateA.Contains("合格") && model.StateD.Contains("超限") && model.Readings.Count == 4 &&
+            Check(model["A"].State.Contains("合格") && model["D"].State.Contains("超限") && model.Readings.Count == 4 &&
                 model.CompletedOutputs!.Snapshots.All(s => !s.Identity.Instance.StartsWith("pcs")),"four ordinary slots "+model.Status);
             Console.WriteLine("B2 60 items / 2362 rows, 1080 and 800 px, replay, signed review, missing module and return to four ordinary stations passed");
         }

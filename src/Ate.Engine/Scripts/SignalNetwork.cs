@@ -58,7 +58,7 @@ public sealed record SignalNetwork(SignalNode[] Nodes, Cable[] Cables, double Ti
             if (node.Mode is not ("driver" or "drive" or "constant" or "link") ||
                 (node.Mode == "link" ? !LabPlan.Name(node.Source) : node.Source != "") ||
                 node.Fault is not ("" or "open" or "stuck" or "offset") ||
-                node.FaultStation is not ("" or "A" or "B" or "C" or "D") ||
+                (node.FaultStation != "" && !StationProfile.ValidId(node.FaultStation)) ||
                 node.ResponseMs is < 0 or > 3600000 ||
                 !new[] { node.Value, node.Gain, node.Offset, node.Initial, node.ResponseMs, node.FaultValue }.All(double.IsFinite))
                 throw new InvalidDataException($"lab.json 网络 {node.Name} 的来源、动态参数或故障无效。");

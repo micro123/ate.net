@@ -41,15 +41,15 @@ internal sealed class VirtualLease : IDisposable
     public void Dispose() { _slot.Gate.Release(); ReleaseReference(_name, _slot); }
 }
 
-internal sealed class ScriptDevice(ScriptSequence sequence, string station) : ITestDeviceProvider
+internal sealed class ScriptDevice(Func<ScriptSequence> getSequence, string station) : ITestDeviceProvider
 {
     public Task<ITestDeviceSession> OpenAsync(TestDeviceDefinition definition, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return Task.FromResult<ITestDeviceSession>(new Session(sequence, station));
+        return Task.FromResult<ITestDeviceSession>(new Session(getSequence, station));
     }
 
-    private sealed class Session(ScriptSequence sequence, string station) : ITestDeviceSession
+    private sealed class Session(Func<ScriptSequence> getSequence, string station) : ITestDeviceSession
     {
         public TestDeviceIdentity Identity { get; } = new("SIMULATED:js-" + station, "JS virtual bench",
             new HashSet<string> { "exchange" }, Simulation: true);
@@ -58,6 +58,7 @@ internal sealed class ScriptDevice(ScriptSequence sequence, string station) : IT
             IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+            var sequence = getSequence();
             var request = sequence.Next!;
             if (operation != "exchange" || inputs["command"].Text != request.Command ||
                 inputs["argument"].Number != request.Argument) throw new InvalidDataException("请求与活动步骤不符。");

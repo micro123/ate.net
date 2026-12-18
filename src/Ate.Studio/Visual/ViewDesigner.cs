@@ -117,7 +117,7 @@ public sealed partial class VisualDesk
         {
             var preview = new Grid();
             area.Content = preview;
-            var canvas = DesignCanvas = new OutputCanvas(page,ports,order);
+            var canvas = DesignCanvas = new OutputCanvas(page, ports, order, StationIds, Station, editing:true);
             var occupied = new Grid
             {
                 ColumnSpec = string.Join(",",Enumerable.Repeat("*",12)),
@@ -146,7 +146,7 @@ public sealed partial class VisualDesk
             {
                 1 => new(Guid.Empty,[]), 3 => _viewResult!,
                 _ => ViewSamples.Build(ports.Where(p => page.Views.Any(v => v.Binding.Source.Instance == p.Instance &&
-                    v.Binding.Source.Output == p.Output)),order,_previewMode == 2)
+                    v.Binding.Source.Output == p.Output)),canvas.Page.Views.Select(v => v.Binding.Source.At(Station)).Distinct(),_previewMode == 2)
             },Station);
             foreach (var v in page.Views) Handle(canvas.View(v.Id),v);
             if (_templateMode) preview.Add(new GroupSelection(this,canvas));

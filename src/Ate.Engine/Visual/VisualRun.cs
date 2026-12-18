@@ -25,6 +25,7 @@ public static partial class VisualRun
     private sealed class Frame(VisualProject project, StationInput station, Guid batch, ExtensionExecution extensions)
     {
         public readonly ExtensionExecution Extensions = extensions;
+        public StationPlan? Plan { get; init; }
         public readonly ConcurrentDictionary<string,string> WaveIds = new();
         public readonly Guid Batch = batch;
         public readonly VisualProject Project = project;
@@ -84,15 +85,34 @@ public static partial class VisualRun
                 }, state);
             }
             var device = b.Device == "" ? null : frame.Project.Devices.Single(d => d.Id == b.Device);
-            if (device != null) await SimDriver.WaitResponse(device, token);
+            var port = frame.Plan?.Port(frame.Station.Id, StationPlan.Role(b));
+            if (device != null && port != null) device = port.Bind(device);
+            double waitMs = 0;
+            async Task<VirtualLease?> Acquire()
+            {
+                if (port == null) return null;
+                var lease = await VirtualLease.EnterAsync(port.LeaseKey, token);
+                waitMs = lease.WaitMs;
+                return lease;
+            }
             double ConvertReading(double raw) => device == null ? raw : SimDriver.Exchange(device, raw).Value;
             double value = input;
             TestValue? capture = null;
             Trace? trace = null;
             switch (b.Kind)
             {
-                case BlockKind.Load: frame.Load = value = ConvertReading(input); break;
-                case BlockKind.Supply: frame.Supply = value = ConvertReading(input); break;
+                case BlockKind.Load:
+                case BlockKind.Supply:
+                case BlockKind.Retest:
+                case BlockKind.Read:
+                    using (await Acquire())
+                    {
+                        if (device != null) await SimDriver.WaitResponse(device, token);
+                        if (b.Kind == BlockKind.Load) frame.Load = value = ConvertReading(input);
+                        else if (b.Kind == BlockKind.Supply) frame.Supply = value = ConvertReading(input);
+                        else value = ConvertReading(device?.Port switch { "GND" => 0, "VIN" => frame.Supply, _ => frame.Voltage });
+                    }
+                    break;
                 case BlockKind.Group:
                 case BlockKind.Parallel:
                 case BlockKind.Cleanup:
@@ -110,11 +130,11 @@ public static partial class VisualRun
                     if (frame.Passed[b.Input] != (b.Kind == BlockKind.IfPass)) frame.Next = op.Exit;
                     break;
                 case BlockKind.ErrorPercent: value = 100 * (input - b.Value) / b.Value; break;
-                case BlockKind.Retest:
-                case BlockKind.Read: value = ConvertReading(device?.Port switch { "GND" => 0, "VIN" => frame.Supply, _ => frame.Voltage }); break;
                 case BlockKind.Wait: await Task.Delay(TimeSpan.FromMilliseconds(input), token); break;
                 case BlockKind.Capture or BlockKind.Filter or BlockKind.Channel or BlockKind.Window:
-                    var wave = frame.Waves[b.Id] = Signals.Wave(frame.Project, b, frame.Waves.GetValueOrDefault(b.Input), token);
+                    Signals.Signal wave;
+                    using (await Acquire())
+                        wave = frame.Waves[b.Id] = Signals.Wave(frame.Project, b, frame.Waves.GetValueOrDefault(b.Input), token);
                     // Channel sources are already in the frozen project. Only new acquisitions need an artifact.
                     if (b.Kind == BlockKind.Capture)
                     {
@@ -155,6 +175,12 @@ public static partial class VisualRun
                 ["node"] = TestValue.String(b.Id), ["title"] = TestValue.String(b.Title),
                 ["value"] = TestValue.Numeric(value), ["unit"] = TestValue.String(b.Unit)
             };
+            if (port != null)
+            {
+                output["resource"] = TestValue.String(port.Resource);
+                output["channel"] = TestValue.String(port.Channel);
+                output["waitMs"] = TestValue.Numeric(waitMs, "ms");
+            }
             if (scalar)
                 output["signal"] = b.Wave
                     ? TestValue.String(frame.WaveIds[b.Id] = capture?.Text ?? context.Invocation.InvocationId.ToString("N"))
@@ -176,7 +202,7 @@ public static partial class VisualRun
     }
 
     private static (TestRegistry Registry, CompiledTestPlan Plan) Build(VisualProject project, int version,
-        Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading = null)
+        Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading = null, StationPlan? stationsPlan = null)
     {
         var program = Compile(project);
         var registry = new TestRegistry();
@@ -192,6 +218,8 @@ public static partial class VisualRun
                 [new("node", TestValueKind.Text, false), new("title", TestValueKind.Text, false), new("value", TestValueKind.Number, false),
                  new("label", TestValueKind.Text, false), new("record", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
                  new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false),
+                 new("resource", TestValueKind.Text, false), new("channel", TestValueKind.Text, false),
+                 new("waitMs", TestValueKind.Number, false, Unit: "ms"),
                  new("wave", TestValueKind.Artifact, false), PcsFinding.Schema, ..flows.Scalars(op)],Create));
             return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,
                 Timeout = op.Node.Kind == BlockKind.Wait ? timeout : TimeSpan.FromMinutes(observe == null ? 1 : 5) };
@@ -216,6 +244,8 @@ public static partial class VisualRun
         }
         List<TestParameter> parameters = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
+        if (stationsPlan?.Digest is { } digest)
+            parameters.Add(new("stationProfileHash", TestValueKind.Text, Default: TestValue.String(digest)));
         if (project.Inspections is { } inspections)
             parameters.Add(new("inspectionMethod", TestValueKind.Text,
                 Default:TestValue.String(inspections.Library(project).Content.Catalog!.Calculation)));
@@ -245,7 +275,7 @@ public static partial class VisualRun
     internal static async Task<BatchResult> Execute(string storage, VisualProject project, StationInput[] inputs,
         CancellationToken token, int version = 0, Action<TestRunResult>? completed = null,
         Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null, Action<NodeEvent>? reading = null,
-        Dictionary<string,ExtensionStore.Installed>? approved = null)
+        Dictionary<string,ExtensionStore.Installed>? approved = null, StationPlan? stationsPlan = null)
     {
         token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
@@ -257,15 +287,18 @@ public static partial class VisualRun
         }
         var id = admission?.Batch ?? Guid.NewGuid();
         using var extensions = new ExtensionExecution(approved ?? ExtensionStore.Verify(project));
-        var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions));
-        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading);
+        stationsPlan ??= StationPlan.For(project);
+        using var reservation = new BenchReservation(stationsPlan, stations);
+        var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions) { Plan = stationsPlan });
+        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan);
         string folder = Path.Combine(storage, id.ToString("N"));
         project.Save(Path.Combine(folder, "source.atevis"));
+        stationsPlan.Save(folder);
         admission?.Save(folder);
         TestRunResult[] runs;
         await using (var data = new TestDataStore(Path.Combine(folder, "data")))
         {
-            await using var host = new TestEngineHost(registry, data);
+            await using var host = new TestEngineHost(registry, data, stationsPlan.Options);
             foreach (var s in stations) host.ConfigureStation(new(s.Id, []));
             runs = await Task.WhenAll(stations.Select(async s =>
             {

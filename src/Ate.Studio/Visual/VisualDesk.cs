@@ -19,6 +19,9 @@ public sealed partial class VisualDesk
     internal string Selected = "";
     internal string Page = "测试序列";
     internal string Station = "A";
+    internal StationProfile? Stations { get; private set; }
+    internal Func<bool, string?>? ChooseStations;
+    private string[] StationIds => Stations?.Stations ?? StationProfile.Legacy(Project.Operation.Order);
     private readonly string _storage;
     private readonly IUiDispatcher _dispatcher;
     private readonly Stack<VisualProject> _undo = [], _redo = [];
@@ -86,11 +89,12 @@ public sealed partial class VisualDesk
             Shell.Find<Button>(key).Click += (_, _) => Guard(action);
             Shell.Find<MenuItem>(key + "Menu").Click += (_, _) => Guard(action);
         }
+        Shell.Find<MenuItem>("StationMenu").Click += (_, _) => Guard(ConfigureStations);
         Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) => await Shell.Find<DockLayout>("Workspace").Workspace.ResetAsync();
         Shell.Find<Button>("Target").Click += (_, _) => Guard(() =>
         {
-            Station = "ABCD"[("ABCD".IndexOf(Station) + 1) % 4].ToString();
-            ResetReadings();
+            var ids = StationIds;
+            SelectTarget(ids[(Array.IndexOf(ids, Station) + 1) % ids.Length]);
             Refresh();
         });
         bool teal = false;
@@ -186,6 +190,7 @@ public sealed partial class VisualDesk
     {
         try
         {
+            if (Shell.Find<Border>("StationSettings").Visible) return;
             if (Busy) { Status = "请先停止当前任务"; return; }
             CommitDraft();
             action?.Invoke();
@@ -198,6 +203,7 @@ public sealed partial class VisualDesk
         if (saveCurrent && _saved != null && Dirty) Save();
         RememberDocument();
         Project = project;
+        Stations = null;
         Name.Text = project.Name;
         _path = path;
         _saved = ProjectDigest;
@@ -317,7 +323,9 @@ public sealed partial class VisualDesk
         LeaveDesigner();
         Journal?.Dispose();
         Journal = null;
-        if (Project.Operation.Order.Length == 1) Station = Project.Operation.Order;
+        var ids = StationIds;
+        if (!ids.Contains(Station)) Station = ids[0];
+        Log.SetStations(ids);
         _draft = null;
         _treeBinding?.Dispose();
         _treeBinding = null;
@@ -561,6 +569,13 @@ public sealed partial class VisualDesk
     }
     internal void ReplaceBlock(Block b) => Edit(Project with { Blocks = Project.Blocks.Select(n => n.Id == b.Id ? b : n).ToArray() }, b.Id);
 
+    private void SelectTarget(string id)
+    {
+        Station = id;
+        ResetReadings();
+        _viewResult = null;
+    }
+
     private void Transport()
     {
         string? archivedStation = ArchivedDeck?.CurrentStation ?? _review?.Run.StationId ?? Journal?.ViewModel.Station;
@@ -575,7 +590,8 @@ public sealed partial class VisualDesk
         Shell.Find<ScrollViewer>("Board").IsEnabled = !Busy || Page != "积木";
         var target = Shell.Find<Button>("Target");
         target.Text = "工位  " + (archivedStation ?? Station);
-        target.IsEnabled = !Busy && Project.Operation.Order.Length > 1 && archivedStation == null;
+        target.ToolTipText = target.Text + "  ·  单击切换仿真工位";
+        target.IsEnabled = !Busy && StationIds.Length > 1 && archivedStation == null;
         Shell.Find<Button>("Run").Text = !Project.HasInspectionPlan ? "仿真" : "复算";
         Shell.Find<Button>("Run").IsEnabled = archivedStation == null && !Busy;
         Shell.Find<MenuItem>("RunMenu").IsEnabled = archivedStation == null && (!Busy || Paused);
@@ -591,6 +607,7 @@ public sealed partial class VisualDesk
         _liveReadings = new();
         var source = Project;
         var station = Station;
+        var profile = Stations;
         _running = true;
         var token = (_stop = new()).Token;
         if (Page == "数值监视" || ShowingInspectionResults) Refresh();
@@ -607,7 +624,9 @@ public sealed partial class VisualDesk
             try
             {
                 var serial = source.RequiredSerial is { Length: > 0 } known ? known : "SIM-" + station;
-                var batch = await VisualRun.Execute(_storage, source, [new(station, serial)], token, observe: Observe);
+                var plan = StationPlan.For(source, profile);
+                var batch = await VisualRun.Execute(_storage, source, [new(station, serial)], token, observe: Observe,
+                    stationsPlan: plan);
                 result = batch.Results.Single();
                 ArchivedRun? record = null;
                 if (source.Display != null || source.Template != null || source.Inspections != null || result.Steps.Any(s => s.Outputs.ContainsKey("wave")))

@@ -39,7 +39,7 @@ internal static partial class VisualChecks
         var deck = window.Find<ViewDeck>("Deck");
         var key = window.Find<Button>("PageKey");
         model.Load(path);
-        model.SerialA="PAGE-A"; model.SerialB="PAGE-B"; model.SerialC="PAGE-C"; model.SerialD="PAGE-D";
+        model["A"].Serial="PAGE-A"; model["B"].Serial="PAGE-B"; model["C"].Serial="PAGE-C"; model["D"].Serial="PAGE-D";
         ui.WaitForIdle();
         Check(key.Visible && !key.IsEnabled && model.NeedsCheck,"page never bypasses confirmation");
         CheckIcon(key, "dashboard");
@@ -106,7 +106,7 @@ internal static partial class VisualChecks
         Check(key.Visible && key.Text=="公开结果" && !key.IsEnabled && model.DisplayPages.Length==2 &&
             model.DisplayPages[0].Name.EndsWith("…") && !char.IsSurrogate(model.DisplayPages[0].Name[^2]) &&
             model.Package!.Visual!.Display==null,"ephemeral raw pages without changing project");
-        model.SerialA="RAW-A"; model.SerialB="RAW-B"; model.SerialC="RAW-C"; model.SerialD="RAW-D";
+        model["A"].Serial="RAW-A"; model["B"].Serial="RAW-B"; model["C"].Serial="RAW-C"; model["D"].Serial="RAW-D";
         Click(window.Find<Button>("StartKey"));
         Loaded(ui,() => model.Finished && !model.Running);
         Click(key);

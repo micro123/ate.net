@@ -16,9 +16,9 @@ public sealed class VariableFrame
         new Formula(expression, name => At(scope).TryGetValue(name, out var v) ? v :
             throw new InvalidDataException($"{scope} 未定义变量 {name}。")).Evaluate(expected);
 
-    public VariableFrame(LabPlan plan, string station, string serial)
+    public VariableFrame(LabPlan plan, string station, string serial, int? stationIndex = null)
     {
-        if (station is not ("A" or "B" or "C" or "D")) throw new InvalidDataException("工位无效。");
+        if (!StationProfile.ValidId(station)) throw new InvalidDataException("工位无效。");
         var definitions = plan.Variables ?? [];
         if (definitions.Length > 64) throw new InvalidDataException("lab.json 变量最多 64 个。");
         var parents = new Dictionary<string, string> { ["project"] = "", ["station"] = "project" };
@@ -48,7 +48,7 @@ public sealed class VariableFrame
             if (scope == "station")
             {
                 visible["station"] = station;
-                visible["stationIndex"] = (double)(station[0] - 'A' + 1);
+                visible["stationIndex"] = (double)(stationIndex ?? (station.Length == 1 && char.IsAsciiLetterUpper(station[0]) ? station[0] - 'A' + 1 : 1));
                 visible["serial"] = serial;
             }
             var local = new Dictionary<string, VariableDefinition>();

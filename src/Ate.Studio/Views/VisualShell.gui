@@ -42,6 +42,7 @@ component VisualShell {
                 }
                 MenuButton {
                     Text: "视图"
+                    MenuItem StationMenu { Text: "工位与仪器…" }
                     MenuItem ThemeMenu { Text: "切换主题 · 蓝色 / 青绿"; Shortcut: "Ctrl+Alt+T" }
                     MenuItem GuideMenu { Text: "使用引导"; Shortcut: "F1" }
                     MenuItem ResetMenu { Text: "恢复默认停靠布局" }
@@ -68,7 +69,7 @@ component VisualShell {
                 TextBlock Header { Grid.Column: 1; Wrap: false; Foreground: theme.MutedForeground; VerticalAlignment: Center }
             }
         }
-        Toolbar {
+        Toolbar MainBar {
             Grid.Row: 1
             Spacing: 2
             BackgroundColor: theme.WindowBackground
@@ -157,6 +158,10 @@ component VisualShell {
             Grid.Row: 3
             BackgroundColor: theme.Accent
             TextBlock Message { Wrap: false; ScrollOnOverflow: true; Margin: "12,0"; VerticalAlignment: Center; Foreground: Color.White }
+        }
+        Border StationSettings {
+            Grid.Row: 1; Grid.RowSpan: 3
+            Visible: false; BackgroundColor: theme.Surface
         }
     }
 }

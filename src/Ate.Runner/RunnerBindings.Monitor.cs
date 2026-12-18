@@ -14,7 +14,30 @@ public sealed partial class RunnerBindings
     private MonitorView Monitor => _view.Find<MonitorView>("Monitor");
     private ComboBox Stations => _view.Find<ComboBox>("MonitorStation");
     private ComboBox Source => _view.Find<ComboBox>("MonitorSource");
-    private string Station => _model.Operation.Order[Math.Max(0, Stations.SelectedIndex)].ToString();
+    private string[] _monitorIds = [];
+    private string Station => _monitorIds[Math.Max(0, Stations.SelectedIndex)];
+    private string[] VisibleStations => _model.Independent ? [_model.Selected!] : _model.ScanOrder;
+
+    private void ClearObservation(RunnerJob job)
+    {
+        if (!_model.Independent && !job.Running && !job.Finished) StationScroll.VerticalOffset = 0;
+        foreach (var s in job.Stations)
+        {
+            _books.Remove(s.Id);
+            _pageObservers.Remove(s.Id);
+        }
+    }
+
+    private void StartObservation(RunnerJob job)
+    {
+        ClearObservation(job);
+        foreach (var s in job.Stations)
+        {
+            _books.Add(s.Id, new());
+            if (_model.HasPages && _model.Package?.Visual is { } project)
+                _pageObservers.Add(s.Id, new(project, s.Serial));
+        }
+    }
 
     private void SetupMonitor()
     {
@@ -25,15 +48,13 @@ public sealed partial class RunnerBindings
 
     private void UpdateMonitor(string? name)
     {
-        if (name == nameof(RunnerModel.Running) && _model.Running)
+        if (name == nameof(RunnerModel.Monitoring) && _model.Monitoring)
         {
             _initializing = true;
-            _books.Clear();
-            var order = _model.Operation.Order;
-            foreach (char station in order) _books.Add(station.ToString(), new());
-            Stations.Items = order.Select(id => $"工位 {id}").ToArray();
+            _monitorIds = VisibleStations;
+            Stations.Items = _monitorIds.Select(id => $"工位 {id}").ToArray();
             Stations.SelectedIndex = 0;
-            Stations.IsEnabled = order.Length > 1;
+            Stations.IsEnabled = _monitorIds.Length > 1;
             _conditions = _model.Package?.Visual?.InspectionPlan()?.Cases.Where(c => c.Capture != null).ToArray() ?? [];
             Source.Visible = _conditions.Length > 0;
             Source.Items = new[] { "执行读数" }.Concat(_conditions.Select(c => $"{c.Id}    {c.Capture!.Source}")).ToArray();
@@ -50,11 +71,8 @@ public sealed partial class RunnerBindings
                 Monitor.Show([], reset: true);
             }
         }
-        if (name == nameof(RunnerModel.Finished))
-        {
-            if (!_model.Finished) { _books.Clear(); _conditions = []; }
-            else if (_model.Monitoring && Source.SelectedIndex <= 0) ShowMonitor(false);
-        }
+        if (name == nameof(RunnerModel.Finished) && _model.Finished && _model.Monitoring && Source.SelectedIndex <= 0)
+            ShowMonitor(false);
     }
 
     private void OnReading(NodeEvent e)
@@ -70,7 +88,7 @@ public sealed partial class RunnerBindings
         _channelRequest = null;
         var view = Monitor;
         string id = Station;
-        string serial = id switch { "A" => _model.SerialA, "B" => _model.SerialB, "C" => _model.SerialC, _ => _model.SerialD };
+        string serial = _model[id].Serial;
         var title = _view.Find<TextBlock>("MonitorTitle");
         title.Text = $"数值监视    工位 {id}    {serial}";
         if (Source.SelectedIndex > 0)

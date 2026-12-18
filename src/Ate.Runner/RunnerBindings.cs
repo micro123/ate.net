@@ -5,14 +5,17 @@ using SimpleSharp.Gui.Controls;
 
 namespace Ate.Runner;
 
-// Reposition the four existing editors, keeping each station's binding and keyboard focus.
 public sealed partial class RunnerBindings : IDisposable
 {
     private readonly GuiWindow _window;
     private readonly RunnerWindow _view;
     private readonly RunnerModel _model;
-    private readonly IDisposable _resize;
-    private readonly TextBox[] _inputs;
+    private readonly IDisposable _resize, _viewport;
+    private Grid _slots = new();
+    private ScrollViewer StationScroll => _view.Find<ScrollViewer>("StationScroll");
+    private readonly Dictionary<string, RunnerCard> _slotsById = [];
+    internal IReadOnlyDictionary<string, RunnerCard> Cards => _slotsById;
+    internal TextBox Input(string id) => _slotsById[id].Input;
     private readonly Image _monitorIcon, _pageIcon;
     private bool? _compact;
 
@@ -24,6 +27,8 @@ public sealed partial class RunnerBindings : IDisposable
         view.Find<Border>("Logo").Child = DesktopIcons.Create("runner", 32);
         Image Command(string key, string icon) => DesktopIcons.Command(view, key, icon, size: 22, spacing: 6);
         Command("BrowseKey", "open");
+        Command("SettingsKey", "station");
+        view.Find<Button>("SettingsKey").Click += (_, _) => Configure();
         Command("ReportKey", "report");
         _monitorIcon = Command("MonitorKey", "monitor");
         _pageIcon = Command("PageKey", "dashboard");
@@ -37,13 +42,16 @@ public sealed partial class RunnerBindings : IDisposable
         _model.EditingDone += Dismiss;
         SetupMonitor();
         _model.Reading += ObservePage;
-        _inputs = "ABCD".Select(station => view.Find<TextBox>("Input" + station)).ToArray();
-        foreach (var input in _inputs) input.KeyDown += Next;
+        _model.JobChanged += UpdateStations;
+        _model.Starting += StartObservation;
+        _model.Cleared += ClearObservation;
         window.VirtualKeyboard.BindLayout(SerialKeyboard());
         window.VirtualKeyboard.ConfigureOnEdit(window, VirtualKeyboardActivation.OnTouchEdit,
             options: new(Presentation: VirtualKeyboardPresentation.Overlay) { AllowWithHardwareKeyboard = true });
         _resize = view.Root.Observe(Control.BoundsProperty, _ => Resize());
+        _viewport = StationScroll.Observe(Control.BoundsProperty, _ => FitStations());
         Resize();
+        Apply();
     }
 
     // Three rows leave a visible editor even at 800 x 480. Keys keep SimpleSharp's minimum target.
@@ -54,7 +62,7 @@ public sealed partial class RunnerBindings : IDisposable
         return new("serial", [new("serial", [
             [.. Keys("QWERTYUIOP789"), new("back", "退格", Edit:VirtualKeyAction.Backspace, Repeat:true)],
             [.. Keys("ASDFGHJKL-456"), new("all", "全选", Edit:VirtualKeyAction.SelectAll)],
-            [.. Keys("ZXCVBNM_0123"), new("case", "Aa", Edit:VirtualKeyAction.Caps), new("close", "收起", Edit:VirtualKeyAction.Hide)]
+            [.. Keys("ZXCVBNM_,0123"), new("case", "Aa", Edit:VirtualKeyAction.Caps), new("close", "收起", Edit:VirtualKeyAction.Hide)]
         ])]);
     }
 
@@ -67,18 +75,41 @@ public sealed partial class RunnerBindings : IDisposable
         UpdateMonitor(change.PropertyName);
         UpdatePages(change.PropertyName);
         if (change.PropertyName == nameof(RunnerModel.Finished)) BindResults();
-        if (change.PropertyName?.StartsWith("State") == true || change.PropertyName?.StartsWith("Serial") == true ||
-            change.PropertyName?.StartsWith("Summary") == true) UpdateCards();
-        if (change.PropertyName is not ("StateA" or "StateB" or "StateC" or "StateD")) return;
-        var (id, value) = change.PropertyName switch
+    }
+
+    private void UpdateStations(RunnerJob job)
+    {
+        if (job.Finished && !job.Running) ClearObservation(job);
+        if (_model.Independent && _lastSelected != _model.Selected)
         {
-            "StateA" => ("A", _model.StateA), "StateB" => ("B", _model.StateB), "StateC" => ("C", _model.StateC),
-            _ => ("D", _model.StateD)
-        };
-        _view.Find<TextBlock>("Result" + id).Foreground = Color.FromRgb(value.Split(' ')[0] switch
+            if (_lastSelected != null && _slotsById.TryGetValue(_lastSelected, out var previous)) previous.Refresh();
+            _lastSelected = _model.Selected;
+            if (_lastSelected != null) _slotsById[_lastSelected].Refresh();
+        }
+        foreach (var station in job.Stations) _slotsById[station.Id].Refresh();
+        UpdateCards();
+    }
+    private string? _lastSelected;
+
+    private void Configure()
+    {
+        if (!_model.CanChange) return;
+        Dismiss();
+        var host = _view.Find<Border>("StationSettings");
+        void Show(bool editing)
         {
-            "合格" => 0x116737u, "超限" or "异常" or "待复核" => 0xB12230u, "运行中" => 0x075FABu, _ => 0x364D64u
-        });
+            _view.Find<Grid>("PackageBar").IsEnabled = _view.Find<Grid>("Body").IsEnabled =
+                _view.Find<Grid>("Actions").IsEnabled = !editing;
+            host.Visible = editing;
+        }
+        host.Child = new StationEditor(_model.Package?.Stations, _model.Profile, _model.ChooseStations,
+            profile => _model.Package?.WithStations(profile), _model.Configure, () =>
+            {
+                Dismiss();
+                host.Child = null;
+                Show(false);
+            });
+        Show(true);
     }
 
     private void Dismiss() => _window.VirtualKeyboard.Hide();
@@ -90,7 +121,7 @@ public sealed partial class RunnerBindings : IDisposable
         _compact = compact;
         SizeRows();
         _view.Find<Grid>("Actions").ColumnSpec = compact ? "118,*,auto,114,174" : "156,*,auto,156,240";
-        Apply();
+        LayoutStations();
     }
 
     private void SizeRows() => ((Grid)_view.Root).RowSpec = _model.Viewing
@@ -170,12 +201,11 @@ public sealed partial class RunnerBindings : IDisposable
     private void UpdateCards()
     {
         foreach (var (tile, view) in _cards)
-            view.ToolTipText = view.Text = DashboardLayout.Display(tile, c => c switch
+            view.ToolTipText = view.Text = DashboardLayout.Display(tile, _model.Selected!, id =>
             {
-                'A' => (_model.SerialA, _model.StateA, _model.SummaryA),
-                'B' => (_model.SerialB, _model.StateB, _model.SummaryB),
-                'C' => (_model.SerialC, _model.StateC, _model.SummaryC),
-                _ => (_model.SerialD, _model.StateD, _model.SummaryD)
+                if (!_slotsById.ContainsKey(id)) return ("", "—", "");
+                var s = _model[id];
+                return (s.Serial, s.State, s.Summary);
             });
     }
 
@@ -199,8 +229,8 @@ public sealed partial class RunnerBindings : IDisposable
         };
         foreach (var tile in tiles)
         {
-            var value = new TextBlock { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
-            var card = new Border { Margin = new(2), Padding = new(5), Child = value,
+            var value = new TextBlock { Wrap = false, FontSize = 14, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
+            var card = new Border { Margin = new(2), Padding = new(3), Child = value,
                 BackgroundColor = Color.FromRgb(0xE7F1FA) };
             Grid.SetColumn(card, tile.X);
             Grid.SetRow(card, tile.Y);
@@ -216,53 +246,81 @@ public sealed partial class RunnerBindings : IDisposable
 
     private void Apply()
     {
+        _books.Clear();
+        _pageObservers.Clear();
+        _slotsById.Clear();
+        _lastSelected = _model.Selected;
+        _slots = new() { RowSpacing = 8, ColumnSpacing = 8 };
+        foreach (var id in _model.ScanOrder)
+        {
+            var slot = new RunnerCard(_model, _model[id]);
+            slot.Input.KeyDown += Next;
+            _slotsById.Add(id, slot);
+            _slots.Add(slot);
+        }
+        LayoutStations();
+        StationScroll.Content = _slots;
+        _view.Find<TextBlock>("SourceMode").Text = _model.Single ? "仅复算" : "仅仿真";
+        _view.Find<TextBlock>("PcsProfile").Visible = _model.Single;
         BindCards();
-        var plan = _model.Operation;
-        bool tiles = plan.Layout == "tiles";
-        var cards = _view.Find<Grid>("Cards");
+        BindResults();
+    }
+
+    private void LayoutStations()
+    {
         _view.Find<Grid>("Body").ColumnSpec = _model.Single ? _compact == true ? "304,*" : "2*,3*" :
             _compact == true ? "*,268" : "3*,2*";
-        _view.Find<TextBlock>("SourceMode").Text = _model.Single ? "仅复算" : "仅仿真";
-        cards.RowSpec = _model.Single ? "56,auto,*" : tiles ? "*,*" : "*,*,*,*";
-        foreach (char station in "BCD") _view.Find<Grid>("Slot" + station).Visible = !_model.Single;
-        _view.Find<TextBlock>("PcsProfile").Visible = _model.Single;
-        cards.ColumnSpec = tiles ? "*,*" : "*";
-        for (int i = 0; i < plan.Order.Length; i++)
+        var area = _view.Find<Grid>("StationArea");
+        area.RowSpec = _model.Single ? "56,auto,*" : "*,0,0";
+        area.RowSpacing = _model.Single ? 8 : 0;
+        if (Cards.Count == 0) return;
+        bool tiles = _model.Operation.Layout == "tiles" && Cards.Count > 1;
+        int columns = tiles ? 2 : 1;
+        int rows = (Cards.Count + columns - 1) / columns;
+        int width = Math.Clamp(Cards.Keys.Max(id => id.Length) * 11 + 20, _model.Independent ? 72 : 44, tiles ? 100 : 136);
+        _slots.ColumnSpec = tiles ? "*,*" : "*";
+        _slots.RowSpec = string.Join(",", Enumerable.Repeat("*", rows));
+        _rowCount = rows;
+        _rowHeight = tiles ? _compact == true ? 88 : 134 : 44;
+        FitStations();
+        int i = 0;
+        foreach (var id in _model.ScanOrder)
         {
-            char station = plan.Order[i];
-            var slot = _view.Find<Grid>("Slot" + station);
-            var input = _view.Find<TextBox>("Input" + station);
-            var result = _view.Find<TextBlock>("Result" + station);
-            Grid.SetRow(slot, tiles ? i / 2 : i);
-            Grid.SetColumn(slot, tiles ? i % 2 : 0);
-            var detail = _view.Find<TextBlock>("Note" + station);
-            detail.Visible = tiles && _compact != true;
-            slot.RowSpec = tiles ? _compact == true ? "40,*" : "*,58,*" : "*";
-            result.FontSize = tiles && _compact != true ? 21 : 17;
-            slot.ColumnSpec = tiles ? "44,*" : _model.Single ? "28,*,112" : "44,*,122";
-            if (_model.Single) result.FontSize = 14;
-            Grid.SetColumn(result, tiles ? 1 : 2);
-            Grid.SetRow(input, tiles ? 1 : 0);
-            Grid.SetColumn(input, tiles ? 0 : 1);
-            Grid.SetColumnSpan(input, tiles ? 2 : 1);
+            var slot = _slotsById[id];
+            Grid.SetRow(slot, i / columns);
+            Grid.SetColumn(slot, i % columns);
+            slot.Layout(tiles, _compact == true, width);
+            i++;
         }
+    }
+
+    private int _rowCount, _rowHeight;
+    private void FitStations()
+    {
+        var area = StationScroll;
+        if (_rowCount == 0 || area.Bounds.Height <= 0) return;
+        float room = area.Bounds.Height - _rowCount * _rowHeight;
+        float gap = _rowCount > 1 ? MathF.Floor(room / (_rowCount - 1)) : 0;
+        _slots.RowSpacing = gap >= 2 ? Math.Min(gap, 8) : 6;
+        float height = _rowHeight * _rowCount + (_rowCount - 1) * _slots.RowSpacing;
+        _slots.Height = height;
+        area.VerticalScrollBarVisibility = height > area.Bounds.Height ? ScrollBarVisibility.Visible : ScrollBarVisibility.Auto;
     }
 
     private void Next(object? sender, KeyEventArgs key)
     {
-        if (!key.IsDown || key.Key != (int)Key.Enter || _model.Running || _model.Finished || !_model.Loaded) return;
-        var order = _model.Operation.Order;
-        for (int i = 0; i < order.Length; i++)
-        {
-            var input = _view.Find<TextBox>("Input" + order[i]);
-            if (!ReferenceEquals(sender, input)) continue;
-            key.Handled = true;
-            if (string.IsNullOrWhiteSpace(input.Text)) return;
-            Dismiss();
-            if (i + 1 < order.Length) _window.Context.TryFocus(_view.Find<TextBox>("Input" + order[i + 1]));
-            // A scanner Enter never triggers a confirmation or a test.
-            return;
-        }
+        if (!key.IsDown || key.Key != (int)Key.Enter || sender is not TextBox input || !input.IsEnabled) return;
+        key.Handled = true;
+        if (string.IsNullOrWhiteSpace(input.Text)) return;
+        Dismiss();
+        // Scanner Enter never confirms, starts or switches to a different independent job.
+        if (_model.Independent) return;
+        var order = _model.ScanOrder;
+        int index = Array.FindIndex(order, id => Input(id) == input);
+        if (index < 0 || index + 1 == order.Length) return;
+        var next = Input(order[index + 1]);
+        StationScroll.BringIntoView(next);
+        _window.Context.TryFocus(next);
     }
 
     public void Dispose()
@@ -274,12 +332,16 @@ public sealed partial class RunnerBindings : IDisposable
         if (!_window.IsClosed) Deck.Clear();
         _channelRequest?.Cancel();
         _resize.Dispose();
+        _viewport.Dispose();
         _tableBinding?.Dispose();
         _model.LayoutChanged -= Apply;
         _model.PropertyChanged -= UpdateVerdict;
         _model.EditingDone -= Dismiss;
         // The window owns the mounted component and may have already disposed its name scope.
-        foreach (var input in _inputs) input.KeyDown -= Next;
+        _model.JobChanged -= UpdateStations;
+        _model.Starting -= StartObservation;
+        _model.Cleared -= ClearObservation;
+        foreach (var slot in Cards.Values) slot.Input.KeyDown -= Next;
         if (!_window.IsClosed) _window.VirtualKeyboard.ConfigureOnEdit(_window, false);
     }
 }

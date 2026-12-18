@@ -13,6 +13,8 @@ public sealed partial class ViewDeck : ContainerControl
     private OutputPort[] _ports = [];
     private string _order = "";
     private string[] _stations = [];
+    private bool _compactOverview;
+    private bool _openQueued;
     private bool _binding, _live, _locating;
     private string _error = "";
     private OutputFrame _frame = new(Guid.Empty,[]);
@@ -31,11 +33,15 @@ public sealed partial class ViewDeck : ContainerControl
         Pages.SelectionChanged += (_,_) =>
         {
             if (_binding) return;
-            var pages = _pages;
-            if (Dispatcher is not { } ui) Open();
-            else ui.TryPost(() => { if (pages == _pages) Open(); });
+            ScheduleOpen();
         };
-        Stations.SelectionChanged += (_,_) => { if (!_binding) Refresh(true); };
+        Stations.SelectionChanged += (_,_) =>
+        {
+            if (_binding) return;
+            if (OverviewChanged())
+                ScheduleOpen();
+            else Refresh(true);
+        };
         Calls.SelectionChanged += (_,_) => { if (!_binding) ChooseCall(); };
         Locate.Visible = Freeze.Visible = false;
     }
@@ -51,6 +57,7 @@ public sealed partial class ViewDeck : ContainerControl
         _pinned = null;
         _frame = new(Guid.Empty,[]);
         _pages = [];
+        _openQueued = false;
         _ports = [];
         _stations = [];
         _calls = [];
@@ -64,14 +71,15 @@ public sealed partial class ViewDeck : ContainerControl
         finally { _binding = false; }
     }
 
-    public void Configure(ViewPage[] pages,OutputPort[] ports,string order,string? historicalStation = null)
+    public void Configure(ViewPage[] pages,OutputPort[] ports,string order,string? historicalStation = null,
+        string[]? actualStations = null)
     {
         Clear();
         ViewPage.RequireValid(pages,ports,order);
         _pages = pages;
         _ports = ports;
         _order = order;
-        _stations = historicalStation == null ? order.Select(c => c.ToString()).ToArray() : [historicalStation];
+        _stations = historicalStation == null ? actualStations ?? order.Select(c => c.ToString()).ToArray() : [historicalStation];
         _binding = true;
         try
         {
@@ -85,12 +93,33 @@ public sealed partial class ViewDeck : ContainerControl
         Open();
     }
 
+    private bool OverviewChanged() => Canvas != null && (uint)Pages.SelectedIndex < _pages.Length &&
+        !ViewExamples.Overview(_pages[Pages.SelectedIndex], _stations, CurrentStation, compact:_compactOverview)
+            .Views.SequenceEqual(Canvas.Page.Views);
+
+    // Building a grid of output views inside a ComboBox change transaction would
+    // count every child property against the notification feedback limit.
+    private void ScheduleOpen()
+    {
+        if (_openQueued) return;
+        if (Dispatcher is not { } ui) { Open(); return; }
+        var pages = _pages;
+        _openQueued = ui.TryPost(() =>
+        {
+            if (pages != _pages) return;
+            _openQueued = false;
+            Open();
+        });
+    }
+
     private void Open()
     {
         if ((uint)Pages.SelectedIndex >= _pages.Length) return;
         Canvas?.Dispose();
-        var page = _pages[Pages.SelectedIndex];
-        Canvas = new(page,_ports,_order);
+        var original = _pages[Pages.SelectedIndex];
+        _compactOverview = Area.Bounds.Height is > 0 and < 448;
+        Canvas = new(original, _ports, _order, _stations, CurrentStation, compact:_compactOverview);
+        var page = Canvas.Page;
         Area.Content = Canvas;
         Area.VerticalOffset = Area.HorizontalOffset = 0;
         Canvas.Activated += id =>
@@ -99,7 +128,7 @@ public sealed partial class ViewDeck : ContainerControl
             int detail = Array.FindIndex(_pages,p => p.Views.Any(v => v.Binding.Source.Station == "" &&
                 v.Binding.Source.Instance == source.Instance));
             int station = Array.IndexOf(_stations,source.Station);
-            if (station < 0 || detail < 0 || _pages[detail] == page) return;
+            if (station < 0 || detail < 0 || _pages[detail] == original) return;
             Dispatcher?.TryPost(() =>
             {
                 if (Canvas?.Page != page) return;
@@ -115,8 +144,15 @@ public sealed partial class ViewDeck : ContainerControl
     {
         if (Canvas == null) return;
         Canvas.Width = Math.Max(750,Area.Bounds.Width - 18);
-        bool single=Canvas.Page.Views is [{ Bounds:{ Width:12,Height:8 } }];
-        Canvas.Height = Math.Max(single ? 204 : 448,Area.Bounds.Height - 2);
+        bool compact = Area.Bounds.Height is > 0 and < 448;
+        if (_compactOverview != compact)
+        {
+            _compactOverview = compact;
+            if (OverviewChanged()) ScheduleOpen();
+        }
+        bool single = Canvas.Page.Views is [{ Bounds:{ Width:12,Height:8 } }];
+        bool twoRows = Canvas.Page.Id == "overview" && Canvas.Page.Views.All(v => v.Bounds.Height >= 4);
+        Canvas.Height = Math.Max(single ? 204 : twoRows ? 224 : 448, Area.Bounds.Height - 2);
     }
 
     public void Show(OutputFrame frame,bool live = false,string error = "")

@@ -53,10 +53,10 @@ internal static class ProductDesktop
             Ensure(model.Loaded && !model.Running && model.NeedsCheck && model.Package?.Release == plan.Release, "GUI load");
             string[] ids = ProductRun.Serials(p, "GUI", "mixed");
             string order = plan.Package.Operation.Order;
-            Ensure(window.Context.TryFocus(view.Find<TextBox>("Input" + order[0])), "scanner entry");
+            Ensure(window.Context.TryFocus(bindings.Input(order[0].ToString())), "scanner entry");
             foreach (char station in order)
             {
-                var box = view.Find<TextBox>("Input" + station);
+                var box = bindings.Input(station.ToString());
                 Ensure(ReferenceEquals(window.Context.FocusedControl, box) && box.WindowBounds.Height >= 44, "scan " + station);
                 box.InsertText(ids[station - 'A']);
                 session.PressKey(Key.Enter);
@@ -72,7 +72,7 @@ internal static class ProductDesktop
             session.WaitForIdle();
             Ensure(!model.Running && model.Finished && model.CanReport && model.ReceiptPending &&
                 model.LastDirectory != null && model.Details.Contains(p.Fault), p.Name + " " + model.Status + model.Details);
-            string[] states = [model.StateA, model.StateB, model.StateC, model.StateD];
+            string[] states = [model["A"].State, model["B"].State, model["C"].State, model["D"].State];
             string folder = model.LastDirectory!;
             ui.CheckBatch(plan, folder, ids, states);
             if (args.Contains("--capture"))
@@ -85,7 +85,7 @@ internal static class ProductDesktop
             ProductRun.CheckReceipt(folder);
             Tap("NextKey");
             Ensure(!model.Finished && model.LastDirectory == null && model.Details == "" &&
-                string.IsNullOrEmpty(model.SerialC) && !model.ReceiptPending, "clear previous");
+                string.IsNullOrEmpty(model["C"].Serial) && !model.ReceiptPending, "clear previous");
         }
         ui.Reopen();
         Console.WriteLine("Runner view: all four layouts, ordered scans, confirmations, per-station outcomes and receipts verified.");

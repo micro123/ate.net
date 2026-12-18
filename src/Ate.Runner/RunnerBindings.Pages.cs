@@ -15,16 +15,6 @@ public sealed partial class RunnerBindings
 
     private void UpdatePages(string? property)
     {
-        if (property == nameof(RunnerModel.Running) && _model.Running)
-        {
-            _pageObservers.Clear();
-            if (!_model.HasPages || _model.Package?.Visual is not { } project) return;
-            foreach (char id in project.Operation.Order)
-            {
-                var serial = id switch { 'A' => _model.SerialA, 'B' => _model.SerialB, 'C' => _model.SerialC, _ => _model.SerialD };
-                _pageObservers.Add(id.ToString(),new(project,serial));
-            }
-        }
         if (property == nameof(RunnerModel.Viewing))
         {
             SizeRows();
@@ -32,21 +22,17 @@ public sealed partial class RunnerBindings
             _pageQueued = false;
             if (!_model.Viewing) { Deck.Clear(); return; }
             var source = _model.Package!.Visual!;
-            Deck.Configure(_model.DisplayPages,OutputCatalog.For(source),source.Operation.Order);
+            Deck.Configure(_model.DisplayPages,OutputCatalog.For(source),source.Operation.Order,actualStations:VisibleStations);
             RenderPage();
         }
-        if (property == nameof(RunnerModel.Finished))
-        {
-            if (_model.Viewing) RenderPage();
-            if (_model.Finished) _pageObservers.Clear();
-        }
+        if (property == nameof(RunnerModel.Finished) && _model.Viewing) RenderPage();
     }
 
     private void ObservePage(NodeEvent e)
     {
         if (!_pageObservers.TryGetValue(e.Station,out var observer)) return;
         observer.Observe(e);
-        if (_model.Viewing && !_pageQueued)
+        if (_model.Viewing && !_pageQueued && (!_model.Independent || _model.Selected == e.Station))
         {
             _pageQueued = true;
             var generation = _pageGeneration;
@@ -69,6 +55,6 @@ public sealed partial class RunnerBindings
     {
         if (_model.Finished)
             Deck.Show(_model.CompletedOutputs ?? new(Guid.Empty,[]),error:_model.OutputError);
-        else Deck.Show(VisualOutputs.Frame(_pageObservers.Values),live:true);
+        else Deck.Show(VisualOutputs.Frame(VisibleStations.Where(_pageObservers.ContainsKey).Select(id => _pageObservers[id])),live:true);
     }
 }

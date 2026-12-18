@@ -10,14 +10,14 @@ public static class ScriptBench
     {
         project.CheckSize();
         using var sequence = new ScriptSequence(project, station, serial, token);
-        ScriptSequence.Prepare(new TestRegistry(), project.Digest(), new Dictionary<string, ScriptSequence> { [station] = sequence });
+        ScriptSequence.Prepare(new TestRegistry(), project.Digest(), _ => sequence);
     }
 
     public static async Task<ScriptRun> RunAsync(string storage, ScriptProject project, string station,
         string serial, CancellationToken token = default, string projectName = "draft", DebugPoint? debug = null,
         Action<int>? stepStarted = null)
     {
-        if (station is not ("A" or "B" or "C" or "D") || string.IsNullOrWhiteSpace(serial) ||
+        if (!StationProfile.ValidId(station) || string.IsNullOrWhiteSpace(serial) ||
             serial.Length > 48 || serial.Any(char.IsControl))
             throw new ArgumentException("无效工位或序列号。");
         var batch = await ExecuteAsync(storage, project, [new(station, serial)], null, token, _ => {}, ScriptRelease.ValidName(projectName), debug, stepStarted: stepStarted);
@@ -36,28 +36,33 @@ public static class ScriptBench
 
     internal static async Task<BatchResult> ExecuteAsync(string storage, ScriptProject project, StationInput[] inputs,
         ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName, DebugPoint? debug = null, Guid? group = null, Guid? campaign = null,
-        Action<int>? stepStarted = null, OperatorAdmission? admission = null)
+        Action<int>? stepStarted = null, OperatorAdmission? admission = null, StationPlan? stationsPlan = null)
     {
         token.ThrowIfCancellationRequested();
         project.CheckSize();
-        using var reservation = new BenchReservation(project.DevicePlan(),
-            inputs.Select(s => s.Id), manual: false);
-        var sequences = new Dictionary<string, ScriptSequence>();
+        using var reservation = stationsPlan == null
+            ? new BenchReservation(project.DevicePlan(), inputs.Select(s => s.Id), manual: false)
+            : new BenchReservation(stationsPlan, inputs);
+        // Bound plans start workers only once TestEngine admits their stations.
+        var sequences = inputs.ToDictionary(s => s.Id, s => new Lazy<ScriptSequence>(() =>
+            new(project, s.Id, s.Serial, token, debug, stationsPlan) { StepStarted = stepStarted }));
         try
         {
-            foreach (var input in inputs) sequences.Add(input.Id, new(project, input.Id, input.Serial, token, debug) { StepStarted = stepStarted });
+            if (stationsPlan?.Digest == null)
+                foreach (var seq in sequences.Values) _ = seq.Value;
             var registry = new TestRegistry();
-            var plan = ScriptSequence.Prepare(registry, project.Digest(), sequences, projectName, release?.Version ?? 1, debug != null);
+            var plan = ScriptSequence.Prepare(registry, project.Digest(), id => sequences[id].Value, projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest);
             var batch = admission?.Batch ?? Guid.NewGuid();
             string folder = Path.Combine(storage, batch.ToString("N"));
             project.Create(Path.Combine(folder, "source"));
+            stationsPlan?.Save(folder);
             admission?.Save(folder);
             await using var data = new TestDataStore(Path.Combine(folder, "data"));
-            await using var host = new TestEngineHost(registry, data);
+            await using var host = new TestEngineHost(registry, data, stationsPlan?.Options);
             foreach (var input in inputs)
             {
                 string id = "virtual-" + input.Id;
-                host.Devices.RegisterProvider(id, 1, () => new ScriptDevice(sequences[input.Id], input.Id));
+                host.Devices.RegisterProvider(id, 1, () => new ScriptDevice(() => sequences[input.Id].Value, input.Id));
                 host.Devices.Add(new(id, id, 1, new Dictionary<string, TestValue>(), "SIMULATED:js-" + input.Id));
                 host.ConfigureStation(new(input.Id, [new("bench", id)]));
                 await host.Devices.ConnectAsync(id, token);
@@ -71,6 +76,7 @@ public static class ScriptBench
                     Report: new("js", 1, "脚本工程 / " + (release?.Name ?? "仿真调试")),
                     ReportDirectory: Path.Combine(folder, "reports", input.Id), ReportRequired: true);
                 var run = await host.Submit(input.Id, input.Serial, plan, cancellationToken: token, options: options).Completion;
+                if (sequences[input.Id].IsValueCreated) sequences[input.Id].Value.Dispose();
                 run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed(run);
                 return run;
@@ -80,11 +86,12 @@ public static class ScriptBench
                 if (RunData.ReadTrace(data, result) is { } trace) traces.Add(result.StationId, trace);
             return new(batch, folder, results, traces);
         }
-        finally { foreach (var seq in sequences.Values) seq.Dispose(); }
+        finally { foreach (var seq in sequences.Values) if (seq.IsValueCreated) seq.Value.Dispose(); }
     }
 
     public static Visual.VisualProject? VerifySource(string folder, TestRunResult run)
     {
+        StationPlan.Verify(folder, run);
         if (run.PlanId == Visual.VisualRun.PlanId)
         {
             var source = Visual.VisualProject.Read(Path.Combine(folder, "source.atevis"));
@@ -149,6 +156,8 @@ public static class ScriptBench
             else if (v.ContainsKey("findings"))
                 foreach (var f in Visual.PcsFinding.Read(v))
                     yield return $"{++index:00}   {f.Status}   {f.Name}   {f.Reading}    {f.Rule}";
+            else if (v.TryGetValue("resource", out var instrument) && v.TryGetValue("channel", out var port))
+                yield return $"{v.GetValueOrDefault("title")?.Text}    {instrument.Text} / {port.Text}    等待 {v["waitMs"].Number:F2} ms";
             else if (!v.ContainsKey("observations") && !v.ContainsKey("basis")) yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";
             foreach (var line in Components.ComponentLine.Read(v))
                 yield return $"{++index:00}   {line.Status}   {line.Name}   {line.Reading}    {line.Rule}";

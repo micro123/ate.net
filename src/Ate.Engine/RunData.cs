@@ -19,11 +19,19 @@ internal static class RunData
 {
     internal static void Validate(IReadOnlyList<StationInput> inputs, bool single = false)
     {
-        if (!inputs.Select(input => input.Id).SequenceEqual(single ? ["A"] : new[] { "A", "B", "C", "D" }) ||
-            inputs.Any(input => string.IsNullOrWhiteSpace(input.Serial) || input.Serial.Length > 48 ||
+        if (!inputs.Select(input => input.Id).SequenceEqual(single ? ["A"] : new[] { "A", "B", "C", "D" }))
+            throw new ArgumentException("请检查工位。");
+        ValidateSerials(inputs, "");
+    }
+
+    internal static void ValidateSerials(IReadOnlyList<StationInput> inputs, string prefix)
+    {
+        if (inputs.Any(input => string.IsNullOrWhiteSpace(input.Serial) || input.Serial.Length > 48 ||
                 input.Serial != input.Serial.Trim() || input.Serial.Any(char.IsControl)) ||
             inputs.Select(input => input.Serial).Distinct(StringComparer.OrdinalIgnoreCase).Count() != inputs.Count)
             throw new ArgumentException("请检查工位及序列号。");
+        if (prefix != "" && inputs.Any(s => !s.Serial.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("每件序列号必须以 " + prefix + " 开头。");
     }
 
     // Only while completing this station. Never regenerate a delivery from an archive read.

@@ -22,10 +22,14 @@ public static class SimDriver
         _ => throw new InvalidDataException("未知模拟仪器")
     };
 
+    private static bool ValidChannel(string? value) => value != null && value.StartsWith("CH", StringComparison.Ordinal) &&
+        int.TryParse(value.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out int number) &&
+        number is >= 1 and <= 4096 && value == $"CH{number}";
+
     private static void CheckSettings(Instrument device)
     {
         if (string.IsNullOrWhiteSpace(device.Id) || device.Id.Length > 40 ||
-            device.Channel is not ("CH1" or "CH2") || !double.IsFinite(device.Scale) ||
+            !ValidChannel(device.Channel) || !double.IsFinite(device.Scale) ||
             device.Scale == 0 || !double.IsFinite(device.Offset))
             throw new InvalidDataException("模拟通道或换算无效");
         if (!Command(device.Kind).Equals(device.Command, StringComparison.OrdinalIgnoreCase) &&
@@ -119,7 +123,7 @@ public static class SimDriver
             if (d == null || !devices.TryAdd(d.Id, d)) throw new InvalidDataException("仪器标识重复");
             ConvertValue(d, 0);
             CheckPort(d, false);
-            if (string.IsNullOrWhiteSpace(d.Resource)) throw new InvalidDataException($"{d.Id} 资源名缺失");
+            if (string.IsNullOrWhiteSpace(d.Resource) || d.Resource.Any(char.IsControl)) throw new InvalidDataException($"{d.Id} 资源名缺失");
             if (!resources.TryAdd((d.Resource, d.Channel), d.Id))
                 throw new InvalidDataException($"{d.Resource} / {d.Channel} 被 {resources[(d.Resource,d.Channel)]} 和 {d.Id} 重复占用");
         }
