@@ -55,6 +55,7 @@ internal static partial class VisualChecks
             desk = new(root, Application.Current!.Dispatcher);
             return desk.Shell.Root;
         }, 1440, 900, backend: BackendKind.Offscreen, initialize: app => app.Theme = ConsoleBindings.StudioTheme());
+        desk.Window = ui.Window;
         void Click(Control c)
         {
             ui.WaitForIdle();
@@ -814,6 +815,17 @@ internal static partial class VisualChecks
         Check(workspace.Resize("content", .62f).Succeeded, "resize output");
         ui.WaitForIdle();
         float outputHeight = desk.Log.WindowBounds.Height;
+        Check(!desk.CanClose() && desk.Status.Contains("保存"), "confirm dirty close " + desk.Status);
+        ui.WaitForIdle();
+        Button[] PromptButtons() => ((Panel)desk.ClosePrompt!.Content!).Children.OfType<Panel>().Single()
+            .Children.OfType<Button>().ToArray();
+        Check(PromptButtons().Select(b => b.Text).SequenceEqual(["不保存退出", "取消", "保存并退出"]), "close prompt actions");
+        Click(PromptButtons().Single(b => b.Text == "取消"));
+        ui.WaitUntil(() => desk.ClosePrompt == null, "close prompt cancel");
+        Check(!desk.CanClose(), "cancel keeps dirty project");
+        ui.WaitForIdle();
+        Click(PromptButtons().Single(b => b.Text == "保存并退出"));
+        ui.WaitUntil(() => desk.ClosePrompt == null, "close prompt save");
         Check(desk.CanClose(), "save workspace on close");
         Check(workspace.ResetAsync().GetAwaiter().GetResult().Succeeded, "reset workspace");
         ui.WaitForIdle();

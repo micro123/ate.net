@@ -27,6 +27,8 @@ component StudioShell {
                     MenuItem { IsSeparator: true }
                     MenuItem { Text: "关闭当前文档"; Shortcut: "Ctrl+W"; IsEnabled: !Busy; on Click: bind(CloseDocumentCommand) }
                     MenuItem SaveMenu { Text: "保存全部"; Shortcut: "Ctrl+S"; IsEnabled: CanSaveScript; on Click: bind(SaveScriptsCommand) }
+                    MenuItem { IsSeparator: true }
+                    MenuItem { Text: "退出"; IsEnabled: !Busy; on Click: bind(ExitCommand) }
                 }
                 MenuButton {
                     Text: "编辑"

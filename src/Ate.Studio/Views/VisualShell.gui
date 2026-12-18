@@ -27,6 +27,8 @@ component VisualShell {
                     MenuItem RecoverMenu { Text: "恢复异常退出的工程" }
                     MenuItem ExampleMenu { Text: "载入负载扫描示例" }
                     MenuItem ScriptsMenu { Text: "打开脚本工作区" }
+                    MenuItem { IsSeparator: true }
+                    MenuItem ExitMenu { Text: "退出"; Shortcut: "Alt+F4" }
                 }
                 MenuButton {
                     Text: "编辑"

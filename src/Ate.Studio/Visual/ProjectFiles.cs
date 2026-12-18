@@ -72,8 +72,16 @@ public sealed partial class VisualDesk
         SaveSnapshot(snapshot, SavePath(snapshot));
     }
 
-    private string SavePath(VisualProject snapshot) => Path.GetFullPath(_path == null || snapshot.Name != Project.Name
-        ? Path.Combine(Folder, snapshot.Name + ".atevis") : _path);
+    private string SavePath(VisualProject snapshot) => _path != null && snapshot.Name == Project.Name
+        ? Path.GetFullPath(_path) : AvailablePath(snapshot.Name);
+
+    private string AvailablePath(string name)
+    {
+        var path = Path.Combine(Folder, name + ".atevis");
+        for (int suffix = 2; File.Exists(path); suffix++)
+            path = Path.Combine(Folder, $"{name}-{suffix}.atevis");
+        return Path.GetFullPath(path);
+    }
 
     private void SaveSnapshot(VisualProject snapshot, string path)
     {

@@ -21,12 +21,16 @@ public sealed partial class VisualDesk
     private readonly string _storage;
     private readonly IUiDispatcher _dispatcher;
     private readonly Stack<VisualProject> _undo = [], _redo = [];
+    private Panel? _navigation;
+    private readonly Dictionary<string, Button> _navigationTabs = [];
     private string? _path, _saved;
     private CancellationTokenSource? _stop;
     private bool _running;
     internal Task Pending = Task.CompletedTask;
     internal Func<string?>? Choose;
     internal Action? Scripts;
+    internal Action? Exit;
+    internal GuiWindow? Window;
     private TextBox Name => Shell.Find<TextBox>("ProjectName");
     internal string Status { get => Shell.Find<TextBlock>("Message").Text; set => Shell.Find<TextBlock>("Message").Text = value; }
     internal LogView Log { get; }
@@ -96,6 +100,7 @@ public sealed partial class VisualDesk
         Bind("Open", () => { if (Choose?.Invoke() is { } path) OpenProject(path); });
         Bind("Example", () => Replace(VisualExamples.LoadSweep(), null));
         Bind("Scripts", () => Scripts?.Invoke());
+        Shell.Find<MenuItem>("ExitMenu").Click += (_, _) => Exit?.Invoke();
         Bind("Save", Save);
         Shell.Find<MenuItem>("SaveAsMenu").Click += (_, _) => Guard(SaveAs);
         Bind("Publish", () => CheckPlan(publish: true));
@@ -105,6 +110,62 @@ public sealed partial class VisualDesk
         Replace(Project, null);
         RecentProjects();
         RecoveryMenu();
+    }
+
+    private void Navigation()
+    {
+        var navigation = Shell.Find<ScrollViewer>("Tabs");
+        if (_navigation == null)
+        {
+            var tabs = _navigation = new Panel { Padding = new(6), Spacing = 1 };
+            foreach (var (page, icon) in Pages)
+            {
+                var tab = Row(page, () =>
+                {
+                    if (_running && page is "数值监视" or "测试序列")
+                    {
+                        if (Page == page) return;
+                        string status = Status;
+                        if (page == "测试序列" && Paused) LocateStep(Selected);
+                        else { Page = page; Refresh(); }
+                        Status = status;
+                        return;
+                    }
+                    Guard(() =>
+                    {
+                        if (page == "工程文件" && Page != page) _lastEditor = Page;
+                        Page = page;
+                        Refresh();
+                    });
+                });
+                Decorate(tab, icon, true);
+                tabs.Add(tab);
+                _navigationTabs[page] = tab;
+            }
+            tabs.Observe(Control.BoundsProperty, e =>
+            {
+                if (e.NewValue.Width != e.OldValue.Width || e.NewValue.Height != e.OldValue.Height)
+                    _dispatcher.TryPost(BringActiveTab);
+            });
+            navigation.Content = tabs;
+        }
+        foreach (var (page, tab) in _navigationTabs)
+        {
+            bool selected = page == Page;
+            tab.NormalColor = tab.BorderColor = selected ? Color.FromRgb(0xDCECFB) : Color.White;
+            tab.Foreground = Color.FromRgb(selected ? 0x075FABu : 0x253950u);
+            if (tab.Content is Panel content)
+                foreach (var label in content.Children.OfType<TextBlock>()) label.Foreground = tab.Foreground;
+        }
+        BringActiveTab();
+    }
+
+    private void BringActiveTab()
+    {
+        var navigation = Shell.Find<ScrollViewer>("Tabs");
+        if (_navigation == null || navigation.Content != _navigation || navigation.ViewportHeight <= 0 ||
+            !_navigationTabs.TryGetValue(Page, out var tab) || tab.Bounds.Height <= 0) return;
+        navigation.BringIntoView(tab);
     }
 
     private void LocateStep(string id)
@@ -170,7 +231,22 @@ public sealed partial class VisualDesk
     internal bool CanClose()
     {
         if (Busy) { Stop(); Status = "正在停止，请稍后关闭"; return false; }
-        try { CommitDraft(); if (Dirty) Save(); SaveWorkspace(); LeaveMonitor(); LeaveDesigner(); return true; }
+        try { CommitDraft(); }
+        catch (Exception e) { Status = e.Message; return false; }
+        if (Dirty && !_exitWithoutSaving)
+        {
+            PromptClose();
+            Status = "请选择是否保存当前工程的修改";
+            return false;
+        }
+        try
+        {
+            if (_exitWithoutSaving) DiscardCheckpoint();
+            SaveWorkspace();
+            LeaveMonitor();
+            LeaveDesigner();
+            return true;
+        }
         catch (Exception e) { Status = e.Message; return false; }
     }
 
@@ -267,38 +343,9 @@ public sealed partial class VisualDesk
         _draft = null;
         _treeBinding?.Dispose();
         _treeBinding = null;
-        var tabs = new Panel { Padding = new(6), Spacing = 1 };
-        Button? active = null;
-        foreach (var (page, icon) in Pages)
-        {
-            var tab = Row(page, () =>
-            {
-                if (_running && page is "数值监视" or "测试序列")
-                {
-                    if (Page == page) return;
-                    string status = Status;
-                    if (page == "测试序列" && Paused) LocateStep(Selected);
-                    else { Page = page; Refresh(); }
-                    Status = status;
-                    return;
-                }
-                Guard(() =>
-                {
-                    if (page == "工程文件" && Page != page) _lastEditor = Page;
-                    Page = page;
-                    Refresh();
-                });
-            }, page == Page);
-            Decorate(tab, icon, true);
-            tabs.Add(tab);
-            if (page == Page) active = tab;
-        }
+        Navigation();
         Shell.Find<DockItem>("FlowDocument").Title = Page;
         UpdateHeader();
-        var navigation = Shell.Find<ScrollViewer>("Tabs");
-        navigation.Content = tabs;
-        if (active != null) active.Observe(Control.BoundsProperty, _ =>
-            _dispatcher.TryPost(() => { if (navigation.Content == tabs) navigation.BringIntoView(active); }));
         var tools = new Panel { Spacing = 4, Padding = new(6) };
         var props = new Panel { Spacing = 8, Padding = new(12) };
         var board = Shell.Find<ScrollViewer>("Board");

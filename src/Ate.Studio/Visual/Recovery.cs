@@ -24,6 +24,19 @@ public sealed partial class VisualDesk
         }
     }
 
+    private void DiscardCheckpoint()
+    {
+        var file = Path.Combine(RecoveryFolder, _session);
+        try
+        {
+            if (File.Exists(file)) File.Delete(file);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Log.Write("错误", "无法删除恢复副本    " + error.Message);
+        }
+    }
+
     private static bool OwnerExited(string file)
     {
         var name = Path.GetFileName(file);
