@@ -78,6 +78,8 @@ GUI 的目标独占、会话代次、输入退场及截图策略由 GUI 模块�
 
 ### 当前实现与验证
 
+电源测试的首个领域接口见[电压源与脚本驱动](voltage-source.md)。领域定义端口和方法，托管与脚本提供方分别实现接口，工位负责把抽象角色绑定到其中一个设备。
+
 [GUI Runtime](../src/Ate.GuiAutomation.Runtime/EntryPoint.cs) 在打包和运行时均以 `TestRegistry.Create(steps)` 组合 `GuiSteps` 扩展。引擎在创建宿主时配置目标资源及获准的截图来源。引擎注册表提供可枚举的执行契约，ATE.NET 的安装清单、审批和目标策略仍由产品层维护。
 
 Windows 上在 `tests/Ate.Checks` 使用 `--gui-host`、`--runner-core`、`--visual`、`--only-scripts`、`--gui-zoom <zoom-assembly>` 和 `--gui-music <music-assembly>` 分别复验迁移后的提交路径。将两个占位符替换为对应自动化测试版的托管 DLL。各场景通过，涵盖取消先到、登记失败不进入首个调试步骤、原票回读和搜索截图。GUI 运行回归使用离屏目标，桌面拾取另见[验收记录](gui-automation-integration-review.md#Windows-桌面拾取)。原始产物未随仓库保存。

@@ -7,9 +7,11 @@ namespace Ate.Scripts;
 
 internal sealed record WorkerInput(string Action, ScriptProject? Project = null, string? Station = null,
     string? Serial = null, DebugPlan? Debug = null, ScriptRequest? Request = null, double Value = 0,
-    bool Pass = false, double Raw = 0, string? Expression = null, int? StationIndex = null, Route[]? Routes = null);
+    bool Pass = false, double Raw = 0, string? Expression = null, int? StationIndex = null, Route[]? Routes = null,
+    string? Method = null, string? Payload = null);
 internal sealed record WorkerReply(string? Next = null, double Value = 0, double[]? Samples = null,
-    double Period = 0, string? Error = null, ScriptPause? Pause = null, string? Clock = null, int FirstSample = 0);
+    double Period = 0, string? Error = null, ScriptPause? Pause = null, string? Clock = null, int FirstSample = 0,
+    string? Payload = null);
 
 // One child process owns all JS state for one simulated station run. Only the parent owns TestEngine.
 internal sealed class ScriptWorker : IDisposable
@@ -19,6 +21,8 @@ internal sealed class ScriptWorker : IDisposable
     private readonly CancellationToken _token;
     public bool Debugging => _debug != null;
     public int ProcessId => _process.Id;
+    internal static ScriptWorker OpenDevice(ScriptProject project, CancellationToken token) =>
+        new(new WorkerInput("device", project), token, null);
     public ScriptWorker(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug, bool manual = false,
         int? stationIndex = null, Route[]? routes = null)
         : this(new WorkerInput(manual ? "manual" : "init", project, station, serial, debug?.Plan, StationIndex: stationIndex, Routes: routes), token, debug) { }
@@ -49,7 +53,8 @@ internal sealed class ScriptWorker : IDisposable
     {
         token.ThrowIfCancellationRequested();
         _debug = debug;
-        _token = token;
+        // The connect token belongs to the handshake only. Each later device call has its own deadline.
+        _token = init.Action == "device" ? default : token;
         _process = Process.Start(new ProcessStartInfo(Executable())
         {
             ArgumentList = { "--script-worker" }, UseShellExecute = false, CreateNoWindow = true,
@@ -112,6 +117,23 @@ internal sealed class ScriptWorker : IDisposable
         try
         {
             var init = JsonSerializer.Deserialize<WorkerInput>(Console.ReadLine()!)!;
+            if (init.Action == "device")
+            {
+                using var module = new JsModule("driver.js", init.Project!.Driver, "invokeDevice", null,
+                    new ModuleGraph(init.Project), null);
+                Send(new());
+                while (Console.ReadLine() is { } message)
+                {
+                    var request = JsonSerializer.Deserialize<WorkerInput>(message)!;
+                    if (request.Action != "invoke" || request.Method == null || request.Payload == null)
+                        throw new InvalidDataException("无效的设备方法请求。");
+                    var result = module.Call("invokeDevice", request.Method, request.Payload);
+                    if (!result.IsString() || result.AsString().Length > 262144)
+                        throw new InvalidDataException("设备方法返回值无效或过大。");
+                    Send(new(Payload: result.AsString()));
+                }
+                return 0;
+            }
             if (init.Action == "scalar")
             {
                 using var engine = new Engine(o =>

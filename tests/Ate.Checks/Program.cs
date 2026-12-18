@@ -23,6 +23,7 @@ return DesktopThread.Run(() =>
         if (args.Contains("--remote")) { StationChecks.Remote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--runner-core")) { StationChecks.Core(root); return 0; }
         if (args.Contains("--gui-host")) { GuiHostChecks.Run(root).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--power-source"]) { VoltageSourceChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args is ["--gui-zoom", var zoomAssembly]) { GuiHostChecks.RunZoomButton(root, zoomAssembly).GetAwaiter().GetResult(); return 0; }
         if (args is ["--gui-music-pick" or "--gui-music-tree" or "--gui-zoom-pick", var pickerAssembly])
         {

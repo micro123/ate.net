@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine/SimpleSharp.TestEngine.csproj" />
+  </ItemGroup>
+</Project>

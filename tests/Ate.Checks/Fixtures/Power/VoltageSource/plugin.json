@@ -1,0 +1,8 @@
+{
+  "Id": "demo-source",
+  "Version": "1.0.0",
+  "Entry": "source.js",
+  "Roles": "driver",
+  "Requires": "",
+  "Files": ["source.js", "device-interface.json"]
+}

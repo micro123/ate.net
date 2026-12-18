@@ -1,0 +1,5 @@
+{
+  "Interface": "power.dc.voltage-source",
+  "Version": 1,
+  "Methods": ["setVoltage", "enableOutput", "disableOutput", "readback"]
+}
