@@ -46,7 +46,7 @@ public static partial class VisualRun
         public async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
         {
             var frame = frames[context.Invocation.StationId];
-            if (op.Index == 0) await frame.Submission.BeforeFirstStep(token);
+            token.ThrowIfCancellationRequested();
             var b = op.Node;
             if (op.Index < frame.Next) return Skipped(frame,b,scalar);
             double input = b.Input == "" ? op.Argument : frame.Numbers[b.Input];

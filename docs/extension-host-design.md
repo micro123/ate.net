@@ -11,7 +11,7 @@
 | 工程入口和编辑器创建 | [Studio Program](../src/Ate.Studio/Program.cs)、[可视化工具箱](../src/Ate.Studio/Visual/Toolbox.cs) | Studio 外壳从已验证的声明获取工作区、步骤描述和属性编辑器。每个工作区拥有自己的文档状态 |
 | 运行包分流和运行 | [RunPackage](../src/Ate.Engine/RunPackage.cs)、[RunnerCommand](../src/Ate.Runner.Core/RunnerCommand.cs) | 由宿主按包格式解析一次，路由到已注册的运行入口。桌面和 Headless 共用解析、准入和结果服务 |
 | 模块安装与版本 | [ExtensionStore](../src/Ate.Engine/Components/ExtensionStore.cs)、[GuiAutomationHost](../src/Ate.Engine/Components/GuiAutomationHost.cs)、[部署工具](../tools/deploy.py) | 先共用已安装文件的校验和装载，再将算法、GUI 和新增模块登记到同一安装目录。保留旧登记读取器 |
-| 步骤、设备和提交 | [VisualRun](../src/Ate.Engine/Visual/VisualRun.cs)、[ScriptBench](../src/Ate.Engine/Scripts/ScriptBench.cs)、[StationSubmission](../src/Ate.Engine/StationSubmission.cs) | 执行期组装冻结的步骤注册、设备角色及工位策略。宿主提交服务负责票据持久化、取消和证据交接 |
+| 步骤、设备和提交 | [VisualRun](../src/Ate.Engine/Visual/VisualRun.cs)、[ScriptBench](../src/Ate.Engine/Scripts/ScriptBench.cs)、[StationSubmission](../src/Ate.Engine/StationSubmission.cs) | 宿主提供业务登记回调。SimpleSharp TestEngine 在登记成功后统一放行，覆盖 GUI、可视化及脚本工位 |
 
 ## 2. 依赖和职责
 
@@ -44,7 +44,7 @@
 1. **打开和编辑。** Studio 根据文件扩展名找候选工作区，再对有界输入核对实际格式。工作区使用带修订号的草稿快照。常规字段通过结构化参数编辑，专用选取器通过同一草稿命令保存稳定标识。打开工程只预检，目标预览从用户明确选择并验证过的本机目标开始。
 2. **检查和发布。** 工作区导出冻结定义。宿主解析能力及实现摘要并编译，写出带格式、工程修订、发布版本、依赖锁定、公用输出契约和目标要求的运行包。目标物理地址、机密和连接凭据由本机配置提供。给旧格式迁移时另存新草稿，保留历史已签发的原包。
 3. **准入。** Runner 从同一份包字节解析类型、验证发布依据和依赖，再按本机策略选择工位与目标。环境能力有缺口时在准入前返回。新包也可由 Studio 发起调试，调试使用单独的快照、用途和运行凭据。
-4. **执行。** 宿主冻结设备绑定。使用既有 TestEngine 和 `StationSubmission`。先写接纳记录、绑定取消、持久关联运行票，再开放业务步骤、目标连接及调试帧。所有设备操作走该票据下的角色与资源租约。批次调度仍支持工位独立与协调组。
+4. **执行。** 宿主冻结设备绑定。`StationSubmission` 使用 `TestEngineHost.SubmitRegisteredAsync`。先写接纳记录、绑定取消、持久关联运行票，再开放业务步骤、目标连接及调试帧。所有设备操作走该票据下的角色与资源租约。整组登记可使用引擎的 `SubmitRegisteredCohortAsync`，当前独立工位仍按各自票据提交。
 5. **退场与交接。** 请求取消后继续等待步骤、设备和证据真正退场。宿主从原票读取状态、断言结论和证据完整性。连接或动作结果不确定时持久保留目标状态，恢复只复核原票。扩展提供类型化输出，宿主据此生成通用历史、报告和复核视图。
 
 GUI 的目标独占、会话代次、输入退场及截图策略由 GUI 模块实现。通用核心保存目标身份、运行票和核验接口。设备扩展使用既有设备目录和租约；现场配置与仿真设备均走同一角色绑定流程，证据标明设备身份和运行用途。
@@ -77,6 +77,10 @@ GUI 的目标独占、会话代次、输入退场及截图策略由 GUI 模块�
 共同的验收底线是同一份冻结包和同一票据在各端可核对。流程中断后能说明是否已接纳、动作是否有已知结果、是否真正退场以及哪些证据已提交。组件装载回归、用例编辑回归和实际设备验收分别记录结果。
 
 ### 当前实现与验证
+
+[GUI Runtime](../src/Ate.GuiAutomation.Runtime/EntryPoint.cs) 在打包和运行时均以 `TestRegistry.Create(steps)` 组合 `GuiSteps` 扩展。引擎在创建宿主时配置目标资源及获准的截图来源。引擎注册表提供可枚举的执行契约，ATE.NET 的安装清单、审批和目标策略仍由产品层维护。
+
+Windows 上在 `tests/Ate.Checks` 使用 `--gui-host`、`--runner-core`、`--visual`、`--only-scripts`、`--gui-zoom <zoom-assembly>` 和 `--gui-music <music-assembly>` 分别复验迁移后的提交路径。将两个占位符替换为对应自动化测试版的托管 DLL。各场景通过，涵盖取消先到、登记失败不进入首个调试步骤、原票回读和搜索截图。GUI 运行回归使用离屏目标，桌面拾取另见[验收记录](gui-automation-integration-review.md#Windows-桌面拾取)。原始产物未随仓库保存。
 
 第一批宿主改动已提取[安装文件校验与装载](../src/Ate.Engine/Components/InstalledComponentLoader.cs)，现有 GUI Runtime 通过该入口装载，沿用现有安装清单格式。在 Windows 上用已发布 Headless 验证普通安装、按需装载、文件集合与摘要拒绝、回滚。使用隔离的临时安装和许可证夹具，安装验证不操作真实目标。原始产物未随仓库保存。
 

@@ -52,7 +52,7 @@ public static class ScriptBench
             if (admission == null && stationsPlan?.Digest == null)
                 foreach (var seq in sequences.Values) _ = seq.Value;
             var registry = new TestRegistry();
-            var plan = ScriptSequence.Prepare(registry, project.Digest(), id => sequences[id].Value, projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest, submissions);
+            var plan = ScriptSequence.Prepare(registry, project.Digest(), id => sequences[id].Value, projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest);
             var batch = admission?.Batch ?? Guid.NewGuid();
             string folder = Path.Combine(storage, batch.ToString("N"));
             project.Create(Path.Combine(folder, "source"));

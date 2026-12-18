@@ -80,8 +80,7 @@ internal sealed class ScriptSequence : IDisposable
     }
 
     public static CompiledTestPlan Prepare(TestRegistry registry, string digest, Func<string, ScriptSequence> sequence,
-        string name = "draft", int version = 1, bool debug = false, string? profileHash = null,
-        IReadOnlyDictionary<string, StationSubmission>? submissions = null)
+        string name = "draft", int version = 1, bool debug = false, string? profileHash = null)
     {
         registry.Register(new TestStepRegistration("ate.js", 1, [],
             [new("label", TestValueKind.Text), new("command", TestValueKind.Text), new("argument", TestValueKind.Number),
@@ -89,7 +88,7 @@ internal sealed class ScriptSequence : IDisposable
              new("unit", TestValueKind.Text), new("low", TestValueKind.Number), new("high", TestValueKind.Number),
              new("resource", TestValueKind.Text), new("channel", TestValueKind.Text), new("signal", TestValueKind.Text, Required: false),
              new("waitMs", TestValueKind.Number, Unit: "ms"), new("wave", TestValueKind.Artifact, Required: false),
-             new("recipeNumber", TestValueKind.Number), new("done", TestValueKind.Boolean)], () => new Step(sequence, submissions),
+             new("recipeNumber", TestValueKind.Number), new("done", TestValueKind.Boolean)], () => new Step(sequence),
             RequiredDeviceCapabilities: new Dictionary<string, string> { ["bench"] = "exchange" }));
         var parameters = new List<TestParameter>
         {
@@ -112,13 +111,11 @@ internal sealed class ScriptSequence : IDisposable
         });
     }
 
-    private sealed class Step(Func<string, ScriptSequence> sequence,
-        IReadOnlyDictionary<string, StationSubmission>? submissions) : ITestStep
+    private sealed class Step(Func<string, ScriptSequence> sequence) : ITestStep
     {
         public async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
         {
             var station = context.Invocation.StationId;
-            if (submissions != null) await submissions[station].BeforeFirstStep(token);
             token.ThrowIfCancellationRequested();
             return await sequence(station).ExecuteAsync(context, token);
         }

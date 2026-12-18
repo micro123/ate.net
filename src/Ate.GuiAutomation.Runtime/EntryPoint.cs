@@ -33,7 +33,7 @@ public sealed class EntryPoint : IGuiAutomationRuntime
             var target = GuiConfiguration.Target(_root, targetId);
             var bytes = source.ToArray();
             var definition = TestPlanJson.Open(bytes);
-            var plan = CompilePlan(definition, new GuiSteps(_ => throw new InvalidOperationException(), target.AllowCapture), target,
+            var plan = CompilePlan(definition, TestRegistry.Create(new GuiSteps(_ => throw new InvalidOperationException(), target.AllowCapture)), target,
                 out var required);
             var package = new GuiPackage("ATE.NET/Gui/1", projectId, target.Alias, bytes, plan.Definition.Id, plan.Definition.Version,
                 plan.ContentId, 1, required.Order(StringComparer.Ordinal).ToArray());
@@ -119,8 +119,8 @@ public sealed class EntryPoint : IGuiAutomationRuntime
         var submission = new StationSubmission();
         var definition = TestPlanJson.Open(package.Plan);
         var steps = new GuiSteps(Attach, admission.Target.AllowCapture);
-        var registry = new TestRegistry();
-        var plan = CompilePlan(definition, steps, admission.Target, out var required, registry);
+        var registry = TestRegistry.Create(steps);
+        var plan = CompilePlan(definition, registry, admission.Target, out var required);
         if (!required.SetEquals(package.RequiredOperations))
             throw new InvalidDataException("GUI 运行包能力声明与执行策略不一致。");
         if (plan.ContentId != package.ContentId || definition.Id != package.Id || definition.Version != package.Version)
@@ -133,8 +133,6 @@ public sealed class EntryPoint : IGuiAutomationRuntime
 
         token.ThrowIfCancellationRequested();
         await using var host = new TestEngineHost(registry, data);
-        host.Resources.Register(new(GuiSteps.Resource));
-        host.RegisterScreenshotProvider(GuiSteps.ScreenshotProvider, steps);
         host.ConfigureStation(new(Station, []));
         var options = new TestRunOptions(CampaignId: admission.Batch, Purpose: TestRunPurpose.Diagnostic,
             Report: new("gui", 1, "GUI automation"),
@@ -162,7 +160,6 @@ public sealed class EntryPoint : IGuiAutomationRuntime
 
         async Task<(AutomationClient, ulong)> Attach(CancellationToken cancellation)
         {
-            await submission.BeforeFirstStep(cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
             journal.Connecting();
             cancellation.ThrowIfCancellationRequested();
@@ -189,11 +186,9 @@ public sealed class EntryPoint : IGuiAutomationRuntime
         }
     }
 
-    private static CompiledTestPlan CompilePlan(TestPlanDefinition definition, GuiSteps steps, GuiTarget target,
-        out IReadOnlySet<string> required, TestRegistry? registry = null)
+    private static CompiledTestPlan CompilePlan(TestPlanDefinition definition, TestRegistry registry, GuiTarget target,
+        out IReadOnlySet<string> required)
     {
-        registry ??= new();
-        steps.Register(registry);
         var plan = GuiPlan.Compile(registry, definition);
         required = GuiPlan.RequiredOperations(plan.Definition);
         if (required.Contains("Capture") && !target.AllowCapture)

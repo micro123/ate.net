@@ -250,7 +250,7 @@ internal static partial class GuiHostChecks
         int calls = 0;
         var submission = new StationSubmission();
         var registry = new TestRegistry();
-        registry.Register(new TestStepRegistration("probe", 1, [], [], () => new Probe(submission, () => Interlocked.Increment(ref calls))));
+        registry.Register(new TestStepRegistration("probe", 1, [], [], () => new Probe(() => Interlocked.Increment(ref calls))));
         var plan = registry.Compile(new()
         {
             Id = "submission", Version = 1, Title = "Submission", Main = new() { Id = "probe", TypeId = "probe" }
@@ -286,14 +286,13 @@ internal static partial class GuiHostChecks
         if (calls != 1 || host.ActiveRuns().Count != 0) throw new InvalidOperationException("Unrecorded submission did not retire.");
     }
 
-    private sealed class Probe(StationSubmission submission, Action attach) : ITestStep
+    private sealed class Probe(Action attach) : ITestStep
     {
-        public async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
+        public Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
         {
-            await submission.BeforeFirstStep(token);
             token.ThrowIfCancellationRequested();
             attach();
-            return new(new Dictionary<string, TestValue>(), TestVerdict.Pass);
+            return Task.FromResult(new TestStepOutput(new Dictionary<string, TestValue>(), TestVerdict.Pass));
         }
     }
 
