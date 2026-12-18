@@ -1,0 +1,75 @@
+using Ate.Scripts;
+using SimpleSharp.TestEngine;
+
+namespace Ate.Runner;
+
+internal sealed record ExecutionIdentity(Guid Batch, string PackageId, string Project, int Version, string Digest,
+    string? StationProfileHash, TestRunPurpose Purpose, StationInput[] Stations)
+{
+    internal static ExecutionIdentity For(Guid batch, RunPackage package, TestRunPurpose purpose, StationInput[] stations) =>
+        new(batch, package.PackageId, package.Name, package.Version, package.Digest, package.Stations.Digest, purpose, stations);
+
+    // Do not infer the expected profile from the run being verified. A missing
+    // profile field in a wired run must not turn it into a legacy default run.
+    internal void Check(ArchivedRun record)
+    {
+        var run = record.Run;
+        var input = Stations.SingleOrDefault(s => s.Id == run.StationId);
+        if (input == null || run.DutId != input.Serial || run.CampaignId != Batch || !run.Simulation ||
+            run.Purpose != Purpose || run.PlanVersion != Version ||
+            run.Inputs.GetValueOrDefault("sourceHash")?.Text != Digest ||
+            run.Inputs.GetValueOrDefault("project")?.Text != Project ||
+            run.Inputs.ContainsKey("stationProfileHash") != (StationProfileHash != null) ||
+            run.Inputs.GetValueOrDefault("stationProfileHash")?.Text != StationProfileHash)
+            throw new InvalidDataException("运行来源、用途、工位或接线与准入记录不符。");
+        if (run.State is not (TestRunState.Completed or TestRunState.Cancelled or TestRunState.Error or TestRunState.TimedOut) ||
+            run.CleanupDurability?.Any(c => c.UndurableCleanup) == true ||
+            run.Callbacks?.Any(c => !c.Returned || c.ErrorCode != null) == true)
+            throw new InvalidDataException("运行终态或资源清理未确认。");
+        if (!record.ReportVerified || !record.FilesVerified || run.State == TestRunState.Completed && !record.IntegrityVerified)
+            throw new InvalidDataException($"必需报告或过程证据未通过核验。{run.StationId} {run.State} 报告 {record.ReportVerified} {record.Evidence}");
+    }
+
+    internal async Task<TestRunResult[]> VerifyLocked(string storage, Guid[]? expectedRuns)
+    {
+        var archive = new RunArchive(storage);
+        var ids = await archive.RunIdsLocked(Batch).ConfigureAwait(false);
+        if (ids.Length != Stations.Length || (expectedRuns != null && !ids.Order().SequenceEqual(expectedRuns.Order())))
+            throw new InvalidDataException("批次的工位运行号不完整或冲突。");
+        var results = new Dictionary<string, TestRunResult>();
+        foreach (var id in ids)
+        {
+            var record = await archive.ReadLockedAsync(new(Batch, id)).ConfigureAwait(false);
+            Check(record);
+            results.Add(record.Run.StationId, record.Run);
+        }
+        return Stations.Select(s => results[s.Id]).ToArray();
+    }
+}
+
+internal sealed record RunTicket(Guid RunnerId, Guid JobId, ExecutionIdentity Identity, OperatorAdmission Operation,
+    byte[]? Wiring, bool Unique, bool Review, bool Accepted = false, Guid[]? Runs = null, bool TemplateFailed = false)
+{
+    internal void Check(RunPackage package)
+    {
+        if (Identity.PackageId != package.PackageId || Identity.Digest != package.Digest ||
+            Identity.Project != package.Name || Identity.Version != package.Version ||
+            Identity.Purpose != TestRunPurpose.Simulation || Identity.StationProfileHash != package.Stations.Digest ||
+            Operation.Batch != Identity.Batch || Operation.Digest != package.Digest || Operation.Project != package.Name ||
+            Operation.Version != package.Version || !Operation.Stations.SequenceEqual(Identity.Stations) ||
+            !Operation.Confirmed.SequenceEqual(package.Operation.Checks) ||
+            Unique != package.Operation.Unique || Review != package.Operation.Review)
+            throw new InvalidDataException("批次身份或操作策略冲突。");
+        package.ValidateInputs(Identity.Stations);
+    }
+}
+
+internal sealed record ReviewReceipt(DateTimeOffset Reviewed, Guid BatchId, string PackageId,
+    string? StationProfileHash, string Package, StationInput[] Stations)
+{
+    internal static ReviewReceipt For(ExecutionIdentity identity) => new(DateTimeOffset.UtcNow, identity.Batch,
+        identity.PackageId, identity.StationProfileHash, identity.Digest, identity.Stations);
+
+    internal bool Matches(ExecutionIdentity identity) => BatchId == identity.Batch && PackageId == identity.PackageId &&
+        StationProfileHash == identity.StationProfileHash && Package == identity.Digest && Stations.SequenceEqual(identity.Stations);
+}

@@ -78,7 +78,7 @@ public sealed partial class ConsoleViewModel
                     r.State.ToString(), r.Verdict.ToString(), r.Purpose.ToString(), r)).ToArray();
             OnPropertyChanged(nameof(ReviewRows));
             ReviewId = Math.Min(1, ReviewRows.Length);
-            ReviewSummary = $"{ReviewSource}    显示 {ReviewRows.Length} / {index.Rows.Length} 条    ·    不可用批次 {index.Unavailable}";
+            ReviewSummary = $"{ReviewSource}    显示 {ReviewRows.Length} / {index.Rows.Length} 条    ·    处理中 {index.Processing}    不可用批次 {index.Unavailable}";
         });
     }
 

@@ -18,7 +18,7 @@ public sealed partial class RunnerModel : ObservableObject
         Bench.Changed += Refresh;
         Bench.JobChanged += Changed;
         Bench.InterlockChanged += Interlock;
-        if (bench.Package != null || bench.Profile != null || bench.LoadFailed) Refresh();
+        if (bench.Package != null || bench.Profile != null || bench.LoadFailed || bench.Blocked) Refresh();
     }
 
     private void Interlock()
@@ -114,7 +114,7 @@ public sealed partial class RunnerModel : ObservableObject
         EditingDone?.Invoke();
         ClearMonitor();
         CanChange = Bench.CanChange;
-        Status = Bench.Status;
+        Status = Bench.Blocked ? "存在中断或证据冲突，请在本机复核。" : Bench.Status;
         PcsSummary = "";
         if (Package is not { } release)
         {
@@ -219,8 +219,10 @@ public sealed partial class RunnerModel : ObservableObject
     {
         if (_active == null || !LocalAllowed) return;
         EditingDone?.Invoke();
-        operation(_active);
-        Changed(_active);
+        var job = _active;
+        try { operation(job); }
+        catch (Exception e) { job.Status = e.Message; }
+        if (Bench.Jobs.Contains(job)) Bench.Notify(job);
     }
 
     [Command] public void ConfirmStep() => Apply(job => job.ConfirmStep());
@@ -230,7 +232,7 @@ public sealed partial class RunnerModel : ObservableObject
         if (!job.Finished || job.Running || job.ReceiptPending) return;
         ClearMonitor();
         if (!Independent) Selected = ScanOrder[0];
-        job.NextBatch();
+        Bench.Next(job);
         job.Details = _overview;
         Cleared?.Invoke(job);
     });

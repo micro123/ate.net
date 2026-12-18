@@ -8,7 +8,7 @@ internal static class FrozenChecks
         var input = "ABCD".Select(s => new StationInput(s.ToString(), prefix + s)).ToArray();
         if (published)
         {
-            using var process = Process.Start(new ProcessStartInfo(Path.GetFullPath("build/managed/publish/Ate.Runner/release/Ate.Runner.exe"))
+            using var process = Process.Start(new ProcessStartInfo(RunnerClient.Published)
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 ArgumentList = { "--run", package, output, input[0].Serial, input[1].Serial, input[2].Serial, input[3].Serial }

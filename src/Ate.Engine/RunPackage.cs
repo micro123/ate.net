@@ -102,12 +102,14 @@ public sealed class RunPackage
 
     public static RunPackage Open(string path) => Open(path, default);
 
-    private static RunPackage Open(string path, CancellationToken token)
+    private static RunPackage Open(string path, CancellationToken token) => Open(path, out _, token);
+
+    internal static RunPackage Open(string path, out byte[] bytes, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         using var stream = File.OpenRead(path);
         if (stream.Length is < 1 or > MaximumBytes) throw new InvalidDataException("运行包大小无效。");
-        var bytes = new byte[stream.Length];
+        bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);
         return FromSnapshot(bytes, token);
     }
@@ -174,14 +176,27 @@ public sealed class RunPackage
         Action<SimpleSharp.TestEngine.TestRunResult>? completed, string[] checks, Action<NodeEvent>? reading, Action? admitted)
     {
         token.ThrowIfCancellationRequested();
-        var approved = Visual == null ? null : Components.ExtensionStore.Verify(Visual);
-        OperatorAdmission? admission = null;
-        if (_designed)
+        return ExecutePrepared(storage, snapshot, token, completed, reading, () =>
         {
-            admission = new(Guid.NewGuid(), DateTimeOffset.UtcNow, Name, Version, Digest, snapshot, checks);
-            if (Operation.Unique) admission.Reserve(storage);
-        }
-        admitted?.Invoke();
+            OperatorAdmission? prepared = null;
+            if (_designed)
+            {
+                prepared = new(Guid.NewGuid(), DateTimeOffset.UtcNow, Name, Version, Digest, snapshot, checks);
+                if (Operation.Unique) prepared.Reserve(storage);
+            }
+            admitted?.Invoke();
+            return prepared;
+        });
+    }
+
+    // Hosted runs assign the batch only after acquiring an execution slot. The
+    // callback returns after the durable intent and serial reservation agree.
+    internal Task<BatchResult> ExecutePrepared(string storage, StationInput[] snapshot, CancellationToken token,
+        Action<SimpleSharp.TestEngine.TestRunResult>? completed, Action<NodeEvent>? reading, Func<OperatorAdmission?> admit)
+    {
+        token.ThrowIfCancellationRequested();
+        var approved = Visual == null ? null : Components.ExtensionStore.Verify(Visual);
+        var admission = admit();
         if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed,
             admission: admission, reading: reading, approved: approved, stationsPlan: Stations);
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,

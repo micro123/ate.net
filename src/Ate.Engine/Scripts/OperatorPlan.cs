@@ -61,12 +61,38 @@ internal sealed record OperatorAdmission(Guid Batch, DateTimeOffset Accepted, st
         lock (Ledger) ReserveOnce(storage);
     }
 
+    private string LedgerPath(string storage)
+    {
+        string project = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Project.ToUpperInvariant())));
+        return Path.Combine(storage, "admissions", project + ".jsonl");
+    }
+
+    // Recovery never appends, repairs or releases a reservation.
+    internal bool IsReserved(string storage)
+    {
+        lock (Ledger)
+        {
+            string path = LedgerPath(storage);
+            if (!File.Exists(path)) return false;
+            using var file = File.OpenRead(path);
+            return Inspect(file, reserving: false);
+        }
+    }
+
     private void ReserveOnce(string storage)
     {
-        string folder = Path.Combine(storage, "admissions");
-        Directory.CreateDirectory(folder);
-        string project = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Project.ToUpperInvariant())));
-        using var file = new FileStream(Path.Combine(folder, project + ".jsonl"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        string path = LedgerPath(storage);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        Inspect(file, reserving: true);
+        file.Write(JsonSerializer.SerializeToUtf8Bytes(new Line(this, Checksum())));
+        file.WriteByte((byte)'\n');
+        file.Flush(true);
+    }
+
+    private bool Inspect(FileStream file, bool reserving)
+    {
+        bool matched = false;
         if (file.Length != 0)
         {
             file.Position = file.Length - 1;
@@ -80,12 +106,15 @@ internal sealed record OperatorAdmission(Guid Batch, DateTimeOffset Accepted, st
             if (JsonSerializer.Deserialize<Line>(text) is not { Entry: { } entry } row ||
                 row.Checksum != entry.Checksum() || !StringComparer.OrdinalIgnoreCase.Equals(Project, entry.Project))
                 throw new InvalidDataException("编号记录损坏，请复核。");
-            if (entry.Stations.FirstOrDefault(p => incoming.Contains(p.Serial)) is { } previous)
+            if (!reserving && entry.Batch == Batch)
+            {
+                if (matched || row.Checksum != Checksum()) throw new InvalidDataException("占号记录与原批次冲突。");
+                matched = true;
+            }
+            if (reserving && entry.Stations.FirstOrDefault(p => incoming.Contains(p.Serial)) is { } previous)
                 throw new ArgumentException($"序列号 {previous.Serial} 先前已接纳，请换件。");
         }
-        file.Write(JsonSerializer.SerializeToUtf8Bytes(new Line(this, Checksum())));
-        file.WriteByte((byte)'\n');
-        file.Flush(true);
+        return matched;
     }
 
     internal void Save(string folder) =>

@@ -132,6 +132,7 @@ public sealed class StationPlan
     public ImmutableArray<InstrumentRole> Roles { get; }
     public bool Independent { get; }
     public int MaxParallel { get; }
+    internal Action<TestInvocation, bool>? Waiting { get; set; }
     public string? Digest { get; }
     public StationProfile? Profile => _snapshot == null ? null : StationProfile.Decode(_snapshot);
     internal TestEngineOptions Options => new(MaximumStations: Ids.Length, MaximumActiveRuns: MaxParallel);

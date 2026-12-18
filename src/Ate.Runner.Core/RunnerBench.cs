@@ -5,10 +5,15 @@ namespace Ate.Runner;
 
 // All state transitions run on the host's command dispatcher. Only immutable run
 // inputs and the cancellation token cross to the execution workers.
-internal sealed class RunnerBench(Action<Action> post, string storage)
+internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLedger? ledger = null)
 {
     internal string Storage => storage;
+    internal RunnerLedger? Ledger => ledger;
     internal RunPackage? Package { get; private set; }
+    internal byte[] PackageBytes { get; private set; } = [];
+    internal bool Recovering { get; private set; }
+    internal bool Blocked => ledger?.Blocked == true;
+    internal bool CanStart => LocalAllowed && !Blocked && !Recovering;
     internal string? LocalFile { get; private set; }
     internal StationProfile? Profile { get; private set; }
     internal string? ProfileHash { get; private set; }
@@ -23,7 +28,7 @@ internal sealed class RunnerBench(Action<Action> post, string storage)
     internal bool AnyReceipt => Jobs.Any(j => j.ReceiptPending);
     internal bool Occupied => Jobs.Any(j => j.Preparing || j.Running || j.Finished);
     internal bool LocalAllowed { get; private set; } = true;
-    internal bool CanChange => LocalAllowed && !AnyRunning && !AnyReceipt;
+    internal bool CanChange => CanStart && !AnyRunning && !AnyReceipt;
     internal bool LoadFailed { get; private set; }
     internal long Revision { get; private set; }
     internal string Status { get; private set; } = "仅装载可信的本地运行包。";
@@ -54,28 +59,35 @@ internal sealed class RunnerBench(Action<Action> post, string storage)
     internal void Load(string path)
     {
         if (!CanChange) throw new InvalidOperationException("请先结束全部任务并完成签收。");
+        RunPackage release;
+        byte[] bytes;
+        string file;
         try
         {
-            string file = Path.GetFullPath(path);
-            var release = RunPackage.Open(file).WithStations(Profile);
-            Install(release, Profile, file);
+            file = Path.GetFullPath(path);
+            release = RunPackage.Open(file, out bytes).WithStations(Profile);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             Install(null, Profile, null, "装载失败    " + e.Message);
+            return;
         }
+        Install(release, Profile, file, bytes:bytes);
     }
 
     internal void Configure(StationProfile? profile)
     {
         if (!CanChange) throw new InvalidOperationException("请先结束全部任务并完成签收。");
         var copy = profile == null ? null : StationProfile.Decode(profile.Encode());
-        Install(Package?.WithStations(copy), copy, LocalFile, LoadFailed ? Status : null);
+        Install(Package?.WithStations(copy), copy, LocalFile, LoadFailed ? Status : null, PackageBytes);
     }
 
-    internal void Install(RunPackage? package, StationProfile? profile, string? file, string? error = null)
+    internal void Install(RunPackage? package, StationProfile? profile, string? file, string? error = null,
+        byte[]? bytes = null)
     {
+        foreach (var job in Jobs.Where(j => j.Finished)) job.Handoff();
         Revision++;
+        PackageBytes = bytes ?? [];
         Package = package;
         Profile = profile;
         ProfileHash = profile == null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(profile.Encode()));
@@ -84,10 +96,17 @@ internal sealed class RunnerBench(Action<Action> post, string storage)
         Status = error ?? (package == null
             ? profile == null ? "使用运行包默认工位，请打开运行包。" : $"已选择 {profile.Stations.Length} 个工位。打开运行包后校验仪器分配。"
             : Ready(package));
-        RunnerJob Create(IEnumerable<string> ids) => new(package!, ids, storage, post, Notify, ValidateInputs, () => LocalAllowed)
+        RunnerJob Create(IEnumerable<string> ids) => new(package!, ids, storage, post, Notify, ValidateInputs, () => CanStart, ledger, PackageBytes)
             { Status = Status };
         Jobs = package == null ? [] : Independent ? Ids.Select(id => Create([id])).ToArray() : [Create(Ids)];
         _stations = Jobs.SelectMany(job => job.Stations).ToDictionary(s => s.Id);
+        if (package != null)
+            package.Stations.Waiting = (invocation, start) => post(() =>
+            {
+                if (Package != package || !_stations.TryGetValue(invocation.StationId, out var row)) return;
+                row.Wait(invocation.InvocationId, start);
+                Notify(row.Job);
+            });
         Changed?.Invoke();
     }
 
@@ -109,11 +128,31 @@ internal sealed class RunnerBench(Action<Action> post, string storage)
 
     internal void Start(RunnerJob job, bool composed = false)
     {
-        if (!LocalAllowed || !Jobs.Contains(job)) return;
+        if (!CanStart || !Jobs.Contains(job)) return;
         job.Start(Reading, composed);
     }
 
+    internal void Restore(RunPackage original, byte[] bytes, List<RecoveredRun> records)
+    {
+        Recovering = true;
+        Install(original, original.Stations.Profile, null, bytes:bytes);
+        foreach (var record in records) this[record.Ticket.Identity.Stations[0].Id].Job.Restore(record);
+    }
+
     internal void Notify(RunnerJob job) => JobChanged?.Invoke(job);
+
+    internal void Next(RunnerJob job)
+    {
+        job.NextBatch();
+        if (Recovering && !Jobs.Any(j => j.Finished))
+        {
+            Recovering = false;
+            // A temporary copy held for receipt review is never made runnable.
+            Install(null, Profile, null);
+            return;
+        }
+        JobChanged?.Invoke(job);
+    }
 
     internal void StopAll()
     {

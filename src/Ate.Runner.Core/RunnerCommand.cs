@@ -80,7 +80,10 @@ internal static class RunnerCommand
 
     private static async Task<int> RunOnce(RunnerInstance instance, StationProfile? profile, string package, string[] args)
     {
-        var plan = RunPackage.Open(package);
+        var ledger = new RunnerLedger(instance);
+        await ledger.Recover(new RunnerBench(action => action(), instance.Storage, ledger));
+        if (ledger.HasPending || ledger.Blocked) throw new InvalidOperationException("存在未交接批次，请使用本机操作台复核。");
+        var plan = RunPackage.Open(package, out var bytes);
         if (profile != null) plan = plan.WithStations(profile);
         if (plan.Operation.Review || plan.Operation.Checks.Length != 0)
             throw new InvalidOperationException("需要逐项确认或结果签收，请使用窗口或 --session。");
@@ -97,7 +100,8 @@ internal static class RunnerCommand
                 throw new ArgumentException($"整批模式需要 {plan.Stations.Ids.Length} 个编号。");
             inputs = args[3..].Select((serial,i) => new StationInput(plan.Stations.Ids[i], serial)).ToArray();
         }
-        var batch = await plan.RunAsync(instance.Storage, inputs, default);
+        var batch = await ledger.Execute(Guid.NewGuid(), plan, bytes, inputs, [], default);
+        ledger.Handoff(batch.Id);
         Console.WriteLine(batch.Directory);
         if (batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
             r.Verdict is not (TestVerdict.Pass or TestVerdict.Fail))) return 3;

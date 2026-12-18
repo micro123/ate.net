@@ -22,7 +22,9 @@ internal sealed record RunnerReply(bool Ok, string? Error, bool Loaded, bool Run
 // Exercise the installed executable, including its own child processes, over local standard streams.
 internal sealed class RunnerClient : IDisposable
 {
-    public static string Published => Path.GetFullPath("build/managed/publish/Ate.Runner/release/Ate.Runner.exe");
+    public static string Published => Path.GetFullPath(Environment.GetEnvironmentVariable("ATE_RUNNER_EXE") ??
+        (OperatingSystem.IsWindows() ? "build/managed/publish/Ate.Runner/release/Ate.Runner.exe"
+            : "build/managed/publish/Ate.Runner/release_linux-x64/Ate.Runner"));
     public Process Process { get; }
     private readonly Task<string> _errors;
     private bool _disposed;

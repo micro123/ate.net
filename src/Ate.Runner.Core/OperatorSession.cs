@@ -74,7 +74,7 @@ internal sealed class OperatorSession(RunnerBench bench)
                 job.AcceptResults();
                 return !job.ReceiptPending;
             case "next" when job is { Finished: true, Running: false, ReceiptPending: false }:
-                job.NextBatch();
+                bench.Next(job);
                 return true;
             case "exit":
                 bench.StopAll();
@@ -89,7 +89,7 @@ internal sealed class OperatorSession(RunnerBench bench)
         var package = bench.Package;
         return JsonSerializer.Serialize(new
         {
-            Ok = ok, Error = error, Loaded = package != null, Running = job?.Running == true, Finished = job?.Finished == true,
+            Ok = ok, Error = error, bench.Recovering, Holds = bench.Ledger?.Holds, Loaded = package != null, Running = job?.Running == true, Finished = job?.Finished == true,
             ReceiptPending = job?.ReceiptPending == true, NeedsCheck = job?.NeedsCheck == true, Prompt = job?.Prompt ?? "",
             Title = package == null ? "尚未装载运行包" : $"{package.Name}    /    v{package.Version}",
             Status = job?.Status ?? bench.Status, LastDirectory = job?.LastDirectory,
@@ -104,7 +104,7 @@ internal sealed class OperatorSession(RunnerBench bench)
             {
                 var s = bench[id];
                 return new { s.Id, s.Serial, s.State, s.Job.Running, s.Job.Finished, s.Job.ReceiptPending,
-                    s.Job.NeedsCheck, s.Job.Confirmed, s.Job.LastDirectory, s.Job.Preparing };
+                    s.Job.NeedsCheck, s.Job.Confirmed, s.Job.LastDirectory, s.Job.Preparing, s.Job.Phase, s.Job.JobId, s.Job.BatchId };
             })
         });
     }

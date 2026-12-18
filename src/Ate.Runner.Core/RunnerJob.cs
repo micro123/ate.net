@@ -21,13 +21,26 @@ internal sealed class RunnerStation(string id, RunnerJob job)
             Job.SerialChanged();
         }
     }
+    internal void Recover(string serial) => _serial = serial;
     public void Reset()
     {
         _serial = "";
+        _waiting.Clear();
         State = "等待";
         Summary = "";
     }
-    public string State { get; set; } = "等待";
+    private readonly HashSet<Guid> _waiting = [];
+    internal void Wait(Guid invocation, bool start)
+    {
+        if (start) _waiting.Add(invocation); else _waiting.Remove(invocation);
+    }
+    public bool Waiting => _waiting.Count > 0;
+    private string _state = "等待";
+    public string State
+    {
+        get => Waiting && Job.Running ? "等待仪器" : _state;
+        set => _state = value;
+    }
     public string Summary { get; set; } = "";
 }
 
@@ -41,6 +54,11 @@ internal sealed class RunnerJob
     private readonly Action<RunnerJob> _changed;
     private readonly Action<StationInput[]> _validate;
     private readonly Func<bool> _localAllowed;
+    private readonly RunnerLedger? _ledger;
+    private readonly byte[] _bytes;
+    public Guid? JobId { get; private set; }
+    public Guid? BatchId { get; private set; }
+    public string Phase { get; private set; } = "idle";
     internal bool CanEdit => _localAllowed() && !Running && !Finished;
     internal bool Preparing { get; private set; }
     private CancellationTokenSource? _stop;
@@ -64,7 +82,7 @@ internal sealed class RunnerJob
     private bool Replay => _package.Visual?.HasInspectionPlan == true;
 
     public RunnerJob(RunPackage package, IEnumerable<string> ids, string storage, Action<Action> post, Action<RunnerJob> changed,
-        Action<StationInput[]> validate, Func<bool> localAllowed)
+        Action<StationInput[]> validate, Func<bool> localAllowed, RunnerLedger? ledger, byte[] bytes)
     {
         _package = package;
         _storage = storage;
@@ -72,6 +90,8 @@ internal sealed class RunnerJob
         _changed = changed;
         _validate = validate;
         _localAllowed = localAllowed;
+        _ledger = ledger;
+        _bytes = bytes;
         Stations = ids.Select(id => new RunnerStation(id, this)).ToArray();
     }
 
@@ -79,6 +99,7 @@ internal sealed class RunnerJob
     public void SerialChanged()
     {
         Preparing = true;
+        Phase = "preparing";
         if (Confirmed > 0) Status = "编号已变更，请重新确认。";
         Confirmed = 0;
         _changed(this);
@@ -95,37 +116,51 @@ internal sealed class RunnerJob
 
     public void AcceptResults()
     {
-        if (!ReceiptPending || Running || !Finished) return;
+        if (!ReceiptPending || Running || !Finished || LastDirectory == null) return;
         if (LastDirectory is { } directory)
         {
             try
             {
-                var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
-                {
-                    Reviewed = DateTimeOffset.UtcNow, Package = _package.Digest, Stations = Inputs()
-                });
-                string destination = Path.Combine(directory, "review.json");
-                string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try
-                {
-                    using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
-                    {
-                        file.Write(data);
-                        file.Flush(true);
-                    }
-                    File.Move(temporary, destination);
-                }
-                finally { if (File.Exists(temporary)) File.Delete(temporary); }
+                if (BatchId is not { } id) throw new InvalidDataException("不存在有效批次。");
+                if (_ledger != null) _ledger.Review(id);
+                else Durable.Write(Path.Combine(directory, "review.json"),
+                    ReviewReceipt.For(ExecutionIdentity.For(id, _package, TestRunPurpose.Simulation, Inputs())));
             }
             catch (Exception e) { Status = "签收记录未保存，请检查目录。 " + e.Message; return; }
         }
+        Phase = "next";
         ReceiptPending = false;
         Status = "已复核，可换件或装载其他运行包。";
+    }
+
+    internal void Handoff()
+    {
+        if (BatchId is { } batch) _ledger?.Handoff(batch);
+    }
+
+    internal void Restore(RecoveredRun record)
+    {
+        JobId = record.Ticket.JobId;
+        BatchId = record.Ticket.Identity.Batch;
+        LastDirectory = Path.Combine(_storage, BatchId.Value.ToString("N"));
+        CanReport = Directory.Exists(Path.Combine(LastDirectory, "reports"));
+        foreach (var s in Stations)
+            s.Recover(record.Ticket.Identity.Stations.Single(i => i.Id == s.Id).Serial);
+        foreach (var result in record.Results) Display(result);
+        Finished = true;
+        Confirmed = Operation.Checks.Length;
+        ReceiptPending = record.Ticket.Review && !record.Reviewed;
+        Phase = ReceiptPending ? "review" : "next";
+        Status = ReceiptPending ? "已恢复原批次，请复核签收。" : "已恢复原批次，请换件。";
+        Details = string.Join("\n\n", record.Results.Select(r => string.Join("\n", ScriptBench.Describe(r))));
     }
 
     public void NextBatch()
     {
         if (Running || !Finished || ReceiptPending) return;
+        Handoff();
+        Phase = "idle";
+        JobId = BatchId = null;
         Confirmed = 0;
         Preparing = false;
         Finished = CanReport = false;
@@ -157,18 +192,22 @@ internal sealed class RunnerJob
         Status = Replay ? "正在复算 PCS 记录…" : package.Stations.Independent ? "等待空闲执行名额…" :
             $"正在执行 {inputs.Length} 工位仿真…";
         Details = "";
+        Phase = package.Stations.Independent ? "queued" : "admitting";
+        var jobId = Guid.NewGuid();
+        JobId = jobId;
         _stop = new();
         var token = _stop.Token;
         _changed(this);
         Pending = Task.Run(async () =>
         {
             bool admitted = false;
-            void Admitted()
+            void Admitted(Guid? id)
             {
                 admitted = true;
-                if (!package.Stations.Independent) return;
                 _post(() =>
                 {
+                    BatchId = id;
+                    Phase = "running";
                     Stations[0].State = "运行中";
                     if (!token.IsCancellationRequested) Status = "正在执行仿真…";
                     _changed(this);
@@ -176,8 +215,12 @@ internal sealed class RunnerJob
             }
             try
             {
-                var batch = await package.RunAsync(_storage, inputs, token, result => _post(() => Display(result)), confirmed,
-                    monitor ? QueueReadings(reading!) : null, Admitted);
+                void Completed(TestRunResult result) => _post(() => Display(result));
+                var readings = monitor ? QueueReadings(reading!) : null;
+                var batch = _ledger == null
+                    ? await package.RunAsync(_storage, inputs, token, Completed, confirmed, readings, () => Admitted(null))
+                    : await _ledger.Execute(jobId, package, _bytes, inputs, confirmed, token, Completed, readings,
+                        id => Admitted(id), () => _post(() => { Phase = "archiving"; _changed(this); }));
                 var measurements = new Dictionary<string, MeasurementSeries[]>();
                 var pages = new List<VisualOutputs>();
                 string outputError = "";
@@ -207,6 +250,7 @@ internal sealed class RunnerJob
                     ? PcsReport.RunSummary(source,result) : null;
                 _post(() =>
                 {
+                    BatchId = batch.Id;
                     LastDirectory = batch.Directory;
                     Readings = measurements;
                     CompletedOutputs = frame;
@@ -223,8 +267,10 @@ internal sealed class RunnerJob
                     Status = batch.Results.Any(r => r.State == TestRunState.Cancelled) ? "取消完成，请复核已记录的结果。" :
                         summary != null ? summary : review ? "存在未判定、异常或未完成的记录，请复核。" :
                         $"测试结束    合格 {batch.Results.Count(r => r.Verdict == TestVerdict.Pass)}    超限 {batch.Results.Count(r => r.Verdict == TestVerdict.Fail)}";
+                    if (batch.TemplateFailed) Status += "  模板报告失败。";
                     Finished = true;
                     ReceiptPending = package.Operation.Review;
+                    Phase = ReceiptPending ? "review" : "next";
                 });
             }
             catch (Exception e)
@@ -235,12 +281,15 @@ internal sealed class RunnerJob
                     {
                         Status = token.IsCancellationRequested ? "已取消排队，未启动。" : "未启动    " + e.Message;
                         Confirmed = 0;
+                        Phase = "preparing";
+                        JobId = null;
                     }
                     else
                     {
                         Finished = true;
-                        ReceiptPending = package.Operation.Review;
-                        Status = token.IsCancellationRequested ? "取消完成" : "执行异常    " + e.Message;
+                        Phase = "interrupted";
+                        ReceiptPending = false;
+                        Status = (token.IsCancellationRequested ? "取消收尾异常" : "执行异常") + "，请复核。 " + e.Message;
                     }
                     foreach (var s in Stations.Where(s => s.State is "运行中" or "排队中"))
                     {
@@ -296,6 +345,7 @@ internal sealed class RunnerJob
     public void Stop()
     {
         if (_stop == null) return;
+        Phase = "cancelling";
         Status = "正在取消，等待工位退出…";
         _stop.Cancel();
         _changed(this);
@@ -307,6 +357,7 @@ internal sealed class RunnerJob
         foreach (var station in Stations) station.Reset();
         Confirmed = 0;
         Preparing = false;
+        Phase = "idle";
         Status = "已放弃本次准备，请重新扫码。";
         _changed(this);
     }

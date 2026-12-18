@@ -4,8 +4,11 @@ namespace Ate;
 // has created the data directory. Keep locks outside the history directory.
 internal static class RunnerPaths
 {
-    internal static string Canonical(string path)
+    internal static string Canonical(string path) => Canonical(path, 0);
+
+    private static string Canonical(string path, int depth)
     {
+        if (depth > 64) throw new IOException("数据目录链接嵌套过深。");
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string full = Path.GetFullPath(path);
         string root = Path.GetPathRoot(full)!;
@@ -18,7 +21,7 @@ internal static class RunnerPaths
             {
                 var target = info.ResolveLinkTarget(true);
                 if (target is not { Exists: true }) throw new IOException("数据目录链接目标无效。");
-                current = Canonical(target.FullName);
+                current = Canonical(target.FullName, depth + 1);
             }
             if (File.Exists(current)) throw new IOException("数据目录不能是文件。");
         }
@@ -33,6 +36,8 @@ internal static class RunnerPaths
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
+
+    internal static string Writing(string state, Guid id) => Path.Combine(state, "writing", id.ToString("N"));
 
     internal static FileStream BatchLock(string state, Guid id)
     {

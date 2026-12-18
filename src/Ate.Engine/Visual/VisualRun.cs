@@ -91,7 +91,7 @@ public static partial class VisualRun
             async Task<VirtualLease?> Acquire()
             {
                 if (port == null) return null;
-                var lease = await VirtualLease.EnterAsync(port.LeaseKey, token);
+                var lease = await VirtualLease.EnterAsync(port.LeaseKey, token, context.Invocation, frame.Plan?.Waiting);
                 waitMs = lease.WaitMs;
                 return lease;
             }
@@ -310,17 +310,25 @@ public static partial class VisualRun
                 return run;
             }));
         }
+        bool failed = false;
         if (project.Template is { } template)
         {
             var archive = new RunArchive(storage);
             foreach (var run in runs.Where(r => r.State == TestRunState.Completed && r.EvidenceComplete))
             {
                 var key = new RunKey(id, run.StationRunId);
-                var report = HistoryReport.Build(template, key, await archive.ReadAsync(key));
-                var path = Path.Combine(folder, "reports", run.StationId, "summary.html");
-                ReportTemplate.WriteNew(path, System.Text.Encoding.UTF8.GetBytes(report.Html()));
+                try
+                {
+                    var report = HistoryReport.Build(template, key, await archive.ReadLockedAsync(key));
+                    var path = Path.Combine(folder, "reports", run.StationId, "summary.html");
+                    ReportTemplate.WriteNew(path, System.Text.Encoding.UTF8.GetBytes(report.Html()));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    failed = true;
+                }
             }
         }
-        return new(id, folder, runs, new Dictionary<string, Trace>());
+        return new(id, folder, runs, new Dictionary<string, Trace>()) { TemplateFailed = failed };
     }
 }

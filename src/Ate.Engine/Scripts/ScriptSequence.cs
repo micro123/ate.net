@@ -139,7 +139,7 @@ internal sealed class ScriptSequence : IDisposable
             if (Lab?.SdkVersion != null && !Worker.Debugging) operation.CancelAfter(request.TimeoutMs);
             try
             {
-                using var lease = await VirtualLease.EnterAsync(port.LeaseKey, operation.Token);
+                using var lease = await VirtualLease.EnterAsync(port.LeaseKey, operation.Token, context.Invocation, _plan?.Waiting);
                 values["waitMs"] = TestValue.Numeric(lease.WaitMs, "ms");
                 var response = await context.DeviceAsync("bench", "exchange", values, operation.Token);
                 operation.Token.ThrowIfCancellationRequested();

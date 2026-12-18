@@ -11,11 +11,17 @@ public sealed record PlanIdentity(string Project, int Version, string Digest)
 
 public sealed record RunSummary(RunKey Key, string Serial, string Station, DateTimeOffset Start, TestRunPurpose Purpose,
     TestRunState State, TestVerdict Verdict, bool Complete, bool Simulation, Guid? RetestGroup, PlanIdentity? Plan = null);
-public sealed record RunIndex(RunSummary[] Rows, int Unavailable);
+public sealed record RunIndex(RunSummary[] Rows, int Unavailable)
+{
+    public int Processing { get; init; }
+}
 public sealed record ArchivedRun(TestRunResult Run, Trace? Trace, string Evidence, string[] Events, bool ReportVerified)
 {
     public Trace[] Traces { get; init; } = [];
     public bool IntegrityVerified { get; init; }
+    // Cancellation may leave a verified partial archive. It is still unsuitable
+    // for complete-evidence replay.
+    internal bool FilesVerified { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal IReadOnlyList<TestRunEvent> Journal { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
@@ -33,16 +39,35 @@ public sealed class RunArchive(string storage)
         return new TestDataStore(path);
     }
 
+    // Only managed Runner directories have this sidecar. Legacy/Studio archives
+    // remain readable in place without creating any new files next to them.
+    private IDisposable? Enter(Guid batch)
+    {
+        string state = RunnerPaths.State(storage);
+        if (!Directory.Exists(state)) return null;
+        var gate = RunnerPaths.BatchLock(state, batch);
+        if (!File.Exists(RunnerPaths.Writing(state, batch))) return gate;
+        gate.Dispose();
+        throw new BatchBusyException();
+    }
+
+    internal async Task<Guid[]> RunIdsLocked(Guid batch)
+    {
+        await using var data = Open(batch);
+        return TestHistory.RunIds(data).ToArray();
+    }
+
     public async Task<RunIndex> SearchAsync(string filter, DateTimeOffset? from = null, DateTimeOffset? until = null)
     {
         var rows = new List<RunSummary>();
-        int unavailable = 0;
+        int unavailable = 0, processing = 0;
         if (!Directory.Exists(storage)) return new([], 0);
         foreach (string directory in Directory.EnumerateDirectories(storage))
         {
             if (!Guid.TryParseExact(Path.GetFileName(directory), "N", out var batch)) continue;
             try
             {
+                using var gate = Enter(batch);
                 await using var data = Open(batch);
                 foreach (Guid id in TestHistory.RunIds(data))
                 {
@@ -55,12 +80,19 @@ public sealed class RunArchive(string storage)
                         run.EvidenceComplete, run.Simulation, run.RetestGroupId, PlanIdentity.Of(run)));
                 }
             }
+            catch (BatchBusyException) { processing++; }
             catch (Exception error) when (error is not OutOfMemoryException) { unavailable++; }
         }
-        return new(rows.OrderByDescending(row => row.Start).ThenBy(row => row.Key.Run).ToArray(), unavailable);
+        return new(rows.OrderByDescending(row => row.Start).ThenBy(row => row.Key.Run).ToArray(), unavailable) { Processing = processing };
     }
 
     public async Task<ArchivedRun> ReadAsync(RunKey key)
+    {
+        using var gate = Enter(key.Batch);
+        return await ReadLockedAsync(key).ConfigureAwait(false);
+    }
+
+    internal async Task<ArchivedRun> ReadLockedAsync(RunKey key)
     {
         await using var data = Open(key.Batch);
         if (!TestHistory.RunIds(data).Contains(key.Run)) throw new InvalidDataException("记录已移除。");
@@ -97,7 +129,8 @@ public sealed class RunArchive(string storage)
             $"#{e.Sequence}   {e.Utc.ToLocalTime():HH:mm:ss.fff}   {e.Kind}   {e.Invocation?.StepPath}   {e.Message}").ToArray();
         return new(run, traces.FirstOrDefault(), evidence, events, verified)
         {
-            Journal = journal, Traces = traces, Snapshot = source, IntegrityVerified = problems.Count == 0 && run.EvidenceComplete
+            Journal = journal, Traces = traces, Snapshot = source, FilesVerified = problems.Count == 0,
+            IntegrityVerified = problems.Count == 0 && run.EvidenceComplete
         };
     }
 }

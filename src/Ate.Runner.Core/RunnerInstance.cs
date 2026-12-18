@@ -33,6 +33,9 @@ internal sealed class RunnerInstance : IDisposable
 internal static class Durable
 {
     internal static void Write<T>(string file, T value, bool replace = false)
+        => Bytes(file, JsonSerializer.SerializeToUtf8Bytes(value), replace);
+
+    internal static void Bytes(string file, byte[] bytes, bool replace = false)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -40,7 +43,7 @@ internal static class Durable
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, value);
+                stream.Write(bytes);
                 stream.Flush(true);
             }
             File.Move(temporary, file, replace);

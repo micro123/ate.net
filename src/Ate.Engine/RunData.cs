@@ -13,7 +13,10 @@ public sealed record StationInput(string Id, string Serial);
 public sealed record Trace(Guid Source, double[] Samples, double Period, string Unit = "V",
     string Channel = "", string? Clock = null, int FirstSample = 0, Guid Run = default, string Label = "");
 public sealed record BatchResult(Guid Id, string Directory, IReadOnlyList<TestRunResult> Results,
-    IReadOnlyDictionary<string, Trace> Traces);
+    IReadOnlyDictionary<string, Trace> Traces)
+{
+    public bool TemplateFailed { get; init; }
+}
 
 internal static class RunData
 {

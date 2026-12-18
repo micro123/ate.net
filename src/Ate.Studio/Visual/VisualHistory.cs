@@ -277,7 +277,7 @@ public sealed partial class VisualDesk
             Read(() => archive.SearchAsync(text), index =>
             {
                 var rows = index.Rows.Where(row => choice == 0 || Outcome(row) == choice - 1).ToArray();
-                string summary = $"{origin}    {rows.Length} 条记录    {index.Unavailable} 批不可读";
+                string summary = $"{origin}    {rows.Length} 条记录    {index.Processing} 批处理中    {index.Unavailable} 批不可读";
                 Status = summary;
                 void Show(int start)
                 {

@@ -13,7 +13,8 @@ internal sealed class VirtualLease : IDisposable
     public double WaitMs { get; private init; }
     private VirtualLease(string name, Slot slot) { _name = name; _slot = slot; }
 
-    public static async Task<VirtualLease> EnterAsync(string name, CancellationToken token)
+    public static async Task<VirtualLease> EnterAsync(string name, CancellationToken token, TestInvocation? invocation = null,
+        Action<TestInvocation, bool>? waiting = null)
     {
         Slot slot;
         lock (Slots)
@@ -24,7 +25,14 @@ internal sealed class VirtualLease : IDisposable
         var start = Stopwatch.GetTimestamp();
         try
         {
-            await slot.Gate.WaitAsync(token);
+            var pending = slot.Gate.WaitAsync(token);
+            if (pending.IsCompleted || invocation == null || waiting == null) await pending;
+            else
+            {
+                waiting(invocation, true);
+                try { await pending; }
+                finally { waiting(invocation, false); }
+            }
             return new(name, slot) { WaitMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds };
         }
         catch { ReleaseReference(name, slot); throw; }

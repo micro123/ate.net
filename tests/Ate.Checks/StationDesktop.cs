@@ -164,7 +164,7 @@ internal static partial class StationChecks
             Scan("S01","SN-A");
             Button("Confirm");
             Button("Start");
-            Until(runner,() => model["S01"].State == "运行中", () => model.Status);
+            Until(runner,() => model["S01"].State == "等待仪器", () => model.Status);
             Check(!bindings.Input("S01").IsEnabled && bindings.Input("S02").IsEnabled &&
                 !view.Find<Button>("SettingsKey").IsEnabled && !model.CanChange, "per-station interlock");
             Reject(() => model.Configure(null));
@@ -176,7 +176,7 @@ internal static partial class StationChecks
                 model.CompletedOutputs?.Snapshots.All(s => s.Identity.Station == "S02") == true, "separate outputs " + model.Status);
             var cards = (Grid)view.Find<Border>("Dashboard").Child!;
             string Field(int i) => ((TextBlock)((Border)cards.Children[i]).Child!).Text;
-            Check(Field(0).Contains("SN-B") && Field(1).Contains("运行中"), "current and named status cards");
+            Check(Field(0).Contains("SN-B") && Field(1).Contains("等待仪器"), "current and named status cards");
             Capture(runner, "stations-compact");
             Button("Monitor");
             Check(view.Find<TextBlock>("MonitorTitle").Text.Contains("S02") &&
@@ -279,7 +279,7 @@ internal static partial class StationChecks
             Scan("S02", "SN-LOCK");
             Button("Confirm");
             Button("Start");
-            Until(runner, () => model["S02"].State == "运行中", () => model.Status);
+            Until(runner, () => model["S02"].State == "等待仪器", () => model.Status);
             Scan("S01", "SN-QUEUE");
             Button("Confirm");
             Button("Start");
