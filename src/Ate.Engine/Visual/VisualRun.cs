@@ -26,6 +26,7 @@ public static partial class VisualRun
     {
         public readonly ExtensionExecution Extensions = extensions;
         public StationPlan? Plan { get; init; }
+        public readonly StationSubmission Submission = new();
         public readonly ConcurrentDictionary<string,string> WaveIds = new();
         public readonly Guid Batch = batch;
         public readonly VisualProject Project = project;
@@ -45,6 +46,7 @@ public static partial class VisualRun
         public async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
         {
             var frame = frames[context.Invocation.StationId];
+            if (op.Index == 0) await frame.Submission.BeforeFirstStep(token);
             var b = op.Node;
             if (op.Index < frame.Next) return Skipped(frame,b,scalar);
             double input = b.Input == "" ? op.Argument : frame.Numbers[b.Input];
@@ -284,7 +286,7 @@ public static partial class VisualRun
         Dictionary<string,ExtensionStore.Installed>? approved = null, StationPlan? stationsPlan = null,
         PublishedDebug? debug = null)
     {
-        token.ThrowIfCancellationRequested();
+        if (admission == null && debug == null) token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
         if (project.Inspections != null)
         {
@@ -311,9 +313,7 @@ public static partial class VisualRun
             {
                 var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 || debug != null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
                     Report: new("visual", 1, project.Name), ReportDirectory: Path.Combine(folder, "reports", s.Id), ReportRequired: true);
-                var ticket = host.Submit(s.Id, s.Serial, plan, cancellationToken: token, options: options);
-                stationsPlan.Submitted?.Invoke(s.Id, ticket.Id);
-                var run = await ticket.Completion;
+                var run = await frames[s.Id].Submission.Run(host,s,plan,options,token,stationsPlan.Submitted);
                 run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed?.Invoke(run);
                 return run;

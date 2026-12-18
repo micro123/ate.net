@@ -38,20 +38,21 @@ public static class ScriptBench
         ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName, DebugPoint? debug = null, Guid? group = null, Guid? campaign = null,
         Action<int>? stepStarted = null, OperatorAdmission? admission = null, StationPlan? stationsPlan = null)
     {
-        token.ThrowIfCancellationRequested();
+        if (admission == null) token.ThrowIfCancellationRequested();
         project.CheckSize();
         using var reservation = stationsPlan == null
             ? new BenchReservation(project.DevicePlan(), inputs.Select(s => s.Id), manual: false)
             : new BenchReservation(stationsPlan, inputs);
-        // Bound plans start workers only once TestEngine admits their stations.
+        var submissions = inputs.ToDictionary(input => input.Id, _ => new StationSubmission());
+        // A cancelled admission must not start a script worker.
         var sequences = inputs.ToDictionary(s => s.Id, s => new Lazy<ScriptSequence>(() =>
             new(project, s.Id, s.Serial, token, debug, stationsPlan) { StepStarted = stepStarted }));
         try
         {
-            if (stationsPlan?.Digest == null)
+            if (admission == null && stationsPlan?.Digest == null)
                 foreach (var seq in sequences.Values) _ = seq.Value;
             var registry = new TestRegistry();
-            var plan = ScriptSequence.Prepare(registry, project.Digest(), id => sequences[id].Value, projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest);
+            var plan = ScriptSequence.Prepare(registry, project.Digest(), id => sequences[id].Value, projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest, submissions);
             var batch = admission?.Batch ?? Guid.NewGuid();
             string folder = Path.Combine(storage, batch.ToString("N"));
             project.Create(Path.Combine(folder, "source"));
@@ -65,7 +66,7 @@ public static class ScriptBench
                 host.Devices.RegisterProvider(id, 1, () => new ScriptDevice(() => sequences[input.Id].Value, input.Id));
                 host.Devices.Add(new(id, id, 1, new Dictionary<string, TestValue>(), "SIMULATED:js-" + input.Id));
                 host.ConfigureStation(new(input.Id, [new("bench", id)]));
-                await host.Devices.ConnectAsync(id, token);
+                await host.Devices.ConnectAsync(id, admission == null ? token : default);
             }
             if (host.Devices.Snapshot().Any(d => d.Identity?.Simulation != true))
                 throw new InvalidDataException("仿真身份缺失。");
@@ -75,9 +76,7 @@ public static class ScriptBench
                     Purpose: release == null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
                     Report: new("js", 1, "脚本工程 / " + (release?.Name ?? "仿真调试")),
                     ReportDirectory: Path.Combine(folder, "reports", input.Id), ReportRequired: true);
-                var ticket = host.Submit(input.Id, input.Serial, plan, cancellationToken: token, options: options);
-                stationsPlan?.Submitted?.Invoke(input.Id, ticket.Id);
-                var run = await ticket.Completion;
+                var run = await submissions[input.Id].Run(host,input,plan,options,token,stationsPlan?.Submitted);
                 if (sequences[input.Id].IsValueCreated) sequences[input.Id].Value.Dispose();
                 run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed(run);

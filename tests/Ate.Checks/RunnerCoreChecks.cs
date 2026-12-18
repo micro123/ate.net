@@ -72,6 +72,7 @@ internal static partial class StationChecks
         }
         Console.WriteLine("Runner lifecycle, local management, directory ownership, discard and headless batch passed");
         Recovery(root, headless, desktop);
+        CancelAfterAdmission(root).GetAwaiter().GetResult();
         FailedVerification(root).GetAwaiter().GetResult();
         CrashRecovery(root, headless);
     }
@@ -148,6 +149,32 @@ internal static partial class StationChecks
         Check(archive.SearchAsync("").GetAwaiter().GetResult().Rows.Length == 3, "archive readable when released");
         Console.WriteLine("Multi-job receipt recovery, frozen wiring, wrong-batch receipt and archive locks passed");
     }
+    private static async Task CancelAfterAdmission(string root)
+    {
+        using var instance = new RunnerInstance(Path.Combine(root, "cancel-at-admission"));
+        var ledger = new RunnerLedger(instance);
+        string visual = RunPackage.Publish(root,Ate.Visual.VisualExamples.LoadSweep());
+        var source = new ScriptProject("function exchange(){return 0;}", "function evaluate(item,v){return v;}",
+            "function* flow(){yield test('read','get',0,'identity','V',1,8);}");
+        var script = new ScriptRelease("Cancel",1,source,source.Digest());
+        var file = Path.Combine(root,"cancel.atepkg");
+        File.WriteAllBytes(file,JsonSerializer.SerializeToUtf8Bytes(
+            new RunPackage.Envelope(RunPackage.Format,script,RunPackage.Checksum(script))));
+        foreach (string path in new[] {visual,file})
+        {
+            var package = RunPackage.Open(path,out var bytes);
+            using var cancel = new CancellationTokenSource();
+            var inputs = package.Stations.Ids.Select(id => new StationInput(id,"TEST-" + id)).ToArray();
+            var batch = await ledger.Execute(Guid.NewGuid(),package,bytes,inputs,[],cancel.Token,
+                admitted:_ => cancel.Cancel()).WaitAsync(TimeSpan.FromSeconds(20));
+            Check(!ledger.Blocked && batch.Results.Count == inputs.Length &&
+                batch.Results.All(r => r.State == SimpleSharp.TestEngine.TestRunState.Cancelled &&
+                    !r.Steps.Any(s => s.Outputs.ContainsKey("value"))), "every admitted station has a real cancellation");
+            ledger.Handoff(batch.Id);
+        }
+        Console.WriteLine("Cancellation during admission preserves all station results in visual and script batches");
+    }
+
     private static async Task FailedVerification(string root)
     {
         using var instance = new RunnerInstance(Path.Combine(root, "queue"));
