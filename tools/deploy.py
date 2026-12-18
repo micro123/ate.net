@@ -13,6 +13,10 @@ import zipfile
 PUBLISH = Path(__file__).resolve().parents[1] / "build/managed/publish"
 MANIFEST = "ate-release.json"
 APPS = ("Ate.Studio", "Ate.Runner")
+HEADLESS = "Ate.Runner.Headless"
+HOSTS = (*APPS, HEADLESS)
+PORTABLE = "ATE.NET/Host/3"
+RIDS = ("win-x64", "linux-x64", "linux-arm64")
 NATIVE = set(("brotlicommon brotlidec bz2 freetype harfbuzz icudt78 icuuc78 libpng16 "
               "libsharpyuv libwebp libwebpdemux simple_sharp_media simple_sharp_native z").split())
 PREVIOUS = "ATE.NET/Windows/1"
@@ -96,19 +100,108 @@ def checklist(data, app, version, profile=CURRENT):
     })
 
 
+def entrypoint(app, rid):
+    return app + (".exe" if rid == "win-x64" else "")
+
+
+def check_machine(data, rid):
+    if rid == "win-x64":
+        offset = int.from_bytes(data[60:64], "little")
+        require(data.startswith(b"MZ") and data[offset:offset+6] == b"PE\0\0d\x86", "expected x64 Windows binary")
+    else:
+        machine = int.from_bytes(data[18:20], "little")
+        require(data.startswith(b"\x7fELF\x02\x01") and machine == (183 if rid == "linux-arm64" else 62),
+                "wrong Linux binary architecture")
+
+
+def host_checklist(data, app, version, rid):
+    # Windows/1 and Windows/2 retain their own exact file and dependency sets.
+    require(app in HOSTS and rid in RIDS, "unknown host or platform")
+    require(rid != "linux-arm64" or app == HEADLESS, "unsupported desktop platform")
+    require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version), "invalid release version")
+    expected = {app}
+    native = set()
+    other = set()
+    virtual = set()
+    if app == HEADLESS:
+        expected.update("Acornima Ate.Engine Jint SimpleSharp.Core SimpleSharp.TestEngine SimpleSharp.Data "
+                        "SimpleSharp.Data.Analysis SimpleSharp.Data.Pipeline".split())
+    else:
+        expected.update(BASE)
+        other.add("SimpleSharp.Gui.Pinyin-LICENSE.txt")
+        if rid == "win-x64":
+            native.update(name + ".dll" for name in NATIVE)
+        else:
+            native.add("libsimple_sharp_native.so")
+    if app == APPS[0]:
+        expected.update(EXTRA)
+        if rid == "linux-x64":
+            virtual.update({"runtime.native.System.IO.Ports", "runtime.linux-x64.runtime.native.System.IO.Ports"})
+            native.add("libSystem.IO.Ports.Native.so")
+    else:
+        expected.add("Ate.Runner.Core")
+    exe = entrypoint(app, rid)
+    metadata = {exe, app + ".runtimeconfig.json", app + ".deps.json"}
+    required = {ASSEMBLIES.get(d, d) + ".dll" for d in expected} | native | other | metadata
+    require(set(data) == required, app + " unexpected or missing runtime files: " + ", ".join(sorted(set(data) ^ required)))
+    for name in native | {exe}:
+        check_machine(data[name], rid)
+    require((app + ".dll").encode() in data[exe], "entry point targets another application")
+    runtime = json.loads(data[app + ".runtimeconfig.json"])["runtimeOptions"]
+    framework = runtime["framework"]
+    require(runtime["tfm"] == "net10.0" and framework["name"] == "Microsoft.NETCore.App"
+            and framework["version"].startswith("10."), "unexpected runtime")
+    graph = json.loads(data[app + ".deps.json"])
+    target = graph["runtimeTarget"]["name"]
+    # The existing Windows Runner publish command uses the Windows apphost
+    # with a portable managed dependency graph. Still check the PE architecture.
+    require(target == ".NETCoreApp,Version=v10.0/" + rid or
+            (app == "Ate.Runner" and rid == "win-x64" and target == ".NETCoreApp,Version=v10.0"),
+            "runtime target mismatch")
+    deps = sorted(graph["libraries"])
+    require({d.split("/")[0] for d in deps} == expected | virtual and len(deps) == len(expected | virtual)
+            and sorted(graph["targets"][target]) == deps, "dependency mismatch")
+    for key, assets in graph["targets"][target].items():
+        assembly = key.split("/")[0]
+        runtime_files = assets.get("runtime", {})
+        filename = ASSEMBLIES.get(assembly, assembly) + ".dll"
+        require(not assets.get("runtimeTargets") and not assets.get("resources"), "unexpected extra assets")
+        if assembly in virtual:
+            require(not runtime_files, "unexpected native package runtime")
+        else:
+            require(len(runtime_files) == 1 and all(path.split("/")[-1] == filename and
+                    detail.get("localPath", filename) == filename for path, detail in runtime_files.items()),
+                    "runtime assets differ for " + key)
+        ports = "runtimes/linux-x64/native/libSystem.IO.Ports.Native.so"
+        require(set(assets.get("native", {})) ==
+                ({ports} if assembly == "runtime.linux-x64.runtime.native.System.IO.Ports" else set()),
+                "native assets differ for " + key)
+    size = sum(map(len, data.values()))
+    require(size < MAX, "distribution too large")
+    return encode({"format": PORTABLE, "app": app, "version": version, "rid": rid,
+                   "entry": exe, "deployment": "framework-dependent", "simulationOnly": True,
+                   "runtime": framework, "dependencies": deps, "bytes": size,
+                   "files": {name: {"bytes": len(b), "sha256": digest(b)} for name, b in data.items()}})
+
+
 def verify(data):
     raw = data.pop(MANIFEST)
     meta = json.loads(raw)
-    require(raw == checklist(data, meta["app"], meta["version"], meta["format"]), "release checksum or metadata mismatch")
+    expected = (host_checklist(data, meta["app"], meta["version"], meta["rid"]) if meta["format"] == PORTABLE
+                else checklist(data, meta["app"], meta["version"], meta["format"]))
+    require(raw == expected, "release checksum or metadata mismatch")
     data[MANIFEST] = raw
     return meta
 
 
 def read_archive(path):
     with zipfile.ZipFile(path) as z:
-        require(len(z.infolist()) <= len(files(APPS[0])) + 1 and sum(i.file_size for i in z.infolist()) <= MAX, "oversize archive")
+        require(len(z.infolist()) <= len(files(APPS[0])) + 3 and sum(i.file_size for i in z.infolist()) <= MAX, "oversize archive")
         require(len(z.namelist()) == len(set(z.namelist())), "duplicate filenames")
         data = {i.filename: z.read(i) for i in z.infolist()}
+        preview = json.loads(data[MANIFEST])
+        if preview["format"] == PORTABLE and preview["rid"].startswith("linux-"):
+            require(z.getinfo(preview["app"]).external_attr >> 16 & 0o111, "missing executable bit")
     meta = verify(data)
     if meta["app"] == APPS[1]:
         require(path.stat().st_size < 25 * 1024 * 1024, "Runner archive too large")
@@ -141,23 +234,41 @@ def verify_revision(data, version):
     return host, next(iter(revisions["SimpleSharp."]))
 
 
+def collect_host(app, version, rid):
+    folder = PUBLISH / app / ("release_" + rid)
+    require(folder.is_dir(), "publish " + app + " for " + rid + " before packaging")
+    exe = folder / entrypoint(app, rid)
+    if rid.startswith("linux-"):
+        require(exe.stat().st_mode & 0o111, "missing executable bit")
+    entries = [f for f in folder.rglob("*") if f.is_file() and f.suffix.lower() not in (".xml", ".pdb")]
+    data = {f.relative_to(folder).as_posix(): f.read_bytes() for f in entries}
+    data[MANIFEST] = host_checklist(data, app, version, rid)
+    return data
+
+
 def collect(app, version):
     folder = PUBLISH / app / ("release_win-x64" if app == APPS[0] else "release")
     require(folder.is_dir(), "publish " + app + " to " + str(folder) + " before packaging")
     entries = [f for f in folder.rglob("*") if f.is_file() and f.suffix.lower() not in (".xml", ".pdb")]
     data = {f.relative_to(folder).as_posix(): f.read_bytes() for f in entries}
-    data[MANIFEST] = checklist(data, app, version)
+    data[MANIFEST] = (host_checklist(data, app, version, "win-x64")
+                      if "Ate.Runner.Core.dll" in data or "Ate.Remote.dll" in data else checklist(data, app, version))
     return data
 
 
 def pack(app, data, output):
     output.mkdir(parents=True, exist_ok=True)
-    path = output / (app + "-win-x64.zip")
+    rid = json.loads(data[MANIFEST])["rid"]
+    path = output / (app + "-" + rid + ".zip")
     with tempfile.TemporaryDirectory(dir=output) as staging:
         temp = Path(staging) / path.name
         with zipfile.ZipFile(temp, "w") as archive:
             for name in sorted(data):
-                archive.writestr(zipfile.ZipInfo(name), data[name], zipfile.ZIP_DEFLATED, 6)
+                info = zipfile.ZipInfo(name)
+                if name == app and rid.startswith("linux-"):
+                    info.create_system = 3
+                    info.external_attr = 0o100755 << 16
+                archive.writestr(info, data[name], zipfile.ZIP_DEFLATED, 6)
         _, meta = read_archive(temp)
         os.replace(temp, path)
     print(app, meta["version"], len(meta["files"]), meta["bytes"], path.stat().st_size, digest(path.read_bytes()))
@@ -195,7 +306,7 @@ def read_extensions(folder):
 def installation_id(data, extensions):
     if not extensions:
         return digest(data[MANIFEST])
-    require(json.loads(data[MANIFEST])["format"] == CURRENT, "older releases cannot load extensions")
+    require(json.loads(data[MANIFEST])["format"] in (CURRENT, PORTABLE), "older releases cannot load extensions")
     return digest(encode({"application": digest(data[MANIFEST]),
                           "extensions": {name: digest(b) for name, b in extensions.items()}}))
 
@@ -209,8 +320,11 @@ def validated(home, ref):
     require(registry.resolve().parent == folder.resolve(), "unexpected extension directory")
     extensions = read_extensions(registry if registry.exists() else None)
     require(installation_id(data, extensions) == ref, "installation changed")
-    app = verify(data)["app"]
-    return folder / (app + ".exe")
+    meta = verify(data)
+    exe = folder / entrypoint(meta["app"], meta["rid"])
+    if meta["rid"].startswith("linux-"):
+        require(exe.stat().st_mode & 0o111, "missing executable bit")
+    return exe
 
 
 def switch(home, current, previous):
@@ -233,7 +347,9 @@ def install(home, archive, registry=None):
     if state.exists():
         current = json.loads(state.read_bytes())["current"]
         path = validated(home, current)
-        require(path.stem == meta["app"], "use a separate install directory per application")
+        old = json.loads((path.parent / MANIFEST).read_bytes())
+        require(old["app"] == meta["app"] and old["rid"] == meta["rid"],
+                "use a separate install directory per application and platform")
         if current == ref:
             return path
     else:
@@ -246,6 +362,8 @@ def install(home, archive, registry=None):
         try:
             for name, content in data.items():
                 (stage / name).write_bytes(content)
+                if name == meta["app"] and meta["rid"].startswith("linux-"):
+                    (stage / name).chmod(0o755)
             if extensions:
                 (stage / "extensions").mkdir()
                 for name, content in extensions.items():
@@ -262,6 +380,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("pack")
     p.add_argument("--version", required=True)
+    p.add_argument("--app", choices=HOSTS, help="package one standalone application")
+    p.add_argument("--rid", choices=RIDS, help="target operating system and architecture for --app")
     p.add_argument("--check-revision", action="store_true",
                    help="verify a Git version label against both Windows builds and their SimpleSharp revision")
     p.add_argument("--output", type=Path, default=PUBLISH)
@@ -273,6 +393,13 @@ def main():
         commands.add_parser(op).add_argument("home", type=Path)
     args = parser.parse_args()
     if args.command == "pack":
+        if args.app or args.rid:
+            require(args.app and args.rid, "specify both --app and --rid")
+            data = collect_host(args.app, args.version, args.rid)
+            if args.check_revision:
+                verify_revision(data, args.version)
+            pack(args.app, data, args.output)
+            return
         builds = {app: collect(app, args.version) for app in APPS}
         studio, runner = (builds[app] for app in APPS)
         require(all(studio.get(key) == data for key, data in runner.items() if key != MANIFEST and

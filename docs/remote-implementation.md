@@ -24,6 +24,20 @@
 - 本机用 `--manage <数据目录> status` 检查 `Holds`。优先找回原始证据，重启重新核对。只有在原记录已保留、执行确实停止且资源已释放后，管理员才能用 `--manage <数据目录> interrupt <批次号> "<处理理由>"` 登记无法恢复的中断。处理后重启，原占号与中断记录保留。此操作不会签收或生成成功结果。
 - 本机历史查询按批次协调。写入和核验中的批次显示处理中，其他已完成批次可照常读取。
 
+## 独立发布
+
+发布方式为框架依赖，目标机安装对应架构的 .NET 10 运行时。以无界面版为例，以下命令在仓库根执行。
+
+```sh
+dotnet publish src/Ate.Runner.Headless -c Release -r linux-x64 --self-contained false
+python3 tools/deploy.py pack --app Ate.Runner.Headless --rid linux-x64 --version local-check
+python3 tools/validation/check-hosts.py build/managed/publish/Ate.Runner.Headless-linux-x64.zip
+```
+
+- `Ate.Runner.Headless` 允许 `linux-x64`、`linux-arm64`、`win-x64`。`Ate.Studio` 和 `Ate.Runner` 允许 `linux-x64`、`win-x64`。替换上述工程名、应用名和平台标识。桌面应用另传 `-p:SimpleSharpNativeDir=<原生构建目录>`，使用目标平台原生文件。
+- 新清单校验入口、架构、依赖图、原生文件、执行权限和文件摘要。每个应用和平台采用独立安装目录。`--version local-check` 仅用于本机验证。用 Git 版本标记发行包时需另加 `--check-revision`。旧 Windows 包继续按原两种清单验证。
+- 在本机检查了 Linux x64 三个发布目录的打包、安装及回读。无界面服务从独立安装目录启动，去掉显示会话与原生库目录后仍可查询和退出。Linux ARM64、Windows x64 无界面包只验证交叉发布文件和清单。Linux 桌面检查使用现有 Debug 原生库。Windows 桌面原生发布与跨机运行待验。
+
 ## 复验
 
 在仓库根目录构建 `dotnet build Ate.slnx`，设置 GUI 所需的原生库路径后运行 `dotnet build/managed/bin/Ate.Checks/debug/Ate.Checks.dll <选项>`。下表只记录实际覆盖的环境。原始轨迹和临时数据不随仓库保存。
