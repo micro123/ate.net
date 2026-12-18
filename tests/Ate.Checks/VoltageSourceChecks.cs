@@ -20,6 +20,11 @@ internal static class VoltageSourceChecks
 
     public static async Task Run(string root)
     {
+        if (ScriptWorker.ReadDeviceFrame(new StringReader("one\ntwo\n")) != "one") throw new Exception("Worker crossed frame boundary.");
+        try { ScriptWorker.ReadDeviceFrame(new StringReader(new string('x', 524288))); throw new Exception("Oversized frame accepted."); }
+        catch (InvalidDataException) { }
+        try { ScriptWorker.ReadDeviceFrame(new StringReader("partial")); throw new Exception("Partial frame accepted."); }
+        catch (EndOfStreamException) { }
         Directory.CreateDirectory(root);
         var folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Power", "VoltageSource");
         var package = Path.Combine(root, "source.ateplugin");

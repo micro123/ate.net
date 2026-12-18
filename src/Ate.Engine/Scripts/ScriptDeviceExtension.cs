@@ -3,10 +3,11 @@ using SimpleSharp.TestEngine;
 
 namespace Ate.Scripts;
 
-/// <summary>由宿主明确选中的仿真驱动。脚本只接收方法名和按契约投影的数据。</summary>
+/// <summary>由宿主明确选中的驱动。服务访问需要与完整插件锁匹配的独立授权。</summary>
 public sealed class ScriptDeviceExtension : ITestEngineExtension
 {
-    private sealed record Declaration(string Interface, int Version, string[] Methods);
+    private sealed record Declaration(string Interface, int Version, string[] Methods, TestServiceRequirement[]? Requires = null);
+    private readonly ScriptServiceGrant? _grant;
     private readonly ScriptProject _project;
     private readonly TestContractId _contract;
     private readonly string[] _methods;
@@ -14,7 +15,7 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
     public TestExtensionId Identity { get; }
     public string ProviderId => Identity.Id;
 
-    public ScriptDeviceExtension(PluginLock plugins, string pluginId, TestContractId approvedInterface)
+    public ScriptDeviceExtension(PluginLock plugins, string pluginId, TestContractId approvedInterface, ScriptServiceGrant? grant = null)
     {
         var installed = plugins.Get(pluginId);
         if (!installed.Grant.Split(',').Contains("driver")) throw new InvalidDataException("插件未获得 driver 授权。");
@@ -26,13 +27,20 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
             new TestContractId(declaration.Interface, declaration.Version) != approvedInterface ||
             declaration.Methods.Any(name => string.IsNullOrWhiteSpace(name) || name == "verifySafeState"))
             throw new InvalidDataException("仿真驱动接口与宿主选择不匹配。");
+        var requirements = declaration.Requires ?? [];
+        if (grant == null ? requirements.Length != 0 :
+            !plugins.Equals(grant.ApprovedLock) || grant.PluginId != pluginId || requirements.Length == 0 ||
+            !requirements.OrderBy(r => r.Alias, StringComparer.Ordinal).SequenceEqual(
+                grant.Plan.Requires.OrderBy(r => r.Alias, StringComparer.Ordinal)))
+            throw new InvalidDataException("通信授权与插件锁、入口或服务声明不匹配。");
+        _grant = grant;
         Identity = new("script." + pluginId, 1);
         _model = $"{pluginId}@{plugin.Version}/{installed.Package.Checksum}";
         _contract = approvedInterface;
         _methods = declaration.Methods;
         var driver = $$"""
             const device = require({{JsonSerializer.Serialize("plugin:" + pluginId)}});
-            const methods = {{JsonSerializer.Serialize(_methods.Append("verifySafeState"))}};
+            const methods = {{JsonSerializer.Serialize(grant == null ? _methods.Append("verifySafeState") : _methods)}};
             for (const name of methods) {
                 if (!Object.hasOwn(device, name) || typeof device[name] !== "function")
                     throw new Error("Missing driver method: " + name);
@@ -54,18 +62,34 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
 
     public void Register(TestExtensionBuilder builder) =>
         builder.ImplementDeviceInterface(ProviderId, 1, _contract, _methods,
-            contract => new Provider(contract, _project, _model));
+            contract => new Provider(contract, _project, _model, _grant));
 
-    private sealed class Provider(TestDeviceInterface contract, ScriptProject project, string model) : ITestDeviceProvider
+    private sealed class Provider(TestDeviceInterface contract, ScriptProject project, string model, ScriptServiceGrant? grant) : ITestDeviceProvider
     {
-        public Task<ITestDeviceSession> OpenAsync(TestDeviceDefinition definition, CancellationToken cancellationToken)
+        public async Task<ITestDeviceSession> OpenAsync(TestDeviceDefinition definition, CancellationToken cancellationToken)
         {
             foreach (var method in contract.Methods)
                 foreach (var port in method.Inputs.Concat(method.Outputs)) CheckPort(port);
             if (definition.Configuration.Count != 0)
                 throw new InvalidDataException("仿真接口驱动不接受额外设备配置。");
-            return Task.FromResult<ITestDeviceSession>(new Session(definition.Id, model, contract,
-                ScriptWorker.OpenDevice(project, cancellationToken)));
+            if (grant == null) return new Session(definition.Id, model, contract, ScriptWorker.OpenDevice(project, cancellationToken));
+            var scope = await grant.Plan.OpenAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var policy = grant.CreatePolicy(scope);
+                if (!grant.Plan.Requires.Select(r => r.Alias).Order(StringComparer.Ordinal).SequenceEqual(policy.Methods.Keys.Order(StringComparer.Ordinal)))
+                    throw new InvalidDataException("服务门面与授权不匹配。");
+                var identity = await policy.IdentifyAsync(cancellationToken).ConfigureAwait(false);
+                var worker = ScriptWorker.OpenDevice(project, cancellationToken, policy.Methods);
+                return new ServiceSession(new Session(definition.Id, model, contract, worker), scope, policy,
+                    identity with { Model = identity.Model + "/" + model });
+            }
+            catch (Exception opening)
+            {
+                try { await scope.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception close) { throw new AggregateException(opening, close); }
+                throw;
+            }
         }
 
         private static void CheckPort(TestParameter port)
@@ -79,19 +103,49 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
         }
     }
 
+    private sealed class ServiceSession(Session driver, TestServiceScope scope, IScriptDevicePolicy policy,
+        TestDeviceIdentity identity) : ITestScopedDeviceSession
+    {
+        public TestDeviceIdentity Identity => identity;
+        private bool _failed;
+        public async Task<bool> VerifySafeStateAsync(CancellationToken token) =>
+            await policy.VerifySafeStateAsync(token).ConfigureAwait(false) && !_failed;
+
+        public async Task<IReadOnlyDictionary<string, TestValue>> ExecuteAsync(TestDeviceOperation context, string operation,
+            IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token)
+        {
+            context.CheckDispatch();
+            if (context.Cleanup) return await policy.CleanupAsync(context, operation, inputs, token).ConfigureAwait(false);
+            if (_failed) throw new TestStepException("ScriptRetired", "设备脚本已退场。", stateKnown: false);
+            try { return await driver.CallAsync(operation, inputs, token, new(context, policy)).ConfigureAwait(false); }
+            catch (Exception error)
+            {
+                _failed = true;
+                throw new TestStepException("ScriptServiceFailed", "设备方法未确认完成。", stateKnown: false, inner: error);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try { await driver.DisposeAsync().ConfigureAwait(false); }
+            finally { await scope.DisposeAsync().ConfigureAwait(false); }
+        }
+    }
+
     private sealed class Session(string deviceId, string model, TestDeviceInterface contract, ScriptWorker worker) : ITestDeviceSession
     {
         public TestDeviceIdentity Identity { get; } = new("sim-" + deviceId, model,
             contract.Methods.Select(m => m.Name).ToHashSet(StringComparer.Ordinal), Simulation: true);
         private readonly SemaphoreSlim _gate = new(1, 1);
 
-        private async Task<string> Invoke(string method, string payload, CancellationToken token)
+        private async Task<string> Invoke(string method, string payload, CancellationToken token, ScriptServiceInvocation? invocation = null)
         {
             if (payload.Length > 262144) throw new TestStepException("ScriptInputSize", "设备输入过大。", provenUnsent: true);
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                return await Task.Run(() => worker.Ask(new("invoke", Method: method, Payload: payload), token).Payload
+                return await Task.Run(() => worker.Ask(new("invoke", Method: method, Payload: payload,
+                    Operation: invocation?.Id ?? default), token, invocation).Payload
                     ?? throw new InvalidDataException("设备未返回数据。"), token).ConfigureAwait(false);
             }
             finally { _gate.Release(); }
@@ -100,12 +154,16 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
         public async Task<bool> VerifySafeStateAsync(CancellationToken cancellationToken) =>
             await Invoke("verifySafeState", "{}", cancellationToken).ConfigureAwait(false) == "true";
 
-        public async Task<IReadOnlyDictionary<string, TestValue>> ExecuteAsync(string operation,
-            IReadOnlyDictionary<string, TestValue> inputs, CancellationToken cancellationToken)
+        public Task<IReadOnlyDictionary<string, TestValue>> ExecuteAsync(string operation,
+            IReadOnlyDictionary<string, TestValue> inputs, CancellationToken cancellationToken) =>
+            CallAsync(operation, inputs, cancellationToken, null);
+
+        internal async Task<IReadOnlyDictionary<string, TestValue>> CallAsync(string operation,
+            IReadOnlyDictionary<string, TestValue> inputs, CancellationToken cancellationToken, ScriptServiceInvocation? invocation)
         {
             var method = contract.Methods.Single(m => m.Name == operation);
             var payload = JsonSerializer.Serialize(inputs.ToDictionary(p => p.Key, p => ToJson(p.Value)));
-            var result = await Invoke(operation, payload, cancellationToken).ConfigureAwait(false);
+            var result = await Invoke(operation, payload, cancellationToken, invocation).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(result, new() { AllowDuplicateProperties = false, MaxDepth = 20 });
             return Record(doc.RootElement, method.Outputs);
         }

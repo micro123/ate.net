@@ -12,13 +12,14 @@ internal sealed class JsModule : IDisposable
     private readonly Engine _engine;
     private readonly string _file;
 
-    public JsModule(string file, string source, string entry, ScriptDebugger? debugger, ModuleGraph modules, string? sdk)
+    public JsModule(string file, string source, string entry, ScriptDebugger? debugger, ModuleGraph modules, string? sdk,
+        ScriptServiceClient? services = null)
     {
         _file = file;
         _engine = new Engine(options =>
         {
             options.Strict().LimitRecursion(48).MaxStatements(25000).LimitMemory(8_000_000);
-            if (debugger == null) options.TimeoutInterval(TimeSpan.FromSeconds(1));
+            if (debugger == null) options.TimeoutInterval(TimeSpan.FromSeconds(services == null ? 1 : 8));
             else options.DebugMode().InitialStepMode(StepMode.Into);
             options.Constraints.MaxArraySize = 65536;
             options.Constraints.RegexTimeout = TimeSpan.FromMilliseconds(100);
@@ -28,6 +29,7 @@ internal sealed class JsModule : IDisposable
         {
             if (debugger != null) _engine.Debugger.Step += (_, info) => debugger.Visit(_engine, info);
             if (sdk != null) ScriptSdk.Install(_engine, file, sdk);
+            services?.Install(_engine);
             modules.Install(_engine, file);
             _engine.Execute(source, file);
             if (entry != "" && !_engine.Evaluate($"typeof {entry} === 'function'").AsBoolean())

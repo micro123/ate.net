@@ -8,10 +8,11 @@ namespace Ate.Scripts;
 internal sealed record WorkerInput(string Action, ScriptProject? Project = null, string? Station = null,
     string? Serial = null, DebugPlan? Debug = null, ScriptRequest? Request = null, double Value = 0,
     bool Pass = false, double Raw = 0, string? Expression = null, int? StationIndex = null, Route[]? Routes = null,
-    string? Method = null, string? Payload = null);
+    string? Method = null, string? Payload = null, Guid Operation = default,
+    IReadOnlyDictionary<string, string[]>? Services = null);
 internal sealed record WorkerReply(string? Next = null, double Value = 0, double[]? Samples = null,
     double Period = 0, string? Error = null, ScriptPause? Pause = null, string? Clock = null, int FirstSample = 0,
-    string? Payload = null);
+    string? Payload = null, Guid Operation = default, ServiceCall? Service = null);
 
 // One child process owns all JS state for one simulated station run. Only the parent owns TestEngine.
 internal sealed class ScriptWorker : IDisposable
@@ -21,8 +22,9 @@ internal sealed class ScriptWorker : IDisposable
     private readonly CancellationToken _token;
     public bool Debugging => _debug != null;
     public int ProcessId => _process.Id;
-    internal static ScriptWorker OpenDevice(ScriptProject project, CancellationToken token) =>
-        new(new WorkerInput("device", project), token, null);
+    internal static ScriptWorker OpenDevice(ScriptProject project, CancellationToken token,
+        IReadOnlyDictionary<string, string[]>? services = null) =>
+        new(new WorkerInput("device", project, Services: services), token, null);
     public ScriptWorker(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug, bool manual = false,
         int? stationIndex = null, Route[]? routes = null)
         : this(new WorkerInput(manual ? "manual" : "init", project, station, serial, debug?.Plan, StationIndex: stationIndex, Routes: routes), token, debug) { }
@@ -66,19 +68,51 @@ internal sealed class ScriptWorker : IDisposable
     }
     public WorkerReply First { get; }
 
-    public WorkerReply Ask(WorkerInput input, CancellationToken token)
+    internal static string ReadDeviceFrame(TextReader reader)
     {
+        var frame = new StringBuilder();
+        while (frame.Length < 524288)
+        {
+            int ch = reader.Read();
+            if (ch < 0) throw new EndOfStreamException("脚本进程意外退出。");
+            if (ch == '\n') return frame.ToString();
+            frame.Append((char)ch);
+        }
+        throw new InvalidDataException("设备通信帧超限。");
+    }
+
+    public WorkerReply Ask(WorkerInput input, CancellationToken token, ScriptServiceInvocation? invocation = null)
+    {
+        bool device = input.Action is "device" or "invoke";
+        using var deadline = device ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
+        if (deadline != null)
+        {
+            deadline.CancelAfter(TimeSpan.FromSeconds(8));
+            token = deadline.Token;
+        }
         using var registration = token.Register(Terminate);
         using var runRegistration = _token.Register(Terminate);
         try
         {
+            token.ThrowIfCancellationRequested();
             _process.StandardInput.WriteLine(JsonSerializer.Serialize(input));
             while (true)
             {
-                string? line = _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8), token).GetAwaiter().GetResult();
+                string? line = device ? ReadDeviceFrame(_process.StandardOutput) :
+                    _process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8), token).GetAwaiter().GetResult();
+                token.ThrowIfCancellationRequested();
                 if (line == null) throw new IOException("脚本进程意外退出。");
                 var reply = JsonSerializer.Deserialize<WorkerReply>(line) ?? throw new IOException("脚本进程响应无效。");
                 if (reply.Error != null) throw new InvalidDataException(reply.Error);
+                if (reply.Operation != input.Operation) throw new InvalidDataException("设备调用标识不匹配。");
+                if (reply.Service != null)
+                {
+                    if (invocation == null || reply.Payload != null || reply.Pause != null || input.Action != "invoke")
+                        throw new InvalidDataException("当前调用不允许服务请求。");
+                    var response = invocation.DispatchAsync(reply.Service, token).GetAwaiter().GetResult();
+                    _process.StandardInput.WriteLine(JsonSerializer.Serialize(response));
+                    continue;
+                }
                 if (reply.Pause == null) return reply;
                 if (_debug == null) throw new IOException("未请求断点。");
                 var step = _debug.OnPause(reply.Pause, token).WaitAsync(TimeSpan.FromMinutes(3), token).GetAwaiter().GetResult();
@@ -119,18 +153,20 @@ internal sealed class ScriptWorker : IDisposable
             var init = JsonSerializer.Deserialize<WorkerInput>(Console.ReadLine()!)!;
             if (init.Action == "device")
             {
+                var services = init.Services == null ? null : new ScriptServiceClient(init.Services);
                 using var module = new JsModule("driver.js", init.Project!.Driver, "invokeDevice", null,
-                    new ModuleGraph(init.Project), null);
+                    new ModuleGraph(init.Project), null, services);
                 Send(new());
                 while (Console.ReadLine() is { } message)
                 {
                     var request = JsonSerializer.Deserialize<WorkerInput>(message)!;
                     if (request.Action != "invoke" || request.Method == null || request.Payload == null)
                         throw new InvalidDataException("无效的设备方法请求。");
+                    services?.Begin(request.Operation);
                     var result = module.Call("invokeDevice", request.Method, request.Payload);
                     if (!result.IsString() || result.AsString().Length > 262144)
                         throw new InvalidDataException("设备方法返回值无效或过大。");
-                    Send(new(Payload: result.AsString()));
+                    Send(new(Payload: result.AsString(), Operation: request.Operation));
                 }
                 return 0;
             }
