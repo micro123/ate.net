@@ -1,0 +1,69 @@
+namespace Ate.Runner
+
+layout for RemotePanel {
+    Grid {
+        Padding: "16,6,16,12"
+        RowSpec: "42,*,40"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "134,*,132"
+            TextBlock { Text: "远程调试"; FontSize: 21; VerticalAlignment: Center }
+            TextBlock ListenStatus { Grid.Column: 1; use RemoteText; Foreground: theme.Accent }
+            Button ReturnKey { Grid.Column: 2; Text: "返回操作台"; on Click { HidePanel() } }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "*,*"
+            ColumnSpacing: 14
+            Border {
+                BackgroundColor: theme.Surface; Padding: "14,10"; CornerRadius: 6
+                Grid {
+                    RowSpec: "28,40,38,36,28,*,42"
+                    RowSpacing: 5
+                    Grid {
+                        ColumnSpec: "*,84"; ColumnSpacing: 10
+                        TextBlock { use RemoteText; Text: "监听网卡"; Foreground: theme.MutedForeground }
+                        TextBlock { Grid.Column: 1; use RemoteText; Text: "端口"; Foreground: theme.MutedForeground }
+                    }
+                    Grid {
+                        Grid.Row: 1; ColumnSpec: "*,84"; ColumnSpacing: 10
+                        ComboBox InterfacePick { AccessibleName: "本机监听地址" }
+                        TextBox PortInput { Grid.Column: 1; Text: "48020"; AccessibleName: "本机监听端口" }
+                    }
+                    CheckBox AllowVersions { Grid.Row: 2; Text: "允许远程切换常规版本和回退" }
+                    CheckBox AllowArchive { Grid.Row: 3; Text: "允许调阅其他批次的归档" }
+                    TextBlock DiscoveryStatus { Grid.Row: 4; use RemoteText; Foreground: theme.MutedForeground }
+                    TextBlock { Grid.Row: 5; Text: "仅限受控局域网。连接为明文，网络内可达的设备均可申请调试。"; FontSize: 14; Wrap: true; VerticalAlignment: End; Margin: "0,0,0,6"; Foreground: theme.MutedForeground }
+                    Grid {
+                        Grid.Row: 6; ColumnSpec: "112,*"; ColumnSpacing: 10
+                        Button ReloadLinks { Text: "刷新网卡"; on Click { LoadLinks() } }
+                        Button ListenKey { Grid.Column: 1; use PrimaryKey; Foreground: theme.OnAccent; Text: "开启远程调试"; on Click { Toggle() } }
+                    }
+                }
+            }
+            Border {
+                Grid.Column: 1; BackgroundColor: theme.Surface; Padding: "14,10"; CornerRadius: 6
+                Grid {
+                    RowSpec: "28,34,34,34,*,34,42"
+                    RowSpacing: 5
+                    TextBlock { use RemoteText; Text: "常规运行包"; Foreground: theme.MutedForeground }
+                    TextBlock LiveRelease { Grid.Row: 1; use RemoteText }
+                    TextBlock CurrentRelease { Grid.Row: 2; use RemoteText }
+                    TextBlock PreviousRelease { Grid.Row: 3; use RemoteText }
+                    TextBlock ControlStatus { Grid.Row: 4; use RemoteText; VerticalAlignment: End; Foreground: theme.Accent }
+                    TextBlock SessionStatus { Grid.Row: 5; use RemoteText }
+                    Grid {
+                        Grid.Row: 6; ColumnSpec: "*,*"; ColumnSpacing: 10
+                        Button PromoteKey { Text: "设为当前"; on Click { ConfirmVersion(true) } }
+                        Button RestoreKey { Grid.Column: 1; Text: "恢复当前版本"; on Click { ConfirmVersion(false) } }
+                    }
+                }
+            }
+        }
+        Grid {
+            Grid.Row: 2; ColumnSpec: "*,144"; ColumnSpacing: 12
+            TextBlock Notice { use RemoteText; Foreground: theme.MutedForeground }
+            Button HaltKey { Grid.Column: 1; Text: "停止调试"; Foreground: theme.ErrorForeground; on Click { Halt() } }
+        }
+    }
+}

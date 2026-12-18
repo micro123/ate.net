@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ate.Runner.Core" />
+    <InternalsVisibleTo Include="Ate.Runner" />
     <InternalsVisibleTo Include="Ate.Studio" />
     <InternalsVisibleTo Include="Ate.Checks" />
   </ItemGroup>

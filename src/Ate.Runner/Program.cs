@@ -18,7 +18,7 @@ return await RunnerCommand.Run(args, (instance, profile, package) => DesktopThre
     var model = new RunnerModel(host.Bench);
     var view = new RunnerWindow(model);
     window.Mount(view);
-    using var bindings = new RunnerBindings(window, view);
+    using var bindings = new RunnerBindings(window, view, host);
     model.SelectPackage = () =>
     {
         var result = platform.Files.OpenFile(window, new()

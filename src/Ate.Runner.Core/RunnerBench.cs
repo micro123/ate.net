@@ -34,6 +34,13 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
     internal RunnerStation this[string id] => _stations[id];
     internal bool AnyRunning => Jobs.Any(j => j.Running);
     internal bool AnyReceipt => Jobs.Any(j => j.ReceiptPending);
+    internal bool Configuring { get; private set; }
+    internal void SetConfiguring(bool active)
+    {
+        if (active == Configuring) return;
+        Configuring = active;
+        Advance();
+    }
     internal bool Occupied => Jobs.Any(j => j.Preparing || j.Running || j.Finished);
     internal bool LocalAllowed { get; private set; } = true;
     internal bool CanChange => LocalAllowed && !Blocked && !Recovering && !AnyRunning && !AnyReceipt;

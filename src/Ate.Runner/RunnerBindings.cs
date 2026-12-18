@@ -19,7 +19,10 @@ public sealed partial class RunnerBindings : IDisposable
     private readonly Image _monitorIcon, _pageIcon;
     private bool? _compact;
 
-    public RunnerBindings(GuiWindow window, RunnerWindow view)
+    private readonly RemotePanel? _remote;
+    public RunnerBindings(GuiWindow window, RunnerWindow view) : this(window, view, null) { }
+
+    internal RunnerBindings(GuiWindow window, RunnerWindow view, RunnerHost? host)
     {
         _window = window;
         _view = view;
@@ -38,6 +41,8 @@ public sealed partial class RunnerBindings : IDisposable
         Command("NextKey", "step");
         Command("ConfirmKey", "check");
         Command("StartKey", "play");
+        if (host != null)
+            _remote = new RemotePanel(host, view, window);
         _model.LayoutChanged += Apply;
         _model.PropertyChanged += UpdateVerdict;
         _model.EditingDone += Dismiss;
@@ -119,7 +124,9 @@ public sealed partial class RunnerBindings : IDisposable
         {
             _view.Find<Grid>("PackageBar").IsEnabled = _view.Find<Grid>("Body").IsEnabled =
                 _view.Find<Grid>("Actions").IsEnabled = !editing;
+            _model.Bench.SetConfiguring(editing);
             host.Visible = editing;
+            _view.Find<Button>("RemoteKey").IsEnabled = !editing;
         }
         host.Child = new StationEditor(_model.Package?.Stations, _model.Profile, _model.ChooseStations,
             profile => _model.Package?.WithStations(profile), _model.Configure, () =>
@@ -350,6 +357,7 @@ public sealed partial class RunnerBindings : IDisposable
         _pageGeneration++;
         if (!_window.IsClosed) Deck.Clear();
         _channelRequest?.Cancel();
+        _remote?.Detach();
         _resize.Dispose();
         _viewport.Dispose();
         _tableBinding?.Dispose();

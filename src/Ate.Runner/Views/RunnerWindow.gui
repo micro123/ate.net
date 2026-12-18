@@ -23,10 +23,15 @@ component RunnerWindow {
                 WindowTitleBar.HitMode: TitleBarHitMode.Drag
                 Text: Caption; Wrap: false; ScrollOnOverflow: true; Foreground: theme.Foreground; VerticalAlignment: Center
             }
-            [right] Border {
-                WindowTitleBar.HitMode: TitleBarHitMode.Drag
-                BackgroundColor: theme.SoftKey; CornerRadius: 4; Padding: "10,4"; Margin: "0,0,14,0"; VerticalAlignment: Center
-                TextBlock SourceMode { Text: "仅仿真"; Wrap: false; Foreground: theme.Accent; VerticalAlignment: Center }
+            [right] Panel {
+                WindowTitleBar.HitMode: TitleBarHitMode.Client
+                Orientation: Horizontal; Spacing: 10; VerticalAlignment: Center; Margin: "0,0,12,0"
+                Border {
+                    WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                    BackgroundColor: theme.SoftKey; CornerRadius: 4; Padding: "10,4"; VerticalAlignment: Center
+                    TextBlock SourceMode { Text: "仅仿真"; Wrap: false; Foreground: theme.Accent; VerticalAlignment: Center }
+                }
+                Button RemoteKey { Text: "远程调试"; Width: 132; Height: 36; Visible: false; FontSize: 15 }
             }
         }
         Grid PackageBar {
@@ -121,10 +126,15 @@ component RunnerWindow {
             Button MonitorKey { Grid.Column: 1; Text: MonitorLabel; IsEnabled: Running || Finished; on Click: bind(ToggleMonitorCommand) }
             Button PageKey { Grid.Column: 2; Width: 126; Text: PageLabel; Visible: HasPages; IsEnabled: Running || Finished; on Click: bind(TogglePagesCommand) }
             Button StopKey { Grid.Column: 3; Text: StopText; IsEnabled: Running || (Preparing && LocalAllowed); on Click: bind(CancelActionCommand) }
+            Button DebugStop { Grid.Column: 3; Text: "停止调试"; Visible: false; Foreground: theme.ErrorForeground }
             Button ReceiptKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认已复核"; Visible: ReceiptPending; IsEnabled: !Running; on Click: bind(AcceptResultsCommand) }
             Button NextKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: NextText; Visible: Finished && !ReceiptPending; IsEnabled: !Running; on Click: bind(NextBatchCommand) }
             Button ConfirmKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认此步骤"; Visible: NeedsCheck && !Finished; IsEnabled: LocalAllowed && !Running; on Click: bind(ConfirmStepCommand) }
             Button StartKey { Grid.Column: 4; Visible: !Finished && !NeedsCheck; use PrimaryKey; Foreground: theme.OnAccent; Text: StartText; IsEnabled: LocalAllowed && Loaded && !Running && !Finished; on Click: bind(StartCommand) }
+        }
+        Border RemoteHost {
+            Grid.Row: 1; Grid.RowSpan: 4
+            Visible: false; BackgroundColor: theme.WindowBackground
         }
         Border StationSettings {
             Grid.Row: 1; Grid.RowSpan: 4

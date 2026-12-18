@@ -41,6 +41,13 @@ theme RunnerTheme : Default {
         CornerRadius: 5
     }
 
+    style RemoteText for TextBlock {
+        FontSize: 15
+        Wrap: false
+        ScrollOnOverflow: true
+        VerticalAlignment: Alignment.Center
+    }
+
     style PrimaryKey for Button {
         NormalColor: theme.Accent
         Foreground: null

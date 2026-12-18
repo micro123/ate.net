@@ -92,6 +92,7 @@ internal sealed partial class RemoteAccess
 
     internal void SetPolicy(bool activate, bool history)
     {
+        if (_listener == null) throw new InvalidOperationException("请先开启远程调试。");
         if (AllowActivate == activate && AllowHistory == history) return;
         AllowActivate = activate;
         AllowHistory = history;
@@ -176,7 +177,7 @@ internal sealed partial class RemoteAccess
 
     private string? Reason => _host.Ledger.Blocked || Bench.Recovering ? "RecoveryRequired" :
         Library.Damaged ? "PackageDamaged" : Library.NeedsConfirmation || Bench.BlockReason != null ? "ConfirmStations" :
-        Bench.LoadFailed ? "LoadFailed" : Bench.Occupied || _debug != null ? "RunnerBusy" :
+        Bench.LoadFailed ? "LoadFailed" : Bench.Configuring || Bench.Occupied || _debug != null ? "RunnerBusy" :
         _owner != null || !Bench.LocalAllowed ? "Controlled" : null;
 
     internal Snapshot State(Peer peer, long? through = null)
