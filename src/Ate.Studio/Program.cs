@@ -94,18 +94,17 @@ return DesktopThread.Run(() =>
             return file.Paths.Single();
         }
         desk.Scripts = () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ate.Studio.exe" : "Ate.Studio")) { ArgumentList = { "--data-root", storage, "--scripts" } });
-        desk.Exit = window.RequestClose;
-        desk.Window = window;
         window.Mount(desk.Shell);
+        desk.AttachWindow(window);
         string[] files = args.Where(arg => arg != "--fullscreen").ToArray();
         if (files is [var project] && project.EndsWith(".atevis", StringComparison.OrdinalIgnoreCase))
             desk.OpenInitialProject(project);
         app.Dispatcher.TryPost(() => _ = desk.RestoreWorkspace());
-        window.Closing += (_, e) => { if (!e.Cancel) e.Cancel = !desk.CanClose(); };
         app.Run(window);
         return 0;
     }
     var model = new ConsoleViewModel(storage, app.Dispatcher, engineer: !args.Contains("--operator"));
+    model.CloseRequested += window.RequestClose;
     if (runnerData != null) model.RunnerStorage = runnerData;
     if (!legacy)
     {
@@ -157,7 +156,6 @@ return DesktopThread.Run(() =>
     var console = new OperatorConsole(model);
     window.Mount(console);
     using var bindings = ConsoleBindings.Attach(window, console);
-    model.CloseRequested += window.RequestClose;
     if (args.FirstOrDefault(a => a.StartsWith("--project=", StringComparison.Ordinal)) is { } selected)
     {
         try { model.UsePublishedProject(selected[10..]); }

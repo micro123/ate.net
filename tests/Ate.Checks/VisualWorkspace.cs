@@ -55,7 +55,8 @@ internal static partial class VisualChecks
             desk = new(root, Application.Current!.Dispatcher);
             return desk.Shell.Root;
         }, 1440, 900, backend: BackendKind.Offscreen, initialize: app => app.Theme = ConsoleBindings.StudioTheme());
-        desk.Window = ui.Window;
+        desk.AttachWindow(ui.Window);
+        bool Cancelled() => ui.Window.RequestCloseAsync().GetAwaiter().GetResult().Outcome == CloseOutcome.Cancelled;
         void Click(Control c)
         {
             ui.WaitForIdle();
@@ -161,7 +162,7 @@ internal static partial class VisualChecks
         Check(Invalid("数值格式"), "inline validation");
         Click(Row(4));
         Check(desk.Selected == "supply" && Table().SelectedKey == "supply" && Input(1).Text == "invalid" &&
-            !desk.CanClose(), "protect invalid draft " + desk.Status);
+            Cancelled(), "protect invalid draft " + desk.Status);
         Click(Inspector().Children.OfType<Button>().Single(b => b.Text == "放弃本次输入"));
         Check(Input(1).Text == "5.01", "discard draft");
         Type(Input(0), "电源输入");
@@ -815,18 +816,40 @@ internal static partial class VisualChecks
         Check(workspace.Resize("content", .62f).Succeeded, "resize output");
         ui.WaitForIdle();
         float outputHeight = desk.Log.WindowBounds.Height;
-        Check(!desk.CanClose() && desk.Status.Contains("保存"), "confirm dirty close " + desk.Status);
+        navigation.ScrollToBottom();
+        ui.WaitForIdle();
+        float offset = navigation.VerticalOffset;
+        desk.Refresh();
+        ui.WaitForIdle();
+        Check(offset > 30 && Math.Abs(navigation.VerticalOffset - offset) < 1, "manual tab scroll survives same-page refresh");
+
+        int vetoes = 0;
+        bool veto = true;
+        ui.Window.CloseRequested += _ =>
+        {
+            if (veto) vetoes++;
+            return ValueTask.FromResult(veto ? CloseDecision.Cancel() : CloseDecision.Allow());
+        };
+        Check(Cancelled() && desk.Status.Contains("保存"), "confirm dirty close " + desk.Status);
         ui.WaitForIdle();
         Button[] PromptButtons() => ((Panel)desk.ClosePrompt!.Content!).Children.OfType<Panel>().Single()
             .Children.OfType<Button>().ToArray();
         Check(PromptButtons().Select(b => b.Text).SequenceEqual(["不保存退出", "取消", "保存并退出"]), "close prompt actions");
         Click(PromptButtons().Single(b => b.Text == "取消"));
         ui.WaitUntil(() => desk.ClosePrompt == null, "close prompt cancel");
-        Check(!desk.CanClose(), "cancel keeps dirty project");
+        Check(Cancelled(), "cancel keeps dirty project");
+        ui.WaitForIdle();
+        Click(PromptButtons().Single(b => b.Text == "不保存退出"));
+        ui.WaitUntil(() => vetoes == 1, "another participant cancelled discard");
+        string checkpoint = Directory.GetFiles(recovery, "*.atevis").Single();
+        Check(!ui.Window.IsClosed && VisualProject.Read(checkpoint).Digest() == desk.Project.Digest(),
+            "cancelled discard must preserve recovery");
+        desk.Edit(desk.Project with { Nominal = desk.Project.Nominal + .01 });
+        Check(Cancelled() && vetoes == 1, "discard approval must not survive a veto");
         ui.WaitForIdle();
         Click(PromptButtons().Single(b => b.Text == "保存并退出"));
-        ui.WaitUntil(() => desk.ClosePrompt == null, "close prompt save");
-        Check(desk.CanClose(), "save workspace on close");
+        ui.WaitUntil(() => vetoes == 2, "save and retry close");
+        Check(!File.Exists(checkpoint) && desk.ClosePrompt == null, "saved project no longer needs recovery");
         Check(workspace.ResetAsync().GetAwaiter().GetResult().Succeeded, "reset workspace");
         ui.WaitForIdle();
         Check(desk.Log.WindowBounds.Height < outputHeight - 20, "default output outputHeight");
@@ -838,6 +861,14 @@ internal static partial class VisualChecks
         ui.WaitForIdle();
         Check(desk.Log.Lines[^1].Message.Contains("无法恢复停靠布局") &&
             Math.Abs(desk.Log.WindowBounds.Height - outputHeight) < 2, "invalid layout preserves active workspace");
+        veto = false;
+        desk.Edit(desk.Project with { Nominal = desk.Project.Nominal + .02 });
+        Check(File.Exists(checkpoint) && Cancelled(), "dirty close after earlier save");
+        ui.WaitForIdle();
+        var discard = PromptButtons().Single(b => b.Text == "不保存退出").WindowBounds;
+        ui.ClickAt(discard.X + discard.Width / 2, discard.Y + discard.Height / 2);
+        ui.WaitUntil(() => ui.Window.IsClosed, "explicit discard closes the window");
+        Check(!File.Exists(checkpoint), "successful discard removes the checkpoint");
         return dashboardPackage;
     }
 }

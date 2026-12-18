@@ -23,14 +23,13 @@ public sealed partial class VisualDesk
     private readonly Stack<VisualProject> _undo = [], _redo = [];
     private Panel? _navigation;
     private readonly Dictionary<string, Button> _navigationTabs = [];
+    private string? _activePage;
     private string? _path, _saved;
     private CancellationTokenSource? _stop;
     private bool _running;
     internal Task Pending = Task.CompletedTask;
     internal Func<string?>? Choose;
     internal Action? Scripts;
-    internal Action? Exit;
-    internal GuiWindow? Window;
     private TextBox Name => Shell.Find<TextBox>("ProjectName");
     internal string Status { get => Shell.Find<TextBlock>("Message").Text; set => Shell.Find<TextBlock>("Message").Text = value; }
     internal LogView Log { get; }
@@ -100,7 +99,6 @@ public sealed partial class VisualDesk
         Bind("Open", () => { if (Choose?.Invoke() is { } path) OpenProject(path); });
         Bind("Example", () => Replace(VisualExamples.LoadSweep(), null));
         Bind("Scripts", () => Scripts?.Invoke());
-        Shell.Find<MenuItem>("ExitMenu").Click += (_, _) => Exit?.Invoke();
         Bind("Save", Save);
         Shell.Find<MenuItem>("SaveAsMenu").Click += (_, _) => Guard(SaveAs);
         Bind("Publish", () => CheckPlan(publish: true));
@@ -142,13 +140,15 @@ public sealed partial class VisualDesk
                 tabs.Add(tab);
                 _navigationTabs[page] = tab;
             }
-            tabs.Observe(Control.BoundsProperty, e =>
+            navigation.Observe(Control.BoundsProperty, e =>
             {
                 if (e.NewValue.Width != e.OldValue.Width || e.NewValue.Height != e.OldValue.Height)
                     _dispatcher.TryPost(BringActiveTab);
             });
             navigation.Content = tabs;
         }
+        if (Page == _activePage) return;
+        _activePage = Page;
         foreach (var (page, tab) in _navigationTabs)
         {
             bool selected = page == Page;
@@ -226,28 +226,6 @@ public sealed partial class VisualDesk
         Log.ClearLog();
         Log.ResetFilters();
         Refresh();
-    }
-
-    internal bool CanClose()
-    {
-        if (Busy) { Stop(); Status = "正在停止，请稍后关闭"; return false; }
-        try { CommitDraft(); }
-        catch (Exception e) { Status = e.Message; return false; }
-        if (Dirty && !_exitWithoutSaving)
-        {
-            PromptClose();
-            Status = "请选择是否保存当前工程的修改";
-            return false;
-        }
-        try
-        {
-            if (_exitWithoutSaving) DiscardCheckpoint();
-            SaveWorkspace();
-            LeaveMonitor();
-            LeaveDesigner();
-            return true;
-        }
-        catch (Exception e) { Status = e.Message; return false; }
     }
 
     internal void Edit(VisualProject next, string? selected = null)
@@ -353,7 +331,7 @@ public sealed partial class VisualDesk
         Shell.Find<ScrollViewer>("Inspector").Content = props;
         Shell.Find<Button>("Undo").IsEnabled = _undo.Count != 0;
         Shell.Find<Button>("Redo").IsEnabled = _redo.Count != 0;
-        Status = $"{(!Project.HasInspectionPlan ? "仿真" : "PCS")}   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程及退出时自动保存";
+        Status = $"{(!Project.HasInspectionPlan ? "仿真" : "PCS")}   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程时自动保存，退出时确认修改";
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
