@@ -35,6 +35,9 @@ internal static partial class StationChecks
         DiscoveryRecords();
         string storage = Path.Combine(root, "remote");
         var exe = Environment.GetEnvironmentVariable("ATE_RUNNER_EXE") ?? Binary("Ate.Runner.Headless");
+        await RemoteBoundaries(root,exe);
+        await MidRunObservation(root,"desktop");
+        await MidRunObservation(root,"headless");
         var source = VisualExamples.LoadSweep();
         var first = RunPackage.Publish(root, source);
         var second = RunPackage.Publish(root, source with { Operator = source.Operator with { Order = "DBCA" } });

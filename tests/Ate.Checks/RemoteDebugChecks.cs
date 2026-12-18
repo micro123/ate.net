@@ -148,6 +148,7 @@ internal static partial class StationChecks
         Check(archived.Rows.Single().State == TestRunState.Cancelled, "local disable cancels only debug");
         Console.WriteLine("Private pause, control generations, disconnect, explicit reattach, local stop and disable passed");
         await Clocks(root, bytes, package.Format);
+        await DebugRecovery(root,exe,file);
     }
 
     private static async Task ReadWaves(string root, RemoteClient client, int port, Func<string[],string> admin)
