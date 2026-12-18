@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ate.Checks" />
-    <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
+    <ProjectReference Include="../Ate.Runner.Core/Ate.Runner.Core.csproj" />
     <ProjectReference Include="../Ate.Controls/Ate.Controls.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Platform/SimpleSharp.Gui.Platform.csproj" />
   </ItemGroup>

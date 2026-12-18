@@ -127,6 +127,10 @@ internal static partial class VisualChecks
             foreach (string key in new[] { "BrowseKey", "StartKey", "ReportKey", "StopKey", "MonitorKey" })
                 CheckIcon(view.Find<Button>(key));
             Check(view.Find<Button>("StartKey").Foreground == Color.White, "primary foreground");
+            Check(model.Preparing && model.StopText == "放弃准备", "bench prepared");
+            model.Discard();
+            Check(!model.Preparing && model.Ids.All(id => model[id].Serial == "") && model.StopText == "取消运行",
+                "discard only before execution");
         }
         Console.WriteLine("Studio and Runner title bars, compact layout and dynamic command labels passed");
     }

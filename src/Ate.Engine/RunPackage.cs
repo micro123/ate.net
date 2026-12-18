@@ -33,6 +33,9 @@ public sealed class RunPackage
     public string Name => Visual?.Name ?? Release.Name;
     public int Version { get; }
     public string Digest { get; }
+    // Identity of the exact published envelope, including the release version.
+    public string PackageId { get; private set; } = "";
+    internal const int MaximumBytes = 65_000_000;
     private RunPackage(VisualEnvelope file)
     {
         Visual = file.Project;
@@ -103,12 +106,28 @@ public sealed class RunPackage
     {
         token.ThrowIfCancellationRequested();
         using var stream = File.OpenRead(path);
-        if (stream.Length is < 1 or > 65_000_000) throw new InvalidDataException("运行包大小无效。");
-        using var json = JsonDocument.Parse(stream, new() { MaxDepth = VisualProject.Json.MaxDepth });
+        if (stream.Length is < 1 or > MaximumBytes) throw new InvalidDataException("运行包大小无效。");
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        return FromSnapshot(bytes, token);
+    }
+
+    internal static RunPackage FromSnapshot(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (bytes.Length is < 1 or > MaximumBytes) throw new InvalidDataException("运行包大小无效。");
+        var package = Parse(bytes, token);
+        package.PackageId = Convert.ToHexString(SHA256.HashData(bytes.Span));
+        return package;
+    }
+
+    private static RunPackage Parse(ReadOnlyMemory<byte> bytes, CancellationToken token)
+    {
+        using var json = JsonDocument.Parse(bytes, new() { MaxDepth = VisualProject.Json.MaxDepth });
         if (json.RootElement.TryGetProperty("Format", out var format) && format.GetString() is VisualFormat or ComposedFormat)
         {
             var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
-            if (visual.Project != null && stream.Length > visual.Project.MaximumBytes + 1_000_000) throw new InvalidDataException("运行包大小无效");
+            if (visual.Project != null && bytes.Length > visual.Project.MaximumBytes + 1_000_000) throw new InvalidDataException("运行包大小无效");
             if (visual.Project == null || visual.Format != EnvelopeFor(visual.Project,visual.Version).Format ||
                 visual.MinimumRunner != EnvelopeFor(visual.Project,visual.Version).MinimumRunner)
                 throw new InvalidDataException("运行包格式与工程版本或最低 Runner 版本不匹配");
@@ -117,7 +136,7 @@ public sealed class RunPackage
             VisualRun.Check(visual.Project, token);
             return new(visual);
         }
-        if (stream.Length > 5_000_000) throw new InvalidDataException("脚本运行包过大");
+        if (bytes.Length > 5_000_000) throw new InvalidDataException("脚本运行包过大");
         var file = json.RootElement.Deserialize<Envelope>(Strict);
         if (file?.Format != Format) throw new InvalidDataException("运行包格式或版本不受支持。");
         var r = file.Release;

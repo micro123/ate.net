@@ -7,6 +7,7 @@
     <ProjectReference Include="../../src/Ate.Pcs.Analysis/Ate.Pcs.Analysis.csproj" />
     <ProjectReference Include="../../src/Ate.Harmonics/Ate.Harmonics.csproj" />
     <ProjectReference Include="../../src/Ate.Runner/Ate.Runner.csproj" />
+    <ProjectReference Include="../../src/Ate.Runner.Headless/Ate.Runner.Headless.csproj" />
     <ProjectReference Include="../../src/Ate.Studio/Ate.Studio.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/SimpleSharp.Gui.Automation.csproj" />
     <Compile Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/Remote/PngImage.cs" Link="PngImage.cs" />

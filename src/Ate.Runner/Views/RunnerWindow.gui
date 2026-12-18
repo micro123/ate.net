@@ -120,11 +120,11 @@ component RunnerWindow {
             Button ReportKey { Text: "报告目录"; IsEnabled: CanReport && !Running; on Click: bind(ReportsCommand) }
             Button MonitorKey { Grid.Column: 1; Text: MonitorLabel; IsEnabled: Running || Finished; on Click: bind(ToggleMonitorCommand) }
             Button PageKey { Grid.Column: 2; Width: 126; Text: PageLabel; Visible: HasPages; IsEnabled: Running || Finished; on Click: bind(TogglePagesCommand) }
-            Button StopKey { Grid.Column: 3; Text: StopText; IsEnabled: Running; on Click: bind(StopCommand) }
+            Button StopKey { Grid.Column: 3; Text: StopText; IsEnabled: Running || (Preparing && LocalAllowed); on Click: bind(CancelActionCommand) }
             Button ReceiptKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认已复核"; Visible: ReceiptPending; IsEnabled: !Running; on Click: bind(AcceptResultsCommand) }
             Button NextKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: NextText; Visible: Finished && !ReceiptPending; IsEnabled: !Running; on Click: bind(NextBatchCommand) }
-            Button ConfirmKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认此步骤"; Visible: NeedsCheck && !Finished; IsEnabled: !Running; on Click: bind(ConfirmStepCommand) }
-            Button StartKey { Grid.Column: 4; Visible: !Finished && !NeedsCheck; use PrimaryKey; Foreground: theme.OnAccent; Text: StartText; IsEnabled: Loaded && !Running && !Finished; on Click: bind(StartCommand) }
+            Button ConfirmKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认此步骤"; Visible: NeedsCheck && !Finished; IsEnabled: LocalAllowed && !Running; on Click: bind(ConfirmStepCommand) }
+            Button StartKey { Grid.Column: 4; Visible: !Finished && !NeedsCheck; use PrimaryKey; Foreground: theme.OnAccent; Text: StartText; IsEnabled: LocalAllowed && Loaded && !Running && !Finished; on Click: bind(StartCommand) }
         }
         Border StationSettings {
             Grid.Row: 1; Grid.RowSpan: 4

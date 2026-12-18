@@ -28,10 +28,10 @@
 |P0|[RunPackage](../src/Ate.Engine/RunPackage.cs) 中的 `Digest` 来自工程内容。[Studio 发布](../src/Ate.Studio/Visual/ProjectFiles.cs)记录上次包路径。名称和版本也可能在不同目录重复。|传输用整包摘要，调试再核对工程内容与断点映射。测试同内容不同版本、同名同版本不同内容、下载后继续编辑三种情况。|
 |P0|[StationPlan](../src/Ate.Engine/StationProfile.cs) 已按配置校验输入。独立任务与单工位调试都可能只传一件，但准入和用途不同。|用完整目标计划验证候选包，另走单站调试入口。不能伪造其余编号、改用常规单件启动或绕过检测约束。见 D6 至 D10。|
 |P0|[RunnerModel](../src/Ate.Runner/RunnerModel.cs) 中 `Running` 只描述当前任务。`CanChange` 也不覆盖尚未提交的现场输入和待换件。|单独计算整台控制条件，不能把切换选中行当作释放台架。验证 D1、D2、D9。|
-|P0|[准入](../src/Ate.Engine/RunPackage.cs)可在排队后占号，[签收](../src/Ate.Runner/RunnerJob.cs)按任务保存在内存，回执中的 `Package` 是工程摘要。|分别核对排队、准入、占号、执行、签收及换件。按原批次恢复多件，不能把工程摘要当整包标识。见 D3、D4。|
+|P0|[准入](../src/Ate.Engine/RunPackage.cs)可在排队后占号，[签收](../src/Ate.Runner.Core/RunnerJob.cs)按任务保存在内存，回执中的 `Package` 是工程摘要。|分别核对排队、准入、占号、执行、签收及换件。按原批次恢复多件，不能把工程摘要当整包标识。见 D3、D4。|
 |P1|相同的逻辑仪器在不同工位上可能映射到不同设备、不同端口，或同一整机。|复用本机资源规则。核对台架快照和实际接线，按任务及运行号过滤订阅读数，见 D5、D10 至 D12。|
 |P0|[VisualRun](../src/Ate.Engine/Visual/VisualRun.cs) 以 `version == 0` 标记调试，[ScriptBench](../src/Ate.Engine/Scripts/ScriptBench.cs) 以空发布对象标记调试。若直接传发布版本，调试可能进入[交付](../src/Ate.Studio/LocalDelivery.cs)和[质量统计](../src/Ate.Studio/QualityAnalysis.cs)。|分别保存执行用途与被调试包身份。核查归档、报告、重放、导出和统计中的用途及版本，旧归档保持可读。|
-|P0|[本机会话](../src/Ate.Runner/OperatorSession.cs)靠请求驱动更新，等待会阻塞。桌面与服务各用一个 RunnerModel 会出现两个控制方。签收状态还涉及进程内标志。|统一执行状态和数据目录占用检查。远端与现场同时启动只受理一个。停止无需等网络。重启必须能恢复待签收或阻止新任务并要求复核。|
+|P0|[本机会话](../src/Ate.Runner.Core/OperatorSession.cs)靠请求驱动更新，等待会阻塞。桌面与服务各用一个 RunnerModel 会出现两个控制方。签收状态还涉及进程内标志。|统一执行状态和数据目录占用检查。远端与现场同时启动只受理一个。停止无需等网络。重启必须能恢复待签收或阻止新任务并要求复核。|
 |P0|[当前断点](../src/Ate.Studio/Visual/VisualDebug.cs)由 UI 持有等待对象，循环会反复进入同一节点。网络延迟可使旧的“继续”放行下一次调用。|在 Runner 等待，每次停点生成唯一 `pauseId`。关联控制代次和 `debugId`。让两次调用使用同一节点，延迟第一次的继续，确认第二次仍暂停。|
 |P0|打开调试开关允许网络访问。局域网地址、工作站名称和文件摘要都无法证明操作者或发布者身份。|默认不监听。两种宿主只在本机明确启用后绑定所选地址。现场限定网络可达范围。调试和常规版本切换分别控制，拒绝未登记模块、未经批准的脚本和任意路径。|
 |P0|关闭监听不能自动处理已连接的 Studio、排队中的命令、暂停等待和未完成上传。关闭后立即重开时，进程标识仍可能相同。|发现、控制和传输共用开关。关闭时让本轮监听失效，断开所有连接并清理远程任务。新一轮更换 `listenerId`，拒绝旧操作和旧恢复标识。常规测试继续。|
@@ -102,7 +102,7 @@
 
 ## 动态工位验收条件
 
-静态核对的依据为 [StationPlan](../src/Ate.Engine/StationProfile.cs)、[RunnerJob](../src/Ate.Runner/RunnerJob.cs)、[独立工位本机会话](../tests/Ate.Checks/StationSessions.cs)、[资源与归档用例](../tests/Ate.Checks/StationChecks.cs)和[离屏操作用例](../tests/Ate.Checks/StationDesktop.cs)。现有验证范围见[动态工位验收结果](dynamic-stations.md#验收结果)。下表是对共用核心及远程能力的**新增验收要求，尚未执行**。
+静态核对的依据为 [StationPlan](../src/Ate.Engine/StationProfile.cs)、[RunnerJob](../src/Ate.Runner.Core/RunnerJob.cs)、[独立工位本机会话](../tests/Ate.Checks/StationSessions.cs)、[资源与归档用例](../tests/Ate.Checks/StationChecks.cs)和[离屏操作用例](../tests/Ate.Checks/StationDesktop.cs)。现有验证范围见[动态工位验收结果](dynamic-stations.md#验收结果)。下表是对共用核心及远程能力的**新增验收要求，尚未执行**。
 
 ### 现场操作与恢复
 

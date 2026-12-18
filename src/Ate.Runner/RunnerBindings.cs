@@ -28,7 +28,8 @@ public sealed partial class RunnerBindings : IDisposable
         Image Command(string key, string icon) => DesktopIcons.Command(view, key, icon, size: 22, spacing: 6);
         Command("BrowseKey", "open");
         Command("SettingsKey", "station");
-        view.Find<Button>("SettingsKey").Click += (_, _) => Configure();
+        _model.ConfirmReplacement = ConfirmReplacement;
+        view.Find<Button>("SettingsKey").Click += (_, _) => ConfirmReplacement(Configure);
         Command("ReportKey", "report");
         _monitorIcon = Command("MonitorKey", "monitor");
         _pageIcon = Command("PageKey", "dashboard");
@@ -90,6 +91,24 @@ public sealed partial class RunnerBindings : IDisposable
         UpdateCards();
     }
     private string? _lastSelected;
+
+    private void ConfirmReplacement(Action replace)
+    {
+        if (!_model.CanChange) return;
+        if (!_model.Bench.Occupied) { replace(); return; }
+        var revision = _model.Bench.Revision;
+        var dialog = new ContentDialog
+        {
+            Title = "替换当前运行包或工位配置？",
+            Content = new TextBlock { Text = "替换会放弃全部工位的准备信息，并为已签收或无需签收的产品办理换件。", Wrap = true },
+            PrimaryButtonText = "继续", SecondaryButtonText = "取消", PreferredSize = new(460, 200)
+        };
+        _ = dialog.ShowOverlayAsync(_window).ContinueWith(done => _window.Application.Dispatcher.TryPost(() =>
+        {
+            if (!_window.IsClosed && _model.CanChange && revision == _model.Bench.Revision &&
+                done.IsCompletedSuccessfully && done.Result == ContentDialogResult.Primary) replace();
+        }));
+    }
 
     private void Configure()
     {
@@ -334,6 +353,7 @@ public sealed partial class RunnerBindings : IDisposable
         _resize.Dispose();
         _viewport.Dispose();
         _tableBinding?.Dispose();
+        _model.ConfirmReplacement = null;
         _model.LayoutChanged -= Apply;
         _model.PropertyChanged -= UpdateVerdict;
         _model.EditingDone -= Dismiss;

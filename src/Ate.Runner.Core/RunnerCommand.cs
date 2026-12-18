@@ -1,0 +1,106 @@
+using System.Collections.Concurrent;
+using Ate.Scripts;
+using SimpleSharp.TestEngine;
+
+namespace Ate.Runner;
+
+internal static class RunnerCommand
+{
+    internal static async Task<int> Run(string[] args, Func<RunnerInstance, StationProfile?, string?, int>? desktop = null)
+    {
+        if (args is ["--script-worker"]) return ScriptWorker.Serve();
+        try
+        {
+            if (args is ["--manage", var root, _, ..]) return await LocalControl.Send(root, args[2..]);
+            StationProfile? profile = null;
+            if (args is ["--stations", var path, ..])
+            {
+                profile = StationProfile.Read(path);
+                args = args[2..];
+            }
+            if (args is ["--run", var package, var folder, _, ..])
+            {
+                using var owner = new RunnerInstance(folder);
+                return await RunOnce(owner, profile, package, args);
+            }
+            if (args is ["--session" or "--service", var destination])
+            {
+                using var owner = new RunnerInstance(destination);
+                return await Foreground(owner, profile, args[0] == "--session");
+            }
+            var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Ate.Net", "Runner", "Simulation");
+            if (args is ["--data-root", var directory, ..])
+            {
+                storage = directory;
+                args = args[2..];
+            }
+            if (desktop == null || args.Length > 1 || args.FirstOrDefault()?.StartsWith("--") == true)
+                throw new ArgumentException("用法: [--stations <file>] --session|--service <data> / --run <package> <data> <serials...> / --manage <data> status|exit");
+            using var instance = new RunnerInstance(storage);
+            return desktop(instance, profile, args.FirstOrDefault());
+        }
+        catch (Exception error) { Console.Error.WriteLine(error.Message); return 2; }
+    }
+
+    private static async Task<int> Foreground(RunnerInstance owner, StationProfile? profile, bool session)
+    {
+        using var queue = new BlockingCollection<Action>();
+        var worker = Task.Factory.StartNew(() =>
+        {
+            foreach (var action in queue.GetConsumingEnumerable()) action();
+        }, TaskCreationOptions.LongRunning);
+        try
+        {
+            using var host = new RunnerHost(owner, queue.Add, profile, session ? "session" : "headless");
+            void Cancel(object? _, ConsoleCancelEventArgs evt) { evt.Cancel = true; host.RequestExit(); }
+            Console.CancelKeyPress += Cancel;
+            using var terminate = OperatingSystem.IsWindows() ? null :
+                System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM,
+                    context => { context.Cancel = true; host.RequestExit(); });
+            try
+            {
+                if (session) await new OperatorSession(host.Bench).Run(host.Shutdown);
+                else
+                {
+                    Console.Error.WriteLine("ATE.NET Runner · " + owner.Id);
+                    await host.Shutdown;
+                }
+            }
+            finally
+            {
+                Console.CancelKeyPress -= Cancel;
+                var pending = await host.Bench.Invoke(() => { host.Bench.StopAll(); return host.Bench.Pending; });
+                await pending;
+            }
+            return 0;
+        }
+        finally { queue.CompleteAdding(); await worker; }
+    }
+
+    private static async Task<int> RunOnce(RunnerInstance instance, StationProfile? profile, string package, string[] args)
+    {
+        var plan = RunPackage.Open(package);
+        if (profile != null) plan = plan.WithStations(profile);
+        if (plan.Operation.Review || plan.Operation.Checks.Length != 0)
+            throw new InvalidOperationException("需要逐项确认或结果签收，请使用窗口或 --session。");
+        StationInput[] inputs;
+        if (plan.Stations.Independent)
+        {
+            if (args[3..] is not ["--station", var station, var serial])
+                throw new ArgumentException("独立模式请使用 --station <工位> <编号>。");
+            inputs = [new(station, serial)];
+        }
+        else
+        {
+            if (args.Length - 3 != plan.Stations.Ids.Length || args[3] == "--station")
+                throw new ArgumentException($"整批模式需要 {plan.Stations.Ids.Length} 个编号。");
+            inputs = args[3..].Select((serial,i) => new StationInput(plan.Stations.Ids[i], serial)).ToArray();
+        }
+        var batch = await plan.RunAsync(instance.Storage, inputs, default);
+        Console.WriteLine(batch.Directory);
+        if (batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
+            r.Verdict is not (TestVerdict.Pass or TestVerdict.Fail))) return 3;
+        return batch.Results.Any(r => r.Verdict == TestVerdict.Fail) ? 1 : 0;
+    }
+}

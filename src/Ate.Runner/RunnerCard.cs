@@ -44,7 +44,7 @@ public sealed partial class RunnerCard : ContainerControl
     internal void Refresh()
     {
         if (SerialEditor.Text != _station.Serial) SerialEditor.Text = _station.Serial;
-        SerialEditor.IsEnabled = !_station.Job.Running && !_station.Job.Finished;
+        SerialEditor.IsEnabled = _station.Job.CanEdit;
         if (_model.Independent)
         {
             bool active = _model.Active == _station.Job;

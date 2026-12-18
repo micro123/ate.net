@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Ate.Runner</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ate.Checks" />
+    <InternalsVisibleTo Include="Ate.Runner" />
+    <InternalsVisibleTo Include="Ate.Runner.Headless" />
+    <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
+  </ItemGroup>
+</Project>

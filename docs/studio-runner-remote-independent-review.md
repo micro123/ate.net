@@ -8,7 +8,7 @@
 
 |优先级|复现条件与风险|复审确认的处理|验收|
 |---|---|---|---|
-|P0|S01 清理失败，S02 在等执行名额。[调度器](../src/Ate.Engine/StationProfile.cs)有可能先释放名额，[操作台](../src/Ate.Runner/RunnerJob.cs)之后才完成核验。|先登记清理和必要证据的核验结论，再交还名额。S02 占号前重查整台阻塞，未接纳则返回准备并重置确认。|D3|
+|P0|S01 清理失败，S02 在等执行名额。[调度器](../src/Ate.Engine/StationProfile.cs)有可能先释放名额，[操作台](../src/Ate.Runner.Core/RunnerJob.cs)之后才完成核验。|先登记清理和必要证据的核验结论，再交还名额。S02 占号前重查整台阻塞，未接纳则返回准备并重置确认。|D3|
 |P0|同包、同号、同站允许重复测试时，旧回执只有时间、工程摘要及输入，可能误签下一批。|[新回执](studio-runner-remote-design.md#常规批次的签收恢复)绑定原批次、整包、配置、工程和工位输入。错批及归属不明的旧回执交本机复核。|D4|
 |P0|并发上限为 1，第二站在等。整批和独立模式的占号时机不同。|[整批准入](../src/Ate.Engine/RunPackage.cs)后保留全部工位。只有独立模式尚未准入的排队取消按未启动处理。原站重试需重新确认，跨站复用须先释放原输入并满足排重规则。|D1、D3|
 |P0|临时包文件已移动或改写。待签收时重启，若重新打开原路径可能找不到原包，或读到另一个程序。|[签收恢复](studio-runner-remote-design.md#常规批次的签收恢复)使用准入时冻结的依据和批次证据。[回退版本](studio-runner-remote-design.md#本机装载和版本切换)仍须核验原包字节。|D4、P0-4|
@@ -60,7 +60,7 @@
 
 #### 1　无界面 Runner 需要可独立关闭监听的本机入口
 
-[设计第 31–34、80、84 行](studio-runner-remote-design.md#两种-runner)承诺本机可关闭远程调试，现场批次继续。启动参数只解决启动时的开关。[OperatorSession](../src/Ate.Runner/OperatorSession.cs#L56-L81) 的 `wait` 同步等待，读入下一条命令也可能阻塞。[退出会话](../src/Ate.Runner/OperatorSession.cs#L99-L104)会请求停止当前任务。仅靠这条输入流追加命令，无法保证现场随时关掉监听。
+[设计第 31–34、80、84 行](studio-runner-remote-design.md#两种-runner)承诺本机可关闭远程调试，现场批次继续。启动参数只解决启动时的开关。[OperatorSession](../src/Ate.Runner.Core/OperatorSession.cs#L56-L81) 的 `wait` 同步等待，读入下一条命令也可能阻塞。[退出会话](../src/Ate.Runner.Core/OperatorSession.cs#L99-L104)会请求停止当前任务。仅靠这条输入流追加命令，无法保证现场随时关掉监听。
 
 **建议。** 明确前台和服务两种模式如何向已运行的核心送达本机关闭请求。该请求独立于标准输入、窗口与调试 TCP 连接，不创建第二个执行实例。只关闭远程入口时取消远程调试，保留常规任务。退出整个宿主另行处理。保留[本机客户端](../tests/Ate.Checks/RunnerClient.cs#L31-L39)一问一答的约定，服务日志不混入标准输出。
 
@@ -68,7 +68,7 @@
 
 #### 2　现场扫码与远程申请控制权必须有唯一结果
 
-[设计第 78–79、130、181 行](studio-runner-remote-design.md#消息和状态约定)要求空闲才授予控制，取得控制后只明确禁止现场装载与启动。此时如果扫码器送入编号，桌面输入框仍可能按 `Loaded && !Running && !Finished` 接受输入。[本机会话](../src/Ate.Runner/OperatorSession.cs#L28-L55) 的 `scan` 还会在校验前先清空旧编号。[现有操作台](../src/Ate.Runner/Views/RunnerWindow.gui#L90-L118) 与[扫码回归用例](../tests/Ate.Checks/OperatorChecks.cs#L126-L146)表明，输入和确认本身就会改变能否启动的条件。
+[设计第 78–79、130、181 行](studio-runner-remote-design.md#消息和状态约定)要求空闲才授予控制，取得控制后只明确禁止现场装载与启动。此时如果扫码器送入编号，桌面输入框仍可能按 `Loaded && !Running && !Finished` 接受输入。[本机会话](../src/Ate.Runner.Core/OperatorSession.cs#L28-L55) 的 `scan` 还会在校验前先清空旧编号。[现有操作台](../src/Ate.Runner/Views/RunnerWindow.gui#L90-L118) 与[扫码回归用例](../tests/Ate.Checks/OperatorChecks.cs#L126-L146)表明，输入和确认本身就会改变能否启动的条件。
 
 **建议。** 执行核心统一处理输入、确认、装载、换件、启动、签收、调试和版本切换。现场先录入则拒绝远程申请。远程先取得控制则在改变编号和确认进度之前拒绝扫码、确认及换件。拒绝的输入不缓存，释放控制后不自动补录。现场停止与关闭远程调试始终可用。
 

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using Ate.Outputs;
 using Ate.Scripts;
 using Ate.Visual;
@@ -17,7 +16,7 @@ internal sealed class RunnerStation(string id, RunnerJob job)
         get => _serial;
         set
         {
-            if (Job.Running || Job.Finished || _serial == value) return;
+            if (!Job.CanEdit || _serial == value) return;
             _serial = value;
             Job.SerialChanged();
         }
@@ -41,6 +40,9 @@ internal sealed class RunnerJob
     private readonly Action<Action> _post;
     private readonly Action<RunnerJob> _changed;
     private readonly Action<StationInput[]> _validate;
+    private readonly Func<bool> _localAllowed;
+    internal bool CanEdit => _localAllowed() && !Running && !Finished;
+    internal bool Preparing { get; private set; }
     private CancellationTokenSource? _stop;
     public RunnerStation[] Stations { get; }
     public bool Running => _stop != null;
@@ -62,19 +64,21 @@ internal sealed class RunnerJob
     private bool Replay => _package.Visual?.HasInspectionPlan == true;
 
     public RunnerJob(RunPackage package, IEnumerable<string> ids, string storage, Action<Action> post, Action<RunnerJob> changed,
-        Action<StationInput[]> validate)
+        Action<StationInput[]> validate, Func<bool> localAllowed)
     {
         _package = package;
         _storage = storage;
         _post = post;
         _changed = changed;
         _validate = validate;
+        _localAllowed = localAllowed;
         Stations = ids.Select(id => new RunnerStation(id, this)).ToArray();
     }
 
     public StationInput[] Inputs() => Stations.Select(s => new StationInput(s.Id, s.Serial)).ToArray();
     public void SerialChanged()
     {
+        Preparing = true;
         if (Confirmed > 0) Status = "编号已变更，请重新确认。";
         Confirmed = 0;
         _changed(this);
@@ -123,6 +127,7 @@ internal sealed class RunnerJob
     {
         if (Running || !Finished || ReceiptPending) return;
         Confirmed = 0;
+        Preparing = false;
         Finished = CanReport = false;
         LastDirectory = null;
         Readings = [];
@@ -293,12 +298,16 @@ internal sealed class RunnerJob
         if (_stop == null) return;
         Status = "正在取消，等待工位退出…";
         _stop.Cancel();
+        _changed(this);
     }
 
-    public void Reports()
+    internal void Discard()
     {
-        if (!CanReport || LastDirectory == null) return;
-        try { Process.Start(new ProcessStartInfo(Path.Combine(LastDirectory, "reports")) { UseShellExecute = true }); }
-        catch (Exception e) { Status = e.Message; }
+        if (!CanEdit || !Preparing) return;
+        foreach (var station in Stations) station.Reset();
+        Confirmed = 0;
+        Preparing = false;
+        Status = "已放弃本次准备，请重新扫码。";
+        _changed(this);
     }
 }

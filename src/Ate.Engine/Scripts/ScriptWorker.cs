@@ -38,6 +38,7 @@ internal sealed class ScriptWorker : IDisposable
         string host = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name switch
         {
             "Ate.Runner" => "Ate.Runner",
+            "Ate.Runner.Headless" => "Ate.Runner.Headless",
             "Ate.Studio" or "Ate.Checks" => "Ate.Studio",
             _ => throw new InvalidOperationException("未知脚本宿主。")
         };
