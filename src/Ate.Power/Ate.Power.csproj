@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine/SimpleSharp.TestEngine.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
+    <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
   </ItemGroup>
 </Project>

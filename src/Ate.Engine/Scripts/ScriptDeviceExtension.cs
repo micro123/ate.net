@@ -8,6 +8,23 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
 {
     private sealed record Declaration(string Interface, int Version, string[] Methods, TestServiceRequirement[]? Requires = null);
     private readonly ScriptServiceGrant? _grant;
+    private readonly IReadOnlyDictionary<string, ScriptServiceGrant>? _devices;
+
+    /// <summary>Bind one locked driver to multiple explicit device profiles without exposing endpoint selection to JS.</summary>
+    public static ScriptDeviceExtension BindDevices(PluginLock plugins, string pluginId, TestContractId approvedInterface,
+        IReadOnlyDictionary<string, ScriptServiceGrant> grants) => new(plugins, pluginId, approvedInterface, grants);
+
+    private ScriptDeviceExtension(PluginLock plugins, string pluginId, TestContractId approvedInterface,
+        IReadOnlyDictionary<string, ScriptServiceGrant> grants)
+        : this(plugins, pluginId, approvedInterface, grants.Values.First())
+    {
+        _devices = grants.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var grant in _devices.Values)
+            if (grant.PluginId != pluginId || !plugins.Equals(grant.ApprovedLock) ||
+                !grant.Plan.Requires.OrderBy(r => r.Alias, StringComparer.Ordinal).SequenceEqual(
+                    _grant!.Plan.Requires.OrderBy(r => r.Alias, StringComparer.Ordinal)))
+                throw new InvalidDataException("设备授权与驱动不匹配。");
+    }
     private readonly ScriptProject _project;
     private readonly TestContractId _contract;
     private readonly string[] _methods;
@@ -62,9 +79,10 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
 
     public void Register(TestExtensionBuilder builder) =>
         builder.ImplementDeviceInterface(ProviderId, 1, _contract, _methods,
-            contract => new Provider(contract, _project, _model, _grant));
+            contract => new Provider(contract, _project, _model, _grant, _devices));
 
-    private sealed class Provider(TestDeviceInterface contract, ScriptProject project, string model, ScriptServiceGrant? grant) : ITestDeviceProvider
+    private sealed class Provider(TestDeviceInterface contract, ScriptProject project, string model,
+        ScriptServiceGrant? defaultGrant, IReadOnlyDictionary<string, ScriptServiceGrant>? devices) : ITestDeviceProvider
     {
         public async Task<ITestDeviceSession> OpenAsync(TestDeviceDefinition definition, CancellationToken cancellationToken)
         {
@@ -72,6 +90,8 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
                 foreach (var port in method.Inputs.Concat(method.Outputs)) CheckPort(port);
             if (definition.Configuration.Count != 0)
                 throw new InvalidDataException("仿真接口驱动不接受额外设备配置。");
+            var grant = devices == null ? defaultGrant : devices.TryGetValue(definition.Id, out var selected) ? selected :
+                throw new InvalidDataException("设备没有已批准的通信绑定。");
             if (grant == null) return new Session(definition.Id, model, contract, ScriptWorker.OpenDevice(project, cancellationToken));
             var scope = await grant.Plan.OpenAsync(cancellationToken).ConfigureAwait(false);
             try

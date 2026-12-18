@@ -4,7 +4,7 @@ using SimpleSharp.TestEngine;
 
 internal static class VoltageSourceChecks
 {
-    private static TestPlanDefinition Plan(double tolerance, string unit = "V") => new()
+    internal static TestPlanDefinition Plan(double tolerance, string unit = "V") => new()
     {
         Id = "source-test",
         Main = new()
@@ -121,7 +121,7 @@ internal static class VoltageSourceChecks
         }
     }
 
-    private static void CheckRun(TestRunResult result, TestVerdict verdict)
+    internal static void CheckRun(TestRunResult result, TestVerdict verdict)
     {
         if (result.State != TestRunState.Completed || result.Verdict != verdict || !result.Simulation ||
             !result.EvidenceComplete || !result.Outputs["reading"].Fields["voltage"].Equals(TestValue.Numeric(4.99, "V")) ||
