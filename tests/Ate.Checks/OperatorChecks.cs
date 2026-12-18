@@ -82,7 +82,8 @@ internal static class OperatorChecks
             session.WaitForIdle();
             Check(window.PixelSize is { Width:1920, Height:1080 }, "Runner physical dimensions");
         }
-        var bindings = new RunnerBindings(session.Window, view);
+        using var controls = view;
+        using var bindings = new RunnerBindings(session.Window, view);
         session.WaitForIdle();
         void Capture(string name)
         {
@@ -147,14 +148,24 @@ internal static class OperatorChecks
         Capture(narrow ? "runner-compact" : "runner-tiles");
         if (!narrow)
         {
-            Button("StartKey");
-            Check(model.Running && !Input('A').IsEffectivelyEnabled && !view.Find<Button>("BrowseKey").IsEffectivelyEnabled, "freeze");
-            model.Load("invalid");
-            var watch = Stopwatch.StartNew();
-            while (model.Running && watch.Elapsed.TotalSeconds < 10) session.Pump(5);
-            session.WaitForIdle();
-            Check(model.Loaded && model.Finished && model["A"].State.Contains("合格") && model["D"].State.Contains("超限") &&
-                model.ReceiptPending && model.CanReport, model.Status);
+            try
+            {
+                Button("StartKey");
+                Check(model.Running && !Input('A').IsEffectivelyEnabled && !view.Find<Button>("BrowseKey").IsEffectivelyEnabled, "freeze");
+                model.Load("invalid");
+                var watch = Stopwatch.StartNew();
+                while (model.Running && watch.Elapsed.TotalSeconds < 10) session.Pump(5);
+                session.WaitForIdle();
+                Check(model.Loaded && model.Finished && model["A"].State.Contains("合格") && model["D"].State.Contains("超限") &&
+                    model.ReceiptPending && model.CanReport, $"desktop after {watch.ElapsedMilliseconds} ms: {model.Status}");
+            }
+            finally
+            {
+                // The temporary store must outlive the writer even on a
+                // failed assertion. Otherwise cleanup hides the actual failure.
+                model.Stop();
+                model.Pending.GetAwaiter().GetResult();
+            }
             var directory = model.LastDirectory!;
             Capture("runner-review");
             model.NextBatch();
@@ -177,10 +188,6 @@ internal static class OperatorChecks
                 "row keyboard " + station + " " + Input(station).WindowBounds);
             session.Window.VirtualKeyboard.Hide();
         }
-        model.Stop();
-        model.Pending.GetAwaiter().GetResult();
-        bindings.Dispose();
-        view.Dispose();
     }
 
     private static void Independent(string storage, string package)
@@ -224,9 +231,13 @@ internal static class OperatorChecks
             watch.Restart();
             client.Request("cancel");
             var cancelled = client.Request("wait");
-            Check(watch.Elapsed.TotalSeconds < 3 && cancelled.Finished && cancelled.ReceiptPending && cancelled.Status.Contains("取消") &&
-                cancelled.States.All(x => !x.Contains("合格")), "cancel " + cancelled.Status);
-            Console.WriteLine($"Cancel to released in {watch.ElapsedMilliseconds} ms, {string.Join(" ", cancelled.States)}");
+            watch.Stop();
+            string cancelledState = $"{watch.ElapsedMilliseconds} ms, finished={cancelled.Finished}, " +
+                $"receipt={cancelled.ReceiptPending}, {cancelled.Status} {string.Join(" | ",cancelled.States)}";
+            Check(cancelled.Finished && cancelled.ReceiptPending && cancelled.Status.Contains("取消") &&
+                cancelled.States.Length == 4 && cancelled.States.All(x => x.StartsWith("已取消", StringComparison.Ordinal)), "cancellation result: " + cancelledState);
+            Check(watch.Elapsed.TotalSeconds < 3, "cancel to release exceeded 3 s: " + cancelledState);
+            Console.WriteLine("Cancellation to release: " + cancelledState);
             client.Request("next", expected:false);
             client.Load(package, expected:false);
             client.Next();

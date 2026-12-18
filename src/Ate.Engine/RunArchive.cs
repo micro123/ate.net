@@ -51,10 +51,16 @@ public sealed class RunArchive(string storage)
         throw new BatchBusyException();
     }
 
-    internal async Task<Guid[]> RunIdsLocked(Guid batch)
+    // The caller holds the batch lock. Keep a single, consistent index open
+    // and release each station's waveforms before reading the next station.
+    internal async IAsyncEnumerable<ArchivedRun> ReadBatchLocked(Guid batch, int stations, Guid[]? expected)
     {
         await using var data = Open(batch);
-        return TestHistory.RunIds(data).ToArray();
+        var ids = TestHistory.RunIds(data).ToArray();
+        if (ids.Length != stations || expected != null && !ids.Order().SequenceEqual(expected.Order()))
+            throw new InvalidDataException("批次的工位运行号不完整或冲突。");
+        foreach (var id in ids)
+            yield return await ReadStation(data, new(batch, id)).ConfigureAwait(false);
     }
 
     public async Task<RunIndex> SearchAsync(string filter, DateTimeOffset? from = null, DateTimeOffset? until = null)
@@ -96,6 +102,11 @@ public sealed class RunArchive(string storage)
     {
         await using var data = Open(key.Batch);
         if (!TestHistory.RunIds(data).Contains(key.Run)) throw new InvalidDataException("记录已移除。");
+        return await ReadStation(data, key).ConfigureAwait(false);
+    }
+
+    private async Task<ArchivedRun> ReadStation(TestDataStore data, RunKey key)
+    {
         var jobs = new TestReportService(data).Jobs(key.Run);
         bool verified = jobs.Any(TestReports.VerifyDelivery);
         if (!verified && jobs.Any(job => job.State == "Completed"))

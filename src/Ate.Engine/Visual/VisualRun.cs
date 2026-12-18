@@ -305,7 +305,7 @@ public static partial class VisualRun
         stationsPlan.Save(folder);
         admission?.Save(folder);
         TestRunResult[] runs;
-        await using (var data = new TestDataStore(Path.Combine(folder, "data")))
+        await using (var data = new TestDataStore(Path.Combine(folder, "data")) { UseWindowsWriteThrough = true })
         {
             await using var host = new TestEngineHost(registry, data, stationsPlan.Options);
             foreach (var s in stations) host.ConfigureStation(new(s.Id, []));

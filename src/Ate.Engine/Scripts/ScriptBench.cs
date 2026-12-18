@@ -58,7 +58,7 @@ public static class ScriptBench
             project.Create(Path.Combine(folder, "source"));
             stationsPlan?.Save(folder);
             admission?.Save(folder);
-            await using var data = new TestDataStore(Path.Combine(folder, "data"));
+            await using var data = new TestDataStore(Path.Combine(folder, "data")) { UseWindowsWriteThrough = true };
             await using var host = new TestEngineHost(registry, data, stationsPlan?.Options);
             foreach (var input in inputs)
             {

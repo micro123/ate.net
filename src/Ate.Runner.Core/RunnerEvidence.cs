@@ -34,13 +34,9 @@ internal sealed record ExecutionIdentity(Guid Batch, string PackageId, string Pr
     internal async Task<TestRunResult[]> VerifyLocked(string storage, Guid[]? expectedRuns)
     {
         var archive = new RunArchive(storage);
-        var ids = await archive.RunIdsLocked(Batch).ConfigureAwait(false);
-        if (ids.Length != Stations.Length || (expectedRuns != null && !ids.Order().SequenceEqual(expectedRuns.Order())))
-            throw new InvalidDataException("批次的工位运行号不完整或冲突。");
         var results = new Dictionary<string, TestRunResult>();
-        foreach (var id in ids)
+        await foreach (var record in archive.ReadBatchLocked(Batch, Stations.Length, expectedRuns).ConfigureAwait(false))
         {
-            var record = await archive.ReadLockedAsync(new(Batch, id)).ConfigureAwait(false);
             Check(record);
             results.Add(record.Run.StationId, record.Run);
         }
