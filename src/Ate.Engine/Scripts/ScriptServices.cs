@@ -15,6 +15,7 @@ public interface IScriptDevicePolicy
     Task<bool> VerifySafeStateAsync(CancellationToken token);
     Task<JsonElement> InvokeAsync(TestDeviceOperation operation, int sequence, string alias, string method,
         JsonElement arguments, CancellationToken token);
+    void VerifyResult(TestDeviceOperation operation, IReadOnlyDictionary<string, TestValue> result);
     Task<IReadOnlyDictionary<string, TestValue>> CleanupAsync(TestDeviceOperation context, string operation,
         IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token);
 }

@@ -35,6 +35,13 @@ internal sealed class TemperatureProbe : ITestEngineExtension
         public Task<TestDeviceIdentity> IdentifyAsync(CancellationToken token) =>
             Task.FromResult(new TestDeviceIdentity(id, "SIM-RTU", new HashSet<string> { "readTemperature" }, true));
         public Task<bool> VerifySafeStateAsync(CancellationToken token) => Task.FromResult(true); // Passive virtual sensor.
+        private Guid _observed;
+        private double _expected;
+        public void VerifyResult(TestDeviceOperation operation, IReadOnlyDictionary<string, TestValue> result)
+        {
+            if (operation.Id != _observed || result["temperature"].Number != _expected)
+                throw new InvalidDataException("温度与原始帧不匹配。");
+        }
         public async Task<JsonElement> InvokeAsync(TestDeviceOperation operation, int sequence, string alias, string method,
             JsonElement arguments, CancellationToken token)
         {
@@ -44,6 +51,8 @@ internal sealed class TemperatureProbe : ITestEngineExtension
                 throw new InvalidDataException("Only one read of the temperature register is permitted.");
             operation.CheckDispatch();
             var response = await wire.ExchangeAsync(Request, 7, token);
+            _observed = operation.Id;
+            _expected = System.Buffers.Binary.BinaryPrimitives.ReadInt16BigEndian(response.AsSpan(3)) / 10d;
             return JsonSerializer.SerializeToElement(response.Select(value => (int)value));
         }
 

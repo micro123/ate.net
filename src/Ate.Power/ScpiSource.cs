@@ -25,18 +25,36 @@ public sealed class ScpiSource(ITestServiceResolver services, string simulatorId
     public async Task<bool> VerifySafeStateAsync(CancellationToken token) =>
         await _scpi.QueryAsync("OUTP?", token) == "0";
 
-    private static bool AllowedSetting(string command) =>
+    private Guid _observed;
+    private int _count;
+    private double _voltage;
+    private bool _enabled;
+
+    public void VerifyResult(TestDeviceOperation operation, IReadOnlyDictionary<string, TestValue> result)
+    {
+        bool reading = operation.Method == VoltageSource.Readback;
+        if (_observed != operation.Id || _count != (reading ? 2 : 1) ||
+            reading && (result["reading"].Fields["voltage"].Number != _voltage ||
+                        result["reading"].Fields["enabled"].Boolean != _enabled))
+            throw new InvalidDataException("驱动未执行约定的通信操作，或回读值与设备应答不符。");
+    }
+
+    private static bool AllowedSetting(string command, double expected) =>
         command.StartsWith("VOLT ", StringComparison.Ordinal) &&
-        double.TryParse(command.AsSpan(5), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && value is >= 0 and <= 30;
+        double.TryParse(command.AsSpan(5), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) &&
+        value is >= 0 and <= 30 && value == expected;
 
     public async Task<JsonElement> InvokeAsync(TestDeviceOperation context, int sequence, string alias, string method,
         JsonElement arguments, CancellationToken token)
     {
         if (alias != "scpi" || arguments.GetArrayLength() != 1 || arguments[0].GetString() is not { } text ||
-            !(method switch
+            !(context.Method switch
             {
-                "command" => text is "OUTP OFF" or "OUTP ON" || AllowedSetting(text),
-                "query" or "queryNumber" => text is "MEAS:VOLT?" or "OUTP?",
+                VoltageSource.SetVoltage => method == "command" && sequence == 1 && AllowedSetting(text, context.Inputs["voltage"].Number),
+                VoltageSource.EnableOutput => method == "command" && sequence == 1 && text == "OUTP ON",
+                VoltageSource.DisableOutput => method == "command" && sequence == 1 && text == "OUTP OFF",
+                VoltageSource.Readback => method is "query" or "queryNumber" &&
+                    (sequence == 1 && text == "MEAS:VOLT?" || sequence == 2 && text == "OUTP?"),
                 _ => false
             }))
             throw new InvalidDataException("模拟电源不支持该指令或参数。");
@@ -51,6 +69,15 @@ public sealed class ScpiSource(ITestServiceResolver services, string simulatorId
             }
             else if (method == "query") result = JsonSerializer.SerializeToElement(await _scpi.QueryAsync(text, token));
             else result = JsonSerializer.SerializeToElement(await _scpi.QueryNumberAsync(text, token));
+            if (context.Method == VoltageSource.Readback)
+            {
+                double number = method == "query" ? double.Parse(result.GetString()!, NumberStyles.Float, CultureInfo.InvariantCulture) : result.GetDouble();
+                if (!double.IsFinite(number) || sequence == 2 && number is not (0 or 1)) throw new InvalidDataException("无效的模拟器应答。");
+                if (sequence == 1) _voltage = number;
+                else _enabled = number == 1;
+            }
+            _observed = context.Id;
+            _count = sequence;
             observe(new(context.Id, sequence, method, method == "command" ? "Sent" : "Response"));
             return result;
         }

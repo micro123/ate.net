@@ -128,25 +128,34 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
     {
         public TestDeviceIdentity Identity => identity;
         private bool _failed;
+        private readonly SemaphoreSlim _gate = new(1, 1);
         public async Task<bool> VerifySafeStateAsync(CancellationToken token) =>
             await policy.VerifySafeStateAsync(token).ConfigureAwait(false) && !_failed;
 
         public async Task<IReadOnlyDictionary<string, TestValue>> ExecuteAsync(TestDeviceOperation context, string operation,
             IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token)
         {
-            context.CheckDispatch();
-            if (context.Cleanup) return await policy.CleanupAsync(context, operation, inputs, token).ConfigureAwait(false);
-            if (_failed) throw new TestStepException("ScriptRetired", "设备脚本已退场。", stateKnown: false);
-            try { return await driver.CallAsync(operation, inputs, token, new(context, policy)).ConfigureAwait(false); }
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                context.CheckDispatch();
+                if (context.Cleanup) return await policy.CleanupAsync(context, operation, inputs, token).ConfigureAwait(false);
+                if (_failed) throw new TestStepException("ScriptRetired", "设备脚本已退场。", stateKnown: false);
+                var result = await driver.CallAsync(operation, inputs, token, new(context, policy)).ConfigureAwait(false);
+                policy.VerifyResult(context, result);
+                return result;
+            }
             catch (Exception error)
             {
                 _failed = true;
                 throw new TestStepException("ScriptServiceFailed", "设备方法未确认完成。", stateKnown: false, inner: error);
             }
+            finally { _gate.Release(); }
         }
 
         public async ValueTask DisposeAsync()
         {
+            _gate.Dispose();
             try { await driver.DisposeAsync().ConfigureAwait(false); }
             finally { await scope.DisposeAsync().ConfigureAwait(false); }
         }

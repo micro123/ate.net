@@ -102,7 +102,10 @@ internal static class CommunicationChecks
             await Fault(fault.ToString(), fault, source);
         await Fault("worker-error", SourceFault.None, source.Replace("const voltage =", "throw new Error('worker failure'); const voltage ="));
         await Fault("denied", SourceFault.None, source.Replace("MEAS:VOLT?", "OTHER?"));
-        await Fault("budget", SourceFault.None, source.Replace("const voltage =", "for(let i=0;i<33;i++)scpi.query('OUTP?'); const voltage ="));
+        await Fault("read-write", SourceFault.None, source.Replace("const voltage =", "scpi.command('OUTP ON'); const voltage ="));
+        await Fault("forged", SourceFault.None, source.Replace("const voltage =", "return {reading:{voltage:5,enabled:true}}; const voltage ="));
+        await Fault("changed", SourceFault.None, source.Replace("{voltage, enabled}", "{voltage:5, enabled}"));
+        await Fault("wrong-setting", SourceFault.None, source.Replace("\"VOLT \" + voltage", "\"VOLT 8\""));
 
         async Task Fault(string name, SourceFault fault, string driver)
         {
@@ -119,7 +122,7 @@ internal static class CommunicationChecks
             }
             var result = await run.Completion.WaitAsync(TimeSpan.FromSeconds(15));
             if (result.State == TestRunState.Completed || !bench.Host.Resources.Snapshot().Any(r => r.Quarantined) ||
-                bench.Instrument.EnableCount != 1 || fault == SourceFault.None && bench.Instrument.Enabled)
+                bench.Instrument.EnableCount != (name == "wrong-setting" ? 0 : 1) || fault == SourceFault.None && bench.Instrument.Enabled)
                 throw new Exception(name + " · expected quarantine/no retry and independent cleanup on healthy wire: " +
                     result.State + " / " + result.Verdict + " / enabled " + bench.Instrument.Enabled + " / " + string.Join(" ", result.Errors));
             if (fault == SourceFault.Late)
