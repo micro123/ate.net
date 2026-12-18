@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Ate;
 using Ate.Scripts;
@@ -7,7 +8,7 @@ internal static partial class StationChecks
 {
     private static void Sessions(string root)
     {
-        var folder = Path.Combine(root, "sessions");
+        var folder = Path.Combine(root, "工位 sessions");
         string profile = Path.Combine(root, "session.atestations");
         var program = Project() with { Operator = OperatorPlan.Default with
             { Prefix = "SN-", Unique = true, Review = true, Checks = ["核对接线"] } };
@@ -17,7 +18,8 @@ internal static partial class StationChecks
         {
             var info = new ProcessStartInfo(binary)
             {
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
+                StandardOutputEncoding = new UTF8Encoding(false, true), StandardErrorEncoding = Encoding.UTF8
             };
             foreach (string value in new[] { "--stations", profile, "--run", args[0], folder }.Concat(args.Skip(1)))
                 info.ArgumentList.Add(value);

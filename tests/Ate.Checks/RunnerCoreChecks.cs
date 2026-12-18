@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Ate;
 using Ate.Runner;
@@ -12,7 +13,8 @@ internal static partial class StationChecks
     private static string Manage(string exe, string data, params string[] commands)
     {
         var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true };
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         info.ArgumentList.Add("--manage");
         info.ArgumentList.Add(data);
         foreach (var arg in commands) info.ArgumentList.Add(arg);
@@ -25,7 +27,7 @@ internal static partial class StationChecks
 
     internal static void Core(string root)
     {
-        var data = Path.Combine(root, "uncreated", "sessions");
+        var data = Path.Combine(root, "未生成记录", "sessions");
         var headless = Binary("Ate.Runner.Headless");
         var desktop = Binary("Ate.Runner");
         var package = RunPackage.Publish(root, Project());
@@ -46,12 +48,14 @@ internal static partial class StationChecks
                 var link = Directory.CreateSymbolicLink(Path.Combine(root, "link"), Path.GetDirectoryName(data)!);
                 alias = Path.Combine(link.FullName, "sessions");
             }
-            var info = new ProcessStartInfo(desktop) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+            var info = new ProcessStartInfo(desktop) { UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardError = true, StandardErrorEncoding = new UTF8Encoding(false, true) };
             info.ArgumentList.Add("--service");
             info.ArgumentList.Add(alias);
             using var other = Process.Start(info)!;
             if (!other.WaitForExit(7500)) { other.Kill(true); throw new TimeoutException("second owner"); }
-            Check(other.ExitCode == 2 && other.StandardError.ReadToEnd().Contains("已占用"), "cross-host exclusive access");
+            var diagnostic = other.StandardError.ReadToEnd();
+            Check(other.ExitCode == 2 && diagnostic.Contains("已占用"), $"cross-host exclusive access ({other.ExitCode}): {diagnostic}");
             host.Load(package);
             host.Request("scan", serials:["invalid"], expected:false);
             var discarded = host.Request("discard");

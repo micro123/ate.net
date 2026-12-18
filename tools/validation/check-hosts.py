@@ -1,4 +1,4 @@
-"""Verify independent host archives and the local headless service without a display."""
+"""Verify trusted host archives, script workers and the local headless service without a display."""
 import argparse
 import json
 import os
@@ -20,6 +20,16 @@ def reject(call):
     raise AssertionError("invalid host accepted")
 
 
+def check_worker(exe, env):
+    # Exercise the installed executable with no sibling hosts or native search overrides.
+    message = json.dumps({"Action": "scalar", "Value": 2.5, "Expression": "input * 2"}) + "\n"
+    result = subprocess.run([exe, "--script-worker"], cwd=exe.parent, env=env,
+                            input=message, capture_output=True, encoding="utf-8", timeout=12, check=True)
+    reply = json.loads(result.stdout)
+    if reply.get("Error") or reply.get("Value") != 5:
+        raise AssertionError(f"{exe.name} standalone script response: {reply}")
+
+
 def check(archive, root):
     data, meta = deploy["read_archive"](archive)
     rid, app = meta["rid"], meta["app"]
@@ -28,6 +38,12 @@ def check(archive, root):
     assert exe.name == meta["entry"]
     reject(lambda: deploy["verify"]({**data, "Ate.Checks.dll": b"extra"}))
     reject(lambda: deploy["verify"]({**data, exe.name: b"wrong machine"}))
+    local = {"AMD64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine())
+    native = rid == (("win-" if os.name == "nt" else "linux-") + str(local))
+    env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY", "SIMPLESHARP_NATIVE_DIR"}}
+    if native:
+        check_worker(exe, env)
+        print(app, rid, "standalone script worker passed")
     if app != deploy["HEADLESS"]:
         reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != "Ate.Controls.dll"}))
         if rid == "win-x64":
@@ -41,14 +57,12 @@ def check(archive, root):
         return
     reject(lambda: deploy["verify"]({**data, "SimpleSharp.Gui.dll": b"unwanted"}))
     reject(lambda: deploy["verify"]({**data, "libsimple_sharp_native.so": b"unwanted"}))
-    local = {"AMD64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine())
-    if rid != (("win-" if os.name == "nt" else "linux-") + str(local)):
+    if not native:
         print(app, rid, "manifest and binary only")
         return
     storage = root / "service"
-    env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY", "SIMPLESHARP_NATIVE_DIR"}}
     with subprocess.Popen([exe, "--service", storage], cwd=exe.parent, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True, env=env) as process:
+                          stderr=subprocess.PIPE, encoding="utf-8", env=env) as process:
         try:
             def manage(command):
                 result = subprocess.run([exe, "--manage", storage, command], cwd=exe.parent, env=env,

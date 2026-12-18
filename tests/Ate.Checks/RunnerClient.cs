@@ -36,7 +36,7 @@ internal sealed class RunnerClient : IDisposable
         {
             WorkingDirectory = Path.GetDirectoryName(binary)!,
             UseShellExecute = false, CreateNoWindow = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
         if (profile != null)

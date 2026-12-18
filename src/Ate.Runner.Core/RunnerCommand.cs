@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Ate.Scripts;
 using SimpleSharp.TestEngine;
 
@@ -9,6 +10,12 @@ internal static class RunnerCommand
     internal static async Task<int> Run(string[] args, Func<RunnerInstance, StationProfile?, string?, int>? desktop = null)
     {
         if (args is ["--script-worker"]) return ScriptWorker.Serve();
+        // The parent and a windowless child can have different Windows code pages.
+        // Give redirected streams a fixed encoding without changing the shared console.
+        if (Console.IsOutputRedirected)
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+        if (Console.IsErrorRedirected)
+            Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
         try
         {
             if (args is ["--manage", var root, _, ..]) return await LocalControl.Send(root, args[2..]);
