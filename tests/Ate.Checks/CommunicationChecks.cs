@@ -32,6 +32,8 @@ internal static class CommunicationChecks
             var run = bench.Host.Submit("A", "unit", plan);
             var result = await run.Completion.WaitAsync(TimeSpan.FromSeconds(15));
             VoltageSourceChecks.CheckRun(result, TestVerdict.Pass);
+            var report = await bench.ArchiveAsync(result, Path.Combine(root, "reports"));
+            if (!TestReports.VerifyDelivery(report)) throw new Exception("Report receipt failed.");
             var saved = TestHistory.Open(bench.Data, run.Id);
             if (saved.PlanHash != plan.ContentId || !saved.Outputs["reading"].Equals(result.Outputs["reading"]) ||
                 bench.Instrument.Enabled || bench.Trace.Count != 7 ||
@@ -106,6 +108,8 @@ internal static class CommunicationChecks
         await Fault("forged", SourceFault.None, source.Replace("const voltage =", "return {reading:{voltage:5,enabled:true}}; const voltage ="));
         await Fault("changed", SourceFault.None, source.Replace("{voltage, enabled}", "{voltage:5, enabled}"));
         await Fault("wrong-setting", SourceFault.None, source.Replace("\"VOLT \" + voltage", "\"VOLT 8\""));
+        await Fault("skipped", SourceFault.None,
+            "module.exports={setVoltage(){return {}},enableOutput(){return {}},disableOutput(){return {}},readback(){return {reading:{voltage:5,enabled:true}}}};");
 
         async Task Fault(string name, SourceFault fault, string driver)
         {
@@ -122,7 +126,7 @@ internal static class CommunicationChecks
             }
             var result = await run.Completion.WaitAsync(TimeSpan.FromSeconds(15));
             if (result.State == TestRunState.Completed || !bench.Host.Resources.Snapshot().Any(r => r.Quarantined) ||
-                bench.Instrument.EnableCount != (name == "wrong-setting" ? 0 : 1) || fault == SourceFault.None && bench.Instrument.Enabled)
+                bench.Instrument.EnableCount != (name is "wrong-setting" or "skipped" ? 0 : 1) || fault == SourceFault.None && bench.Instrument.Enabled)
                 throw new Exception(name + " · expected quarantine/no retry and independent cleanup on healthy wire: " +
                     result.State + " / " + result.Verdict + " / enabled " + bench.Instrument.Enabled + " / " + string.Join(" ", result.Errors));
             if (fault == SourceFault.Late)

@@ -63,11 +63,32 @@ internal sealed class DeviceBench : IAsyncDisposable
         }
         catch
         {
-            Instrument.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            try { Host?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            finally
+            {
+                try { Data?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+                finally { Instrument.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            }
             throw;
         }
     }
     internal string DeviceId { get; }
+    internal async Task<TestReportJobResult> ArchiveAsync(TestRunResult result, string reports)
+    {
+        var ids = result.Operations?.Select(o => o.OperationId).ToHashSet() ?? [];
+        var calls = Trace.Where(t => ids.Contains(t.OperationId)).ToArray();
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new { result.StationRunId, Calls = calls });
+        await using (var writer = Data.BeginArtifact(new(result.StationRunId, TestDataKind.Diagnostic,
+            "communication-trace", "application/json"), bytes.Length))
+        {
+            await writer.WriteAsync(bytes);
+            var receipt = await writer.CommitAsync();
+            Data.Attach(result.StationRunId, receipt.ArtifactId);
+        }
+        var target = Path.Combine(reports, result.StationRunId.ToString("N"));
+        return await new TestReportService(Data).WriteAsync(result, target, new("power", 1, "模拟电源精度测试"));
+    }
+
     internal async Task ConnectAsync(CancellationToken token = default)
     {
         await Host.Devices.ConnectAsync(DeviceId, token);

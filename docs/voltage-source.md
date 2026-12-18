@@ -32,14 +32,47 @@ host.ConfigureStation(new("A", [new("source", "supply")]));
 
 在仓库根目录运行 `dotnet run --project tests/Ate.Checks -- --power-source`。[验收程序](../tests/Ate.Checks/VoltageSourceChecks.cs) 打包并读取示例插件，以同一份计划分别驱动 C# 和 JavaScript 仿真电源。设定 5 V，回读 4.99 V，容差 0.02 V 时通过，收紧到 0.001 V 时判定失败。还检查授权、版本、单位、缺少方法、错误回读及无法关断时的隔离。Windows 本机已验证，原始产物未随仓库保存。
 
-目前入口为宿主 API 和验收程序。Studio 图形化接口选择、随运行包交付驱动和实机接入仍待实现。
+## 在 Studio 中调试
 
-## 后续设计：脚本复用通信扩展
+从「视图 → 设备与通信…」打开独立工作区，也可以在仓库根目录运行 `dotnet run --project src/Ate.Studio -- --device-bench`。
 
-以下接口仍处于设计阶段。工位负责把 source 绑定到设备、驱动及通信配置。TCP 客户端与串口适配器提供字节流，SCPI 文本协议可叠加在任一字节流上。终止符、串口参数、端点和超时由配置决定。驱动只声明所需的通信接口、版本和逻辑别名。普通 driver 授权继续只允许仿真，实际通信需由宿主单独批准。
+1. 选择工位 A 或 B。测试计划始终使用 `source` 角色，设备名和通信配置随工作区保存。
+2. 选择 C# 内置驱动或 JavaScript。脚本编辑器使用[内置电源模板](../src/Ate.Studio/Simulation/Drivers/source.js)，支持恢复模板与撤销恢复。
+3. 选择 TCP 回环或虚拟 UART。端口 0 由系统分配。虚拟 UART 使用内存字节流，记录波特率，不模拟电气或物理时序。可选 LF 或 CRLF。
+4. 「验证连接」打开新的模拟仪器，检查身份、驱动导出和初始输出状态，然后关闭连接。打开配置只读取文件。验证和运行会执行脚本，使用前请先检查来源。
+5. 「运行测试」按当前编辑内容创建新会话，查看回读、误差、关断结果和通信记录。用「取消」请求停止并等待通信退场。出现隔离时，测量即使符合容差也不能放行。
+6. 「打开报告」查看由同一次运行生成的离线 HTML。同目录提供 CSV 与 JSON。运行数据保存在 Studio 数据根下的 `DeviceBench`，通信记录附件按操作 ID 关联票据，包含调用顺序、方法和发送或应答状态。发送完成不证明设备已执行。
+7. 「另存配置」以新文件名保存 `.atebench`，包含脚本源代码和参数。重新打开可继续编辑。配置不会自动安装为生产驱动，也不会加入 Runner 运行包。
 
-以直流电压源为例，测试步骤调用 setVoltage，设备脚本将参数转换为该型号的指令。脚本只能调用注入的 scpi.command 或 scpi.query。对使用私有帧的仪器可单独授予有界的字节交换接口。仅授予 SCPI 的设备不同时暴露底层字节流。脚本不能自行选择端点、创建连接、索取凭据或释放宿主持有的租约。
+## 脚本复用服务
 
-宿主持有 SimpleSharp.Communication 会话。在一次设备调用中，脚本工作进程可发送多个通信请求，父进程校验当前工位、设备代次、租约、调用 ID、请求序号、剩余期限和数据预算，再转交已绑定的协议。查询的写入和响应读取应作为一次事务。登记通信证据时关联原操作票据，区分未发送、已发送且确认和状态未知。取消后等待底层操作退场，未知结果禁止直接重发，残留响应不能交给下一次查询。清理和独立状态核验不依赖失效的脚本进程。
+[脚本适配器](../src/Ate.Engine/Scripts/ScriptDeviceExtension.cs) 对接 [Worker 通信接口](../src/Ate.Engine/Scripts/ScriptServices.cs)。普通 `driver` 权限只提供原有仿真模式。使用通信服务需在 `device-interface.json` 声明依赖，并由宿主授予匹配的 `ScriptServiceGrant`。以下声明对应本例。
 
-先以回环 TCP 仪器和模拟串口验证同一份 SCPI 脚本，覆盖分段响应、超时、断线、脚本退出、迟到回复、越权及两个工位竞争同一通道。实机串口、仪器保护和安全关断单独验收。
+```json
+{
+  "Interface": "power.dc.voltage-source",
+  "Version": 1,
+  "Methods": ["setVoltage", "enableOutput", "disableOutput", "readback"],
+  "Requires": [
+    { "Alias": "scpi", "Contract": { "Id": "communication.scpi", "Version": 1 } }
+  ]
+}
+```
+
+[示例宿主](../src/Ate.Studio/Simulation/DeviceBench.cs) 通过 `TestRegistry.CompileServices` 编译显式绑定，授权覆盖入口 ID、完整 PluginLock、依赖版本、摘要、权限、服务计划和宿主策略。使用 `ScriptDeviceExtension.BindDevices` 可将同一插件绑定到多个具体设备。一个连接拥有一个 Worker 和一个私有服务作用域。脚本方法为同步函数，只有父进程持有连接。单次设备方法最多请求 32 次服务，参数和返回数据合计最多 128 KiB，设备 RPC 共用 8 秒上限，嵌套通信还受步骤和通道超时限制。
+
+[电源策略](../src/Ate.Power/ScpiSource.cs) 只接受与当前方法及输入匹配的模拟指令。设定值必须与计划一致，回读按顺序查询电压和输出状态，宿主核对实际应答与脚本返回值。清理和初始状态核验直接使用宿主策略。Worker 故障时，健康通道仍可关断和核对。通信状态未知时退出旧会话，禁止重放，重新连接也须独立核验。这个策略仅为该模拟型号定义。接入新协议需要提供受信任的宿主适配策略。
+
+[温度脚本](../src/Ate.Studio/Simulation/Drivers/temperature.js) 通过 `transport.exchange` 使用定长二进制帧。该只读示例限制寄存器地址、帧长和请求次数，校验 CRC16 并解析有符号温度。[模拟传感器及策略](../src/Ate.Studio/Simulation/TemperatureProbe.cs) 由专项测试调用。当前 Studio 配置窗口面向直流电压源。
+
+## 通信验收
+
+在仓库根目录运行以下命令。Windows 已通过回环 TCP、虚拟 UART、脚本授权、超时及迟到应答、断线、取消、脚本错误、伪造读数、错误写入、关断失败、三工位互斥与并行、报告校验和二进制帧检查。工作区测试覆盖保存重开、连接、切换驱动、编辑器模板、运行和报告。Win32 测试会短暂显示窗口，测试使用注入的文件路径。原始验收产物未随仓库保存。
+
+```powershell
+dotnet run --project tests/Ate.Checks -- --communication
+dotnet run --project tests/Ate.Checks -- --device-bench --compact
+dotnet run --project tests/Ate.Checks -- --device-bench --win32
+```
+
+本轮使用可信插件和独立进程进行软件仿真。没有验收实际仪器、物理 UART、真实保护与独立关断、第三方插件沙箱或跨平台部署。

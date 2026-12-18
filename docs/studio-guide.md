@@ -6,6 +6,7 @@
 | --- | --- |
 | 可视化工程 `.atevis` | Studio 的「文件 → 打开工程…」，快捷键 **Ctrl+O** |
 | 独立运行包 `.atepkg` | Runner 的「打开运行包」 |
+| 模拟电源配置 `.atebench` | 「视图 → 设备与通信… → 打开配置…」，参见[电源驱动与通信调试](voltage-source.md#在-studio-中调试) |
 | `music.net` GUI 测试计划 `.testplan.json` | [启动 Studio 的 GUI 测试演示](#musicnet-gui-测试演示) |
 
 脚本工程从主窗口的「脚本工具」进入，详见[脚本教程](scripting.md)。从源码启动前，先按[构建说明](../README.md#构建与部署)准备 .NET SDK 和 SimpleSharp 原生库。在仓库根目录执行 `dotnet run --project src/Ate.Studio -c Release` 可启动主窗口。

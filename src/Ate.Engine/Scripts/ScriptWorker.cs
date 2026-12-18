@@ -138,7 +138,7 @@ internal sealed class ScriptWorker : IDisposable
         try
         {
             try { _process.StandardInput.Close(); }
-            catch (IOException) when (_process.HasExited) { }
+            catch (IOException) { Terminate(); }
             if (!_process.WaitForExit(500)) { Terminate(); _process.WaitForExit(); }
         }
         finally { _process.Dispose(); }

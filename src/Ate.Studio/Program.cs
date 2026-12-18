@@ -85,7 +85,8 @@ return DesktopThread.Run(() =>
     using var platform = PlatformContext.Attach(app, new() { Identity = new("net.ate.studio") });
     bool fullscreen = args.Contains("--fullscreen");
     var size = ConsoleBindings.LaunchSize(app);
-    var title = testPlan != null ? "ATE.NET Studio  |  " + (testPlan.Title ?? testPlan.Id)
+    var title = args is ["--device-bench"] ? "ATE.NET Studio  |  设备与通信"
+        : testPlan != null ? "ATE.NET Studio  |  " + (testPlan.Title ?? testPlan.Id)
         : legacy ? "ATE.NET  |  四工位操作台" : "ATE.NET Studio  |  测试工程开发";
     using var window = new GuiWindow(app, title, size.Width, size.Height,
         fullscreen ? WindowTarget.Fullscreen : WindowTarget.Window, (uint)WindowStyle.Resizable);
@@ -93,6 +94,18 @@ return DesktopThread.Run(() =>
     var desktop = platform.ForWindow(window);
     desktop.SetIcons(new(new PlatformImage(logo.Width, logo.Height, logo.Pixels.Span)));
     if (!fullscreen) desktop.SetSizeConstraints(new(DesktopLayout.MinimumSize));
+    if (args is ["--device-bench"])
+    {
+        string? Choose(bool save) => save
+            ? platform.Files.SaveFile(window, new() { Title = "另存设备配置", DefaultName = "source.atebench",
+                DefaultExtension = "atebench", Filters = [new("设备配置", "*.atebench")] }).Paths.FirstOrDefault()
+            : platform.Files.OpenFile(window, new() { Title = "打开设备配置", Filters = [new("设备配置", "*.atebench")] }).Paths.FirstOrDefault();
+        var bench = new DeviceWorkspace(Path.Combine(storage, "DeviceBench"), app.Dispatcher, Choose);
+        window.Closing += (_, e) => { if (bench.Busy) e.Cancel = true; };
+        window.Content = bench.Content;
+        app.Run(window);
+        return 0;
+    }
     if (testPlan != null)
     {
         var musicGuiDemo = createMusicDemo?.Invoke();
@@ -158,6 +171,9 @@ return DesktopThread.Run(() =>
             return file.Paths.Single();
         }
         desk.Scripts = () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ate.Studio.exe" : "Ate.Studio")) { ArgumentList = { "--data-root", storage, "--scripts" } });
+        desk.Shell.Find<MenuItem>("DeviceBenchMenu").Click += (_, _) =>
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Ate.Scripts.ScriptWorker.Executable())
+                { ArgumentList = { "--data-root", storage, "--device-bench" } })?.Dispose();
         window.Mount(desk.Shell);
         desk.AttachWindow(window);
         string[] files = args.Where(arg => arg != "--fullscreen").ToArray();

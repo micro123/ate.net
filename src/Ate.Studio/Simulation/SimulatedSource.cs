@@ -54,10 +54,18 @@ internal sealed class SimulatedSource : IAsyncDisposable
                 using var client = await listener.AcceptTcpClientAsync(token);
                 client.NoDelay = true;
                 var stream = client.GetStream();
-                using var reader = new StreamReader(stream, Encoding.ASCII, false, 512, true);
-                while (await reader.ReadLineAsync(token) is { } command)
+                var frame = new byte[4098];
+                int used = 0;
+                while (await stream.ReadAsync(frame.AsMemory(used, 1), token) != 0)
                 {
-                    var data = await Handle(Encoding.ASCII.GetBytes(command + _end), token);
+                    used++;
+                    if (frame[used - 1] != '\n')
+                    {
+                        if (used == frame.Length) throw new IOException("Command too long");
+                        continue;
+                    }
+                    var data = await Handle(frame[..used], token);
+                    used = 0;
                     if (data.Length == 0) continue;
                     await stream.WriteAsync(data.AsMemory(0, 1), token);
                     await Task.Yield();

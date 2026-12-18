@@ -51,6 +51,8 @@ internal sealed class TemperatureProbe : ITestEngineExtension
                 throw new InvalidDataException("Only one read of the temperature register is permitted.");
             operation.CheckDispatch();
             var response = await wire.ExchangeAsync(Request, 7, token);
+            if (response[0] != 1 || response[1] != 3 || response[2] != 2 || Crc(response) != 0)
+                throw new InvalidDataException("温度帧地址、长度或校验码无效。");
             _observed = operation.Id;
             _expected = System.Buffers.Binary.BinaryPrimitives.ReadInt16BigEndian(response.AsSpan(3)) / 10d;
             return JsonSerializer.SerializeToElement(response.Select(value => (int)value));
@@ -58,6 +60,17 @@ internal sealed class TemperatureProbe : ITestEngineExtension
 
         public Task<IReadOnlyDictionary<string, TestValue>> CleanupAsync(TestDeviceOperation context, string operation,
             IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token) => throw new InvalidOperationException();
+    }
+
+    private static ushort Crc(ReadOnlySpan<byte> bytes)
+    {
+        ushort crc = 0xffff;
+        foreach (byte value in bytes)
+        {
+            crc ^= value;
+            for (int bit = 0; bit < 8; bit++) crc = (ushort)((crc >> 1) ^ ((crc & 1) == 0 ? 0 : 0xa001));
+        }
+        return crc;
     }
 
     internal static async Task<(TestRunResult Result, bool Quarantined)> MeasureAsync(string root, short raw,
@@ -68,12 +81,7 @@ internal sealed class TemperatureProbe : ITestEngineExtension
         {
             if (!bytes.SequenceEqual(Request)) throw new IOException("Unexpected wire request.");
             byte[] frame = [1, 3, 2, (byte)(raw >> 8), (byte)raw, 0, 0];
-            ushort crc = 0xffff;
-            foreach (byte value in frame.AsSpan(0, 5))
-            {
-                crc ^= value;
-                for (int bit = 0; bit < 8; bit++) crc = (ushort)((crc >> 1) ^ ((crc & 1) == 0 ? 0 : 0xa001));
-            }
+            ushort crc = Crc(frame.AsSpan(0, 5));
             frame[5] = (byte)crc;
             frame[6] = (byte)(crc >> 8);
             if (corrupt) frame[4] ^= 1;
