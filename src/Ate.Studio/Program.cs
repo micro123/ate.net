@@ -8,6 +8,7 @@ using SimpleSharp.Gui.Core;
 using SimpleSharp.Gui.Dsl;
 using SimpleSharp.Gui.Platform;
 using SimpleSharp.Gui.Rendering;
+using SimpleSharp.TestEngine;
 
 if (args is ["--script-worker"]) return Ate.Scripts.ScriptWorker.Serve();
 
@@ -44,6 +45,38 @@ if (args.Length >= 2 && args[0] == "--runner-data" && !string.IsNullOrWhiteSpace
 }
 if (args.Contains("--data-root") || args.Contains("--runner-data")) return 2;
 
+if (args is [var guiProject] && guiProject.EndsWith(".ategui", StringComparison.OrdinalIgnoreCase))
+{
+    Console.Error.WriteLine("请为当前 Studio 安装 GUI 自动化编辑器。");
+    return 2;
+}
+
+TestPlanDefinition? testPlan = null;
+Func<MusicGuiDemo>? createMusicDemo = null;
+if (args is ["--music-gui-demo", var planFile, var playerAssembly, var checksAssembly])
+{
+    try
+    {
+        var planBytes = RunPackage.ReadSnapshot(planFile, 1024 * 1024, default);
+        testPlan = TestPlanJson.Open(planBytes);
+        createMusicDemo = () => new(testPlan, playerAssembly, checksAssembly, Environment.CurrentDirectory);
+    }
+    catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException or TestPlanException)
+    { Console.Error.WriteLine("无法打开 music.net 演示测试。 " + error.Message); return 2; }
+}
+else if (args.Contains("--music-gui-demo"))
+{
+    Console.Error.WriteLine("用法：--music-gui-demo <测试计划> <Music.Desktop.dll> <Ate.Checks.dll>");
+    return 2;
+}
+
+if (args is [var testPlanFile] && testPlanFile.EndsWith(".testplan.json", StringComparison.OrdinalIgnoreCase))
+{
+    try { testPlan = TestPlanJson.Open(RunPackage.ReadSnapshot(testPlanFile, 1024 * 1024, default)); }
+    catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or TestPlanException)
+    { Console.Error.WriteLine("无法打开测试计划。 " + error.Message); return 2; }
+}
+
 return DesktopThread.Run(() =>
 {
     using var app = new Application(BackendKind.Auto) { Theme = ConsoleTheme.Value };
@@ -52,12 +85,32 @@ return DesktopThread.Run(() =>
     using var platform = PlatformContext.Attach(app, new() { Identity = new("net.ate.studio") });
     bool fullscreen = args.Contains("--fullscreen");
     var size = ConsoleBindings.LaunchSize(app);
-    using var window = new GuiWindow(app, legacy ? "ATE.NET  |  四工位操作台" : "ATE.NET Studio  |  测试工程开发", size.Width, size.Height,
+    var title = testPlan != null ? "ATE.NET Studio  |  " + (testPlan.Title ?? testPlan.Id)
+        : legacy ? "ATE.NET  |  四工位操作台" : "ATE.NET Studio  |  测试工程开发";
+    using var window = new GuiWindow(app, title, size.Width, size.Height,
         fullscreen ? WindowTarget.Fullscreen : WindowTarget.Window, (uint)WindowStyle.Resizable);
     var logo = DesktopIcons.Bitmap("studio");
     var desktop = platform.ForWindow(window);
     desktop.SetIcons(new(new PlatformImage(logo.Width, logo.Height, logo.Pixels.Span)));
     if (!fullscreen) desktop.SetSizeConstraints(new(DesktopLayout.MinimumSize));
+    if (testPlan != null)
+    {
+        var musicGuiDemo = createMusicDemo?.Invoke();
+        string? ChoosePlan()
+        {
+            var file = platform.Files.SaveFile(window, new()
+            {
+                Title = "另存测试计划", DefaultName = "music-search-copy.testplan.json",
+                DefaultExtension = "json", Filters = [new("测试计划", "*.testplan.json")]
+            });
+            return file.Succeeded ? file.Paths.Single() : null;
+        }
+        if (musicGuiDemo != null)
+            window.Closing += (_, e) => { if (musicGuiDemo.Busy) e.Cancel = true; };
+        window.Content = TestPlanPreview.Create(testPlan, app.Theme, musicGuiDemo?.CreateControls(app.Dispatcher, ChoosePlan), musicGuiDemo);
+        app.Run(window);
+        return 0;
+    }
     if (!legacy && !args.Contains("--lab") && !args.Contains("--scripts"))
     {
         var desk = new VisualDesk(storage, app.Dispatcher);

@@ -12,6 +12,10 @@ import zipfile
 
 PUBLISH = Path(__file__).resolve().parents[1] / "build/managed/publish"
 MANIFEST = "ate-release.json"
+GUI_INSTALL = "gui-automation.install.json"
+GUI_MANIFEST = "component.json"
+GUI_FILES = {"Ate.GuiAutomation.Runtime.dll", "SimpleSharp.Gui.Automation.Client.dll",
+             "SimpleSharp.Gui.Automation.Protocol.dll", "SimpleSharp.TestEngine.Gui.dll", "LICENSE.txt"}
 APPS = ("Ate.Studio", "Ate.Runner")
 HEADLESS = "Ate.Runner.Headless"
 HOSTS = (*APPS, HEADLESS)
@@ -312,7 +316,92 @@ def read_extensions(folder):
     return data
 
 
-def installation_id(data, extensions):
+def unique_json(data):
+    def pairs(items):
+        result = dict(items)
+        require(len(result) == len(items), "duplicate component manifest field")
+        return result
+    return json.loads(data, object_pairs_hook=pairs)
+
+
+def component_entry(path, maximum):
+    require(not path.is_symlink() and path.is_file() and path.resolve().parent == path.parent.resolve(),
+            "unexpected component file")
+    require(0 < path.stat().st_size <= maximum, "component file size")
+    with path.open("rb") as stream:
+        data = stream.read(maximum + 1)
+    require(0 < len(data) <= maximum, "component file size")
+    return data
+
+
+def component_directory(path):
+    require(not path.is_symlink() and path.is_dir() and path.resolve() == path.parent.resolve() / path.name,
+            "unexpected component directory")
+
+
+def read_gui_component(folder, app, host_data):
+    if folder is None:
+        return {}
+    component_directory(folder)
+    editor = app == "Ate.Studio"
+    files = GUI_FILES | ({"Ate.GuiAutomation.Studio.dll"} if editor else set())
+    require({path.name for path in folder.iterdir()} == files | {GUI_MANIFEST}, "unexpected component file set")
+    data = {GUI_MANIFEST: component_entry(folder / GUI_MANIFEST, 64 * 1024)}
+    metadata = unique_json(data[GUI_MANIFEST])
+    require(set(metadata) == {"Format", "Version", "Contract", "Role", "Files", "Shared"} and
+            metadata["Format"] == "ATE.NET/GuiComponent/1" and type(metadata["Contract"]) is int and
+            metadata["Contract"] == 1 and metadata["Role"] == ("editor" if editor else "runtime") and
+            re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", metadata["Version"]), "component manifest or role")
+    shared = {"Ate.Engine", "SimpleSharp.TestEngine"} | ({"Ate.Controls"} if editor else set())
+    require(metadata["Shared"] == {name: digest(host_data[name + ".dll"]).upper() for name in shared},
+            "component shared assembly mismatch")
+    require(set(metadata["Files"]) == files, "unexpected component manifest file set")
+    for name in sorted(files):
+        image = component_entry(folder / name, 32 * 1024 * 1024)
+        pin = metadata["Files"][name]
+        require(type(pin["Length"]) is int and pin == {"Length": len(image), "Digest": digest(image).upper()},
+                "component file mismatch")
+        data[name] = image
+    return data
+
+
+def gui_install_record(app, component):
+    return encode({"Host": app, "ManifestDigest": digest(component[GUI_MANIFEST]).upper()})
+
+
+def stage_gui_component(app, version, host, runtime, editor, license_file, destination):
+    require(re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version), "invalid component version")
+    require((app == "Ate.Studio") == (editor is not None), "Studio requires the editor assembly")
+    require(not destination.exists(), "select a new component staging directory")
+    data = {name: component_entry(runtime / name, 32 * 1024 * 1024) for name in GUI_FILES - {"LICENSE.txt"}}
+    data["LICENSE.txt"] = component_entry(license_file, 32 * 1024 * 1024)
+    shared = {"Ate.Engine", "SimpleSharp.TestEngine"}
+    if editor is not None:
+        data["Ate.GuiAutomation.Studio.dll"] = component_entry(editor / "Ate.GuiAutomation.Studio.dll", 32 * 1024 * 1024)
+        shared.add("Ate.Controls")
+    metadata = {"Format": "ATE.NET/GuiComponent/1", "Version": version, "Contract": 1,
+                "Role": "editor" if editor is not None else "runtime",
+                "Files": {name: {"Length": len(image), "Digest": digest(image).upper()} for name, image in data.items()},
+                "Shared": {name: digest(component_entry(host / (name + ".dll"), 32 * 1024 * 1024)).upper()
+                           for name in shared}}
+    data[GUI_MANIFEST] = encode(metadata)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(dir=destination.parent))
+    try:
+        for name, image in data.items():
+            (stage / name).write_bytes(image)
+        stage.rename(destination)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+
+
+def installation_id(data, extensions, component=None):
+    if component:
+        require(json.loads(data[MANIFEST])["format"] in (CURRENT, PORTABLE), "unsupported host release format")
+        return digest(encode({"application": digest(data[MANIFEST]),
+                              "extensions": {name: digest(b) for name, b in extensions.items()},
+                              "gui-automation": {name: digest(b) for name, b in component.items()}}))
     if not extensions:
         return digest(data[MANIFEST])
     require(json.loads(data[MANIFEST])["format"] in (CURRENT, PORTABLE), "older releases cannot load extensions")
@@ -324,12 +413,23 @@ def validated(home, ref):
     require(isinstance(ref, str) and re.fullmatch("[0-9a-f]{64}", ref), "invalid release reference")
     folder = home / "versions" / ref
     require(folder.resolve().is_relative_to(home.resolve()), "unexpected install location")
-    data = {p.name: p.read_bytes() for p in folder.iterdir() if p.name != "extensions"}
+    component_root = folder / "components"
+    install_record = folder / GUI_INSTALL
+    has_component = component_root.exists() or component_root.is_symlink() or install_record.exists() or install_record.is_symlink()
+    excluded = {"extensions", "components", GUI_INSTALL} if has_component else {"extensions"}
+    data = {p.name: p.read_bytes() for p in folder.iterdir() if p.name not in excluded}
+    meta = verify(data)
+    component = {}
+    if has_component:
+        component_directory(component_root)
+        require({path.name for path in component_root.iterdir()} == {"gui-automation"}, "unexpected component directory set")
+        component = read_gui_component(component_root / "gui-automation", meta["app"], data)
+        require(component_entry(install_record, 64 * 1024) == gui_install_record(meta["app"], component),
+                "component installation record mismatch")
     registry = folder / "extensions"
     require(registry.resolve().parent == folder.resolve(), "unexpected extension directory")
     extensions = read_extensions(registry if registry.exists() else None)
-    require(installation_id(data, extensions) == ref, "installation changed")
-    meta = verify(data)
+    require(installation_id(data, extensions, component) == ref, "installation changed")
     exe = folder / entrypoint(meta["app"], meta["rid"])
     if meta["rid"].startswith("linux-"):
         require(exe.stat().st_mode & 0o111, "missing executable bit")
@@ -347,10 +447,11 @@ def switch(home, current, previous):
     return path
 
 
-def install(home, archive, registry=None):
+def install(home, archive, registry=None, gui=None):
     data, meta = read_archive(archive)
     extensions = read_extensions(registry)
-    ref = installation_id(data, extensions)
+    component = read_gui_component(gui, meta["app"], data)
+    ref = installation_id(data, extensions, component)
     state = home / "active.json"
     current = None
     if state.exists():
@@ -377,6 +478,12 @@ def install(home, archive, registry=None):
                 (stage / "extensions").mkdir()
                 for name, content in extensions.items():
                     (stage / "extensions" / name).write_bytes(content)
+            if component:
+                location = stage / "components" / "gui-automation"
+                location.mkdir(parents=True)
+                for name, content in component.items():
+                    (location / name).write_bytes(content)
+                (stage / GUI_INSTALL).write_bytes(gui_install_record(meta["app"], component))
             stage.rename(versions / ref)
         finally:
             if stage.exists():
@@ -398,6 +505,15 @@ def main():
     p.add_argument("archive", type=Path)
     p.add_argument("home", type=Path)
     p.add_argument("--extensions", type=Path, help="explicit trusted directory of precompiled .ateext/.dll pairs")
+    p.add_argument("--gui-automation", type=Path, help="explicit trusted directory of GUI automation component files")
+    p = commands.add_parser("stage-gui")
+    p.add_argument("--app", choices=HOSTS, required=True)
+    p.add_argument("--version", required=True)
+    p.add_argument("--host", type=Path, required=True, help="matching host publish directory")
+    p.add_argument("--runtime", type=Path, required=True, help="compiled GUI runtime directory")
+    p.add_argument("--editor", type=Path, help="compiled GUI editor directory for Studio")
+    p.add_argument("--license", type=Path, required=True, help="distribution license file")
+    p.add_argument("--output", type=Path, required=True)
     for op in ("rollback", "locate"):
         commands.add_parser(op).add_argument("home", type=Path)
     args = parser.parse_args()
@@ -419,7 +535,9 @@ def main():
         for app, data in builds.items():
             pack(app, data, args.output)
     elif args.command == "install":
-        print(install(args.home.resolve(), args.archive, args.extensions))
+        print(install(args.home.resolve(), args.archive, args.extensions, args.gui_automation))
+    elif args.command == "stage-gui":
+        stage_gui_component(args.app, args.version, args.host, args.runtime, args.editor, args.license, args.output)
     else:
         home = args.home.resolve()
         state = json.loads((home / "active.json").read_bytes())

@@ -1,0 +1,150 @@
+{
+  "FormatVersion": 1,
+  "Id": "music-demo-search",
+  "Version": 1,
+  "Title": "music.net · 演示曲库搜索",
+  "RetainResourcesForRun": true,
+  "Inputs": [
+    { "Name": "query", "Kind": "Text" },
+    { "Name": "expectedTitle", "Kind": "Text" },
+    { "Name": "expectedSummary", "Kind": "Text" }
+  ],
+  "Configuration": {
+    "query": { "kind": "Text", "value": "Midnight walking" },
+    "expectedTitle": { "kind": "Text", "value": "搜索 · Midnight walking" },
+    "expectedSummary": { "kind": "Text", "value": "4 首 · 双击开始聆听" }
+  },
+  "Setup": {
+    "Id": "setup",
+    "Kind": "Sequence",
+    "Children": [
+      { "Id": "attach", "Title": "连接播放器", "TypeId": "gui.session.attach" }
+    ]
+  },
+  "Main": {
+    "Id": "main",
+    "Kind": "Sequence",
+    "Children": [
+      {
+        "Id": "library",
+        "Title": "确认演示曲库已打开",
+        "TypeId": "gui.assert.text",
+        "StopOnFail": true,
+        "Arguments": {
+          "locator": { "Source": "Literal", "Value": { "kind": "Array", "value": [
+            { "kind": "Record", "value": {
+              "relation": { "kind": "Text", "value": "descendant" },
+              "type": { "kind": "Text", "value": "TextBlock" },
+              "by": { "kind": "Text", "value": "automationId" },
+              "selector": { "kind": "Text", "value": "music.page.title" }
+            } }
+          ] } },
+          "expected": { "Source": "Literal", "Value": { "kind": "Text", "value": "最近添加" } },
+          "observeMs": { "Source": "Literal", "Value": { "kind": "Number", "value": 4000 } }
+        }
+      },
+      {
+        "Id": "focus",
+        "Title": "聚焦搜索框",
+        "TypeId": "gui.control.focus",
+        "Arguments": {
+          "locator": { "Source": "Literal", "Value": { "kind": "Array", "value": [
+            { "kind": "Record", "value": {
+              "relation": { "kind": "Text", "value": "descendant" },
+              "type": { "kind": "Text", "value": "TextBox" },
+              "by": { "kind": "Text", "value": "automationId" },
+              "selector": { "kind": "Text", "value": "music.search.query" }
+            } }
+          ] } }
+        }
+      },
+      {
+        "Id": "search-text",
+        "Title": "输入搜索词",
+        "TypeId": "gui.text.commit",
+        "Arguments": {
+          "locator": { "Source": "Literal", "Value": { "kind": "Array", "value": [
+            { "kind": "Record", "value": {
+              "relation": { "kind": "Text", "value": "descendant" },
+              "type": { "kind": "Text", "value": "TextBox" },
+              "by": { "kind": "Text", "value": "automationId" },
+              "selector": { "kind": "Text", "value": "music.search.query" }
+            } }
+          ] } },
+          "text": { "Source": "Input", "Name": "query" }
+        }
+      },
+      {
+        "Id": "search",
+        "Title": "提交搜索",
+        "TypeId": "gui.control.click",
+        "Arguments": {
+          "locator": { "Source": "Literal", "Value": { "kind": "Array", "value": [
+            { "kind": "Record", "value": {
+              "relation": { "kind": "Text", "value": "descendant" },
+              "type": { "kind": "Text", "value": "Button" },
+              "by": { "kind": "Text", "value": "automationId" },
+              "selector": { "kind": "Text", "value": "music.search.submit" }
+            } }
+          ] } }
+        }
+      },
+      {
+        "Id": "search-title",
+        "Title": "核对搜索页标题",
+        "TypeId": "gui.assert.text",
+        "Arguments": {
+          "locator": { "Source": "Literal", "Value": { "kind": "Array", "value": [
+            { "kind": "Record", "value": {
+              "relation": { "kind": "Text", "value": "descendant" },
+              "type": { "kind": "Text", "value": "TextBlock" },
+              "by": { "kind": "Text", "value": "automationId" },
+              "selector": { "kind": "Text", "value": "music.page.title" }
+            } }
+          ] } },
+          "expected": { "Source": "Input", "Name": "expectedTitle" },
+          "observeMs": { "Source": "Literal", "Value": { "kind": "Number", "value": 4000 } }
+        }
+      },
+      {
+        "Id": "search-count",
+        "Title": "核对搜索结果数量",
+        "TypeId": "gui.assert.text",
+        "Arguments": {
+          "locator": { "Source": "Literal", "Value": { "kind": "Array", "value": [
+            { "kind": "Record", "value": {
+              "relation": { "kind": "Text", "value": "descendant" },
+              "type": { "kind": "Text", "value": "TextBlock" },
+              "by": { "kind": "Text", "value": "automationId" },
+              "selector": { "kind": "Text", "value": "music.page.subtitle" }
+            } }
+          ] } },
+          "expected": { "Source": "Input", "Name": "expectedSummary" },
+          "observeMs": { "Source": "Literal", "Value": { "kind": "Number", "value": 4000 } }
+        }
+      },
+      {
+        "Id": "capture",
+        "Title": "保存搜索结果区截图",
+        "TypeId": "gui.capture",
+        "Arguments": {
+          "locator": { "Source": "Literal", "Value": { "kind": "Array", "value": [
+            { "kind": "Record", "value": {
+              "relation": { "kind": "Text", "value": "descendant" },
+              "type": { "kind": "Text", "value": "Grid" },
+              "by": { "kind": "Text", "value": "name" },
+              "selector": { "kind": "Text", "value": "PageBody" }
+            } }
+          ] } }
+        }
+      }
+    ]
+  },
+  "Cleanup": {
+    "Id": "cleanup",
+    "Kind": "Sequence",
+    "Children": [
+      { "Id": "cancel", "Title": "清理自动化输入", "TypeId": "gui.input.cancel" }
+    ]
+  }
+}

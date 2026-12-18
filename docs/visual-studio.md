@@ -1,6 +1,6 @@
 # Studio 可视化开发目标 M29–M44
 
-[后续编辑器开发进度](studio-progress.md)
+[Studio 使用指南](studio-guide.md) · [后续编辑器开发进度](studio-progress.md)
 
 ## 方案与实施前自审
 

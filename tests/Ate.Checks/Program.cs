@@ -22,6 +22,22 @@ return DesktopThread.Run(() =>
         if (args.Contains("--remote-debug")) { StationChecks.DebugRemote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--remote")) { StationChecks.Remote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--runner-core")) { StationChecks.Core(root); return 0; }
+        if (args.Contains("--gui-host")) { GuiHostChecks.Run(root).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--gui-zoom", var zoomAssembly]) { GuiHostChecks.RunZoomButton(root, zoomAssembly).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--gui-music-pick" or "--gui-music-tree" or "--gui-zoom-pick", var pickerAssembly])
+        {
+            try { GuiHostChecks.PickPreview(root, pickerAssembly, args[0] == "--gui-music-tree", args[0] == "--gui-zoom-pick").GetAwaiter().GetResult(); return 0; }
+            catch (Exception error) { Console.Error.WriteLine(error.Message); return 2; }
+        }
+        if (args is ["--gui-music", var musicAssembly, ..])
+        {
+            bool showWindow = args is [_, _, "--window"] or [_, _, "--window", "--plan-stdin"];
+            if (args.Length != 2 && !showWindow) return 2;
+            var screenshot = showWindow ? "music-search-window.png" : "music-search.png";
+            GuiHostChecks.RunMusic(root, musicAssembly, Path.Combine(output, screenshot), showWindow,
+                planFromInput: args.Length == 4).GetAwaiter().GetResult();
+            return 0;
+        }
         if (args.Contains("--stations")) { StationChecks.Run(root, output, args); return 0; }
         if (args.Contains("--desktop")) { VisualChecks.Desktop(root, output, args); return 0; }
         if (args.Contains("--private-outputs")) { VisualChecks.PrivateOutputs(root); return 0; }
@@ -676,7 +692,8 @@ return DesktopThread.Run(() =>
     }
     finally
     {
-        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        if (args is ["--gui-music" or "--gui-music-pick" or "--gui-music-tree", ..] && OperatingSystem.IsWindows()) GuiHostChecks.RemoveMusicRunDirectory(root);
+        else if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 });
 

@@ -3,6 +3,7 @@
   <Project Path="src/Ate.Studio/Ate.Studio.csproj" />
   <Project Path="tests/Ate.Checks/Ate.Checks.csproj" />
   <Project Path="src/Ate.Engine/Ate.Engine.csproj" />
+  <Project Path="src/Ate.GuiAutomation.Runtime/Ate.GuiAutomation.Runtime.csproj" />
   <Project Path="src/Ate.Runner/Ate.Runner.csproj" />
   <Project Path="src/Ate.Harmonics/Ate.Harmonics.csproj" />
   <Project Path="src/Ate.Pcs.Analysis/Ate.Pcs.Analysis.csproj" />

@@ -213,6 +213,7 @@ internal sealed partial class RemoteAccess
     {
         RemoteError remote => remote.Code,
         JsonException or ArgumentException or InvalidOperationException => "BadRequest",
+        GuiPackageUnsupportedException => "GuiPackageUnsupported",
         InvalidDataException => "PackageInvalid",
         BatchBusyException => "Archiving",
         OperationCanceledException => "Cancelled",

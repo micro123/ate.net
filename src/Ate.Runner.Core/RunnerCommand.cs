@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
+using Ate.Components;
 using Ate.Scripts;
 using SimpleSharp.TestEngine;
 
@@ -18,6 +20,8 @@ internal static class RunnerCommand
             Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
         try
         {
+            if (args is ["--run-gui" or "--gui-recover" or "--gui-initialize" or "--gui-pack", ..])
+                return await RunGui(args, GuiAutomationHost.Current);
             if (args is ["--manage", var root, _, ..]) return await LocalControl.Send(root, args[2..]);
             StationProfile? profile = null;
             if (args is ["--stations", var path, ..])
@@ -27,8 +31,9 @@ internal static class RunnerCommand
             }
             if (args is ["--run", var package, var folder, _, ..])
             {
+                var plan = RunPackage.Open(package, out var bytes);
                 using var owner = new RunnerInstance(folder);
-                return await RunOnce(owner, profile, package, args);
+                return await RunOnce(owner, profile, plan, bytes, args);
             }
             string? bind = null;
             int port = 0;
@@ -58,6 +63,47 @@ internal static class RunnerCommand
             return desktop(instance, profile, args.FirstOrDefault());
         }
         catch (Exception error) { Console.Error.WriteLine(error.Message); return 2; }
+    }
+
+    internal static async Task<int> RunGui(string[] args, GuiAutomationHost host)
+    {
+        using var cancellation = new CancellationTokenSource();
+        void Cancel(object? _, ConsoleCancelEventArgs eventArgs) { eventArgs.Cancel = true; cancellation.Cancel(); }
+        Console.CancelKeyPress += Cancel;
+        using var terminate = OperatingSystem.IsWindows() ? null :
+            System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM,
+                context => { context.Cancel = true; cancellation.Cancel(); });
+        try
+        {
+            if (args is ["--gui-recover", var recoveryTarget] && !string.IsNullOrWhiteSpace(recoveryTarget))
+            {
+                Console.WriteLine(await host.Runtime.InspectRecoveryAsync(recoveryTarget, cancellation.Token));
+                return 0;
+            }
+            if (args is ["--gui-initialize", var newTarget] && !string.IsNullOrWhiteSpace(newTarget))
+            {
+                Console.WriteLine(await host.Runtime.InitializeTargetAsync(newTarget, cancellation.Token));
+                return 0;
+            }
+            if (args is ["--gui-pack", var plan, var project, var packageTarget, var destination])
+            {
+                var source = RunPackage.ReadSnapshot(plan, 1024 * 1024, cancellation.Token);
+                Console.WriteLine(host.Runtime.Pack(source, project, packageTarget, destination));
+                return 0;
+            }
+            if (args is not ["--run-gui", var package, var target, var serial] ||
+                string.IsNullOrWhiteSpace(target) || string.IsNullOrWhiteSpace(serial))
+                throw new ArgumentException("用法：--run-gui <package> <target-id> <serial> 或 --gui-recover <target-id>");
+
+            var bytes = RunPackage.ReadSnapshot(package, PackageFormat.GuiMaximumBytes, cancellation.Token);
+            using (var json = JsonDocument.Parse(bytes))
+                if (PackageFormat.Read(json.RootElement) != PackageFormat.Gui)
+                    throw new InvalidDataException("此入口仅接受 GUI 运行包。");
+            var result = await host.Runtime.RunAsync(new(bytes, target, serial), cancellation.Token);
+            Console.WriteLine(result.BatchId.ToString("D"));
+            return result.ExitCode;
+        }
+        finally { Console.CancelKeyPress -= Cancel; }
     }
 
     private static async Task<int> Foreground(RunnerInstance owner, StationProfile? profile, bool session, string? bind, int port)
@@ -100,12 +146,11 @@ internal static class RunnerCommand
         finally { queue.CompleteAdding(); await worker; }
     }
 
-    private static async Task<int> RunOnce(RunnerInstance instance, StationProfile? profile, string package, string[] args)
+    private static async Task<int> RunOnce(RunnerInstance instance, StationProfile? profile, RunPackage plan, byte[] bytes, string[] args)
     {
         var ledger = new RunnerLedger(instance);
         await ledger.Recover(new RunnerBench(action => action(), instance.Storage, ledger));
         if (ledger.HasPending || ledger.Blocked) throw new InvalidOperationException("存在未交接批次，请使用本机操作台复核。");
-        var plan = RunPackage.Open(package, out var bytes);
         if (profile != null) plan = plan.WithStations(profile);
         PackageLibrary.CheckRuntime(plan);
         if (plan.Operation.Review || plan.Operation.Checks.Length != 0)
