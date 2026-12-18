@@ -26,6 +26,8 @@ internal sealed class RunnerStation(string id, RunnerJob job)
     {
         _serial = "";
         _waiting.Clear();
+        RunId = null;
+        Verdict = null;
         State = "等待";
         Summary = "";
     }
@@ -42,6 +44,8 @@ internal sealed class RunnerStation(string id, RunnerJob job)
         set => _state = value;
     }
     public string Summary { get; set; } = "";
+    internal Guid? RunId { get; set; }
+    internal string? Verdict { get; set; }
 }
 
 // One admission, one report directory and one confirmation sequence. A batch owns
@@ -174,7 +178,7 @@ internal sealed class RunnerJob
         foreach (var station in Stations) station.Reset();
     }
 
-    public void Start(Action<NodeEvent>? reading, bool composed)
+    public void Start(Action<NodeEvent>? reading, bool composed, Action<NodeEvent>? live)
     {
         if (Running || Finished) return;
         var package = _package;
@@ -217,6 +221,7 @@ internal sealed class RunnerJob
             {
                 void Completed(TestRunResult result) => _post(() => Display(result));
                 var readings = monitor ? QueueReadings(reading!) : null;
+                if (live != null) readings += live;
                 var batch = _ledger == null
                     ? await package.RunAsync(_storage, inputs, token, Completed, confirmed, readings, () => Admitted(null))
                     : await _ledger.Execute(jobId, package, _bytes, inputs, confirmed, token, Completed, readings,
@@ -337,6 +342,8 @@ internal sealed class RunnerJob
         var summary = r.State != TestRunState.Completed ? "请查看运行明细" : main == null ? "" : $"{main.Label}    {main.Reading}";
         if (clauses.Length > 0 && r.State == TestRunState.Completed) summary = Components.ClauseSummary.Summary(clauses);
         var row = Stations.Single(s => s.Id == r.StationId);
+        row.RunId = r.StationRunId;
+        row.Verdict = r.Verdict.ToString();
         row.State = state;
         row.Summary = summary;
         _changed(this);

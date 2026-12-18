@@ -5,8 +5,9 @@ using System.Text.Json.Serialization;
 namespace Ate.Runner;
 
 // Local UTF-8 lines. Input and waits never run on the command dispatcher.
-internal sealed class OperatorSession(RunnerBench bench)
+internal sealed class OperatorSession(RunnerHost host)
 {
+    private readonly RunnerBench bench = host.Bench;
     private sealed record Request(string Action, string? Path = null, string[]? Serials = null, string? Station = null);
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -19,7 +20,7 @@ internal sealed class OperatorSession(RunnerBench bench)
     private bool Handle(Request request)
     {
         var action = request.Action;
-        bool global = action is "load" or "configure" or "defaults" or "exit";
+        bool global = action is "load" or "configure" or "defaults" or "restore" or "promote" or "exit";
         if (request.Station != null)
         {
             if (!bench.Independent || global || !bench.Ids.Contains(request.Station))
@@ -45,6 +46,12 @@ internal sealed class OperatorSession(RunnerBench bench)
             case "configure" when bench.CanChange:
                 bench.Configure(StationProfile.Read(request.Path!));
                 return true;
+            case "restore" when bench.CanChange:
+                host.Library.Restore(bench, confirm:true);
+                return bench.BlockReason == null;
+            case "promote" when bench.CanChange && !bench.Occupied && bench.Package != null:
+                host.Promote();
+                return true;
             case "defaults" when bench.CanChange:
                 bench.Configure(null);
                 return true;
@@ -62,6 +69,7 @@ internal sealed class OperatorSession(RunnerBench bench)
             case "confirm" when job is { CanEdit: true, NeedsCheck: true }:
                 int before = job.Confirmed;
                 job.ConfirmStep();
+                bench.Notify(job);
                 return job.Confirmed == before + 1;
             case "start" when job?.CanEdit == true:
                 bench.Start(job);
@@ -72,6 +80,7 @@ internal sealed class OperatorSession(RunnerBench bench)
             case "wait" when job != null: return true;
             case "review" when job is { Running: false, ReceiptPending: true }:
                 job.AcceptResults();
+                bench.Notify(job);
                 return !job.ReceiptPending;
             case "next" when job is { Finished: true, Running: false, ReceiptPending: false }:
                 bench.Next(job);

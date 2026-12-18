@@ -10,6 +10,7 @@
     <PackageReference Include="ClosedXML" Version="0.105.0" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Communication.Serial/SimpleSharp.Communication.Serial.csproj" />
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
+    <ProjectReference Include="../Ate.Remote/Ate.Remote.csproj" />
     <ProjectReference Include="../Ate.Controls/Ate.Controls.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Platform/SimpleSharp.Gui.Platform.csproj" />
     <EmbeddedResource Include="Scripts/Example/*.js" LogicalName="Ate.Example.%(Filename)%(Extension)" />

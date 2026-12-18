@@ -14,7 +14,7 @@ return await RunnerCommand.Run(args, (instance, profile, package) => DesktopThre
     var desktop = platform.ForWindow(window);
     desktop.SetIcons(new(new PlatformImage(logo.Width, logo.Height, logo.Pixels.Span)));
     desktop.SetSizeConstraints(new(DesktopLayout.MinimumSize));
-    using var host = new RunnerHost(instance, action => app.Dispatcher.TryPost(action), profile, "desktop");
+    using var host = new RunnerHost(instance, action => app.Dispatcher.TryPost(action), profile, "desktop", package);
     var model = new RunnerModel(host.Bench);
     var view = new RunnerWindow(model);
     window.Mount(view);
@@ -45,8 +45,7 @@ return await RunnerCommand.Run(args, (instance, profile, package) => DesktopThre
         if (!result.Succeeded) throw new IOException("文件选择失败，" + result.Outcome);
         return result.Paths.Single();
     };
-    if (package != null) model.Load(package);
     try { app.Run(window); }
-    finally { model.StopAll(); model.Pending.GetAwaiter().GetResult(); }
+    finally { host.StopAll(); model.Pending.GetAwaiter().GetResult(); }
     return 0;
 }));

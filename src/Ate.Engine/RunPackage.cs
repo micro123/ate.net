@@ -32,6 +32,8 @@ public sealed class RunPackage
     internal VisualProject? Visual { get; }
     public string Name => Visual?.Name ?? Release.Name;
     public int Version { get; }
+    internal string FormatName => Visual == null ? Format : Visual.Schema == 1 ? VisualFormat : ComposedFormat;
+    internal bool UsesWorker => Visual == null || Visual.Blocks.Any(b => b.Kind == BlockKind.Script);
     public string Digest { get; }
     // Identity of the exact published envelope, including the release version.
     public string PackageId { get; private set; } = "";

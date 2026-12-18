@@ -119,7 +119,7 @@ def host_checklist(data, app, version, rid):
     require(app in HOSTS and rid in RIDS, "unknown host or platform")
     require(rid != "linux-arm64" or app == HEADLESS, "unsupported desktop platform")
     require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version), "invalid release version")
-    expected = {app}
+    expected = {app, "Ate.Remote"}
     native = set()
     other = set()
     virtual = set()

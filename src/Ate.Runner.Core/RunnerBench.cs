@@ -13,7 +13,15 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
     internal byte[] PackageBytes { get; private set; } = [];
     internal bool Recovering { get; private set; }
     internal bool Blocked => ledger?.Blocked == true;
-    internal bool CanStart => LocalAllowed && !Blocked && !Recovering;
+    internal string? BlockReason { get; private set; }
+    internal bool CanStart => LocalAllowed && !Blocked && !Recovering && BlockReason == null;
+    internal void Advance() => Revision++;
+    internal void SetBlocked(string reason)
+    {
+        Advance();
+        Status = BlockReason = reason;
+        Changed?.Invoke();
+    }
     internal string? LocalFile { get; private set; }
     internal StationProfile? Profile { get; private set; }
     internal string? ProfileHash { get; private set; }
@@ -28,7 +36,7 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
     internal bool AnyReceipt => Jobs.Any(j => j.ReceiptPending);
     internal bool Occupied => Jobs.Any(j => j.Preparing || j.Running || j.Finished);
     internal bool LocalAllowed { get; private set; } = true;
-    internal bool CanChange => CanStart && !AnyRunning && !AnyReceipt;
+    internal bool CanChange => LocalAllowed && !Blocked && !Recovering && !AnyRunning && !AnyReceipt;
     internal bool LoadFailed { get; private set; }
     internal long Revision { get; private set; }
     internal string Status { get; private set; } = "仅装载可信的本地运行包。";
@@ -37,6 +45,7 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
     internal event Action<RunnerJob>? JobChanged;
     internal event Action? InterlockChanged;
     internal event Action<NodeEvent>? Reading;
+    internal Action<NodeEvent>? LiveReading { get; set; }
 
     internal Task<T> Invoke<T>(Func<T> action)
     {
@@ -52,6 +61,7 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
     internal void SetLocalAllowed(bool allowed)
     {
         if (LocalAllowed == allowed) return;
+        Advance();
         LocalAllowed = allowed;
         InterlockChanged?.Invoke();
     }
@@ -66,6 +76,7 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
         {
             file = Path.GetFullPath(path);
             release = RunPackage.Open(file, out bytes).WithStations(Profile);
+            PackageLibrary.CheckRuntime(release);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -87,6 +98,7 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
     {
         foreach (var job in Jobs.Where(j => j.Finished)) job.Handoff();
         Revision++;
+        BlockReason = null;
         PackageBytes = bytes ?? [];
         Package = package;
         Profile = profile;
@@ -101,12 +113,20 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
         Jobs = package == null ? [] : Independent ? Ids.Select(id => Create([id])).ToArray() : [Create(Ids)];
         _stations = Jobs.SelectMany(job => job.Stations).ToDictionary(s => s.Id);
         if (package != null)
+        {
+            package.Stations.Submitted = (station, id) => post(() =>
+            {
+                if (Package != package || !_stations.TryGetValue(station, out var row)) return;
+                row.RunId = id;
+                Notify(row.Job);
+            });
             package.Stations.Waiting = (invocation, start) => post(() =>
             {
                 if (Package != package || !_stations.TryGetValue(invocation.StationId, out var row)) return;
                 row.Wait(invocation.InvocationId, start);
                 Notify(row.Job);
             });
+        }
         Changed?.Invoke();
     }
 
@@ -129,7 +149,8 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
     internal void Start(RunnerJob job, bool composed = false)
     {
         if (!CanStart || !Jobs.Contains(job)) return;
-        job.Start(Reading, composed);
+        PackageLibrary.CheckRuntime(Package!);
+        job.Start(Reading, composed, LiveReading);
     }
 
     internal void Restore(RunPackage original, byte[] bytes, List<RecoveredRun> records)
@@ -139,7 +160,11 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
         foreach (var record in records) this[record.Ticket.Identity.Stations[0].Id].Job.Restore(record);
     }
 
-    internal void Notify(RunnerJob job) => JobChanged?.Invoke(job);
+    internal void Notify(RunnerJob job)
+    {
+        Advance();
+        JobChanged?.Invoke(job);
+    }
 
     internal void Next(RunnerJob job)
     {
@@ -151,7 +176,7 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
             Install(null, Profile, null);
             return;
         }
-        JobChanged?.Invoke(job);
+        Notify(job);
     }
 
     internal void StopAll()

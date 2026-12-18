@@ -8,5 +8,6 @@
     <InternalsVisibleTo Include="Ate.Runner" />
     <InternalsVisibleTo Include="Ate.Runner.Headless" />
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
+    <ProjectReference Include="../Ate.Remote/Ate.Remote.csproj" />
   </ItemGroup>
 </Project>

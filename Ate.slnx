@@ -6,6 +6,7 @@
   <Project Path="src/Ate.Runner/Ate.Runner.csproj" />
   <Project Path="src/Ate.Harmonics/Ate.Harmonics.csproj" />
   <Project Path="src/Ate.Pcs.Analysis/Ate.Pcs.Analysis.csproj" />
+  <Project Path="src/Ate.Remote/Ate.Remote.csproj" />
   <Project Path="src/Ate.Runner.Core/Ate.Runner.Core.csproj" />
   <Project Path="src/Ate.Runner.Headless/Ate.Runner.Headless.csproj" />
 </Solution>

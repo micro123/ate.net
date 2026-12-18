@@ -23,10 +23,20 @@ internal static class RunnerCommand
                 using var owner = new RunnerInstance(folder);
                 return await RunOnce(owner, profile, package, args);
             }
+            string? bind = null;
+            int port = 0;
+            if (args is ["--remote-debug", var address, var service, ..])
+            {
+                if (!int.TryParse(service, out port)) throw new ArgumentException("无效端口。");
+                args = args[3..];
+                if (args is not ["--session" or "--service", _])
+                    throw new ArgumentException("远程启动参数仅用于本机会话或无界面服务。");
+                bind = address;
+            }
             if (args is ["--session" or "--service", var destination])
             {
                 using var owner = new RunnerInstance(destination);
-                return await Foreground(owner, profile, args[0] == "--session");
+                return await Foreground(owner, profile, args[0] == "--session", bind, port);
             }
             var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Ate.Net", "Runner", "Simulation");
@@ -43,7 +53,7 @@ internal static class RunnerCommand
         catch (Exception error) { Console.Error.WriteLine(error.Message); return 2; }
     }
 
-    private static async Task<int> Foreground(RunnerInstance owner, StationProfile? profile, bool session)
+    private static async Task<int> Foreground(RunnerInstance owner, StationProfile? profile, bool session, string? bind, int port)
     {
         using var queue = new BlockingCollection<Action>();
         var worker = Task.Factory.StartNew(() =>
@@ -60,7 +70,12 @@ internal static class RunnerCommand
                     context => { context.Cancel = true; host.RequestExit(); });
             try
             {
-                if (session) await new OperatorSession(host.Bench).Run(host.Shutdown);
+                if (bind != null)
+                {
+                    try { await host.Bench.Invoke(() => { host.Access.Enable(bind, port); return true; }); }
+                    catch (Exception e) { Console.Error.WriteLine("远程未开启。 " + e.Message); }
+                }
+                if (session) await new OperatorSession(host).Run(host.Shutdown);
                 else
                 {
                     Console.Error.WriteLine("ATE.NET Runner · " + owner.Id);
@@ -70,7 +85,7 @@ internal static class RunnerCommand
             finally
             {
                 Console.CancelKeyPress -= Cancel;
-                var pending = await host.Bench.Invoke(() => { host.Bench.StopAll(); return host.Bench.Pending; });
+                var pending = await host.Bench.Invoke(() => { host.StopAll(); return host.Bench.Pending; });
                 await pending;
             }
             return 0;
@@ -85,6 +100,7 @@ internal static class RunnerCommand
         if (ledger.HasPending || ledger.Blocked) throw new InvalidOperationException("存在未交接批次，请使用本机操作台复核。");
         var plan = RunPackage.Open(package, out var bytes);
         if (profile != null) plan = plan.WithStations(profile);
+        PackageLibrary.CheckRuntime(plan);
         if (plan.Operation.Review || plan.Operation.Checks.Length != 0)
             throw new InvalidOperationException("需要逐项确认或结果签收，请使用窗口或 --session。");
         StationInput[] inputs;

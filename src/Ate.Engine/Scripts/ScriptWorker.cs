@@ -29,21 +29,28 @@ internal sealed class ScriptWorker : IDisposable
         return worker.First.Value;
     }
 
-    private ScriptWorker(WorkerInput init, CancellationToken token, DebugPoint? debug)
+    internal static string Executable()
     {
-        token.ThrowIfCancellationRequested();
-        _debug = debug;
-        _token = token;
-        // The installed executable hosts its own workers. Checks exercise the Studio application host.
-        string host = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name switch
+        var name = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name switch
         {
             "Ate.Runner" => "Ate.Runner",
             "Ate.Runner.Headless" => "Ate.Runner.Headless",
             "Ate.Studio" or "Ate.Checks" => "Ate.Studio",
             _ => throw new InvalidOperationException("未知脚本宿主。")
         };
-        var path = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? host + ".exe" : host);
-        _process = Process.Start(new ProcessStartInfo(path)
+        var file = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? name + ".exe" : name);
+        if (!File.Exists(file) || !OperatingSystem.IsWindows() && (File.GetUnixFileMode(file) &
+            (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0)
+            throw new InvalidOperationException("缺少可执行的脚本子进程入口。");
+        return file;
+    }
+
+    private ScriptWorker(WorkerInput init, CancellationToken token, DebugPoint? debug)
+    {
+        token.ThrowIfCancellationRequested();
+        _debug = debug;
+        _token = token;
+        _process = Process.Start(new ProcessStartInfo(Executable())
         {
             ArgumentList = { "--script-worker" }, UseShellExecute = false, CreateNoWindow = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,

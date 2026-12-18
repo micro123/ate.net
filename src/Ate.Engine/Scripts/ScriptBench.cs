@@ -75,7 +75,9 @@ public static class ScriptBench
                     Purpose: release == null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
                     Report: new("js", 1, "脚本工程 / " + (release?.Name ?? "仿真调试")),
                     ReportDirectory: Path.Combine(folder, "reports", input.Id), ReportRequired: true);
-                var run = await host.Submit(input.Id, input.Serial, plan, cancellationToken: token, options: options).Completion;
+                var ticket = host.Submit(input.Id, input.Serial, plan, cancellationToken: token, options: options);
+                stationsPlan?.Submitted?.Invoke(input.Id, ticket.Id);
+                var run = await ticket.Completion;
                 if (sequences[input.Id].IsValueCreated) sequences[input.Id].Value.Dispose();
                 run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed(run);

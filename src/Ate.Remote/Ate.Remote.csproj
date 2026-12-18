@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Ate.Remote</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ate.Runner.Core" />
+    <InternalsVisibleTo Include="Ate.Studio" />
+    <InternalsVisibleTo Include="Ate.Checks" />
+  </ItemGroup>
+</Project>
