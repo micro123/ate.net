@@ -64,6 +64,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
         var active = project.Blocks.Where(b => b.Kind == BlockKind.Device && !disabled.Contains(b.Id))
             .Select(b => b.Device).ToHashSet();
         var bindings = Bind(project, plan, stations.Select(s => s.Id)).Where(b => active.Contains(b.Role)).ToArray();
+        DeviceHost.Current.CheckBindings(bindings);
         DeviceHost.Current.Authorize(roles.Select(r => r.Driver).Distinct().ToArray());
         return new(bindings);
     }
@@ -106,6 +107,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
             await context.RegisterCleanupAsync("safe-" + device.Id,
                 (cleanup, ct) => domain.Cleanup!(block.Device, cleanup, ct), maximumDeviceOperations: 2);
         var binding = context.DeviceBinding(block.Device);
+        _batch!.Select(device);
         var values = await context.DeviceAsync(block.Device, primitive.Method.Name, inputs, token);
         evidence["driver"] = TestValue.String(device.Driver.Id + "@" + device.Driver.Version);
         evidence["driverDigest"] = TestValue.String(device.Driver.Digest);

@@ -90,6 +90,7 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
 internal interface IDeviceRuntime
 {
     DeviceDomain Describe(TestContractId id);
+    void CheckBindings(IReadOnlyList<BoundDevice> devices);
     void Authorize(IReadOnlyList<DeviceDriver> drivers);
     IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices);
 }
@@ -98,6 +99,7 @@ internal interface IDeviceBatch : IAsyncDisposable
 {
     ITestEngineExtension[] Providers { get; }
     Task ConnectAsync(TestEngineHost host, CancellationToken token);
+    void Select(BoundDevice device);
 }
 
 internal static class DeviceHost

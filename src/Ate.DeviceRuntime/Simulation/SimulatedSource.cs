@@ -18,6 +18,9 @@ internal sealed class SimulatedSource : IAsyncDisposable
     private readonly Task? _server;
     private readonly string _end;
     private double _setting;
+    private readonly string _model;
+    internal double Output => Enabled ? _model == "SIM-DC" ? _setting - 0.01 : _setting : 0;
+    internal Func<(double Voltage, double Current)>? Circuit { get; set; }
     internal readonly string Id = Guid.NewGuid().ToString("N");
     internal volatile bool Enabled;
     internal int EnableCount;
@@ -26,8 +29,10 @@ internal sealed class SimulatedSource : IAsyncDisposable
     internal readonly TaskCompletionSource Continue = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal CommunicationServiceProfile Profile { get; }
 
-    internal SimulatedSource(bool tcp, int timeoutMs = 2000, int baud = 115200, string terminator = "lf", int port = 0)
+    internal SimulatedSource(bool tcp, int timeoutMs = 2000, int baud = 115200, string terminator = "lf", int port = 0,
+        string model = "SIM-DC")
     {
+        _model = model;
         _end = terminator == "lf" ? "\n" : "\r\n";
         if (tcp)
         {
@@ -86,25 +91,38 @@ internal sealed class SimulatedSource : IAsyncDisposable
         string? reply = null;
         switch (command)
         {
-            case "*IDN?": reply = "ATE,SIM-DC," + (Fault == SourceFault.Identity ? "unknown" : Id) + ",1"; break;
-            case "OUTP?": reply = Enabled ? "1" : "0"; break;
-            case "OUTP ON":
+            case "*IDN?": reply = $"ATE,{_model}," + (Fault == SourceFault.Identity ? "unknown" : Id) + ",1"; break;
+            case "*OPC?": reply = "1"; break;
+            case "OUTP?" when _model == "SIM-DC":
+            case "INP?" when _model == "SIM-LOAD": reply = Enabled ? "1" : "0"; break;
+            case "OUTP ON" when _model == "SIM-DC":
+            case "INP ON" when _model == "SIM-LOAD":
                 Enabled = true;
                 Interlocked.Increment(ref EnableCount);
                 if (Fault == SourceFault.LostEnable) throw new IOException("Disconnected after output enabled");
                 break;
-            case "OUTP OFF": if (Fault != SourceFault.StuckOn) Enabled = false; break;
-            case "MEAS:VOLT?":
+            case "OUTP OFF" when _model == "SIM-DC":
+            case "INP OFF" when _model == "SIM-LOAD": if (Fault != SourceFault.StuckOn) Enabled = false; break;
+            case "MEAS:VOLT?" when _model != "SIM-LOAD":
+            case "MEAS:CURR?" when _model != "SIM-DC":
                 Measuring.TrySetResult();
                 if (Fault == SourceFault.Disconnect) throw new IOException("Disconnected");
                 if (Fault == SourceFault.Late) await Task.Delay(500, token);
                 if (Fault == SourceFault.Hold) await Continue.Task.WaitAsync(token);
-                reply = Fault == SourceFault.Malformed ? "NaN" :
-                    (Enabled ? _setting - 0.01 : 0).ToString("R", CultureInfo.InvariantCulture);
+                double measured = Output;
+                if (_model == "SIM-DMM")
+                {
+                    var circuit = Circuit?.Invoke() ?? throw new IOException("Meter is not connected");
+                    measured = command == "MEAS:VOLT?" ? circuit.Voltage : circuit.Current;
+                }
+                reply = Fault == SourceFault.Malformed ? "NaN" : measured.ToString("R", CultureInfo.InvariantCulture);
                 break;
             default:
-                if (!command.StartsWith("VOLT ", StringComparison.Ordinal)) throw new IOException("Unknown command");
-                _setting = double.Parse(command.AsSpan(5), CultureInfo.InvariantCulture);
+                if (_model == "SIM-DMM" || !command.StartsWith(_model == "SIM-LOAD" ? "CURR " : "VOLT ", StringComparison.Ordinal) ||
+                    !double.TryParse(command.AsSpan(5), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ||
+                    !double.IsFinite(value) || value < 0 || value > (_model == "SIM-LOAD" ? 5 : 30))
+                    throw new IOException("Unknown command or invalid setpoint");
+                _setting = value;
                 break;
         }
         return reply == null ? [] : Encoding.ASCII.GetBytes(reply + _end);

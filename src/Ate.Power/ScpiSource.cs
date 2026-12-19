@@ -9,7 +9,8 @@ namespace Ate.Power;
 public sealed record CommunicationTrace(Guid OperationId, int Sequence, string Method, string Outcome);
 
 /// <summary>Trusted, simulator-specific policy. Only a verified simulated source can be controlled.</summary>
-public sealed class ScpiSource(ITestServiceResolver services, string simulatorId, Action<CommunicationTrace> observe) : IScriptDevicePolicy
+public sealed class ScpiSource(ITestServiceResolver services, string simulatorId, Action<CommunicationTrace> observe,
+    bool synchronizeWrites = false) : IScriptDevicePolicy
 {
     private readonly IScpiService _scpi = services.Get<IScpiService>("scpi");
     public static readonly TestServiceRequirement Requirement = new("scpi", CommunicationServices.Scpi);
@@ -65,6 +66,13 @@ public sealed class ScpiSource(ITestServiceResolver services, string simulatorId
             if (method == "command")
             {
                 await _scpi.CommandAsync(text, token);
+                // A coupled simulator can be observed over a different socket by an independent meter.
+                if (synchronizeWrites)
+                {
+                    context.CheckDispatch();
+                    if (await _scpi.QueryAsync("*OPC?", token) != "1")
+                        throw new InvalidDataException("模拟电源未确认操作完成。");
+                }
                 result = JsonSerializer.SerializeToElement<object?>(null);
             }
             else if (method == "query") result = JsonSerializer.SerializeToElement(await _scpi.QueryAsync(text, token));

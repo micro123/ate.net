@@ -9,9 +9,9 @@ namespace Ate.Simulation;
 internal sealed class TemperatureProbe : ITestEngineExtension
 {
     private static readonly TestParameter Value = new("temperature", TestValueKind.Number, Unit: "degC");
-    private static readonly TestDeviceInterface Contract = new(new("simulation.thermometer", 1),
+    internal static readonly TestDeviceInterface Contract = new(new("simulation.thermometer", 1),
         [new("readTemperature", [], [Value])]);
-    private static readonly TestServiceRequirement Requirement = new("transport", CommunicationServices.Bytes);
+    internal static readonly TestServiceRequirement Requirement = new("transport", CommunicationServices.Bytes);
     private static readonly byte[] Request = Convert.FromHexString("010300000001840A");
     public TestExtensionId Identity => new("thermal", 1);
     public void Register(TestExtensionBuilder builder)
@@ -29,7 +29,7 @@ internal sealed class TemperatureProbe : ITestEngineExtension
             new(await context.DeviceAsync("probe", "readTemperature", cancellationToken: token));
     }
 
-    private sealed class Policy(IByteExchangeService wire, string id) : IScriptDevicePolicy
+    internal sealed class Policy(IByteExchangeService wire, string id) : IScriptDevicePolicy
     {
         public IReadOnlyDictionary<string, string[]> Methods { get; } = new Dictionary<string, string[]> { ["transport"] = ["exchange"] };
         public Task<TestDeviceIdentity> IdentifyAsync(CancellationToken token) =>
@@ -73,10 +73,9 @@ internal sealed class TemperatureProbe : ITestEngineExtension
         return crc;
     }
 
-    internal static async Task<(TestRunResult Result, bool Quarantined)> MeasureAsync(string root, short raw,
-        bool corrupt = false, bool truncate = false, string? source = null, CancellationToken token = default)
+    internal static CommunicationServiceProfile Profile(string id, short raw, bool corrupt, bool truncate,
+        int timeoutMs = 400, int baud = 115200)
     {
-        string id = "probe-" + Guid.NewGuid().ToString("N");
         Task<byte[]> Respond(byte[] bytes, CancellationToken cancellation)
         {
             if (!bytes.SequenceEqual(Request)) throw new IOException("Unexpected wire request.");
@@ -87,7 +86,14 @@ internal sealed class TemperatureProbe : ITestEngineExtension
             if (corrupt) frame[4] ^= 1;
             return Task.FromResult(truncate ? frame[..4] : frame);
         }
-        var profile = CommunicationServiceProfile.VirtualUart("probe", id, () => new VirtualWire(Respond), false, 400);
+        return CommunicationServiceProfile.VirtualUart("probe", id, () => new VirtualWire(Respond), false, timeoutMs, baudRate:baud);
+    }
+
+    internal static async Task<(TestRunResult Result, bool Quarantined)> MeasureAsync(string root, short raw,
+        bool corrupt = false, bool truncate = false, string? source = null, CancellationToken token = default)
+    {
+        string id = "probe-" + Guid.NewGuid().ToString("N");
+        var profile = Profile(id, raw, corrupt, truncate);
         var plugins = BuiltInDriver.Create("temperature", source ?? BuiltInDriver.Read("temperature"), Contract, Requirement);
         var driver = new ScriptDeviceExtension(plugins, "sim-temperature", Contract.Identity,
             new(plugins, "sim-temperature", BuiltInDriver.Bind(profile, Requirement), r => new Policy(r.Get<IByteExchangeService>("transport"), id)));
