@@ -88,6 +88,7 @@ return DesktopThread.Run(() =>
     bool fullscreen = args.Contains("--fullscreen");
     var size = ConsoleBindings.LaunchSize(app);
     var title = args is ["--device-bench"] ? "ATE.NET Studio  |  设备与通信"
+        : args is ["--driver-workspace"] ? "ATE.NET Studio  |  驱动开发"
         : testPlan != null ? "ATE.NET Studio  |  " + (testPlan.Title ?? testPlan.Id)
         : legacy ? "ATE.NET  |  四工位操作台" : "ATE.NET Studio  |  测试工程开发";
     using var window = new GuiWindow(app, title, size.Width, size.Height,
@@ -96,6 +97,23 @@ return DesktopThread.Run(() =>
     var desktop = platform.ForWindow(window);
     desktop.SetIcons(new(new PlatformImage(logo.Width, logo.Height, logo.Pixels.Span)));
     if (!fullscreen) desktop.SetSizeConstraints(new(DesktopLayout.MinimumSize));
+    if (args is ["--driver-workspace"])
+    {
+        string? Choose(DriverFile kind, string name)
+        {
+            if (kind == DriverFile.Open)
+                return platform.Files.OpenFile(window, new() { Title = "打开驱动草稿", Filters = [new("驱动草稿", "*.atebench")] }).Paths.FirstOrDefault();
+            var extension = kind == DriverFile.Pack ? "ateext" : "atebench";
+            var label = kind == DriverFile.Pack ? "驱动扩展包" : "驱动草稿";
+            return platform.Files.SaveFile(window, new() { Title = "另存" + label, DefaultName = name + "." + extension,
+                DefaultExtension = extension, Filters = [new(label, "*." + extension)] }).Paths.FirstOrDefault();
+        }
+        var drivers = new DriverWorkspace(Path.Combine(storage, "DriverWorkspace"), app.Dispatcher, Choose);
+        window.Closing += (_, e) => { if (drivers.Busy) e.Cancel = true; };
+        window.Content = drivers.Content;
+        app.Run(window);
+        return 0;
+    }
     if (args is ["--device-bench"])
     {
         string? Choose(bool save) => save
@@ -180,6 +198,9 @@ return DesktopThread.Run(() =>
         desk.Shell.Find<MenuItem>("DeviceBenchMenu").Click += (_, _) =>
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Ate.Scripts.ScriptWorker.Executable())
                 { ArgumentList = { "--data-root", storage, "--device-bench" } })?.Dispose();
+        desk.Shell.Find<MenuItem>("DriverWorkspaceMenu").Click += (_, _) =>
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Ate.Scripts.ScriptWorker.Executable())
+                { ArgumentList = { "--data-root", storage, "--driver-workspace" } })?.Dispose();
         window.Mount(desk.Shell);
         desk.AttachWindow(window);
         string[] files = args.Where(arg => arg != "--fullscreen").ToArray();
