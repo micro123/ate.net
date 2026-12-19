@@ -22,7 +22,7 @@ public sealed partial class VisualDesk
         var next = NewBlock(kind);
         if (Project.Blocks.FirstOrDefault(b => b.Id == Selected) is { HasOutput: true, Wave: false } source &&
             (ScalarMath.Binary(kind) || next.Condition || kind is BlockKind.Absolute or BlockKind.Report ||
-                kind == BlockKind.Check && source.Kind == BlockKind.Device))
+                kind == BlockKind.Check && source.Kind is BlockKind.Device or BlockKind.Panel))
             next = next with { Input = source.Id, Unit = source.Unit };
         Add(next);
     }

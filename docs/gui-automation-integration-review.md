@@ -53,7 +53,7 @@ dotnet run --project tests/Ate.Checks/Ate.Checks.csproj -- --gui-zoom <zoom-bin>
 
 另用 `dotnet publish src/Ate.Runner.Headless/Ate.Runner.Headless.csproj -c Release -r win-x64 --self-contained false` 发布普通 Headless，在临时目录用 `deploy.py pack`、`stage-gui` 和 `install --gui-automation` 安装实编 Runtime。检查普通发布依赖和组件文件缺席，调用安装后的 CLI 验证按需加载，篡改 DLL 后 `locate` 和加载均拒绝，随后回滚到普通版。安装验证使用临时许可证夹具与未登记目标，ZoomButton 执行使用测试进程内的 Runtime 入口和独立目标进程。原始产物未随仓库保存。
 
-`Ate.GuiAutomation.Studio` 编辑器、桌面 GUI 包操作台、正式授权恢复、Windows 命名管道和 Linux FIFO 矩阵及断电级文件系统验证仍待实施或验收。`--gui-recover` 当前输出脱敏台账摘要。
+独立 GUI 工程的通用编辑器、桌面 GUI 包操作台、正式授权恢复、跨平台传输矩阵及断电级文件系统验证仍待实施或验收。`--gui-recover` 当前输出脱敏台账摘要。后续的[直流监视器联合仿真](panel-simulation.md)已使用 `Ate.GuiAutomation.Studio` 为可视化设备工程提供拾取和候选，验证了 Windows 双向进程身份核验的专用管道。该功能仅支持配套测试应用。
 
 ### Windows 桌面拾取
 

@@ -43,6 +43,7 @@ return DesktopThread.Run(() =>
         if (args.Contains("--extension-desktop")) { StationChecks.ExtensionDesktop(root, args); return 0; }
         if (args.Contains("--gui-host")) { GuiHostChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args is ["--panel-project"]) { PanelChecks.Project(root).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--panel-desktop", ..]) { StationChecks.PanelDesktop(root, args); return 0; }
         if (args is ["--panel-system", var panelFixture, ..])
         { PanelChecks.SystemRun(root, panelFixture, output, args.Contains("--preview-panel")).GetAwaiter().GetResult(); return 0; }
         if (args is ["--panel-pick", var previewFolder])

@@ -56,6 +56,18 @@ internal static class PanelActions
     private static string Unit(PanelOperation operation, PanelControl? control) =>
         operation is PanelOperation.Read or PanelOperation.Assert or PanelOperation.Enter ? control!.Unit : "";
 
+    internal static Block WithControl(Block block, PanelControl control)
+    {
+        var action = block.Panel!;
+        if (!Controls(action.Operation).Contains(control))
+            throw new InvalidDataException("所选控件不支持当前操作。");
+        return block with
+        {
+            Panel = action with { Control = control.Id, Type = control.Type },
+            Unit = Unit(action.Operation, control)
+        };
+    }
+
     internal static PanelControl? Resolve(PanelAction action)
     {
         if (action.Target != Application || action.Version != 1 || action.TimeoutMs is < 100 or > 30000)

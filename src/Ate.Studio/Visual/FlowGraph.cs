@@ -39,6 +39,13 @@ public sealed partial class VisualDesk
         current.TryRestoreViewState(view with { SelectedNodeId = block.Id, SelectedNodeIds = [block.Id], SelectedEdgeId = null });
     }
 
+    private static bool HasInputPort(Block node) => node.Kind switch
+    {
+        BlockKind.Panel => node.Panel?.Operation == PanelOperation.Enter,
+        BlockKind.Device => node.Action is { Result: "" } && node.Settings == null && node.Unit != "",
+        _ => Signals.HasInput(node.Kind)
+    };
+
     private NodeGraph FlowGraph(Panel tools, bool data = false)
     {
         var blocks = Project.Blocks;
@@ -62,7 +69,7 @@ public sealed partial class VisualDesk
             {
                 ports.Clear();
                 bool binary = ScalarMath.Binary(b.Kind);
-                if (Signals.HasInput(b.Kind)) ports.Add(new("in", Signals.WaveInput(b.Kind) ? "波形" : binary ? "输入 A" : "输入", false));
+                if (HasInputPort(b)) ports.Add(new("in", Signals.WaveInput(b.Kind) ? "波形" : binary ? "输入 A" : "输入", false));
                 if (binary) ports.Add(new("inB", "输入 B", false));
                 if (b.Component is { } call)
                 {

@@ -16,7 +16,7 @@ internal static partial class PanelChecks
         if (!ok) throw new InvalidDataException(message);
     }
 
-    private static PanelInstallation Fixture(string directory)
+    internal static PanelInstallation Fixture(string directory)
     {
         var folder = Path.GetFullPath(directory);
         using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "gui-automation.install.json")));

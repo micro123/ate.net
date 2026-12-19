@@ -11,7 +11,7 @@ public sealed partial class VisualDesk
     private void UpdateHeader()
     {
         var state = _draft != null ? "属性待应用" : Dirty ? "已修改" : "";
-        string mode = !Project.HasInspectionPlan ? "仅仿真" : Project.Inspections == null && Page == "检测方案" && _pcsPage == "设备采集" ? "只读采集" : "记录复算";
+        string mode = Project.HasPanel ? "本机联合仿真" : !Project.HasInspectionPlan ? "仅仿真" : Project.Inspections == null && Page == "检测方案" && _pcsPage == "设备采集" ? "只读采集" : "记录复算";
         if (RemoteSelected) mode = _targets!.Stale ? "数据已过期" : "远程仿真";
         var title = Shell.Find<TextBlock>("HeaderProject");
         title.Text = title.ToolTipText = $"{Name.Text} / {Project.Model}" + (RemoteSelected ? "   ·   " + _targets!.NameOfTarget : "");
@@ -26,6 +26,7 @@ public sealed partial class VisualDesk
         try { next = _draft!(); }
         catch (FormatException) { throw new InvalidDataException("数值格式无效，请修正或放弃本次输入"); }
         VisualRun.CheckParameters(Project.Resolve(next));
+        PanelActions.Shape(next);
         if (next.Action != null)
         {
             var role = Project.DeviceRoles!.Single(r => r.Id == next.Device);

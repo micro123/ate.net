@@ -114,6 +114,9 @@ public sealed partial class VisualDesk
                 ratio.Add(new Border { BackgroundColor = Color.FromRgb(0x087B62) }, fail);
                 paper.Add(Section($"本页合格   {passed} / {judged}"), ratio);
             }
+            if (page + 1 == report.Pages.Length)
+                foreach (var shot in report.PanelImages)
+                    paper.Add(Section(shot.Title + " · " + shot.Control), CaptureImage(shot, compact: false));
             if (report.Footer != null) paper.Add(Section(report.Footer));
             paper.Add(Section(report.Precision), Section(report.Reference));
             board.Content = paper;

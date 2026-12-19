@@ -51,7 +51,9 @@ public sealed partial class VisualDesk
         var captionText = Stations == null || plan.Caption != Ate.Scripts.OperatorPlan.Default.Caption ? plan.Caption : $"{ids.Length} 工位仿真";
         var startText = Stations == null ? plan.StartLabel : Stations.Mode == StationMode.Independent ? "独立启动" : "整批启动";
         panel.Add(Section(captionText), grid, Section(startText + (plan.Review ? "    ·    结果签收" : "")));
-        if (single) panel.Add(Hint("检测方案使用 A 工位。发布包只复算已冻结的记录，检查步骤与签收配置仍然有效。"));
+        if (single) panel.Add(Hint(Project.HasPanel
+            ? "联合仿真仅使用本机 A 工位。运行前须在本机安装 GUI 自动化组件并启用直流监视器。"
+            : "检测方案使用 A 工位。发布包只复算已冻结的记录，检查步骤与签收配置仍然有效。"));
         var slots = new Dictionary<Button, string>();
         void Highlight(Button card, bool selected)
         {
@@ -111,6 +113,7 @@ public sealed partial class VisualDesk
                 Unique = unique.SelectedIndex == 1, Review = review.SelectedIndex == 1
             }
         }))));
-        Status = Stations != null ? "单击选择仿真工位，拖动交换位置。接线跟随工位名，调整后请从“工位与仪器”导出配置。" : single ? "单台 PCS 操作台" : "拖动卡片交换工位。发布后 Runner 按此顺序扫码，并显示各工位的实际结果。";
+        Status = Project.HasPanel ? "本机联合仿真    ·    A 工位" :
+            Stations != null ? "单击选择仿真工位，拖动交换位置。接线跟随工位名，调整后请从“工位与仪器”导出配置。" : single ? "单台 PCS 操作台" : "拖动卡片交换工位。发布后 Runner 按此顺序扫码，并显示各工位的实际结果。";
     }
 }

@@ -263,7 +263,8 @@ public sealed partial class VisualDesk
         Replace(project, null);
         _saved = "";
         UpdateHeader();
-        Status = "已复制驱动和模拟参数。工位单独配置，回环端口自动分配。";
+        Status = project.HasPanel ? "本机 A 工位    ·    可离线编辑。拾取和联合仿真须在安装时启用直流监视器。" :
+            "已复制驱动和模拟参数。工位单独配置，回环端口自动分配。";
     }
 
     internal void Edit(VisualProject next, string? selected = null)
@@ -337,6 +338,7 @@ public sealed partial class VisualDesk
         BlockKind.Parallel => "并行执行", BlockKind.Cleanup => "结束与异常收尾",
         BlockKind.Component => "组合节点",
         BlockKind.Device => "设备方法",
+        BlockKind.Panel => "界面操作",
         BlockKind.Inspection => "PCS 检测项目",
         BlockKind.Channel => "记录通道", BlockKind.Window => "截取时间窗",
         BlockKind.IfInside => "如果在区间内", BlockKind.IfOutside => "如果在区间外",
@@ -391,8 +393,11 @@ public sealed partial class VisualDesk
         else if (Page == "产品模板")
         {
             var list = new Panel { Padding = new(18), Spacing = 8 };
+            var joint = Row("联合仿真 · 直流监视器与万用表", () => Guard(() => NewDeviceProject(ModuleExample.Panel())));
+            Decorate(joint, "dc-panel");
             list.Add(Section("设备工程"),
                 Row("直流模块 · 四设备负载扫描", () => Guard(() => NewDeviceProject(ModuleExample.Create()))),
+                joint,
                 Row("空白设备工程", () => Guard(() =>
                 {
                     Replace(new VisualProject("DeviceProject", []) { FaultStation = "" }, null);
@@ -428,7 +433,7 @@ public sealed partial class VisualDesk
         Border? overview = null;
         if (Page is "流程图" or "数据流" && Project.Blocks.Length > 1)
             tools.Add(overview = new Border { Height = 94 });
-        if (Page == "测试序列" && ProductModels.All.FirstOrDefault(m => m.Id == Project.Model) is { } product)
+        if (Page == "测试序列" && !Project.HasPanel && ProductModels.All.FirstOrDefault(m => m.Id == Project.Model) is { } product)
             ProductTools(tools, product);
         var palette = Toolbox(tools);
         if (Page == "测试序列")
@@ -465,6 +470,7 @@ public sealed partial class VisualDesk
         WatchValues(panel);
         var title = Field(panel, "显示名称", b.Title);
         if (b.Component != null) return ComponentProperties(panel,b,title);
+        var readPanel = b.Panel == null ? null : PanelFields(panel, b);
         var channels = b.Kind == BlockKind.Channel ? Signals.Sources(Project).ToArray() : [];
         var channel = b.Kind != BlockKind.Channel ? null : Options(panel, "工况 / 通道",
             ["请选择已采集的通道", ..channels.Select(c => c.Key)], b.Values);
@@ -492,7 +498,7 @@ public sealed partial class VisualDesk
         var devices = role == null
             ? new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray()
             : Project.DeviceRoles!.Where(r => r.Driver.Interface == role.Driver.Interface).Select(r => r.Id).ToArray();
-        if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Loop || b.Kind is BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)
+        if (devices.Length > 1 || role != null || HasInputPort(b) || b.Loop || b.Kind is BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)
             panel.Add(Section("输入与参数"));
         var device = role != null ? Options(panel, "设备角色 · " + domain!.Title, devices, b.Device) :
             devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
@@ -514,7 +520,7 @@ public sealed partial class VisualDesk
         string Display(BlockKind kind) => Label(kind) + "    " + ScalarMath.Formula(kind);
         var operation = binary ? Options(panel, "运算", operators.Select(Display).ToArray(), Display(b.Kind)) : null;
         var targetUnit = convert ? Options(panel, "目标单位", ScalarMath.Units, b.Unit) : null;
-        var input = !Signals.HasInput(b.Kind) || primitive != null && primitive.Input == null ? null : Options(panel, binary ? "输入 A" : b.Kind == BlockKind.Call ? "已执行的子流程" : "输入变量", Sources(),
+        var input = !HasInputPort(b) ? null : Options(panel, binary ? "输入 A" : b.Kind == BlockKind.Call ? "已执行的子流程" : "输入变量", Sources(),
             prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? Source(source) : "");
         var inputB = !binary ? null : Options(panel, "输入 B", Sources(),
             prior.FirstOrDefault(x => x.Id == b.InputB) is { } other ? Source(other) : "");
@@ -524,11 +530,19 @@ public sealed partial class VisualDesk
         if (formula != null) panel.Add(formula);
         string SourceId() => input is { SelectedIndex: > 0 } ? prior[input.SelectedIndex - 1].Id : "";
         var value = primitive?.Input != null ? Field(panel, $"固定值 · {primitive.Minimum} 至 {primitive.Maximum} {primitive.Unit}", N(b.Value)) :
+            b.Panel?.Operation == PanelOperation.Enter ? Field(panel, "固定值 · 0 至 30 V", N(b.Value)) :
             b.Kind == BlockKind.Repeat ? Field(panel, "重复次数", N(b.Value)) :
             b.Kind == BlockKind.Constant ? Field(panel, "常量值", N(b.Value)) :
             b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture or BlockKind.Probe
             ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "正弦峰值 (V)", BlockKind.Gain => "增益倍数", BlockKind.Probe => Project.Model == "Converter" ? "负载 (A)" : "通道", _ => "参考值" }, N(b.Value)) : null;
         var sampling = b.Sampling ?? WaveSampling.Original;
+        if (b.Panel?.Operation == PanelOperation.Enter)
+        {
+            value!.Name = "PanelVoltage";
+            value.AccessibleName = "面板设定电压";
+            value.IsEnabled = input!.SelectedIndex <= 0;
+            input.SelectionChanged += (_, _) => value.IsEnabled = input.SelectedIndex <= 0;
+        }
         var sampleCount = b.Kind == BlockKind.Capture ? Field(panel,"采样点数",sampling.Count.ToString()) : null;
         var samplePeriod = b.Kind == BlockKind.Capture ? Field(panel,"采样周期 (ms)",N(sampling.PeriodMs)) : null;
         var frequency = b.Kind == BlockKind.Capture ? Field(panel,"正弦频率 (Hz)",N(sampling.Hertz)) : null;
@@ -564,7 +578,7 @@ public sealed partial class VisualDesk
         if (b.Spec != "") panel.Add(Section(Summary(Project.Resolve(b))));
         var points = b.Kind == BlockKind.Sweep ? Field(panel, "遍历值（逗号分隔）", b.Values) : null;
         BlockKind Operator() => operation is { SelectedIndex: >= 0 } ? operators[operation.SelectedIndex] : b.Kind;
-        Block Read() => ScalarMath.Connect(b with
+        Block Parameters() => ScalarMath.Connect(b with
         {
             Kind = Operator(),
             Settings = readFields?.Invoke(),
@@ -573,11 +587,12 @@ public sealed partial class VisualDesk
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
             Device = device is { SelectedIndex: >= 0 } && (role != null || device.SelectedIndex > 0) ? devices[device.SelectedIndex] : "",
             Title = binary && title.Text == Label(b.Kind) ? Label(Operator()) : title.Text,
-            Value = value == null ? b.Value : Number(value),
+            Value = value == null || b.Panel?.Operation == PanelOperation.Enter && SourceId() != "" ? b.Value : Number(value),
             Unit = channel is { SelectedIndex: > 0 } ? channels[channel.SelectedIndex - 1].Unit : OutputUnit(),
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high),
             Values = channel == null ? points?.Text ?? b.Values : channel.SelectedIndex > 0 ? channels[channel.SelectedIndex - 1].Key : ""
         }, SourceId(), inputB is { SelectedIndex: > 0 } ? prior[inputB.SelectedIndex - 1].Id : null, prior);
+        Block Read() => readPanel == null ? Parameters() : readPanel(Parameters());
         if (!window) ParameterEditor(panel, points, low, high);
         var updatePreview = SignalPreview(panel, b);
         var apply = Key("应用参数", () => Guard());
@@ -658,7 +673,7 @@ public sealed partial class VisualDesk
         Name.IsEnabled = edit;
         Shell.Find<Button>("Step").IsEnabled = Shell.Find<MenuItem>("StepMenu").IsEnabled = archivedStation == null && (!Busy || Paused);
         Shell.Find<ScrollViewer>("Inspector").IsEnabled = !Busy;
-        Shell.Find<ScrollViewer>("Board").IsEnabled = !Busy || Page != "积木";
+        Shell.Find<ScrollViewer>("Board").IsEnabled = !_previewingPanel && (!Busy || Page != "积木");
         var target = Shell.Find<Button>("Target");
         target.Text = "工位  " + (archivedStation ?? Station);
         target.ToolTipText = target.Text + "  ·  单击切换仿真工位";
@@ -719,8 +734,10 @@ public sealed partial class VisualDesk
             {
                 var serial = source.RequiredSerial is { Length: > 0 } known ? known : "SIM-" + station;
                 var plan = StationPlan.For(source, profile);
-                var batch = await VisualRun.Execute(_storage, source, [new(station, serial)], token, observe: Observe,
-                    stationsPlan: plan);
+                StationInput[] inputs = [new(station, serial)];
+                var session = source.HasPanel ? PanelHost.PreparePanel(source, plan, inputs) : null;
+                var batch = await VisualRun.Execute(_storage, source, inputs, token, observe: Observe,
+                    stationsPlan: plan, preparedPanel: session);
                 result = batch.Results.Single();
                 ArchivedRun? record = null;
                 if (source.Display != null || source.Template != null || source.Inspections != null || result.Steps.Any(s => s.Outputs.ContainsKey("wave")))

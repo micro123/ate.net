@@ -16,7 +16,7 @@ internal static partial class PanelChecks
     private static extern bool GetClientRect(nint handle, out ClientRect area);
 
     // Send a real Win32 gesture only to the child we just launched, without moving the desktop pointer.
-    private static void Gesture(PanelProcess panel, PanelControl control, CancellationToken token)
+    internal static void Gesture(PanelProcess panel, PanelControl control, CancellationToken token)
     {
         using var child = Process.GetProcessById(panel.ProcessId);
         var hwnd = child.MainWindowHandle;

@@ -6,7 +6,9 @@
 
 [标准仪器与帧协议仿真](docs/standard-instruments.md)提供八仪器电阻与纹波联测、Modbus RTU/TCP、CAN 数据帧及自定义串行采集示例，涵盖结构化参数编辑、波形回放和故障验证。
 
-[直流监视器与仪器联合仿真](docs/panel-simulation.md)把 GUI 操作和设备测量放进同一运行，核对电压、电流并保存控件截图。运行时需要在本机显式启用 Windows 模拟面板。
+[直流监视器与仪器联合仿真](docs/panel-simulation.md)把 GUI 操作和设备测量放进同一运行。Studio 的「产品模板 → 联合仿真 · 直流监视器与万用表」可离线编辑。拾取控件、查找可见候选和运行时需要在本机显式启用 Windows 模拟面板。
+
+已准备好 Windows Release 产物时，在仓库根目录执行 `python3 tools/validation/check-panel.py --open-studio` 即可打开[本机联合仿真示例](docs/panel-simulation.md#本机快速试用)。按 F10 单步或 F5 运行。
 
 **第一次使用 Studio？** 从 [Studio 使用指南](docs/studio-guide.md)开始。前半部分带你用负载扫描示例打开工程、修改步骤和仿真，后半部分介绍如何运行和修改 `music.net` GUI 测试。
 

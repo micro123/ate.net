@@ -28,7 +28,13 @@ public interface IGuiAutomationRuntime
 
 public sealed record GuiComponentIdentity(IReadOnlyDictionary<string, string> ImplementationDigests);
 
-internal sealed class GuiAutomationHost
+internal interface IPanelHost
+{
+    IPanelSession? PreparePanel(VisualProject project, StationPlan plan, StationInput[] stations);
+    Task<PanelControl[]> PreviewAsync(PanelOperation operation, bool pick, Action ready, CancellationToken token);
+}
+
+internal sealed class GuiAutomationHost : IPanelHost
 {
     private const string RuntimeAssembly = "Ate.GuiAutomation.Runtime";
     private const string EditorAssembly = "Ate.GuiAutomation.Studio";
@@ -66,7 +72,7 @@ internal sealed class GuiAutomationHost
     internal bool IsInstalled => File.Exists(Path.Combine(_root, InstallRecord));
     internal IGuiAutomationRuntime Runtime => _runtime.Value.Runtime;
 
-    internal IPanelSession? PreparePanel(VisualProject project, StationPlan plan, StationInput[] stations)
+    public IPanelSession? PreparePanel(VisualProject project, StationPlan plan, StationInput[] stations)
     {
         if (!project.HasPanel) return null;
         if (stations is not [{ Id: "A" }] || plan.Ids is not ["A"] || plan.Independent || plan.MaxParallel != 1)
@@ -77,7 +83,7 @@ internal sealed class GuiAutomationHost
         return panels.Prepare(PanelInstallation.Open(_root, _host, loaded.ManifestDigest));
     }
 
-    internal Task<PanelControl[]> PreviewAsync(PanelOperation operation, bool pick, Action ready, CancellationToken token)
+    public Task<PanelControl[]> PreviewAsync(PanelOperation operation, bool pick, Action ready, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var loaded = _runtime.Value;

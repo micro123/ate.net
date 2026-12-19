@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import zipfile
 
 PUBLISH = Path(__file__).resolve().parents[1] / "build/managed/publish"
@@ -385,6 +386,20 @@ def gui_install_record(app, component):
     return encode({"Host": app, "ManifestDigest": digest(component[GUI_MANIFEST]).upper()})
 
 
+def publish_directory(stage, destination):
+    # A Windows reader can temporarily prevent renaming a directory of newly written binaries.
+    # Retry just the same atomic rename, never the install or the switch to the active version.
+    for attempt in range(7):
+        try:
+            stage.rename(destination)
+            return
+        except PermissionError as error:
+            if (attempt == 6 or getattr(error, "winerror", None) not in (5, 32, 33)
+                    or destination.exists() or not stage.is_dir()):
+                raise
+            time.sleep(0.01 * 2**attempt)
+
+
 def stage_gui_component(app, version, host, runtime, editor, license_file, destination):
     require(re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version), "invalid component version")
     require((app == "Ate.Studio") == (editor is not None), "Studio requires the editor assembly")
@@ -406,7 +421,7 @@ def stage_gui_component(app, version, host, runtime, editor, license_file, desti
     try:
         for name, image in data.items():
             (stage / name).write_bytes(image)
-        stage.rename(destination)
+        publish_directory(stage, destination)
     finally:
         if stage.exists():
             shutil.rmtree(stage)
@@ -542,7 +557,7 @@ def install(home, archive, registry=None, gui=None, enable_panel_simulator=None)
                 for name, content in panel.items():
                     (stage / "dc-panel" / name).write_bytes(content)
                 (stage / PANEL_INSTALL).write_bytes(panel_record(meta["app"], component, panel))
-            stage.rename(versions / ref)
+            publish_directory(stage, versions / ref)
         finally:
             if stage.exists():
                 shutil.rmtree(stage)

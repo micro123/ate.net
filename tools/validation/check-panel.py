@@ -7,12 +7,50 @@ from pathlib import Path
 import runpy
 import subprocess
 import tempfile
+from unittest.mock import patch
 
 
 HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parent
 deploy = runpy.run_path(str(HERE / "deploy.py"))
 PUBLISH = deploy["PUBLISH"]
+
+
+def stage(root, app):
+    # Both smoke tests and interactive demos use a temporary, local-only installation.
+    studio = app == "Ate.Studio"
+    build = PUBLISH / app / ("release" if app == "Ate.Runner" else "release_win-x64")
+    panel = PUBLISH / "Ate.PanelSimulator" / "release_win-x64"
+    assembly = PUBLISH.parent / "bin" / "Ate.GuiAutomation.Studio" / "release"
+    notice = root / "test-license.txt"
+    notice.write_text("Local simulation check only. Not for distribution.", encoding="utf-8")
+    data = (deploy["collect_host"](app, "check", "win-x64") if app == deploy["HEADLESS"]
+            else deploy["collect"](app, "check"))
+    assert not any("Automation" in name or "PanelSimulator" in name for name in data)
+    deploy["pack"](app, data, root)
+    gui = root / ("component-" + app)
+    deploy["stage_gui_component"](app, "1.0", build, assembly, assembly if studio else None, notice, gui)
+    return root / app, root / (app + "-win-x64.zip"), gui, panel
+
+
+def prepare_example(exe, storage):
+    project = storage / "visual" / "DcPanel.atevis"
+    project.parent.mkdir(parents=True, exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if k != "SIMPLESHARP_NATIVE_DIR"}
+    env["ATE_DEVICE_EXTENSION_ROOT"] = str(storage / "devices")
+    if not project.exists():
+        subprocess.run([exe, "--create-panel-example", project], cwd=exe.parent, env=env, check=True, timeout=45)
+    return project, env
+
+
+def open_studio(root):
+    home, archive, gui, panel = stage(root, "Ate.Studio")
+    exe = deploy["install"](home, archive, gui=gui, enable_panel_simulator=panel)
+    storage = Path(os.environ["LOCALAPPDATA"]) / "Ate.Net" / "PanelDemo"
+    project, env = prepare_example(exe, storage)
+    print("Local simulation only. Keeping projects and reports in", storage, flush=True)
+    subprocess.run([exe, "--data-root", storage, "--runner-data", storage / "review", project],
+                   cwd=exe.parent, env=env, check=True)
 
 
 def rejects(action):
@@ -23,7 +61,37 @@ def rejects(action):
     raise AssertionError("invalid deployment accepted")
 
 
+def check_directory_publish(root):
+    source = root / "staging"
+    target = root / "final"
+    source.mkdir()
+    (source / "data").write_bytes(b"one")
+    rename = Path.rename
+    denied = PermissionError("directory busy")
+    denied.winerror = 5
+    attempts = 0
+
+    def transient(path, destination):
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            raise denied
+        return rename(path, destination)
+
+    with patch.object(Path, "rename", transient):
+        deploy["publish_directory"](source, target)
+    assert attempts == 3 and not source.exists() and (target / "data").read_bytes() == b"one"
+    source.mkdir()
+    with patch.object(Path, "rename", side_effect=denied) as blocked:
+        rejects(lambda: deploy["publish_directory"](source, target))
+        assert blocked.call_count == 1
+        blocked.reset_mock()
+        rejects(lambda: deploy["publish_directory"](source, root / "blocked"))
+        assert blocked.call_count == 7 and source.is_dir() and not (root / "blocked").exists()
+
+
 def check(root, checks):
+    check_directory_publish(root)
     env = {k: v for k, v in os.environ.items() if k != "SIMPLESHARP_NATIVE_DIR"}
     env["ATE_DEVICE_EXTENSION_ROOT"] = str(root / "devices")
 
@@ -43,24 +111,14 @@ def check(root, checks):
 
     # Never use the contents of the data/package directory to locate or enable the panel.
     hosts = {}
-    panel = PUBLISH / "Ate.PanelSimulator" / "release_win-x64"
-    assembly = PUBLISH.parent / "bin" / "Ate.GuiAutomation.Studio" / "release"
-    notice = root / "test-license.txt"
-    notice.write_text("Local simulation check only. Not for distribution.", encoding="utf-8")
     for app in deploy["HOSTS"]:
-        studio = app == "Ate.Studio"
-        build = PUBLISH / app / ("release" if app == "Ate.Runner" else "release_win-x64")
-        data = (deploy["collect_host"](app, "check", "win-x64") if app == deploy["HEADLESS"]
-                else deploy["collect"](app, "check"))
-        assert not any("Automation" in name or "PanelSimulator" in name for name in data)
-        deploy["pack"](app, data, root)
-        archive = root / (app + "-win-x64.zip")
-        gui = root / ("component-" + app)
-        deploy["stage_gui_component"](app, "1.0", build, assembly, assembly if studio else None, notice, gui)
-        home = root / app
+        home, archive, gui, panel = stage(root, app)
         install = deploy["install"]
         rejects(lambda: install(home, archive, enable_panel_simulator=panel))
         plain = install(home, archive)
+        with patch.object(Path, "rename", side_effect=PermissionError("permission denied")):
+            rejects(lambda: install(home, archive, gui=gui))
+        assert deploy["validated"](home, json.loads((home / "active.json").read_bytes())["current"]) == plain
         component_only = install(home, archive, gui=gui)
         enabled = install(home, archive, gui=gui, enable_panel_simulator=panel)
         assert len({plain, component_only, enabled}) == 3
@@ -87,9 +145,19 @@ def check(root, checks):
     print("Offline authoring, installed Studio editor and operation-filtered live choices passed.")
 
     if checks:
-        for case in ["--panel-project", "--panel-target", "--panel-pick", "--panel-system"]:
+        demo, _ = prepare_example(studio, root / "demo")
+        saved = json.loads(demo.read_bytes())
+        saved["Blocks"][1]["Title"] = "Edited locally"
+        demo.write_text(json.dumps(saved), encoding="utf-8")
+        edited = demo.read_bytes()
+        again, _ = prepare_example(studio, root / "demo")
+        assert again.read_bytes() == edited
+        for case in ["--panel-project", "--panel-target", "--panel-pick", "--panel-system", "--panel-desktop"]:
             args = [] if case == "--panel-project" else [studio.parent]
+            if case == "--panel-desktop":
+                args.extend(["--win32", "--open-example", demo])
             print(run(checks, case, *args, cwd=ROOT).strip())
+        assert demo.read_bytes() == edited
 
     for app in ("Ate.Runner", "Ate.Runner.Headless"):
         plain, runtime, exe = hosts[app]
@@ -134,14 +202,20 @@ def check(root, checks):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checks", type=Path, help="also run the compiled Ate.Checks executable against the same installation")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--checks", type=Path, help="also run the compiled Ate.Checks executable against the same installation")
+    mode.add_argument("--open-studio", action="store_true",
+                      help="open a temporary Studio install with the local panel enabled, keeping your demo project and runs")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("requires an interactive Windows desktop")
     out = ROOT / "build" / "validation"
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as root:
-        check(Path(root), args.checks.resolve() if args.checks else None)
+        if args.open_studio:
+            open_studio(Path(root))
+        else:
+            check(Path(root), args.checks.resolve() if args.checks else None)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,8 @@
 
 ## 当前进度
 
+2026-12-19　[标准仪器与帧协议](standard-instruments.md)和[直流监视器联合仿真](panel-simulation.md)接入设备工程。Studio 可编辑结构化参数，在配套窗口拾取控件，按步骤调试界面与仪器，并从历史复核同一次运行的读数和图像。标准仪器示例使用四个本机模拟工位，联合仿真仅使用本机 A 工位，须在 Windows 安装时单独启用。未做真机验收。
+
 [动态工位与仪器分配](dynamic-stations.md)已接入 Studio、桌面 Runner 和无界面本机会话。可复用同一个运行包，按台架设置扫码顺序、整批或独立启动、并发上限、整机分时和独立通道。两份负载扫描示例配置、单批 33 件、独立换件与签收、离屏交互和回放通过软件验证。256 工位覆盖配置、布局和模拟状态帧，跨机调试实测到八工位配置中的单工位。实物设备和 256 工位并发未验收。
 
 [远程下载和调试设计 v0.5](studio-runner-remote-design.md)已通过[独立静态复审](studio-runner-remote-independent-review.md)。[验收计划](studio-runner-remote-review.md)包含原十项与十二项动态工位条件。桌面和无界面 Runner 本机启用后才可发现与连接。常规任务期间允许查看和暂存，调试与切换版本要求整台空闲。Studio 的“目标”已接入发现与直连、候选包下载、常规版本切换与回退、单工位调试、现场监视和结果回放。Linux x64 与 Windows x64 双向连接桌面和无界面 Runner 的离屏实测已通过。Linux ARM64 已做仿真验证。具体场景、命令和限制见[实施与验收](remote-implementation.md)。

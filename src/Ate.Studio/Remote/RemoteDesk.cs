@@ -98,6 +98,7 @@ public sealed partial class VisualDesk
     internal void RequestDebug(bool step)
     {
         if (!RemoteSelected || Busy || ArchivedDeck != null || _review != null || Journal != null) return;
+        if (Project.HasPanel) { Status = "联合仿真仅支持本机 A 工位，请切换到本机。"; return; }
         try
         {
             CommitDraft();
@@ -122,7 +123,7 @@ public sealed partial class VisualDesk
         var run = Shell.Find<Button>("Run");
         Shell.Find<MenuItem>("RunMenu").Text = "远程调试或继续";
         run.Text = "调试";
-        run.IsEnabled = !history && remote.CanStart && _stop == null;
+        run.IsEnabled = !Project.HasPanel && !history && remote.CanStart && _stop == null;
         Shell.Find<MenuItem>("RunMenu").IsEnabled = Shell.Find<Button>("Step").IsEnabled =
             Shell.Find<MenuItem>("StepMenu").IsEnabled = run.IsEnabled || remote.Paused;
         Shell.Find<Button>("Pause").IsEnabled = Shell.Find<MenuItem>("PauseMenu").IsEnabled = remote.CanSignal;

@@ -19,6 +19,17 @@ public sealed partial class VisualDesk
     private static int Outcome(RunSummary row) => !row.Complete || row.State != TestRunState.Completed ? 2 :
         row.Verdict switch { TestVerdict.Pass => 0, TestVerdict.Fail => 1, _ => 2 };
 
+    private static Image CaptureImage(PanelImage image, bool compact)
+    {
+        using var png = new MemoryStream(image.Png, writable: false);
+        var bitmap = BitmapImage.Load(png);
+        return new Image
+        {
+            Name = "PanelCapture", AccessibleName = image.Title, Bitmap = bitmap,
+            Height = compact ? 86 : Math.Min(180, bitmap.Height), ToolTipText = "原始附件 " + image.Artifact.ToString("N")
+        };
+    }
+
     private static Grid HistoryCells(params string[] values)
     {
         var cells = new Grid { ColumnSpec = "145,56,72,*,*" };
@@ -190,6 +201,24 @@ public sealed partial class VisualDesk
                         (record.ReportVerified ? "    报告校验通过" : "    报告未核验")));
                 if (record.IntegrityVerified)
                     lines.Add(Row("回放测量数据", () => Guard(() => OpenMonitor(record))));
+                if (record.IntegrityVerified && record.PanelImages.Length > 0)
+                {
+                    var images = record.PanelImages;
+                    if (images.Length == 1)
+                        lines.Add(Hint(images[0].Title + " · " + images[0].Control), CaptureImage(images[0], compact: true));
+                    else
+                    {
+                        var titles = images.Select((item, i) => $"{i + 1}    {item.Title} · {item.Control}").ToArray();
+                        var select = Options(lines, "面板截图", titles, titles[0]);
+                        select.Name = "PanelCaptureList";
+                        var preview = new Border { Child = CaptureImage(images[0], compact: true) };
+                        select.SelectionChanged += (_, _) =>
+                        {
+                            if (select.SelectedIndex >= 0) preview.Child = CaptureImage(images[select.SelectedIndex], compact: true);
+                        };
+                        lines.Add(preview);
+                    }
+                }
                 if (record.IntegrityVerified && record.Snapshot is { } frozen && (frozen.Display?.Pages.Length > 0 ||
                     frozen.Blocks.Any(b => b.Component != null)))
                 {
@@ -254,15 +283,7 @@ public sealed partial class VisualDesk
                 Identity("工程摘要", plan.Digest);
                 if (record.Snapshot?.DeviceRoles != null)
                 {
-                    if (record.IntegrityVerified)
-                        foreach (var image in record.PanelImages)
-                        {
-                            using var png = new MemoryStream(image.Png, writable:false);
-                            var bitmap = BitmapImage.Load(png);
-                            lines.Add(Hint(image.Title + " · " + image.Control),
-                                new Image { Name = "PanelCapture", AccessibleName = image.Title, Bitmap = bitmap,
-                                    Height = 108, ToolTipText = "原始附件 " + image.Artifact.ToString("N") });
-                        }
+                    if (record.Run.Inputs.TryGetValue("panelDigest", out var panel)) Identity("面板安装摘要", panel.Text!);
                     if (record.Run.Inputs.TryGetValue("packageId", out var package)) Identity("运行包", package.Text!);
                     if (record.Run.Inputs.TryGetValue("stationProfileHash", out var profile)) Identity("工位配置", profile.Text!);
                     foreach (var evidence in record.Run.Steps.Select(s => s.Outputs).Where(v => v.ContainsKey("identity"))

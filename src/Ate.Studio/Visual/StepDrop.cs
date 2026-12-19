@@ -19,7 +19,7 @@ public sealed partial class VisualDesk
         if (inside && !anchor.Container) throw new InvalidDataException("目标不是容器");
         range[0] = range[0] with { Parent = inside ? target : anchor.Parent };
         nodes.InsertRange(inside ? to + 1 : before ? to : SubtreeEnd(nodes, to), range);
-        return Project with { Blocks = [..nodes] };
+        return (Project with { Blocks = [..nodes] }).WithSchema();
     }
 
     private void MoveStep(string id, string target, bool inside, bool before = false, Block? addition = null)

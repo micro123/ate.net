@@ -23,7 +23,7 @@ public sealed partial class VisualDesk
         {
             if (!File.Exists(FavoritesPath)) return;
             foreach (string line in File.ReadLines(FavoritesPath))
-                if (Enum.TryParse<BlockKind>(line, out var kind) && Enum.IsDefined(kind) && kind is not (BlockKind.Probe or BlockKind.Component or BlockKind.Device))
+                if (Enum.TryParse<BlockKind>(line, out var kind) && Enum.IsDefined(kind) && kind is not (BlockKind.Probe or BlockKind.Component or BlockKind.Device or BlockKind.Panel))
                     _favorites.Add(kind);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("错误", e.Message); }
@@ -34,6 +34,8 @@ public sealed partial class VisualDesk
     private Block NewTool(PaletteEntry item)
     {
         var block = NewBlock(item.Kind);
+        if (item.Kind == BlockKind.Panel)
+            return PanelActions.Make(block.Id, Enum.Parse<PanelOperation>(item.Key));
         if (item.Kind == BlockKind.Device)
         {
             var role = Project.DeviceRoles!.Single(r => r.Id == item.Package);
@@ -50,7 +52,7 @@ public sealed partial class VisualDesk
     }
     private void AddTool(PaletteEntry item)
     {
-        if (item.Kind is BlockKind.Component or BlockKind.Device) Add(NewTool(item)); else Add(item.Kind);
+        if (item.Kind is BlockKind.Component or BlockKind.Device or BlockKind.Panel) Add(NewTool(item)); else Add(item.Kind);
     }
 
     private Dictionary<Button, PaletteEntry> Toolbox(Panel tools)
@@ -129,9 +131,25 @@ public sealed partial class VisualDesk
                 palette[button] = new(kind);
             }
         }
+        void PanelTools()
+        {
+            Group("界面操作 · 直流监视器", "dc-panel", []);
+            foreach (var operation in Enum.GetValues<PanelOperation>())
+            {
+                var item = new PaletteEntry(BlockKind.Panel, "GUI", operation.ToString());
+                var button = Row(PanelActions.Title(operation), () => Guard(() => AddTool(item)));
+                Decorate(button, PanelIcon(operation));
+                button.Name = "PanelTool." + operation;
+                button.ToolTipText = PanelActions.Title(operation) + "    本机 A 工位，拖入主序列，首次操作前须启动一次";
+                groups[^1].Buttons.Add(button);
+                tools.Add(button);
+                palette.Add(button, item);
+            }
+        }
         if (Project.DeviceRoles is { } roles)
         {
             tools.Add(Row("管理设备角色…", () => Guard(() => ManageRoles())));
+            if (Project.HasPanel) PanelTools();
             DeviceCatalog? catalog = null;
             try { catalog = DeviceExtensionStore.Local.Read(); }
             catch (Exception e) when (e is not OutOfMemoryException) { tools.Add(Hint(e.Message)); }
@@ -158,6 +176,7 @@ public sealed partial class VisualDesk
                     palette.Add(button, item);
                 }
             }
+            if (!Project.HasPanel && !Project.HasInspectionPlan) PanelTools();
         }
         foreach (var library in Project.Libraries ?? [])
         {

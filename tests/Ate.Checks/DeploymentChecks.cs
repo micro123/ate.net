@@ -77,6 +77,17 @@ internal static class DeploymentChecks
     {
         var before = Stopwatch.StartNew();
         using var client = new RunnerClient(storage, exe);
+        var restored = client.Request("status");
+        if (restored.Finished)
+        {
+            // Current hosts restore the last completed batch until the operator changes parts.
+            // Older hosts may have no such state. Never dismiss an unrelated or incomplete run.
+            Check(restored.Loaded && !restored.AnyRunning && !restored.AnyReceipt && !restored.ReceiptPending &&
+                restored.Digest == RunPackage.Open(legacy).Digest && Directory.Exists(restored.LastDirectory),
+                "unexpected recovery after version switch");
+            Check(!client.Load(legacy, expected:false).Ok, "recovered batch must stay visible until next");
+            client.Request("next");
+        }
         var loaded = client.Load(legacy);
         Check(!loaded.Running && loaded.Digest == RunPackage.Open(legacy).Release.Digest, "legacy snapshot");
         client.Prepare(prefix);
