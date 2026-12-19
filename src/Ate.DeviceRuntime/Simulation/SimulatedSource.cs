@@ -11,7 +11,7 @@ namespace Ate.Simulation;
 internal enum SourceFault { None, Disconnect, Late, Malformed, StuckOn, LostEnable, Hold, Identity }
 
 /// <summary>Independent instrument state. Both transports parse the same SCPI lines.</summary>
-internal sealed class SimulatedSource : IAsyncDisposable
+internal sealed partial class SimulatedSource : IAsyncDisposable
 {
     private readonly CancellationTokenSource _stop = new();
     private readonly TcpListener? _listener;
@@ -100,6 +100,9 @@ internal sealed class SimulatedSource : IAsyncDisposable
         {
             case "*IDN?": reply = $"ATE,{_model}," + (Fault == SourceFault.Identity ? "unknown" : Id) + ",1"; break;
             case "*OPC?": reply = "1"; break;
+            case var line when _model is not ("SIM-DC" or "SIM-LOAD" or "SIM-DMM"):
+                reply = await StandardResponse(line, token);
+                break;
             case "OUTP?" when _model == "SIM-DC":
             case "INP?" when _model == "SIM-LOAD": reply = Enabled ? "1" : "0"; break;
             case "OUTP ON" when _model == "SIM-DC":

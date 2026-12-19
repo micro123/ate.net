@@ -7,6 +7,7 @@ using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Core;
 using SimpleSharp.Gui.Rendering;
+using SimpleSharp.TestEngine;
 
 namespace Ate.Views;
 
@@ -22,6 +23,8 @@ internal sealed partial class DriverWorkspace
     private readonly TextBlock _signature = Hint(), _inputTitle = Hint(), _services = Hint(), _caption = Hint(),
         _status = Hint(), _log = Hint(), _traceTitle = Hint();
     private readonly Panel _settings = new() { Spacing = 8, Padding = new(0, 0, 18, 10) };
+    private readonly Border _fields = new() { Visible = false };
+    private Func<TestValue>? _readFields;
     private readonly ScriptEditor _editor = new() { Name = "DeviceScript", AccessibleName = "JavaScript 设备驱动" };
     private readonly List<Button> _idle = [];
     private readonly Button _run;
@@ -115,6 +118,7 @@ internal sealed partial class DriverWorkspace
         Group("方法调试");
         _settings.Add(_method, _signature);
         Row("设定值", _argument, _inputTitle);
+        _settings.Add(_fields);
         Row("监视", _watches);
         _watches.ToolTipText = "多个变量或表达式用逗号分隔。单击行号或按 F9 设置断点。";
         Group("通信与故障");
@@ -196,7 +200,8 @@ internal sealed partial class DriverWorkspace
     {
         "none" => "正常", "identity" => "身份不符", "late" => "延迟 500 ms",
         "disconnect" => "测量断连", "malformed" => "无效读数", "stuckon" => "拒绝关闭",
-        "lostenable" => "开启后断连", "crc" => "校验错误", "short" => "帧截断", _ => value
+        "lostenable" => "开启后断连", "crc" or "checksum" => "校验错误", "short" => "帧截断",
+        "length" => "长度不符", "address" => "地址不符", "transaction" => "事务号不符", _ => value
     };
 
     internal void Load(DriverDraft draft)
@@ -211,7 +216,7 @@ internal sealed partial class DriverWorkspace
             _version.Text = draft.Release;
             _method.Items = _domain.Primitives.Select(p => p.Title + "    " + p.Method.Name).ToArray();
             _method.SelectedIndex = Array.IndexOf(_domain.Primitives, draft.Primitive);
-            _transport.Items = _domain.Transports.Select(t => t == "tcp" ? "回环 TCP" : "虚拟 UART").ToArray();
+            _transport.Items = _domain.Transports.Select(VisualDesk.TransportTitle).ToArray();
             _transport.SelectedIndex = Array.IndexOf(_domain.Transports, draft.Link.Transport);
             _fault.Items = _domain.Faults.Select(Fault).ToArray();
             _fault.SelectedIndex = Array.IndexOf(_domain.Faults, draft.Link.Fault);
@@ -228,19 +233,28 @@ internal sealed partial class DriverWorkspace
             _caption.Text = draft.Entry + "    /    " + _domain.Service!.Alias + "    v" + _domain.Service.Contract.Version;
             _log.Text = "单击行号设置断点。按 Ctrl+空格查看服务和方法签名。\n每次调试使用独立模拟仪器，调用结束后验证关断并断开。";
             Status("仅限仿真    执行方法或验证连接前，请核对脚本来源。");
-            UpdateMethod(draft.Input);
+            UpdateMethod(draft.Input, draft.Settings);
         }
         finally { _loading = false; }
         Refresh();
     }
 
-    private void UpdateMethod(double input)
+    private void UpdateMethod(double input, TestValue? settings = null)
     {
         _signature.Text = DriverDraft.Signature(Selected.Method);
         _argument.Parent!.Visible = Selected.Input != null;
         _argument.Text = input.ToString("R", CultureInfo.InvariantCulture);
         _inputTitle.Text = "设定 (" + Selected.Unit + ")";
         _argument.ToolTipText = $"{Selected.Minimum} 至 {Selected.Maximum} {Selected.Unit}";
+        _fields.Visible = Selected.Form != null;
+        _readFields = null;
+        _fields.Child = null;
+        if (Selected.Form is { } form)
+        {
+            var group = new Panel { Spacing = 6 };
+            _readFields = DeviceParameterEditor.Add(group, form, settings ?? form.Default);
+            _fields.Child = group;
+        }
     }
 
     internal DriverDraft Snapshot()
@@ -250,8 +264,8 @@ internal sealed partial class DriverWorkspace
         var transport = _domain.Transports[_transport.SelectedIndex];
         var link = new SimulationLink(transport, Number(_timeout), Number(_baud),
             _end.SelectedIndex == 0 ? "lf" : "crlf", _domain.Faults[_fault.SelectedIndex]);
-        return new(2, _id.Text, _version.Text, _domain.Contract.Identity, link, _editor.Text, Selected.Method.Name,
-            Selected.Input == null ? 0 : VisualDesk.Number(_argument));
+        return new(_domain.ReaderVersion - 1, _id.Text, _version.Text, _domain.Contract.Identity, link, _editor.Text, Selected.Method.Name,
+            Selected.Input == null ? 0 : VisualDesk.Number(_argument)) { Settings = _readFields?.Invoke() };
     }
 
     private void Guard(Action action)
@@ -269,7 +283,7 @@ internal sealed partial class DriverWorkspace
     private void Refresh()
     {
         _baud.Parent!.Visible = _domain.Transports[_transport.SelectedIndex] == "uart";
-        _end.Parent!.Visible = _domain != SimulationRuntime.Temperature;
+        _end.Parent!.Visible = _domain.Service != TemperatureProbe.Requirement;
         _settings.IsEnabled = _view.IsEnabled = !Busy;
         foreach (var button in _idle) button.IsEnabled = !Busy;
         _run.Foreground = Busy ? Color.FromRgb(0x425A72) : Color.White;

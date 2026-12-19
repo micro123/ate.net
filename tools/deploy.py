@@ -132,6 +132,8 @@ def host_checklist(data, app, version, rid):
     if "Ate.DeviceRuntime.dll" in data:
         expected.update({"Ate.DeviceRuntime", "Ate.Power", "SimpleSharp.Values",
                          "SimpleSharp.Communication", "SimpleSharp.TestEngine.Communication"})
+        if "Ate.Instruments.dll" in data:
+            expected.add("Ate.Instruments")
     native = set()
     other = set()
     virtual = set()
@@ -214,7 +216,7 @@ def verify(data):
 
 def read_archive(path):
     with zipfile.ZipFile(path) as z:
-        largest = files(APPS[0]) | {MANIFEST, "Ate.Remote.dll", "Ate.DeviceRuntime.dll", "Ate.Power.dll"}
+        largest = files(APPS[0]) | {MANIFEST, "Ate.Remote.dll", "Ate.DeviceRuntime.dll", "Ate.Power.dll", "Ate.Instruments.dll"}
         require(len(z.infolist()) <= len(largest) and sum(i.file_size for i in z.infolist()) <= MAX, "oversize archive")
         require(len(z.namelist()) == len(set(z.namelist())), "duplicate filenames")
         data = {i.filename: z.read(i) for i in z.infolist()}

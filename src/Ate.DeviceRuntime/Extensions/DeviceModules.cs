@@ -25,7 +25,7 @@ internal static class DeviceModules
     [
         new(Host, "设备运行宿主", [], ["仿真设备会话", "设备票据", "资源预约与关断核验"], Fixed:true),
         new(Worker, "JavaScript 驱动", [Host], ["隔离脚本进程", "按方法授权"]),
-        new(Channel, "模拟通信", [Host], ["回环 TCP", "虚拟 UART", CommunicationServices.Bytes.Id]),
+        new(Channel, "模拟通信", [Host], ["回环 TCP", "虚拟 UART", "内存帧", CommunicationServices.Bytes.Id]),
         new(Scpi, "SCPI 仪器命令", [Channel], [CommunicationServices.Scpi.Id]),
         ..SimulationRuntime.Domains.GroupBy(d => d.Extension.Identity).Select(group =>
             new DeviceModule(group.Key, string.Join("、", group.Select(d => d.Title)), [Host],

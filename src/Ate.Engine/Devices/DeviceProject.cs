@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using Ate.Scripts;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
@@ -41,12 +42,18 @@ public sealed record SimulationLink(string Transport, int TimeoutMs = 2000, int 
 }
 
 public sealed record DeviceRole(string Id, DeviceDriver Driver, SimulationLink Link);
-public sealed record DeviceAction(string Method, string Result = "");
+public sealed record DeviceAction(string Method, string Result = "")
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Wave { get; init; }
+}
 
 internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, string Result = "",
     double Default = 0, double? Minimum = null, double? Maximum = null, bool Protect = false, bool SafeCleanup = false)
 {
-    internal TestParameter? Input => Method.Inputs.SingleOrDefault();
+    internal DeviceForm? Form { get; init; }
+    internal Func<TestValue, DeviceSampling>? Acquisition { get; init; }
+    internal TestParameter? Input => Form == null ? Method.Inputs.SingleOrDefault() : null;
     internal TestParameter? Output
     {
         get
@@ -58,8 +65,18 @@ internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, st
             return port;
         }
     }
-    internal string Unit => (Output ?? Input)?.Unit ?? "";
-    internal DeviceAction Action => new(Method.Name, Result);
+    internal string Unit => (Acquisition != null ? Output?.Element : Output ?? Input)?.Unit ?? "";
+    internal DeviceAction Action => new(Method.Name, Result) { Wave = Acquisition != null };
+    internal IReadOnlyDictionary<string, TestValue> Arguments(double argument, TestValue? settings)
+    {
+        CheckValue(argument);
+        if (Input == null && argument != 0) throw new InvalidDataException($"{Title} 不接受独立数值。");
+        if (Form != null) return Form.Validate(settings).Fields;
+        if (settings != null) throw new InvalidDataException($"{Title} 不接受结构化参数。");
+        var inputs = new Dictionary<string, TestValue>();
+        if (Input is { } port) inputs.Add(port.Name, TestValue.Numeric(argument, port.Unit));
+        return inputs;
+    }
     internal void CheckValue(double value)
     {
         if (!double.IsFinite(value) || value < Minimum || value > Maximum)
@@ -67,13 +84,17 @@ internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, st
     }
 
     internal Block Block(string id, string role, string parent = "", string input = "") =>
-        new(id, BlockKind.Device, Title, parent, input, Value: Default, Unit: Unit, Device: role) { Action = Action };
+        new(id, BlockKind.Device, Title, parent, input, Value: Default, Unit: Unit, Device: role)
+            { Action = Action, Settings = Form?.Default };
 }
 
 internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension, TestDeviceInterface Contract,
     TestServiceRequirement? Service, string[] Languages, string[] Transports, string[] Faults, DevicePrimitive[] Primitives,
     Func<string, TestStepContext, CancellationToken, Task>? Cleanup = null)
 {
+    internal int ReaderVersion { get; init; } = 3;
+    internal string? TemplateName { get; init; }
+    internal string? ServiceHelp { get; init; }
     internal DevicePrimitive Resolve(DeviceAction? action) =>
         Primitives.SingleOrDefault(p => p.Action == action) ??
         throw new InvalidDataException($"{Title} 缺少对应的方法或输出字段。");
@@ -90,7 +111,7 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
 internal interface IDeviceRuntime
 {
     DeviceDomain Describe(TestContractId id);
-    void CheckBindings(IReadOnlyList<BoundDevice> devices);
+    void CheckBindings(IReadOnlyList<DeviceRole> roles, IReadOnlySet<string> active);
     void Authorize(IReadOnlyList<DeviceDriver> drivers);
     IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices);
 }
@@ -116,7 +137,7 @@ internal static class DeviceHost
     {
         if (project.DeviceRoles == null)
         {
-            if (project.Blocks.Any(b => b is { Kind: BlockKind.Device } or { Action: not null }))
+            if (project.Blocks.Any(b => b is { Kind: BlockKind.Device } or { Action: not null } or { Settings: not null }))
                 throw new InvalidDataException("设备步骤缺少角色声明。");
             return;
         }
@@ -139,7 +160,7 @@ internal static class DeviceHost
         {
             if (block.Kind != BlockKind.Device)
             {
-                if (block.Action != null) throw new InvalidDataException("仅设备步骤可以引用设备方法。");
+                if (block.Action != null || block.Settings != null) throw new InvalidDataException("仅设备步骤可以引用设备方法。");
                 continue;
             }
             if (!roles.TryGetValue(block.Device, out var role)) throw new InvalidDataException($"{block.Title} 设备角色缺失。");
@@ -147,7 +168,7 @@ internal static class DeviceHost
             if (block.Unit != primitive.Unit || primitive.Input == null && (block.Input.Length != 0 || block.Value != 0) ||
                 block.InputB != null || block.Code.Length != 0 || block.Values.Length != 0)
                 throw new InvalidDataException($"{block.Title} 的输入、单位或输出不符合设备接口。");
-            primitive.CheckValue(block.Value);
+            primitive.Arguments(block.Value, block.Settings);
         }
     }
 }

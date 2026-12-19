@@ -64,7 +64,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
         var active = project.Blocks.Where(b => b.Kind == BlockKind.Device && !disabled.Contains(b.Id))
             .Select(b => b.Device).ToHashSet();
         var bindings = Bind(project, plan, stations.Select(s => s.Id)).Where(b => active.Contains(b.Role)).ToArray();
-        DeviceHost.Current.CheckBindings(bindings);
+        DeviceHost.Current.CheckBindings(roles, active);
         DeviceHost.Current.Authorize(roles.Select(r => r.Driver).Distinct().ToArray());
         return new(bindings);
     }
@@ -82,26 +82,30 @@ internal sealed class DeviceExecution : IAsyncDisposable
     internal TestDeviceRole[] Station(string station) =>
         _bindings.Where(b => b.Station == station).Select(b => new TestDeviceRole(b.Role, b.Id)).ToArray();
 
-    internal static readonly TestParameter[] Evidence =
-    [
-        new("driver", TestValueKind.Text, false), new("driverDigest", TestValueKind.Text, false),
-        new("transport", TestValueKind.Text, false), new("method", TestValueKind.Text, false),
-        new("identity", TestValueKind.Text, false), new("deviceInput", TestValueKind.Number, false)
-    ];
+    internal static IEnumerable<TestParameter> Evidence(DevicePrimitive primitive)
+    {
+        TestParameter[] common =
+        [
+            new("driver", TestValueKind.Text, false), new("driverDigest", TestValueKind.Text, false),
+            new("transport", TestValueKind.Text, false), new("method", TestValueKind.Text, false),
+            new("identity", TestValueKind.Text, false), new("deviceInput", TestValueKind.Number, false)
+        ];
+        foreach (var parameter in common) yield return parameter;
+        if (primitive.Form != null)
+            yield return new("deviceArguments", TestValueKind.Record, false, Members:primitive.Method.Inputs);
+        if (primitive.Acquisition == null && primitive.Method.Outputs.Count != 0)
+            yield return new("deviceReading", TestValueKind.Record, false, Members:primitive.Method.Outputs);
+    }
 
-    internal async Task<double> InvokeAsync(TestStepContext context, Block block, double argument,
+    internal async Task<DeviceResult> InvokeAsync(TestStepContext context, Block block, double argument,
         HashSet<string> protectedRoles, Dictionary<string, TestValue> evidence, CancellationToken token)
     {
         var device = _map[(context.Invocation.StationId, block.Device)];
         var domain = DeviceHost.Current.Describe(device.Driver.Interface);
         var primitive = domain.Resolve(block.Action);
-        Dictionary<string, TestValue> inputs = [];
-        if (primitive.Input is { } input)
-        {
-            primitive.CheckValue(argument);
-            inputs.Add(input.Name, TestValue.Numeric(argument, input.Unit));
-            evidence["deviceInput"] = TestValue.Numeric(argument);
-        }
+        var inputs = primitive.Arguments(argument, block.Settings);
+        if (primitive.Input != null) evidence["deviceInput"] = TestValue.Numeric(argument);
+        if (block.Settings != null) evidence["deviceArguments"] = block.Settings;
         // Device blocks are sequential. A run retains all leases through the last registered callback.
         if (primitive.Protect && protectedRoles.Add(block.Device))
             await context.RegisterCleanupAsync("safe-" + device.Id,
@@ -114,11 +118,27 @@ internal sealed class DeviceExecution : IAsyncDisposable
         evidence["identity"] = TestValue.String(binding.PhysicalId);
         evidence["transport"] = TestValue.String(device.Link.Transport);
         evidence["method"] = TestValue.String(primitive.Method.Name);
-        if (primitive.Result.Length == 0) return argument;
+        if (primitive.Acquisition == null && values.Count > 0)
+            evidence["deviceReading"] = TestValue.Record(values);
+        if (primitive.Result.Length == 0) return new(argument);
         var path = primitive.Result.Split('.');
         var value = values[path[0]];
         foreach (string part in path.Skip(1)) value = value.Fields[part];
-        return value.Number;
+        if (primitive.Acquisition is { } acquisition)
+        {
+            var spec = acquisition(block.Settings!);
+            if (value.Kind != TestValueKind.Array || value.Items.Count != spec.Count ||
+                value.Items.Any(v => v.Kind != TestValueKind.Number || v.Unit != primitive.Unit))
+                throw new InvalidDataException("示波器采样点数或单位不符。");
+            var samples = value.Items.Select(v => v.Number).ToArray();
+            return new(samples.Max(Math.Abs), samples, spec);
+        }
+        return new(value.Kind switch
+        {
+            TestValueKind.Number => value.Number,
+            TestValueKind.Boolean => value.Boolean ? 1 : 0,
+            _ => throw new InvalidDataException("设备方法缺少可使用的测量结果。")
+        });
     }
 
     public async ValueTask DisposeAsync()

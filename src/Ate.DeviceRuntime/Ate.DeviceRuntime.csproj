@@ -6,6 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
     <ProjectReference Include="../Ate.Power/Ate.Power.csproj" />
+    <ProjectReference Include="../Ate.Instruments/Ate.Instruments.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
     <EmbeddedResource Include="Simulation/Drivers/*.js" LogicalName="Ate.Drivers.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Ate.Checks" />

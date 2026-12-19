@@ -111,6 +111,32 @@ internal static partial class StationChecks
         Use("RunMethod");
         Finish();
         Check(Status().Contains("隔离"), Status() + Log());
+        Select("设备接口", Array.IndexOf(SimulationRuntime.Domains, StandardDomains.Scope) - 3);
+        Check(view.Snapshot().Domain == StandardDomains.Scope, "select oscilloscope");
+        Select("DeviceField_channel", 1);
+        Select("DeviceField_coupling", 1);
+        Type("DeviceField_timebase_count", "257");
+        Use("CheckDriver");
+        Check(Status().Contains("256"), "sample budget " + Status());
+        Type("DeviceField_timebase_count", "128");
+        Type("DeviceField_timebase_interval", "500");
+        var scoped = view.Snapshot();
+        Check(StandardDomains.Sampling(scoped.Settings!.Fields) is { Channel:"CH2", Coupling:"AC", Count:128, PeriodSeconds:.0005 },
+            "scope parameters");
+        Use("RunMethod");
+        Finish();
+        Check(Status().Contains("128 点") && Status().Contains("已完成"), Status() + Log());
+        Preview(ui, args, "scope-driver");
+        file = Path.Combine(root, "scope.atebench");
+        Use("SaveDriver");
+        Check(DriverDraft.Open(File.ReadAllBytes(file)) == scoped, "scope round trip");
+        Select("设备接口", Array.IndexOf(SimulationRuntime.Domains, FrameDomains.Tcp) -
+            Array.IndexOf(SimulationRuntime.Domains, StandardDomains.Scope));
+        Type("DeviceField_address", "15");
+        Use("CheckDriver");
+        Check(Status().Contains("15"), "register range " + Status());
+        Use("OpenDriver");
+        Check(view.Snapshot() == scoped, "reopen complex settings");
         Console.WriteLine("Studio driver workspace · draft, template undo, breakpoints, variables, cancel, package, frames and CRC isolation passed");
     }
 }

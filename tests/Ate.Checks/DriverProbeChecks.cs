@@ -27,7 +27,7 @@ internal static partial class StationChecks
             Reject(() => (draft with { Input = 100 }).Check());
             foreach (var method in domain.Primitives)
             {
-                var probe = new DriverProbe(draft with { Method = method.Method.Name, Input = method.Default });
+                var probe = new DriverProbe(draft with { Method = method.Method.Name, Input = method.Default, Settings = method.Form?.Default });
                 var result = await probe.RunAsync(data, false, default);
                 Check(result.Passed && result.Result!.Simulation && result.Result.Operations![0].Operation == method.Method.Name &&
                     !result.Enabled && !result.Isolated && result.Log.Contains(" ms") && !result.Log.Contains("MEAS:") &&
@@ -36,7 +36,7 @@ internal static partial class StationChecks
                 if (method.Protect) Check(result.Result!.Operations!.Count == 3, "trusted cleanup for " + method.Method.Name);
             }
         }
-        Console.WriteLine("Four templates · 11 typed methods · approved cleanup · method and package checks · redacted by default");
+        Console.WriteLine($"{SimulationRuntime.Domains.Length} templates · {SimulationRuntime.Domains.Sum(d => d.Primitives.Length)} typed methods · approved cleanup · method and package checks · redacted by default");
         var source = DriverDraft.New(SimulationRuntime.Source);
         var brokenInit = source with { Source = "throw new Error('PRIVATE_SENTINEL');\n" + source.Source };
         var startup = await new DriverProbe(brokenInit).RunAsync(data, true, default);

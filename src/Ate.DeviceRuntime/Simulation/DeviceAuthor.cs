@@ -81,10 +81,11 @@ internal static class DeviceAuthor
     {
         var blank = new VisualProject("DeviceCheck", []) { FaultStation = "" };
         var role = new DeviceRole(Suggest(blank, draft.Domain), draft.Check(), draft.Link);
-        var method = draft.Primitive.Block("invoke", role.Id) with { Value = draft.Input };
+        var method = draft.Primitive.Block("invoke", role.Id) with { Value = draft.Input, Settings = draft.Settings };
         // Keep the selected operation intact. A write-only method needs a separate, real reading for a report.
         List<Block> steps = [method];
         if (!method.HasOutput) steps.Add(draft.Domain.Primitives.First(m => m.Output != null).Block("read", role.Id));
+        if (steps[^1].Wave) steps.Add(new("rms", BlockKind.Rms, "波形有效值", Input:steps[^1].Id, Unit:steps[^1].Unit));
         var result = steps[^1];
         steps.Add(new("report", BlockKind.Report, result.Title + " · 调试记录", Input:result.Id, Unit:result.Unit));
         return Change(blank, null, role) with { Blocks = [..steps] };

@@ -4,6 +4,8 @@
 
 [模拟设备工程上手](docs/device-projects.md)介绍如何在 Studio 调试 JavaScript 驱动、配置设备角色、搭建直流模块测试，再用同一运行包切换桌面和无界面 Runner 的模拟台架。可直接从「产品模板 → 直流模块 · 四设备负载扫描」开始。
 
+[标准仪器与帧协议仿真](docs/standard-instruments.md)提供八仪器电阻与纹波联测、Modbus RTU/TCP、CAN 数据帧及自定义串行采集示例，涵盖结构化参数编辑、波形回放和故障验证。
+
 **第一次使用 Studio？** 从 [Studio 使用指南](docs/studio-guide.md)开始。前半部分带你用负载扫描示例打开工程、修改步骤和仿真，后半部分介绍如何运行和修改 `music.net` GUI 测试。
 
 [四类虚拟产品快速上手](docs/virtual-products.md) · [双程序目标与验收计划](docs/product-goals.md) · [脚本教程](docs/scripting.md) · [开发计划](docs/roadmap.md) · [评审记录](docs/goal.md) · [Studio 视图](src/Ate.Studio/Views/VisualShell.gui) · [Runner 视图](src/Ate.Runner/Views/RunnerWindow.gui)

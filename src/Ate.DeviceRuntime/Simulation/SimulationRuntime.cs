@@ -1,5 +1,6 @@
 using Ate.Devices;
 using Ate.Extensions;
+using Ate.Instruments;
 using Ate.Power;
 using Ate.Scripts;
 using Ate.Visual;
@@ -54,10 +55,11 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
         TemperatureProbe.Requirement, ["JavaScript"], ["uart"], ["none", "crc", "short"],
         [new("读取温度", TemperatureProbe.Contract.Methods[0], "temperature")]);
 
-    internal static readonly DeviceDomain[] Domains = [Source, Load, Meter, Temperature];
+    internal static readonly DeviceDomain[] Domains = [Source, Load, Meter, Temperature, ..StandardDomains.All, ..FrameDomains.All];
 
     internal static string Template(DeviceDomain domain) => domain == Source ? "source" : domain == Load ? "load" :
-        domain == Meter ? "meter" : domain == Temperature ? "temperature" : throw new InvalidDataException("未知驱动模板。");
+        domain == Meter ? "meter" : domain == Temperature ? "temperature" :
+        domain.TemplateName ?? throw new InvalidDataException("未知驱动模板。");
 
     public DeviceDomain Describe(TestContractId id) => Domains.SingleOrDefault(d => d.Contract.Identity == id)
         ?? throw new InvalidDataException($"本机未提供设备接口 {id.Id} v{id.Version}。");
@@ -81,13 +83,25 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
 
     public IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices) => new SimulationBatch(devices);
 
-    public void CheckBindings(IReadOnlyList<BoundDevice> devices)
+    public void CheckBindings(IReadOnlyList<DeviceRole> roles, IReadOnlySet<string> active)
     {
-        foreach (var station in devices.GroupBy(d => d.Station))
-            if (station.Any(d => d.Driver.Interface == Meter.Contract.Identity) &&
-                (station.Count(d => d.Driver.Interface == Source.Contract.Identity) > 1 ||
-                 station.Count(d => d.Driver.Interface == Load.Contract.Identity) > 1))
-                throw new InvalidDataException($"工位 {station.Key} 的模拟万用表只支持一个输入电源和一个负载。");
+        // Independent source checks may have several unrelated rails. Only an active external
+        // meter couples the roles into a single circuit, which must then have an unambiguous route.
+        if (!roles.Any(r => active.Contains(r.Id) && StandardDomains.ReadsCircuit(r.Driver.Interface))) return;
+        bool Present(TestContractId id)
+        {
+            var controls = roles.Where(r => r.Driver.Interface == id).ToArray();
+            if (controls.Length > 1) throw new InvalidDataException("模拟电路只支持一台同类激励、负载或开关。");
+            if (controls.Length == 1 && !active.Contains(controls[0].Id))
+                throw new InvalidDataException($"模拟电路已绑定 {controls[0].Id}，请添加有效操作或移除该角色。");
+            return controls.Length == 1;
+        }
+        bool voltage = Present(VoltageSource.Contract.Identity);
+        bool load = Present(ElectronicLoad.Contract.Identity);
+        if (Present(CurrentSource.Contract.Identity) && (voltage || load))
+            throw new InvalidDataException("模拟电流源使用固定 10 Ω 电阻，不能同时接电压源或电子负载。");
+        Present(Relay.Contract.Identity);
+        Present(SwitchMatrix.Contract.Identity);
     }
 
     internal static VisualProject FromBench(BenchSettings bench, string name = "SourceCheck")
@@ -133,7 +147,7 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
 
     public void Select(BoundDevice device)
     {
-        if (device.Driver.Interface != DcMultimeter.Contract.Identity) return;
+        if (!StandardDomains.ReadsCircuit(device.Driver.Interface)) return;
         // The engine holds all station devices for this run. A shared meter can only change
         // circuits after the preceding station has finished, including registered shutdown.
         var roles = _stations[device.Station];
@@ -141,9 +155,15 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
             ? _scpi[binding.Id] : null;
         var source = Find(VoltageSource.Contract.Identity);
         var load = Find(ElectronicLoad.Contract.Identity);
+        var currentSource = Find(CurrentSource.Contract.Identity);
+        var relay = Find(Relay.Contract.Identity);
+        var matrix = Find(SwitchMatrix.Contract.Identity);
         double supply = source?.Output ?? 4.99;
         double current = supply > 0 ? load?.Output ?? (source == null ? 0.5 : 0) : 0;
         double voltage = Math.Max(0, supply - .03 * current);
+        if (currentSource != null) (voltage, current) = (10 * currentSource.Output, currentSource.Output);
+        // Only input 1 to column 1 is wired to the DUT. All other routes terminate on unused contacts.
+        if (relay is { Enabled:false } || matrix != null && matrix.Address != 101) (voltage, current) = (0, 0);
         _scpi[device.Id].Circuit = () => (voltage, current);
     }
 
@@ -195,13 +215,23 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
                 return Script(BuiltInDriver.Bind(profile, domain.Service!),
                     r => new TemperatureProbe.Policy(r.Get<IByteExchangeService>("transport"), id));
             }
+            if (FrameDomains.All.Contains(domain))
+            {
+                var fixture = new FrameSimulator(domain, link, batch._monitor);
+                batch._instruments.Add(fixture);
+                return Script(BuiltInDriver.Bind(fixture.Profile, domain.Service!),
+                    r => new FramePolicy(r.Get<IByteExchangeService>("transport"), domain, fixture.Id));
+            }
             bool load = domain == SimulationRuntime.Load;
-            var model = domain == SimulationRuntime.Source ? "SIM-DC" : load ? "SIM-LOAD" : "SIM-DMM";
+            var model = domain.TemplateName != null ? "SIM-" + domain.TemplateName.ToUpperInvariant() :
+                domain == SimulationRuntime.Source ? "SIM-DC" : load ? "SIM-LOAD" : "SIM-DMM";
             var instrument = new SimulatedSource(link.Transport == "tcp", link.TimeoutMs, link.Baud, link.Terminator, model:model)
                 { Fault = Enum.Parse<SourceFault>(link.Fault, ignoreCase: true), Monitor = batch._monitor };
             batch._instruments.Add(instrument);
             batch._scpi.Add(device.Id, instrument);
             var plan = BuiltInDriver.Bind(instrument.Profile, ScpiSource.Requirement);
+            if (domain.TemplateName != null)
+                return Script(plan, r => new InstrumentPolicy(r, domain, model, instrument.Id));
             if (domain != SimulationRuntime.Source)
                 return Script(plan, r => new ScpiPeripheral(r, instrument.Id, load, _ => { }));
             ScpiSource Create(ITestServiceResolver services) => new(services, instrument.Id, _ => { }, synchronizeWrites:true);

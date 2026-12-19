@@ -66,7 +66,7 @@ public sealed class VisualOutputs
             Trace? wave = null;
             if (fields.TryGetValue("wave",out var key) &&
                 (!Guid.TryParse(key.Text,out var id) || !waves.TryGetValue(id,out wave) ||
-                 wave.Run != run.StationRunId || wave.Channel != b.Id))
+                 wave.Run != run.StationRunId || wave.Channel != (project.InstrumentSampling(b)?.Channel ?? b.Id)))
                 throw new InvalidDataException("波形引用与运行或节点不符");
             ComponentResult? component = null;
             if (b.Component is { } call)

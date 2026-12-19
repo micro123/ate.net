@@ -48,6 +48,8 @@ def check(archive, root, installed):
     if "Ate.DeviceRuntime.dll" in data:
         for required in ("Ate.DeviceRuntime.dll", "Ate.Power.dll", "SimpleSharp.TestEngine.Communication.dll"):
             reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != required}))
+        if "Ate.Instruments.dll" in data:
+            reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != "Ate.Instruments.dll"}))
     if app != deploy["HEADLESS"]:
         reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != "Ate.Controls.dll"}))
         if rid == "win-x64":
@@ -123,6 +125,28 @@ def check_device_system(installed, root):
             assert {op["Role"] for op in result["Operations"]} == {"supply", "load", "meter", "probe"}
             assert report.with_name("report.html").stat().st_size > 0
         print(host, "four-device simulation,", transport, "two stations and reports passed")
+
+    for command, name, roles in [
+            ("--create-instrument-example", "InstrumentCircuit", {"source", "matrix", "relay", "volts", "amps", "power", "scope", "oven"}),
+            ("--create-protocol-example", "ProtocolCheck", {"busRtu", "busTcp", "can", "sensor"})]:
+        source = root / (name + ".atevis")
+        run("Ate.Studio", command, source)
+        run("Ate.Studio", "--publish-visual", source, root / name)
+        package, = (root / name).glob("*.atepkg")
+        assert json.loads(package.read_bytes())["MinimumRunner"] == 4
+        source.unlink()
+        profile = root / (name + ".atestations")
+        profile.write_text(json.dumps({"Schema": 1, "Stations": ["A"], "Mode": "Batch",
+                                       "MaxParallel": 1, "Mappings": []}), encoding="utf-8")
+        for host in ("Ate.Runner", "Ate.Runner.Headless"):
+            storage = root / (host + "-" + name)
+            run(host, "--stations", profile, "--run", package, storage, "ITEM-A")
+            report, = storage.glob("*/reports/*/result.json")
+            result = json.loads(report.read_bytes())["Result"]
+            assert result["Simulation"] and result["Verdict"] == "Pass" and result["State"] == "Completed"
+            assert {op["Role"] for op in result["Operations"]} == roles
+            assert report.with_name("report.html").stat().st_size > 0
+            print(host, name, "installed host and report passed")
 
 
 def main():

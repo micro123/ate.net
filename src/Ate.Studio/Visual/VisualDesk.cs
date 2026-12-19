@@ -252,7 +252,7 @@ public sealed partial class VisualDesk
         if (ChooseBenchFile?.Invoke() is not { } file) return;
         var bytes = RunPackage.ReadSnapshot(file, 512 * 1024, default);
         using var doc = System.Text.Json.JsonDocument.Parse(bytes);
-        NewDeviceProject(doc.RootElement.TryGetProperty("Version", out var version) && version.GetInt32() == 2
+        NewDeviceProject(doc.RootElement.TryGetProperty("Version", out var version) && version.GetInt32() is 2 or 3
             ? DeviceAuthor.FromDraft(DriverDraft.Open(bytes))
             : SimulationRuntime.FromBench(BenchSettings.Open(bytes)));
     }
@@ -401,6 +401,8 @@ public sealed partial class VisualDesk
                 })),
                 Row("直流电压源 · SCPI 精度测试", () => Guard(() =>
                 NewDeviceProject(SimulationRuntime.FromBench(BenchSettings.Default())))),
+                Row("标准仪器 · 10 Ω 电阻与纹波", () => Guard(() => NewDeviceProject(InstrumentExamples.Circuit()))),
+                Row("模拟协议 · Modbus、CAN 与串行帧", () => Guard(() => NewDeviceProject(InstrumentExamples.Frames()))),
                 Row("从设备调试配置新建…", () => Guard(ImportBench)));
             list.Add(Section("从模板新建仿真工程"), Row("负载扫描 · 多工位视图", () => Guard(() => { Replace(ViewExamples.LoadSweep(), null); Page = "视图设计"; Refresh(); })));
             foreach (var m in ProductModels.All)
@@ -502,6 +504,7 @@ public sealed partial class VisualDesk
             panel.Add(Row("编辑设备角色…", () => Guard(() => ManageRoles(role.Id))),
                 Row("工位与仪器…", () => Guard(ConfigureStations)));
         }
+        var readFields = primitive?.Form is { } form ? DeviceParameterEditor.Add(panel, form, b.Settings!) : null;
         var prior = Signals.Candidates(Project, b);
         bool binary = ScalarMath.Binary(b.Kind);
         bool convert = b.Kind == BlockKind.ConvertUnit;
@@ -564,6 +567,7 @@ public sealed partial class VisualDesk
         Block Read() => ScalarMath.Connect(b with
         {
             Kind = Operator(),
+            Settings = readFields?.Invoke(),
             Sampling = Sampling(),
             Code = code?.Text ?? b.Code,
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",

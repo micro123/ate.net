@@ -136,7 +136,7 @@ public sealed partial class VisualDesk
             transport.SelectedIndex >= 0 && domain.Transports[transport.SelectedIndex] == "uart";
         transport.SelectionChanged += (_, _) => TransportChanged();
         TransportChanged();
-        var end = domain == SimulationRuntime.Temperature ? null :
+        var end = domain.Service == TemperatureProbe.Requirement ? null :
             Options(props, "结束符", ["LF", "CRLF"], link.Terminator.ToUpperInvariant());
         var fault = Options(props, "模拟故障", domain.Faults.Select(DriverWorkspace.Fault).ToArray(), DriverWorkspace.Fault(link.Fault));
         fault.Name = "RoleFault";
@@ -190,5 +190,6 @@ public sealed partial class VisualDesk
         }
     }
 
-    private static string TransportTitle(string mode) => mode == "tcp" ? "回环 TCP" : "虚拟 UART";
+    internal static string TransportTitle(string mode) => mode switch
+        { "tcp" => "回环 TCP", "uart" => "虚拟 UART", _ => "内存帧" };
 }

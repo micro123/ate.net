@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Ate.Devices;
 using SimpleSharp.TestEngine;
 
 namespace Ate;
@@ -70,15 +71,19 @@ internal static class RunData
     }
 
     private const string ConfiguredWave = "VisualFloat64LE/v2";
+    private const string InstrumentWave = "InstrumentFloat64LE/v1";
     private const int ChunkSamples = 4096;
     private const string VisualWave = "VisualFloat64LE/v1", ScriptWave = "ScriptFloat64LE/v1";
 
     internal static async Task<TestValue> WriteWaveAsync(TestStepContext context, double[] samples, double period,
         string channel, string unit, CancellationToken token, TestArtifactDeviceSource? device = null,
-        string? clock = null, int firstSample = 0, Visual.WaveSampling? sampling = null)
+        string? clock = null, int firstSample = 0, Visual.WaveSampling? sampling = null, DeviceSampling? instrument = null)
     {
         token.ThrowIfCancellationRequested();
         sampling?.Validate();
+        if (instrument != null && (device == null || clock != null || firstSample != 0 || sampling != null ||
+            samples.Length != instrument.Count || instrument.Channel != channel || instrument.PeriodSeconds != period))
+            throw new InvalidDataException("设备波形与本次采样设置不符。");
         if (samples.Length < 2 || !double.IsFinite(period) || period <= 0 ||
             (sampling == null ? samples.Length > 1024 :
                 device != null || clock != null || firstSample != 0 || sampling.Count != samples.Length ||
@@ -95,8 +100,10 @@ internal static class RunData
             metadata["clock"] = TestValue.String(clock);
             metadata["firstSample"] = TestValue.Numeric(firstSample, "count");
         }
-        await using var writer = context.Data.Begin(TestDataKind.RawDevice, device == null ? "visual-wave" : "script-wave", "application/x-float64-le",
-            samples.Length * sizeof(double), true, source: sampling != null ? ConfiguredWave :
+        if (instrument != null) metadata["coupling"] = TestValue.String(instrument.Coupling);
+        string name = instrument != null ? "instrument-wave" : device == null ? "visual-wave" : "script-wave";
+        await using var writer = context.Data.Begin(TestDataKind.RawDevice, name, "application/x-float64-le",
+            samples.Length * sizeof(double), true, source: instrument != null ? InstrumentWave : sampling != null ? ConfiguredWave :
                 device == null ? VisualWave : ScriptWave, metadata: metadata, deviceSource: device);
         for (int offset = 0; offset < samples.Length; offset += ChunkSamples)
         {
@@ -126,13 +133,27 @@ internal static class RunData
         foreach (var step in result.Steps)
         {
             var raw = step.Outputs.GetValueOrDefault(format is VisualWave or ScriptWave ? "wave" : "raw");
+            var block = format == VisualWave && step.Outputs.TryGetValue("node", out var key)
+                ? snapshot?.Blocks.SingleOrDefault(b => b.Id == key.Text) : null;
+            if (block is { Kind:Visual.BlockKind.Device, Wave:true })
+            {
+                var role = snapshot!.DeviceRoles!.Single(r => r.Id == block.Device);
+                var primitive = DeviceHost.Current.Describe(role.Driver.Interface).Resolve(block.Action);
+                if (!Guid.TryParse(raw?.Text, out var id) || raw.Kind != TestValueKind.Artifact ||
+                    !block.Settings!.Equals(step.Outputs.GetValueOrDefault("deviceArguments")) ||
+                    step.Outputs.GetValueOrDefault("driverDigest")?.Text != role.Driver.Digest ||
+                    step.Outputs.GetValueOrDefault("method")?.Text != primitive.Method.Name)
+                    throw new InvalidDataException("设备采样附件、驱动或输入参数不符。");
+                yield return ReadCapture(data, result, step, InstrumentWave, id, null, block, primitive.Acquisition!(block.Settings));
+                continue;
+            }
             if (raw?.Kind != TestValueKind.Artifact) continue;
-            var sampling = format == VisualWave ? snapshot?.Blocks.SingleOrDefault(b => b.Id == step.Outputs["node"].Text)?.Sampling : null;
-            yield return ReadCapture(data,result,step,sampling == null ? format : ConfiguredWave,Guid.Parse(raw.Text!),sampling);
+            yield return ReadCapture(data,result,step,block?.Sampling == null ? format : ConfiguredWave,Guid.Parse(raw.Text!),block?.Sampling);
         }
     }
 
-    private static Trace ReadCapture(TestDataStore data, TestRunResult result, TestStepResult step, string format, Guid source, Visual.WaveSampling? sampling)
+    private static Trace ReadCapture(TestDataStore data, TestRunResult result, TestStepResult step, string format, Guid source,
+        Visual.WaveSampling? sampling, Visual.Block? device = null, DeviceSampling? instrument = null)
     {
         using var reader = data.OpenArtifact(source);
         var descriptor = reader.Artifact.Descriptor;
@@ -144,6 +165,14 @@ internal static class RunData
         double count = meta["sampleCount"].Number;
         bool valid = format switch
         {
+            InstrumentWave => instrument != null && device != null && count == instrument.Count &&
+                meta["samplePeriod"].Number == instrument.PeriodSeconds && meta["unit"].Text == device.Unit &&
+                meta["channel"].Text == instrument.Channel && meta.GetValueOrDefault("coupling")?.Text == instrument.Coupling &&
+                descriptor.Required && descriptor.Invocation?.InvocationId == step.Invocation.InvocationId &&
+                descriptor.DeviceSource is { } origin && origin.Role == device.Device &&
+                step.Outputs.GetValueOrDefault("identity")?.Text == origin.PhysicalId &&
+                result.Operations?.Count(o => o.Invocation.InvocationId == step.Invocation.InvocationId &&
+                    o.Binding == origin && o.Operation == device.Action!.Method && o.CallbackReturned && o.ErrorCode == null) == 1,
             VisualWave => count == 64 && meta["samplePeriod"].Number == 1d / 64 && meta["unit"].Text == "V" &&
                 descriptor.Invocation?.InvocationId == step.Invocation.InvocationId &&
                 meta["channel"].Text == step.Outputs["node"].Text,
@@ -155,7 +184,7 @@ internal static class RunData
             _ => count == 256 && meta["unit"].Text == "V"
         };
         if (!valid) throw new InvalidDataException("波形元数据与步骤不符。");
-        string label = step.Outputs.GetValueOrDefault(format is VisualWave or ConfiguredWave ? "title" : "label")?.Text ?? "";
+        string label = step.Outputs.GetValueOrDefault(format is VisualWave or ConfiguredWave or InstrumentWave ? "title" : "label")?.Text ?? "";
         string? clock = meta.GetValueOrDefault("clock")?.Text;
         double first = meta.GetValueOrDefault("firstSample")?.Number ?? 0;
         if (!double.IsFinite(meta["samplePeriod"].Number) || !double.IsInteger(meta["sampleCount"].Number) ||

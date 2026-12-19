@@ -129,7 +129,9 @@ public static partial class VisualRun
                 }
             }
         }
-        if (program.Where(i => i.Node.Kind == BlockKind.Capture).Sum(i => (long)(i.Node.Sampling?.Count ?? 64)) > 4_000_000)
+        long SampleCount(Block node) => node.Kind == BlockKind.Capture ? node.Sampling?.Count ?? 64 :
+            project.InstrumentSampling(node)?.Count ?? 0;
+        if (program.Sum(i => SampleCount(i.Node)) > 4_000_000)
             throw new InvalidDataException("每工位的仿真采集展开后不得超过 400 万点");
         if (!program.Any(i => i.Node.Judge || i.Node.Kind is BlockKind.Report or BlockKind.Inspection or BlockKind.Component))
             throw new InvalidDataException("至少添加一项判定或报告数值");

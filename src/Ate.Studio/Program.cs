@@ -21,13 +21,18 @@ if (args is ["--pack-plugin", var folder, var destination])
 }
 if (args.Contains("--pack-plugin")) return 2;
 
-if (args is ["--create-device-example", var example])
+if (args is ["--create-device-example" or "--create-instrument-example" or "--create-protocol-example", var example])
 {
     try
     {
         if (!example.EndsWith(".atevis", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("模拟设备示例需要 .atevis 工程文件名。");
-        var project = Ate.Simulation.ModuleExample.Create();
+        var project = args[0] switch
+        {
+            "--create-instrument-example" => Ate.Simulation.InstrumentExamples.Circuit(),
+            "--create-protocol-example" => Ate.Simulation.InstrumentExamples.Frames(),
+            _ => Ate.Simulation.ModuleExample.Create()
+        };
         Ate.Visual.VisualRun.Check(project);
         project.Save(example, overwrite:false);
         Console.WriteLine(Path.GetFullPath(example));
@@ -35,7 +40,7 @@ if (args is ["--create-device-example", var example])
     }
     catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
 }
-if (args.Contains("--create-device-example")) return 2;
+if (args.Any(a => a is "--create-device-example" or "--create-instrument-example" or "--create-protocol-example")) return 2;
 
 if (args is ["--publish-visual", var sourceFile, var packages])
 {

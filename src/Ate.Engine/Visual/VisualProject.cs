@@ -41,6 +41,8 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeviceAction? Action { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SimpleSharp.TestEngine.TestValue? Settings { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiagramPosition? DataPosition { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WaveSampling? Sampling { get; init; }
@@ -53,7 +55,8 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     public bool Container => Loop || Condition || Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Parallel or BlockKind.Cleanup;
     public bool HasOutput => Kind == BlockKind.Device ? Action is { Result.Length: > 0 } :
         Kind == BlockKind.Component ? Judge : Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call or BlockKind.Inspection);
-    public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter or BlockKind.Channel or BlockKind.Window;
+    public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter or BlockKind.Channel or BlockKind.Window ||
+        Kind == BlockKind.Device && Action is { Wave: true };
     public bool Judge => Component is { Primary.Length:>0 } || Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
 }
 
@@ -101,7 +104,12 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         ? Operator.ApplyPolicy(catalog) : Pcs == null ? Operator : Operator.PcsLayout();
     public VisualProject WithDisplay(ViewDesign? design) => (this with { Display = design }).WithSchema();
     internal VisualProject WithSchema() => this with { Schema = RequiredSchema };
-    private int RequiredSchema => DeviceRoles != null ? 3 : RequiresNewReader ? 2 : 1;
+    internal DeviceSampling? InstrumentSampling(Block node) => node.Kind == BlockKind.Device && node.Wave
+        ? DeviceHost.Current.Describe(DeviceRoles!.Single(r => r.Id == node.Device).Driver.Interface)
+            .Resolve(node.Action).Acquisition!(node.Settings!) : null;
+    private int RequiredSchema => DeviceRoles != null
+        ? DeviceRoles.Any(r => r?.Driver?.Interface != null && DeviceHost.Current.Describe(r.Driver.Interface).ReaderVersion >= 4) ? 4 : 3
+        : RequiresNewReader ? 2 : 1;
     private bool RequiresNewReader => Inspections != null || Display != null || Libraries != null || Tables != null || Blocks?.Any(b => b?.Sampling != null || b?.Component != null) == true;
     internal int MaximumBytes => Pcs != null || Tables != null || Inspections != null ? 64_000_000 : Libraries == null ? 4_000_000 : 12_000_000;
 

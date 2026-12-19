@@ -62,7 +62,7 @@ internal sealed class TemperatureProbe : ITestEngineExtension
             IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token) => throw new InvalidOperationException();
     }
 
-    private static ushort Crc(ReadOnlySpan<byte> bytes)
+    internal static ushort Crc(ReadOnlySpan<byte> bytes)
     {
         ushort crc = 0xffff;
         foreach (byte value in bytes)

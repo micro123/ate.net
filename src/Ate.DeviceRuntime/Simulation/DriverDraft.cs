@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Ate.Devices;
 using Ate.Extensions;
 using Ate.Scripts;
@@ -11,6 +12,8 @@ namespace Ate.Simulation;
 internal sealed record DriverDraft(int Version, string Id, string Release, TestContractId Interface,
     SimulationLink Link, string Source, string Method, double Input)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestValue? Settings { get; init; }
     internal DeviceDomain Domain => DeviceHost.Current.Describe(Interface);
     internal DevicePrimitive Primitive => Domain.Primitives.SingleOrDefault(p => p.Method.Name == Method)
         ?? throw new InvalidDataException("请选择一个接口方法。");
@@ -18,6 +21,7 @@ internal sealed record DriverDraft(int Version, string Id, string Release, TestC
     internal string DebugFile => $"plugin:{Id}/{Entry}";
 
     internal static string ServiceHelp(DeviceDomain domain) =>
+        domain.ServiceHelp != null ? domain.ServiceHelp :
         domain.Service == TemperatureProbe.Requirement ? "transport.exchange(bytes, length)\n仅读取模拟温度寄存器，返回 7 字节。" :
         domain == SimulationRuntime.Meter ? "scpi.queryNumber(text)\n仅读取直流电压、直流电流。" :
         "scpi.command(text)\nscpi.queryNumber(text)" +
@@ -28,19 +32,18 @@ internal sealed record DriverDraft(int Version, string Id, string Release, TestC
     {
         var template = SimulationRuntime.Template(domain);
         var first = domain.Primitives[0];
-        return new(2, "lab-" + template, "1.0.0", domain.Contract.Identity, new(domain.Transports[0]),
-            BuiltInDriver.Read(template).ReplaceLineEndings("\n"), first.Method.Name, first.Default);
+        return new(domain.ReaderVersion - 1, "lab-" + template, "1.0.0", domain.Contract.Identity, new(domain.Transports[0]),
+            BuiltInDriver.Read(template).ReplaceLineEndings("\n"), first.Method.Name, first.Default) { Settings = first.Form?.Default };
     }
 
     private void Validate()
     {
-        if (Version != 2 || Interface == null || Link == null || Source == null || Encoding.UTF8.GetByteCount(Source) > 65536)
-            throw new InvalidDataException("需要第 2 版驱动草稿，脚本最大为 64 KiB。");
+        if (Interface == null || Version != Domain.ReaderVersion - 1 || Link == null || Source == null || Encoding.UTF8.GetByteCount(Source) > 65536)
+            throw new InvalidDataException("驱动草稿版本与设备接口不匹配，脚本最大为 64 KiB。");
         if (!PluginManifest.ValidId(Id) || !PluginManifest.ValidVersion(Release))
             throw new InvalidDataException("驱动标识需小写字母开头，允许数字和短横线，最多 32 字符。版本请填写如 1.0.0。");
         Domain.Check(Link);
-        Primitive.CheckValue(Input);
-        if (Primitive.Input == null && Input != 0) throw new InvalidDataException("所选方法不接受输入。");
+        Primitive.Arguments(Input, Settings);
     }
 
     internal void Save(string path)
@@ -80,7 +83,9 @@ internal sealed record DriverDraft(int Version, string Id, string Release, TestC
     {
         static string Parameter(TestParameter p) => p.Name + " " +
             (p.Members != null ? "{ " + string.Join(", ", p.Members.Select(Parameter)) + " }" :
-            p.Kind == TestValueKind.Number ? (string.IsNullOrEmpty(p.Unit) ? "Number" : p.Unit) : p.Kind.ToString());
+            p.Element != null ? "[" + Parameter(p.Element) + "]" :
+            p.Choices is { Count: > 0 } ? string.Join("/", p.Choices) :
+            p.Kind == TestValueKind.Number ? (p.Unit is null or "" or "count" or "index" ? "Number" : p.Unit) : p.Kind.ToString());
         return method.Name + "(" + string.Join(", ", method.Inputs.Select(Parameter)) + ") → " +
             (method.Outputs.Count == 0 ? "{}" : string.Join(", ", method.Outputs.Select(Parameter)));
     }

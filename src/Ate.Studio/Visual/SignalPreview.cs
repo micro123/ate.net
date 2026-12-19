@@ -22,7 +22,9 @@ public sealed partial class VisualDesk
             if (node == null || Signals.Preview(Project, node) is not { } samples)
             {
                 scope.Visible = false;
-                caption.Text = node == null ? "参数无效，预览已暂停" : "请启用节点并连接波形源";
+                caption.Text = node == null ? "参数无效，预览已暂停" :
+                    node.Kind == BlockKind.Device || Project.Blocks.Any(b => b.Id == node.Input && b.Kind == BlockKind.Device)
+                    ? "设备波形在运行时采集，可在原始输出和历史记录中查看。" : "请启用节点并连接波形源";
                 return;
             }
             scope.Visible = true;

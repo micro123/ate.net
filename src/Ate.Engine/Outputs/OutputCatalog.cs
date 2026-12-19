@@ -52,8 +52,8 @@ public static class OutputCatalog
                 foreach (var output in node.Outputs)
                     list.Add(new(b.Id,output.Key,b.Title + " · " + output.Title,ComponentRules.Effective(node,call,output)));
             }
-            if (b.Kind == BlockKind.Capture)
-                list.Add(new(b.Id, "wave", b.Title, OutputType.Channel("V")));
+            if (b.Kind == BlockKind.Capture || b.Kind == BlockKind.Device && b.Wave)
+                list.Add(new(b.Id, "wave", b.Title, OutputType.Channel(b.Kind == BlockKind.Device ? b.Unit : "V")));
             else if (b.HasOutput && !b.Wave && b.Kind != BlockKind.Wait)
             {
                 OutputLimits? limits = b.Judge ? new(b.Low,b.High) : null;

@@ -7,11 +7,19 @@ namespace Ate;
 
 public sealed partial class VisualDesk
 {
-    internal static string Summary(Block b) => b.Kind switch
+    private string MethodSummary(Block block)
+    {
+        var role = Project.DeviceRoles!.Single(r => r.Id == block.Device);
+        var method = Devices.DeviceHost.Current.Describe(role.Driver.Interface).Resolve(block.Action);
+        return block.Device + " · " + method.Form!.Describe(block.Settings!);
+    }
+
+    internal string Summary(Block b) => b.Kind switch
     {
         BlockKind.Probe => b.Values + " · " + N(b.Value),
         BlockKind.Script => b.Code,
         BlockKind.Component => $"{b.Component!.Package} / {b.Component.Node}",
+        BlockKind.Device when b.Settings != null => MethodSummary(b),
         BlockKind.Device => b.Device + (b.Unit.Length == 0 ? "" :
             b.HasOutput ? "  →  " + b.Unit : "  ·  " + (b.Input == "" ? N(b.Value) : b.Input) + " " + b.Unit),
         BlockKind.Report => "仅记录   " + b.Unit,

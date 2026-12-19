@@ -83,9 +83,8 @@ internal sealed class DriverProbe(DriverDraft draft) : ITestEngineExtension, ITe
 
     private TestPlanDefinition Plan()
     {
-        Dictionary<string, TestBinding> arguments = [];
-        if (draft.Primitive.Input is { } port)
-            arguments[port.Name] = new(TestBindingSource.Literal, TestValue.Numeric(draft.Input, port.Unit));
+        var arguments = draft.Primitive.Arguments(draft.Input, draft.Settings)
+            .ToDictionary(p => p.Key, p => new TestBinding(TestBindingSource.Literal, p.Value));
         return new()
         {
             Id = "driver-check", RetainResourcesForRun = true,
@@ -136,6 +135,9 @@ internal sealed class DriverProbe(DriverDraft draft) : ITestEngineExtension, ITe
     {
         TestValueKind.Boolean => value.Boolean ? "true" : "false",
         TestValueKind.Number => $"{value.Number:0.######} {value.Unit}",
+        TestValueKind.Text => value.Text!,
+        TestValueKind.Array => $"{value.Items.Count} 点  " + string.Join(" · ", value.Items.Take(3).Select(Value)) +
+            (value.Items.Count > 3 ? " …" : ""),
         TestValueKind.Record => string.Join("    ", value.Fields.Select(p => p.Key + " = " + Value(p.Value))),
         _ => throw new InvalidDataException("当前接口不支持该返回值。")
     };

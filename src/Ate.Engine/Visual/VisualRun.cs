@@ -108,7 +108,17 @@ public static partial class VisualRun
             switch (b.Kind)
             {
                 case BlockKind.Device:
-                    value = await frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token);
+                    var result = await frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token);
+                    value = result.Value;
+                    if (result.Sampling is { } acquisition)
+                    {
+                        frame.Waves[b.Id] = new(result.Samples!, acquisition.PeriodSeconds * 1000, b.Unit);
+                        capture = await RunData.WriteWaveAsync(context, result.Samples!, acquisition.PeriodSeconds,
+                            acquisition.Channel, b.Unit, token, context.ArtifactDeviceSource(b.Device), instrument:acquisition);
+                        if (monitored)
+                            trace = new(Guid.Parse(capture.Text!), result.Samples!, acquisition.PeriodSeconds, b.Unit,
+                                acquisition.Channel, Run:context.Invocation.StationRunId, Label:b.Title);
+                    }
                     break;
                 case BlockKind.Load:
                 case BlockKind.Supply:
@@ -223,7 +233,8 @@ public static partial class VisualRun
             if (op.Node.Component != null) return flows.Publish(op,Create,timeout);
             flows.Units(flows.Scalars(op));
             string type = $"visual.{index}";
-            bool device = op.Node.Kind == BlockKind.Device;
+            var role = op.Node.Kind == BlockKind.Device ? project.DeviceRoles!.Single(r => r.Id == op.Node.Device) : null;
+            var primitive = role == null ? null : DeviceHost.Current.Describe(role.Driver.Interface).Resolve(op.Node.Action);
             var registration = new TestStepRegistration(type, 1, [],
                 [new("node", TestValueKind.Text, false), new("title", TestValueKind.Text, false), new("value", TestValueKind.Number, false),
                  new("label", TestValueKind.Text, false), new("record", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
@@ -231,10 +242,9 @@ public static partial class VisualRun
                  new("resource", TestValueKind.Text, false), new("channel", TestValueKind.Text, false),
                  new("waitMs", TestValueKind.Number, false, Unit: "ms"),
                  new("wave", TestValueKind.Artifact, false), PcsFinding.Schema, ..flows.Scalars(op),
-                 ..device ? DeviceExecution.Evidence : Array.Empty<TestParameter>()],Create);
-            if (device)
+                 ..primitive != null ? DeviceExecution.Evidence(primitive) : Array.Empty<TestParameter>()],Create);
+            if (role != null)
             {
-                var role = project.DeviceRoles!.Single(r => r.Id == op.Node.Device);
                 registration = registration with
                 {
                     RequiredDeviceInterfaces = new Dictionary<string, TestContractId> { [role.Id] = role.Driver.Interface }

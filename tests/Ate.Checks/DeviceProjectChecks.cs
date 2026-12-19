@@ -48,11 +48,13 @@ internal static partial class StationChecks
         var index = await archive.SearchAsync("");
         Check(index.Unavailable == 0 && index.Rows.Length == profile.Stations.Length, program + " archive count");
         var records = new List<ArchivedRun>();
+        var installed = RunPackage.Open(package).WithStations(profile);
         foreach (var row in index.Rows)
         {
             var saved = await archive.ReadAsync(row.Key);
             Check(saved.ReportVerified && saved.IntegrityVerified && saved.Run.Simulation &&
-                saved.Snapshot?.Schema == 3 && saved.Run.Inputs["stationProfileHash"].Text == RunPackage.Open(package).WithStations(profile).Stations.Digest,
+                saved.Snapshot?.Schema == installed.Visual!.Schema && saved.Snapshot?.Digest() == installed.Digest &&
+                saved.Run.Inputs["stationProfileHash"].Text == installed.Stations.Digest,
                 "device package, station profile, report and archive integrity");
             records.Add(saved);
         }
