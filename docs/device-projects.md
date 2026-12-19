@@ -18,6 +18,27 @@
 & '<headless>/Ate.Runner.Headless.exe' --stations '<project>/two.atestations' --run '<packages>/SourceCheck-v1.atepkg' '<runs>/two' SIM-02 SIM-03
 ```
 
+## 安装与核准驱动扩展
+
+Studio 的「视图 → 设备扩展管理」和「设备扩展」页显示宿主提供的能力、已安装脚本、精确依赖、脚本源码以及当前版本和权限。这里的 `.ateext` 是 `ATE.NET/DeviceExtension/1` 格式的单文件 JavaScript 设备包。已有算法扩展的登记清单、DLL 和 GUI 自动化组件仍沿用各自的部署流程。
+
+1. 选择「安装驱动包」，查看完整内容摘要、依赖、接口、源码。首次安装不授权。用可信来源提供的摘要核对内容。摘要只能检查内容一致性，不能证明作者身份。
+2. 选择「仅 Studio」「仅 Runner」或「Studio 和 Runner」，确认「授权并启用此版本」。同一标识同时只有一个当前版本。点击「检查当前工程」可以看到本机两个角色分别缺少的权限。
+3. 更新时先增加版本号再打包。同一标识和版本的不同内容会被拒绝。启用新版本只影响之后的任务。运行中的任务已冻结原选择。引用旧版的包需要回滚到该版本，或更新工程并重新发布。
+4. 撤销授权立即阻止后续使用该摘要的任务。回滚不会恢复已撤销的授权。卸载前先撤销该版本授权。停用模拟通信会同时影响依赖它的 SCPI 驱动。
+
+三种宿主共用相同的本机管理命令。下例将 `<headless>` 和 `<drivers>` 替换为本机目录。执行授权前另行核对 `inspect` 返回的 `Digest`，用该完整值替换 `<digest>`。
+
+```powershell
+$hostExe = '<headless>/Ate.Runner.Headless.exe'
+& $hostExe --device-extensions inspect '<drivers>/source.ateext'
+& $hostExe --device-extensions install '<drivers>/source.ateext'
+& $hostExe --device-extensions list
+& $hostExe --device-extensions enable '<digest>' runner
+```
+
+可用 `disable <digest>`、`remove <digest>`、`rollback <current-digest>` 和 `module <module-id> on|off` 管理本机状态。管理命令只从本机进程入口调用。目录默认为当前用户本地应用数据下的 `Ate.Net/DeviceExtensions`。部署时可由宿主环境变量 `ATE_DEVICE_EXTENSION_ROOT` 指定受信任的独立绝对目录，按本机用户权限保护该目录。用户或服务账号不同的机器应分别核准。请勿使用测试工程目录或运行包的解压目录作为授权目录。运行包和工位文件不会写入该目录。
+
 ## 版本、授权和恢复
 
 - 设备工程使用 `Schema = 3` 和 `ATE.NET/Visual/3`。含连接覆盖的工位文件使用 `Schema = 2`。原 Visual 1、Visual 2 与无覆盖的工位文件沿用原格式和最低读取版本。设备包只走本地运行路径，远程调试和传输没有新增格式权限。
@@ -34,7 +55,11 @@
 dotnet build tests/Ate.Checks
 dotnet run --no-build --project tests/Ate.Checks -- --device-project
 dotnet run --no-build --project tests/Ate.Checks -- --device-desktop
+dotnet run --no-build --project tests/Ate.Checks -- --device-extensions
+dotnet run --no-build --project tests/Ate.Checks -- --extension-desktop
 ```
+
+本机扩展检查使用独立临时目录，验证了 Studio 和 Headless 跨进程授权隔离、依赖缺失、目录与包篡改、版本切换、回滚、撤销和卸载。
 
 在 Windows x64 验证了同一包在桌面单工位 TCP 与 Headless 双工位共享 UART 执行，另用 Studio 与桌面 Runner 窗口完成导入、保存重开、单步、发布、混合传输双工位执行及归档检查。覆盖非法版本、修改包、缺少授权、批次容量、资源冲突、取消、关断未确认、连接异常及重启复核。旧工位、Visual 和页面回归使用 `--stations`、`--visual`、`--pages`、`--runner-core`。验证产物不随仓库保存。
 

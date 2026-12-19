@@ -1,4 +1,5 @@
 using Ate.Devices;
+using Ate.Extensions;
 using Ate.Power;
 using Ate.Scripts;
 using Ate.Visual;
@@ -7,10 +8,10 @@ using SimpleSharp.TestEngine;
 namespace Ate.Simulation;
 
 /// <summary>The only composition root for simulated device projects, shared by Studio and Runner.</summary>
-internal sealed class SimulationRuntime : IDeviceRuntime
+internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntime
 {
-    private static readonly SimulationRuntime Instance = new();
-    internal static void Install() => DeviceHost.Install(Instance);
+    private static readonly SimulationRuntime Studio = new(DeviceAudience.Studio), Runner = new(DeviceAudience.Runner);
+    internal static void Install(bool runner = false) => DeviceHost.Install(runner ? Runner : Studio);
 
     private static TestDeviceMethod SourceMethod(string name) => VoltageSource.Contract.Methods.Single(m => m.Name == name);
     internal static readonly DeviceDomain Source = new("直流电压源", new PowerExtension(), VoltageSource.Contract,
@@ -47,12 +48,8 @@ internal sealed class SimulationRuntime : IDeviceRuntime
 
     public void Authorize(IReadOnlyList<DeviceDriver> drivers)
     {
-        foreach (var driver in drivers)
-        {
-            driver.Validate();
-            if (driver != Driver(Describe(driver.Interface), driver.Language))
-                throw new InvalidDataException($"本机没有授权驱动 {driver.Id}@{driver.Version} 的确切内容。");
-        }
+        var catalog = DeviceExtensionStore.Local.Read();
+        foreach (var driver in drivers) catalog.Authorize(driver, audience);
     }
 
     public IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices) => new SimulationBatch(devices);

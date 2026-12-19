@@ -45,6 +45,7 @@ component VisualShell {
                     Text: "视图"
                     MenuItem StationMenu { Text: "工位与仪器…" }
                     MenuItem DeviceBenchMenu { Text: "设备与通信…" }
+                    MenuItem DeviceExtensionsMenu { Text: "设备扩展管理" }
                     MenuItem ThemeMenu { Text: "切换主题 · 蓝色 / 青绿"; Shortcut: "Ctrl+Alt+T" }
                     MenuItem GuideMenu { Text: "使用引导"; Shortcut: "F1" }
                     MenuItem ResetMenu { Text: "恢复默认停靠布局" }

@@ -14,6 +14,7 @@ return DesktopThread.Run(() =>
     var output = Path.GetFullPath("build/validation");
     Directory.CreateDirectory(output);
     var root = Path.Combine(output, "simulation-" + Guid.NewGuid().ToString("N"));
+    Environment.SetEnvironmentVariable("ATE_DEVICE_EXTENSION_ROOT", Path.Combine(root, "device-extensions"));
     try
     {
         if (args is ["--remote-desktop",var bind,var port,var target])
@@ -25,6 +26,8 @@ return DesktopThread.Run(() =>
         if (args.Contains("--runner-core")) { StationChecks.Core(root); return 0; }
         if (args.Contains("--device-project")) { StationChecks.DeviceProject(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--device-desktop")) { StationChecks.DeviceDesktop(root, args); return 0; }
+        if (args.Contains("--device-extensions")) { StationChecks.DeviceExtensions(root).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--extension-desktop")) { StationChecks.ExtensionDesktop(root, args); return 0; }
         if (args.Contains("--gui-host")) { GuiHostChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args is ["--power-source"]) { VoltageSourceChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args is ["--communication"]) { CommunicationChecks.Run(root).GetAwaiter().GetResult(); return 0; }

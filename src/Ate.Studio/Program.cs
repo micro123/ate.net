@@ -12,6 +12,7 @@ using SimpleSharp.TestEngine;
 
 if (args is ["--script-worker"]) return Ate.Scripts.ScriptWorker.Serve();
 Ate.Simulation.SimulationRuntime.Install();
+if (args is ["--device-extensions", ..]) return Ate.Extensions.DeviceCommands.Run(args[1..]);
 
 if (args is ["--pack-plugin", var folder, var destination])
 {
@@ -128,6 +129,8 @@ return DesktopThread.Run(() =>
     if (!legacy && !args.Contains("--lab") && !args.Contains("--scripts"))
     {
         var desk = new VisualDesk(storage, app.Dispatcher);
+        desk.ChooseDeviceExtension = () => platform.Files.OpenFile(window, new() { Title = "安装本机设备驱动",
+            Filters = [new("设备驱动扩展", "*.ateext")] }).Paths.FirstOrDefault();
         desk.ChooseBenchFile = () => platform.Files.OpenFile(window, new() { Title = "从调试配置新建设备工程",
             Filters = [new("设备调试配置", "*.atebench")] }).Paths.FirstOrDefault();
         if (runnerData != null) desk.RunnerStorage = runnerData;

@@ -56,6 +56,7 @@ internal sealed record BenchSettings(int Version, string Device, string Station,
     internal async Task<BenchReport> RunAsync(string storage, bool connectOnly, CancellationToken token)
     {
         Validate();
+        Extensions.DeviceExtensionStore.Local.Read().CheckModules(SimulationRuntime.Driver(SimulationRuntime.Source, Driver));
         token.ThrowIfCancellationRequested();
         await using var bench = new DeviceBench(storage, Driver == "JavaScript", Transport == "tcp",
             TimeoutMs, Baud, Terminator, Port, Source, Device);

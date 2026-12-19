@@ -112,6 +112,7 @@ public sealed partial class VisualDesk
         Bind("Check", () => CheckPlan(publish: false));
         Bind("New", () => Replace(new("Untitled", []), null));
         Shell.Find<MenuItem>("FromBenchMenu").Click += (_, _) => Guard(ImportBench);
+        Shell.Find<MenuItem>("DeviceExtensionsMenu").Click += (_, _) => Guard(() => { Page = "设备扩展"; Refresh(); });
         Bind("Open", () => { if (Choose?.Invoke() is { } path) OpenProject(path); });
         Bind("Example", () => Replace(VisualExamples.LoadSweep(), null));
         Bind("Scripts", () => Scripts?.Invoke());
@@ -370,6 +371,7 @@ public sealed partial class VisualDesk
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         if (Page == "使用引导") { Guide(board); return; }
         if (Page == "工程引用") { LibrariesPage(tools,board,props); return; }
+        if (Page == "设备扩展") { DeviceExtensionsPage(tools, board, props); return; }
         if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
         if (Page == "运行历史") { History(tools, board, props); return; }
         if (Page == "数值监视") { Monitor(tools, board, props); return; }
@@ -629,7 +631,7 @@ public sealed partial class VisualDesk
         bool edit = !Busy && !overlay;
         foreach (string id in new[] { "New","Open","Save","Example","Scripts","Publish","Check" })
             Shell.Find<Button>(id).IsEnabled = Shell.Find<MenuItem>(id + "Menu").IsEnabled = edit;
-        foreach (string id in new[] { "SaveAsMenu","StationMenu","GuideMenu","ResetMenu","FromBenchMenu" })
+        foreach (string id in new[] { "SaveAsMenu","StationMenu","GuideMenu","ResetMenu","FromBenchMenu","DeviceExtensionsMenu" })
             Shell.Find<MenuItem>(id).IsEnabled = edit;
         Shell.Find<Button>("Undo").IsEnabled = Shell.Find<MenuItem>("UndoMenu").IsEnabled =
             edit && (_draft != null || _undo.Count > 0);

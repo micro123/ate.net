@@ -1,5 +1,6 @@
 using Ate;
 using Ate.Controls;
+using Ate.Extensions;
 using Ate.Runner;
 using Ate.Simulation;
 using Ate.Visual;
@@ -10,6 +11,63 @@ using SimpleSharp.Gui.Dsl;
 
 internal static partial class StationChecks
 {
+    internal static void ExtensionDesktop(string root, string[] args)
+    {
+        Directory.CreateDirectory(root);
+        var store = DeviceExtensionStore.Local;
+        var source = SimulationRuntime.FromBench(BenchSettings.Default());
+        var first = (source.DeviceRoles![0].Driver with { Id = "user-device" }).Seal();
+        var second = (first with { Version = "1.1.1", Source = first.Source + "\n// revision two" }).Seal();
+        string file = Path.Combine(root, "first.ateext");
+        DriverPackage.Create(first).Save(file);
+        VisualDesk desk = null!;
+        using var ui = TestSession.Start("Studio · 设备扩展", () =>
+        {
+            desk = new(root, Application.Current!.Dispatcher) { ChooseDeviceExtension = () => file };
+            return desk.Shell.Root;
+        }, 1280, 860, args.Contains("--win32") ? BackendKind.Win32 : BackendKind.Offscreen,
+            initialize: app => app.Theme = ConsoleBindings.StudioTheme());
+        desk.NewDeviceProject(source);
+        desk.Page = "设备扩展";
+        desk.Refresh();
+        Panel Panel(string name) => (Panel)desk.Shell.Find<ScrollViewer>(name).Content!;
+        void Use(string panel, string text)
+        {
+            var target = Panel(panel).Children.OfType<Button>().Single(b => b.Text == text);
+            ui.WaitForIdle();
+            desk.Shell.Find<ScrollViewer>(panel).BringIntoView(target);
+            Click(ui, target);
+        }
+        void Grant(int scope)
+        {
+            Panel("Inspector").Children.OfType<ComboBox>().Single().SelectedIndex = scope;
+            Use("Inspector", "授权并启用此版本");
+        }
+        Use("Tools", "安装驱动包…");
+        Check(store.Read().Installed.Single().Grant == DeviceAudience.None, desk.Status);
+        Grant(2);
+        Check(store.Read().Active(first), desk.Status);
+        file = Path.Combine(root, "second.ateext");
+        DriverPackage.Create(second).Save(file);
+        Use("Tools", "安装驱动包…");
+        Grant(0);
+        Check(store.Read().Active(second), desk.Status);
+        Preview(ui, args, "extensions");
+        Use("Inspector", "回滚到 1.0.0");
+        Check(store.Read().Active(first), desk.Status);
+        Use("Inspector", "撤销此版本授权");
+        Use("Inspector", "卸载此版本");
+        Check(store.Read().Installed.Single().Driver == second, desk.Status);
+        Use("Tools", "模拟通信");
+        Use("Inspector", "停用此扩展");
+        Use("Inspector", "检查当前工程");
+        Check(desk.Status.Contains("ate.communication"), desk.Status);
+        Use("Inspector", "启用此扩展");
+        Use("Inspector", "检查当前工程");
+        Check(desk.Status.Contains("均可执行"), desk.Status);
+        Console.WriteLine("Studio local extension manager · install, enable, switch, rollback, revoke, remove and diagnose passed");
+    }
+
     internal static void DeviceDesktop(string root, string[] args)
     {
         Directory.CreateDirectory(root);

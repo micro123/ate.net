@@ -12,7 +12,7 @@ internal static class RunnerCommand
     internal static async Task<int> Run(string[] args, Func<RunnerInstance, StationProfile?, string?, int>? desktop = null)
     {
         if (args is ["--script-worker"]) return ScriptWorker.Serve();
-        Simulation.SimulationRuntime.Install();
+        Simulation.SimulationRuntime.Install(runner: true);
         // The parent and a windowless child can have different Windows code pages.
         // Give redirected streams a fixed encoding without changing the shared console.
         if (Console.IsOutputRedirected)
@@ -21,6 +21,7 @@ internal static class RunnerCommand
             Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
         try
         {
+            if (args is ["--device-extensions", ..]) return Extensions.DeviceCommands.Run(args[1..]);
             if (args is ["--run-gui" or "--gui-recover" or "--gui-initialize" or "--gui-pack", ..])
                 return await RunGui(args, GuiAutomationHost.Current);
             if (args is ["--manage", var root, _, ..]) return await LocalControl.Send(root, args[2..]);
