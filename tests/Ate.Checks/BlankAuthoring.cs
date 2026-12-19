@@ -22,8 +22,11 @@ internal static partial class VisualChecks
         {
             Command("New");
             page("产品模板");
-            var templates = (Panel)desk.Shell.Find<ScrollViewer>("Board").Content!;
-            click(templates.Children.OfType<Button>().Single(b => b.Text == "空白工程 · " + model.Name));
+            var viewport = desk.Shell.Find<ScrollViewer>("Board");
+            var template = ((Panel)viewport.Content!).Children.OfType<Button>().Single(b => b.Text == "空白工程 · " + model.Name);
+            ui.WaitForIdle();
+            viewport.BringIntoView(template);
+            click(template);
             Check(desk.Project.Blocks.Length == 0 && desk.Project.Model == model.Id, "empty " + model.Name);
             Insert(model.Probes[0].Title);
             Check(desk.Project.Blocks.Length == 0 && desk.Status.Contains("扫描范围"), "require scan");

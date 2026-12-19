@@ -1,5 +1,6 @@
 using Ate;
 using Ate.Devices;
+using Ate.Scripts;
 using Ate.Simulation;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
@@ -56,5 +57,30 @@ internal static partial class StationChecks
                 $"fault {role} {fault} {failed.State} " + string.Join(" ", failed.Errors));
         }
         Console.WriteLine("Module shutdown · probe CRC, stuck load, malformed measurement and ambiguous load enable passed");
+
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var single = package.WithStations(DeviceStations("uart", ["A"], role:"load"));
+        var stopped = (await single.RunAsync(root, [new("A","cancel-module")], cancel.Token, reading:e =>
+        {
+            if (!e.Before && e.Block.Id == "loadOn") cancel.Cancel();
+        })).Results.Single();
+        Check(stopped.State == TestRunState.Cancelled && stopped.Operations!.Count(o => o.Operation == "enableInput") == 1 &&
+            stopped.Operations!.TakeLast(4).Select(o => o.Operation)
+                .SequenceEqual(["disableInput","readLoad","disableOutput","readback"]) &&
+            stopped.CleanupDurability!.All(c => c.Retirement != null && !c.UndurableCleanup),
+            "cancel active module " + stopped.State + " " + string.Join(" ", stopped.Errors));
+        Verify((await single.RunAsync(root, [new("A","fresh-module")], default)).Results.Single());
+        var split = DeviceStations("uart", ["S1","S2"], role:"meter");
+        split.Mappings[0] = split.Mappings[0] with { Connection = new("uart", TimeoutMs:150, Fault:"late") };
+        var isolated = await package.WithStations(split).RunAsync(root,
+            [new("S1","timeout-meter"), new("S2","independent-meter")], default);
+        var timedOut = isolated.Results.Single(r => r.StationId == "S1");
+        Check(timedOut.State == TestRunState.Error && timedOut.Operations!.Count(o => o.Operation == "measureVoltage") == 1 &&
+            timedOut.Operations!.TakeLast(4).Select(o => o.Operation)
+                .SequenceEqual(["disableInput","readLoad","disableOutput","readback"]),
+            "meter timeout cannot replay the measurement or suppress shutdown " + string.Join(" ", timedOut.Errors));
+        Verify(isolated.Results.Single(r => r.StationId == "S2"));
+        Check(BenchReservation.InUse == 0, "module resources retired");
+        Console.WriteLine("Cancellation with load and source enabled · trusted off/readback · fresh session · one meter timeout isolated from peer");
     }
 }

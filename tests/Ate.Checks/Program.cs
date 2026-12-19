@@ -8,7 +8,8 @@ using SimpleSharp.Gui.Charts;
 using SimpleSharp.Gui.Dsl;
 using SimpleSharp.TestEngine;
 
-Ate.Simulation.SimulationRuntime.Install();
+// The GUI host check calls the real Runner entry point in process. Never switch audiences after installation.
+Ate.Simulation.SimulationRuntime.Install(runner: args.Contains("--gui-host"));
 return DesktopThread.Run(() =>
 {
     var output = Path.GetFullPath("build/validation");
