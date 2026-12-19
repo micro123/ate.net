@@ -221,6 +221,8 @@ public sealed partial class VisualDesk
         _breakpoints.Clear(); _watched.Clear(); _variables.Clear(); _preview = null;
         ResetMonitor();
         _copied = [];
+        _roleSelection = null;
+        _newRole = null;
         _channelIndex = 0;
         _upgrade = null;
         _pcsPage = "项目清单";
@@ -248,8 +250,11 @@ public sealed partial class VisualDesk
     private void ImportBench()
     {
         if (ChooseBenchFile?.Invoke() is not { } file) return;
-        var settings = BenchSettings.Open(RunPackage.ReadSnapshot(file, 512 * 1024, default));
-        NewDeviceProject(SimulationRuntime.FromBench(settings));
+        var bytes = RunPackage.ReadSnapshot(file, 512 * 1024, default);
+        using var doc = System.Text.Json.JsonDocument.Parse(bytes);
+        NewDeviceProject(doc.RootElement.TryGetProperty("Version", out var version) && version.GetInt32() == 2
+            ? DeviceAuthor.FromDraft(DriverDraft.Open(bytes))
+            : SimulationRuntime.FromBench(BenchSettings.Open(bytes)));
     }
 
     internal void NewDeviceProject(VisualProject project)
@@ -372,6 +377,7 @@ public sealed partial class VisualDesk
         if (Page == "使用引导") { Guide(board); return; }
         if (Page == "工程引用") { LibrariesPage(tools,board,props); return; }
         if (Page == "设备扩展") { DeviceExtensionsPage(tools, board, props); return; }
+        if (Page == "设备角色") { DeviceRolesPage(tools, board, props); return; }
         if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
         if (Page == "运行历史") { History(tools, board, props); return; }
         if (Page == "数值监视") { Monitor(tools, board, props); return; }
@@ -385,7 +391,15 @@ public sealed partial class VisualDesk
         else if (Page == "产品模板")
         {
             var list = new Panel { Padding = new(18), Spacing = 8 };
-            list.Add(Section("设备工程"), Row("直流电压源 · SCPI 精度测试", () => Guard(() =>
+            list.Add(Section("设备工程"),
+                Row("直流模块 · 四设备负载扫描", () => Guard(() => NewDeviceProject(ModuleExample.Create()))),
+                Row("空白设备工程", () => Guard(() =>
+                {
+                    Replace(new VisualProject("DeviceProject", []) { FaultStation = "" }, null);
+                    _saved = "";
+                    ManageRoles();
+                })),
+                Row("直流电压源 · SCPI 精度测试", () => Guard(() =>
                 NewDeviceProject(SimulationRuntime.FromBench(BenchSettings.Default())))),
                 Row("从设备调试配置新建…", () => Guard(ImportBench)));
             list.Add(Section("从模板新建仿真工程"), Row("负载扫描 · 多工位视图", () => Guard(() => { Replace(ViewExamples.LoadSweep(), null); Page = "视图设计"; Refresh(); })));
@@ -483,9 +497,10 @@ public sealed partial class VisualDesk
         if (role != null)
         {
             device!.AccessibleName = "设备角色";
-            panel.Add(Hint($"{role.Driver.Id}  v{role.Driver.Version}\n{primitive!.Method.Name}  {primitive.Result}"));
+            panel.Add(Hint($"{role.Driver.Id}  v{role.Driver.Version}\n{DriverDraft.Signature(primitive!.Method)}"));
             if (primitive.Protect) panel.Add(Hint("宿主会登记关断，并在结束时核验。"));
-            panel.Add(Row("工位与仪器…", () => Guard(ConfigureStations)));
+            panel.Add(Row("编辑设备角色…", () => Guard(() => ManageRoles(role.Id))),
+                Row("工位与仪器…", () => Guard(ConfigureStations)));
         }
         var prior = Signals.Candidates(Project, b);
         bool binary = ScalarMath.Binary(b.Kind);

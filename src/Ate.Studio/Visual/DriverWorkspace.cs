@@ -192,7 +192,7 @@ internal sealed partial class DriverWorkspace
         }
     }
 
-    private static string Fault(string value) => value switch
+    internal static string Fault(string value) => value switch
     {
         "none" => "正常", "identity" => "身份不符", "late" => "延迟 500 ms",
         "disconnect" => "测量断连", "malformed" => "无效读数", "stuckon" => "拒绝关闭",

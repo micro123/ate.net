@@ -1,0 +1,178 @@
+using System.Globalization;
+using Ate.Devices;
+using Ate.Extensions;
+using Ate.Simulation;
+using Ate.Views;
+using Ate.Visual;
+using SimpleSharp.Gui;
+using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Rendering;
+
+namespace Ate;
+
+public sealed partial class VisualDesk
+{
+    private string? _roleSelection;
+    private DeviceDriver? _newRole;
+
+    private void ManageRoles(string? select = null, DeviceDriver? driver = null)
+    {
+        _roleSelection = select;
+        _newRole = driver;
+        Page = "设备角色";
+        Refresh();
+    }
+
+    private void DeviceRolesPage(Panel tools, ScrollViewer board, Panel props)
+    {
+        var body = new Panel { Padding = new(16, 12), Spacing = 8 };
+        board.Content = body;
+        var roles = Project.DeviceRoles ?? [];
+        var selected = _newRole == null ? roles.FirstOrDefault(r => r.Id == _roleSelection) ?? roles.FirstOrDefault() : null;
+        void OpenExtensions()
+        {
+            Page = "设备扩展";
+            Refresh();
+        }
+        void Back()
+        {
+            Page = "测试序列";
+            Refresh();
+        }
+        tools.Add(Key("返回测试序列", () => Guard(Back)), Section($"工程角色 · {roles.Length}"));
+        foreach (var item in roles)
+        {
+            var roleDomain = DeviceHost.Current.Describe(item.Driver.Interface);
+            var button = Row(item.Id + "  ·  " + roleDomain.Title, () => Guard(() => ManageRoles(item.Id)), selected == item);
+            button.ToolTipText = item.Driver.Id + "@" + item.Driver.Version;
+            tools.Add(button);
+        }
+        DeviceCatalog catalog;
+        try { catalog = DeviceExtensionStore.Local.Read(); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            body.Add(Section("无法读取设备扩展"), Hint(e.Message));
+            return;
+        }
+        tools.Add(Section("添加模拟设备"));
+        foreach (var item in SimulationRuntime.Domains)
+        {
+            var first = DeviceAuthor.Drivers(catalog, item).FirstOrDefault();
+            if (first == null) continue;
+            var button = Row("添加 · " + item.Title, () => Guard(() => ManageRoles(driver:first)), _newRole?.Interface == item.Contract.Identity);
+            Decorate(button, item == SimulationRuntime.Source ? "supply" : item == SimulationRuntime.Load ? "load" : "instrument");
+            tools.Add(button);
+        }
+        tools.Add(Section("管理"), Row("设备扩展与授权", () => Guard(OpenExtensions)),
+            Row("工位与仪器…", () => Guard(ConfigureStations)));
+        if (selected == null && _newRole == null)
+        {
+            body.Add(new TextBlock { Text = "定义设备角色", FontSize = 23 },
+                Hint("在左侧添加模拟设备，然后为角色选择驱动。回到测试序列后，工具箱会列出这个角色支持的步骤。"),
+                Section("可用的设备接口"));
+            foreach (var item in SimulationRuntime.Domains)
+            {
+                var choices = DeviceAuthor.Drivers(catalog, item);
+                if (choices.Length == 0) continue;
+                body.Add(Row(item.Title + "    " + item.Contract.Identity.Id, () => Guard(() => ManageRoles(driver:choices[0]))),
+                    Hint(string.Join("    ·    ", item.Primitives.Select(m => m.Title))));
+            }
+            props.Add(Section("驱动来源"), Hint("可用内置模拟驱动，或从设备扩展管理安装、核对并启用本机驱动。"),
+                Key("管理设备扩展", () => Guard(OpenExtensions)));
+            return;
+        }
+
+        var driver = selected?.Driver ?? _newRole!;
+        var domain = DeviceHost.Current.Describe(driver.Interface);
+        var current = selected ?? new DeviceRole(DeviceAuthor.Suggest(Project, domain), driver, new(domain.Transports[0]));
+        var link = current.Link;
+        var choicesForRole = DeviceAuthor.Drivers(catalog, domain);
+        var choicesWithPin = choicesForRole.Contains(driver) ? choicesForRole : [driver, ..choicesForRole];
+        string LabelFor(DeviceDriver d) => d.Id + "  ·  " + d.Version + "  ·  " + d.Language +
+            (choicesForRole.Contains(d) ? "" : "  ·  Studio 不可用");
+        body.Add(new TextBlock { Text = (selected == null ? "新建角色  /  " : current.Id + "  /  ") + domain.Title,
+                FontSize = 23, Wrap = true },
+            new TextBlock { Text = $"{domain.Contract.Identity.Id}    v{domain.Contract.Identity.Version}    ·    {domain.Service!.Alias}",
+                Wrap = true, Foreground = Color.FromRgb(0x075FAB) });
+        var choice = Options(body, "驱动版本", choicesWithPin.Select(LabelFor).ToArray(), LabelFor(driver));
+        choice.Name = "RoleDriver";
+        choice.AccessibleName = "驱动版本";
+        var digest = Hint("");
+        var availability = Hint("");
+        body.Add(digest, availability);
+        void PreviewDriver()
+        {
+            if (choice.SelectedIndex < 0) return;
+            var pick = choicesWithPin[choice.SelectedIndex];
+            digest.Text = "内容摘要    " + pick.Digest;
+            string[] errors = DeviceAuthor.Errors(catalog, pick);
+            availability.Text = errors.Length == 0 ? "本机 Studio 与 Runner 均可用。" : string.Join("\n", errors);
+            availability.Foreground = Color.FromRgb(errors.Length == 0 ? 0x11644Cu : 0x9D412Bu);
+        }
+        choice.SelectionChanged += (_, _) => PreviewDriver();
+        PreviewDriver();
+        body.Add(Section("接口方法"));
+        foreach (var primitive in domain.Primitives)
+            body.Add(Hint(primitive.Title + "     " + DriverDraft.Signature(primitive.Method)));
+        if (domain.Cleanup != null)
+            body.Add(Hint("写入或开启前登记清理。退出时由宿主关闭并核验状态。"));
+        if (selected != null)
+        {
+            var uses = Project.Blocks.Where(b => b.Kind == BlockKind.Device && b.Device == selected.Id).ToArray();
+            body.Add(Section($"已引用的步骤 · {uses.Length}"));
+            foreach (var block in uses)
+                body.Add(Row(block.Title + "    " + block.Id, () => Guard(() => LocateStep(block.Id))));
+        }
+        props.Add(Section("角色与默认连接"));
+        var id = Field(props, "角色标识", current.Id);
+        id.Name = "RoleId";
+        var transport = Options(props, "模拟传输", domain.Transports.Select(TransportTitle).ToArray(), TransportTitle(link.Transport));
+        transport.Name = "RoleTransport";
+        var timeout = Field(props, "超时 (ms)", link.TimeoutMs.ToString(CultureInfo.InvariantCulture));
+        timeout.Name = "RoleTimeout";
+        var baudTitle = new TextBlock { Text = "波特率" };
+        var baud = new TextBox { Name = "RoleBaud", AccessibleName = "波特率", Height = 34,
+            Text = link.Baud.ToString(CultureInfo.InvariantCulture) };
+        props.Add(baudTitle, baud);
+        void TransportChanged() => baud.Visible = baudTitle.Visible =
+            transport.SelectedIndex >= 0 && domain.Transports[transport.SelectedIndex] == "uart";
+        transport.SelectionChanged += (_, _) => TransportChanged();
+        TransportChanged();
+        var end = domain == SimulationRuntime.Temperature ? null :
+            Options(props, "结束符", ["LF", "CRLF"], link.Terminator.ToUpperInvariant());
+        var fault = Options(props, "模拟故障", domain.Faults.Select(DriverWorkspace.Fault).ToArray(), DriverWorkspace.Fault(link.Fault));
+        fault.Name = "RoleFault";
+
+        void Change(DeviceRole? updated)
+        {
+            var next = DeviceAuthor.Change(Project, selected?.Id, updated);
+            if (selected != null && selected.Id != updated?.Id && Stations?.Mappings.Any(m => m.Role == selected.Id) == true)
+                throw new InvalidDataException("该角色已绑定工位。请先在工位与仪器中恢复默认配置。");
+            _ = StationPlan.For(next, Stations);
+            _newRole = null;
+            _roleSelection = updated?.Id;
+            Edit(next);
+            Status = updated == null ? "角色已移除。" : "已绑定 " + updated.Id + "。回到测试序列可从工具箱添加步骤。";
+        }
+        props.Add(Key(selected == null ? "添加角色" : "应用更改", () => Guard(() =>
+        {
+            int Integer(TextBox field) => int.TryParse(field.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int result)
+                ? result : throw new InvalidDataException("通信超时和波特率需要填写整数。");
+            var pick = choicesWithPin[choice.SelectedIndex];
+            DeviceExtensionStore.Local.Read().Authorize(pick, DeviceAudience.Studio);
+            var updated = new SimulationLink(domain.Transports[transport.SelectedIndex], Integer(timeout),
+                baud.Visible ? Integer(baud) : link.Baud, end?.SelectedIndex == 1 ? "crlf" : "lf", domain.Faults[fault.SelectedIndex]);
+            Change(new(id.Text.Trim(), pick, updated));
+        })));
+        if (selected != null)
+            props.Add(Row("移除角色", () => Guard(() => Change(null))));
+        props.Add(Hint("工位配置可覆盖默认传输与故障。回环 TCP 自动分配端口。"));
+        if (Stations?.Mappings.FirstOrDefault(m => m.Role == selected?.Id && m.Ports.ContainsKey(Station)) is { } mapping)
+        {
+            var effective = mapping.Connection ?? current.Link;
+            props.Add(Hint($"工位 {Station}  ·  {mapping.Resource}\n{TransportTitle(effective.Transport)}   {effective.TimeoutMs} ms   {DriverWorkspace.Fault(effective.Fault)}"));
+        }
+    }
+
+    private static string TransportTitle(string mode) => mode == "tcp" ? "回环 TCP" : "虚拟 UART";
+}

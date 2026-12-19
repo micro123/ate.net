@@ -1,5 +1,8 @@
 using Ate.Visual;
 using Ate.Components;
+using Ate.Devices;
+using Ate.Extensions;
+using Ate.Simulation;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Dsl;
@@ -20,7 +23,7 @@ public sealed partial class VisualDesk
         {
             if (!File.Exists(FavoritesPath)) return;
             foreach (string line in File.ReadLines(FavoritesPath))
-                if (Enum.TryParse<BlockKind>(line, out var kind) && Enum.IsDefined(kind) && kind is not (BlockKind.Probe or BlockKind.Component))
+                if (Enum.TryParse<BlockKind>(line, out var kind) && Enum.IsDefined(kind) && kind is not (BlockKind.Probe or BlockKind.Component or BlockKind.Device))
                     _favorites.Add(kind);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("错误", e.Message); }
@@ -31,6 +34,13 @@ public sealed partial class VisualDesk
     private Block NewTool(PaletteEntry item)
     {
         var block = NewBlock(item.Kind);
+        if (item.Kind == BlockKind.Device)
+        {
+            var role = Project.DeviceRoles!.Single(r => r.Id == item.Package);
+            var domain = DeviceHost.Current.Describe(role.Driver.Interface);
+            var method = domain.Primitives.Single(m => m.Method.Name == item.Key);
+            return method.Block(block.Id, role.Id);
+        }
         if (item.Kind != BlockKind.Component) return block;
         var instance = ComponentAuthor.Instance(Project,item.Package,item.Key,block.Id);
         if (Project.Libraries!.Single(l => l.Pin.Id == item.Package).Content.Catalog == null) return instance;
@@ -40,7 +50,7 @@ public sealed partial class VisualDesk
     }
     private void AddTool(PaletteEntry item)
     {
-        if (item.Kind == BlockKind.Component) Add(NewTool(item)); else Add(item.Kind);
+        if (item.Kind is BlockKind.Component or BlockKind.Device) Add(NewTool(item)); else Add(item.Kind);
     }
 
     private Dictionary<Button, PaletteEntry> Toolbox(Panel tools)
@@ -117,6 +127,36 @@ public sealed partial class VisualDesk
                 tools.Add(button);
                 buttons.Add(button);
                 palette[button] = new(kind);
+            }
+        }
+        if (Project.DeviceRoles is { } roles)
+        {
+            tools.Add(Row("管理设备角色…", () => Guard(() => ManageRoles())));
+            DeviceCatalog? catalog = null;
+            try { catalog = DeviceExtensionStore.Local.Read(); }
+            catch (Exception e) when (e is not OutOfMemoryException) { tools.Add(Hint(e.Message)); }
+            foreach (var role in roles)
+            {
+                if (catalog == null) break;
+                var domain = DeviceHost.Current.Describe(role.Driver.Interface);
+                try { catalog.Authorize(role.Driver, DeviceAudience.Studio); }
+                catch (InvalidDataException)
+                {
+                    tools.Add(Row(role.Id + " · 检查授权", () => Guard(() => ManageRoles(role.Id))));
+                    continue;
+                }
+                Group(domain.Title + " · " + role.Id, "instrument", []);
+                foreach (var primitive in domain.Primitives)
+                {
+                    var item = new PaletteEntry(BlockKind.Device, role.Id, primitive.Method.Name);
+                    var button = Row(primitive.Title, () => Guard(() => AddTool(item)));
+                    Decorate(button, domain == SimulationRuntime.Source ? "supply" : domain == SimulationRuntime.Load ? "load" : "instrument");
+                    button.Name = "DeviceTool." + role.Id + "." + primitive.Method.Name;
+                    button.ToolTipText = role.Id + "  /  " + DriverDraft.Signature(primitive.Method) + "    单击或拖入流程";
+                    groups[^1].Buttons.Add(button);
+                    tools.Add(button);
+                    palette.Add(button, item);
+                }
             }
         }
         foreach (var library in Project.Libraries ?? [])

@@ -9,7 +9,7 @@ public sealed partial class VisualDesk
     private static readonly Dictionary<string, string> Pages = new()
     {
         ["测试序列"] = "sequence", ["数值监视"] = "scope", ["流程图"] = "flow", ["积木"] = "blocks",
-        ["仪器"] = "instrument", ["台架"] = "bench", ["规格库"] = "limits",
+        ["设备角色"] = "instrument", ["仪器"] = "instrument", ["台架"] = "bench", ["规格库"] = "limits",
         ["数据流"] = "signal", ["操作台"] = "dashboard", ["视图设计"] = "designer", ["报告"] = "report", ["产品模板"] = "templates", ["检测方案"] = "inspection",
         ["工程引用"] = "library", ["设备扩展"] = "library", ["工程文件"] = "files", ["使用引导"] = "guide", ["运行历史"] = "history"
     };

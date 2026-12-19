@@ -26,16 +26,24 @@ internal static partial class StationChecks
     {
         var wiring = storage + ".atestations";
         profile.Save(wiring);
-        var info = new ProcessStartInfo(Binary(program)) { UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardError = true, RedirectStandardOutput = true, StandardErrorEncoding = Encoding.UTF8,
-            ArgumentList = { "--stations", wiring, "--run", package, storage } };
-        foreach (var station in profile.Stations) info.ArgumentList.Add("SN-" + station);
-        using var child = Process.Start(info)!;
-        var output = child.StandardOutput.ReadToEndAsync();
-        var error = child.StandardError.ReadToEndAsync();
-        try { await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(90)); }
-        finally { if (!child.HasExited) { child.Kill(true); await child.WaitForExitAsync(); } }
-        Check(child.ExitCode == expectedExit, $"{program} {child.ExitCode} {await error} {await output}");
+        async Task Invoke(IEnumerable<string> arguments)
+        {
+            var info = new ProcessStartInfo(Binary(program)) { UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardError = true, RedirectStandardOutput = true, StandardErrorEncoding = Encoding.UTF8,
+                ArgumentList = { "--stations", wiring, "--run", package, storage } };
+            foreach (var argument in arguments) info.ArgumentList.Add(argument);
+            using var child = Process.Start(info)!;
+            var output = child.StandardOutput.ReadToEndAsync();
+            var error = child.StandardError.ReadToEndAsync();
+            try { await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(90)); }
+            finally { if (!child.HasExited) { child.Kill(true); await child.WaitForExitAsync(); } }
+            Check(child.ExitCode == expectedExit, $"{program} {child.ExitCode} {await error} {await output}");
+        }
+        if (profile.Mode == StationMode.Independent)
+        {
+            foreach (string station in profile.Stations) await Invoke(["--station", station, "SN-" + station]);
+        }
+        else await Invoke(profile.Stations.Select(station => "SN-" + station));
         var archive = new RunArchive(storage);
         var index = await archive.SearchAsync("");
         Check(index.Unavailable == 0 && index.Rows.Length == profile.Stations.Length, program + " archive count");

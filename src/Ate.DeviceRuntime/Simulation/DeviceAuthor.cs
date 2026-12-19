@@ -1,0 +1,80 @@
+using Ate.Devices;
+using Ate.Extensions;
+using Ate.Visual;
+
+namespace Ate.Simulation;
+
+internal static class DeviceAuthor
+{
+    internal static string[] Errors(DeviceCatalog catalog, DeviceDriver driver)
+    {
+        var problems = new List<string>();
+        foreach (var audience in new[] { DeviceAudience.Studio, DeviceAudience.Runner })
+        {
+            try { catalog.Authorize(driver, audience); }
+            catch (InvalidDataException e) { problems.Add(audience + " · " + e.Message); }
+        }
+        return [..problems];
+    }
+
+    internal static DeviceDriver[] Drivers(DeviceCatalog catalog, DeviceDomain domain)
+    {
+        var embedded = domain.Languages.Select(language => SimulationRuntime.Driver(domain, language))
+            .Where(d => !DeviceModules.Dependencies(d).Any(catalog.Disabled.Contains));
+        return [..embedded, ..catalog.Available(DeviceAudience.Studio).Where(d => d.Interface == domain.Contract.Identity)];
+    }
+
+    internal static string Suggest(VisualProject project, DeviceDomain domain)
+    {
+        string name = domain == SimulationRuntime.Source ? "supply" :
+            domain == SimulationRuntime.Temperature ? "probe" : SimulationRuntime.Template(domain);
+        var used = project.Devices.Select(d => d.Id).Concat((project.DeviceRoles ?? []).Select(r => r.Id))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!used.Contains(name)) return name;
+        int number = 2;
+        while (used.Contains(name + number)) number++;
+        return name + number;
+    }
+
+    internal static VisualProject Change(VisualProject project, string? original, DeviceRole? replacement)
+    {
+        var roles = (project.DeviceRoles ?? []).ToList();
+        var blocks = project.Blocks;
+        if (original == null) roles.Add(replacement ?? throw new InvalidDataException("缺少新设备。"));
+        else
+        {
+            int index = roles.FindIndex(r => r.Id == original);
+            if (index < 0) throw new InvalidDataException("工程已更改，请重新选择角色。");
+            if (replacement == null)
+            {
+                if (blocks.Any(b => b.Kind == BlockKind.Device && b.Device == original))
+                    throw new InvalidDataException("请先删除或改绑引用此角色的步骤。");
+                roles.RemoveAt(index);
+            }
+            else
+            {
+                if (replacement.Driver.Interface != roles[index].Driver.Interface)
+                    throw new InvalidDataException("驱动与原角色接口不一致。");
+                roles[index] = replacement;
+                if (original != replacement.Id) blocks = blocks.Select(b => b.Kind == BlockKind.Device && b.Device == original
+                    ? b with { Device = replacement.Id } : b).ToArray();
+            }
+        }
+        var updated = (project with { Blocks = blocks, DeviceRoles = roles.Count == 0 ? null : [..roles] }).WithSchema();
+        updated.Validate();
+        return updated;
+    }
+
+    internal static VisualProject FromDraft(DriverDraft draft)
+    {
+        var blank = new VisualProject("DeviceCheck", []) { FaultStation = "" };
+        var role = new DeviceRole(Suggest(blank, draft.Domain), draft.Check(), draft.Link);
+        var method = draft.Primitive.Block("invoke", role.Id) with { Value = draft.Input };
+        // Keep the selected operation intact. A write-only method needs a separate, real reading for a report.
+        List<Block> steps = [method];
+        if (!method.HasOutput) steps.Add(draft.Domain.Primitives.First(m => m.Output != null).Block("read", role.Id));
+        var result = steps[^1];
+        steps.Add(new("report", BlockKind.Report, result.Title + " · 调试记录", Input:result.Id, Unit:result.Unit));
+        return Change(blank, null, role) with { Blocks = [..steps] };
+    }
+}

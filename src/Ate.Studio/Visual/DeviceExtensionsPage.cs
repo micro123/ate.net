@@ -78,12 +78,7 @@ public sealed partial class VisualDesk
             var drivers = Project.DeviceRoles?.Select(r => r.Driver).Distinct().ToArray() ?? [];
             var fresh = store.Read();
             var problems = new List<string>();
-            foreach (var driver in drivers)
-            foreach (var audience in new[] { DeviceAudience.Studio, DeviceAudience.Runner })
-            {
-                try { fresh.Authorize(driver, audience); }
-                catch (InvalidDataException e) { problems.Add(audience + " · " + e.Message); }
-            }
+            foreach (var driver in drivers) problems.AddRange(DeviceAuthor.Errors(fresh, driver));
             var message = drivers.Length == 0 ? "当前工程尚未引用设备驱动。" :
                 problems.Count == 0 ? $"本机 Studio 与 Runner 均可执行 {drivers.Length} 个驱动。" : string.Join("\n", problems.Distinct());
             Status = message.Split('\n')[0];
@@ -108,8 +103,7 @@ public sealed partial class VisualDesk
             {
                 body.Add(Section("标准设备接口"), Hint($"{d.Contract.Identity.Id}   v{d.Contract.Identity.Version}"));
                 foreach (var method in d.Contract.Methods)
-                    body.Add(Hint(method.Name + " (" + string.Join(", ", method.Inputs.Select(i => i.Name + " " + i.Unit)) + ")"
-                        + (method.Outputs.Count == 0 ? "" : "  →  " + string.Join(", ", method.Outputs.Select(o => o.Name)))));
+                    body.Add(Hint(DriverDraft.Signature(method)));
             }
             props.Add(Section("本机状态"));
             if (module.Fixed) props.Add(Hint("宿主组件随应用发布。"));
@@ -124,6 +118,8 @@ public sealed partial class VisualDesk
         bool active = catalog.Active(current);
         Heading(current.Id + "   " + current.Version, (active ? "当前版本" : "已安装") + "   ·   " + Grant(selected.Grant));
         var domain = DeviceHost.Current.Describe(current.Interface);
+        if (catalog.Available(DeviceAudience.Studio).Contains(current))
+            props.Add(Key("在工程中添加角色", () => Guard(() => ManageRoles(driver:current))));
         body.Add(Hint($"{domain.Title}  /  {current.Interface.Id} v{current.Interface.Version}  /  {current.Language}"),
             Section("驱动内容摘要"), Hint(current.Digest), Section("依赖与授权"));
         foreach (var id in selected.Package.Requires)
