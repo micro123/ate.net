@@ -21,6 +21,22 @@ if (args is ["--pack-plugin", var folder, var destination])
 }
 if (args.Contains("--pack-plugin")) return 2;
 
+if (args is ["--create-device-example", var example])
+{
+    try
+    {
+        if (!example.EndsWith(".atevis", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("模拟设备示例需要 .atevis 工程文件名。");
+        var project = Ate.Simulation.ModuleExample.Create();
+        Ate.Visual.VisualRun.Check(project);
+        project.Save(example, overwrite:false);
+        Console.WriteLine(Path.GetFullPath(example));
+        return 0;
+    }
+    catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
+}
+if (args.Contains("--create-device-example")) return 2;
+
 if (args is ["--publish-visual", var sourceFile, var packages])
 {
     try

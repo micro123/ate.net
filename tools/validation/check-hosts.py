@@ -30,7 +30,7 @@ def check_worker(exe, env):
         raise AssertionError(f"{exe.name} standalone script response: {reply}")
 
 
-def check(archive, root):
+def check(archive, root, installed):
     data, meta = deploy["read_archive"](archive)
     rid, app = meta["rid"], meta["app"]
     assert meta["format"] == deploy["PORTABLE"]
@@ -43,6 +43,7 @@ def check(archive, root):
     env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY", "SIMPLESHARP_NATIVE_DIR"}}
     if native:
         check_worker(exe, env)
+        installed[app] = exe
         print(app, rid, "standalone script worker passed")
     if "Ate.DeviceRuntime.dll" in data:
         for required in ("Ate.DeviceRuntime.dll", "Ate.Power.dll", "SimpleSharp.TestEngine.Communication.dll"):
@@ -81,15 +82,62 @@ def check(archive, root):
     print(app, rid, "standalone service, status and shutdown passed")
 
 
+def check_device_system(installed, root):
+    """Use the installed Studio and two independent Runner installations, without any build-tree assemblies."""
+    missing = set(deploy["HOSTS"]) - installed.keys()
+    if missing:
+        raise ValueError("missing native hosts for device check: " + ", ".join(sorted(missing)))
+    env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY", "SIMPLESHARP_NATIVE_DIR"}}
+    env["ATE_DEVICE_EXTENSION_ROOT"] = str(root / "extensions")
+
+    def run(host, *args, expected=0):
+        exe = installed[host]
+        proc = subprocess.run([exe, *args], cwd=exe.parent, env=env, timeout=90,
+                              capture_output=True, encoding="utf-8", errors="replace")
+        if proc.returncode != expected:
+            raise AssertionError(f"{host} returned {proc.returncode}: {proc.stderr} {proc.stdout}")
+
+    source = root / "DcModule.atevis"
+    run("Ate.Studio", "--create-device-example", source)
+    original = source.read_bytes()
+    run("Ate.Studio", "--create-device-example", source, expected=2)
+    assert source.read_bytes() == original
+    run("Ate.Studio", "--publish-visual", source, root / "packages")
+    package, = (root / "packages").glob("*.atepkg")
+    source.unlink()
+    for host, transport in (("Ate.Runner", "tcp"), ("Ate.Runner.Headless", "uart")):
+        profile = root / (host + ".atestations")
+        stations = ["A", "B"]
+        profile.write_text(json.dumps({
+            "Schema": 2, "Stations": stations, "Mode": "Batch", "MaxParallel": 2,
+            "Mappings": [{"Role": "supply", "Resource": "rail-" + station, "Access": "Exclusive",
+                          "Capacity": 1, "Ports": {station: 1}, "Connection": {"Transport": transport}}
+                         for station in stations]}), encoding="utf-8")
+        storage = root / ("data-" + host)
+        run(host, "--stations", profile, "--run", package, storage, "ITEM-A", "ITEM-B")
+        reports = sorted(storage.glob("*/reports/*/result.json"))
+        assert len(reports) == 2, host
+        for report in reports:
+            result = json.loads(report.read_bytes())["Result"]
+            assert result["Simulation"] and result["Verdict"] == "Pass" and result["State"] == "Completed"
+            assert {op["Role"] for op in result["Operations"]} == {"supply", "load", "meter", "probe"}
+            assert report.with_name("report.html").stat().st_size > 0
+        print(host, "four-device simulation,", transport, "two stations and reports passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device-system", action="store_true", help="exercise all three native hosts with a simulated DC module")
     parser.add_argument("archives", type=Path, nargs="+")
     args = parser.parse_args()
     folder = HERE.parent / "build" / "validation"
     folder.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=folder) as root:
+        installed = {}
         for archive in args.archives:
-            check(archive.resolve(), Path(root))
+            check(archive.resolve(), Path(root), installed)
+        if args.device_system:
+            check_device_system(installed, Path(root))
 
 
 if __name__ == "__main__":
