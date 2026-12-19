@@ -17,11 +17,12 @@ internal static class BuiltInDriver
         return reader.ReadToEnd();
     }
 
-    internal static PluginLock Create(string name, string source, TestDeviceInterface contract, TestServiceRequirement service)
+    internal static PluginLock Create(string name, string source, TestDeviceInterface contract, TestServiceRequirement service,
+        string? id = null, string version = "1.0.0")
     {
         var declaration = JsonSerializer.Serialize(new { Interface = contract.Identity.Id, contract.Identity.Version,
             Methods = contract.Methods.Select(m => m.Name), Requires = new[] { service } });
-        var package = PluginPackage.Seal(new("sim-" + name, "1.0.0", name + ".js", "driver", "",
+        var package = PluginPackage.Seal(new(id ?? "sim-" + name, version, name + ".js", "driver", "",
             new([new(name + ".js", source), new("device-interface.json", declaration)])));
         return new([new(package, "driver")]);
     }

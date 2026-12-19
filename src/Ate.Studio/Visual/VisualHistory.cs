@@ -252,6 +252,17 @@ public sealed partial class VisualDesk
                 Identity("批次", row.Key.Batch.ToString("N"));
                 Identity("运行", row.Key.Run.ToString("N"));
                 Identity("工程摘要", plan.Digest);
+                if (record.Snapshot?.DeviceRoles != null)
+                {
+                    if (record.Run.Inputs.TryGetValue("packageId", out var package)) Identity("运行包", package.Text!);
+                    if (record.Run.Inputs.TryGetValue("stationProfileHash", out var profile)) Identity("工位配置", profile.Text!);
+                    foreach (var evidence in record.Run.Steps.Select(s => s.Outputs).Where(v => v.ContainsKey("identity"))
+                                 .DistinctBy(v => v["identity"].Text))
+                    {
+                        Identity($"{evidence["resource"].Text} · {evidence["transport"].Text!.ToUpperInvariant()}", evidence["identity"].Text!);
+                        Identity(evidence["driver"].Text!, evidence["driverDigest"].Text!);
+                    }
+                }
                 var inspector = Shell.Find<ScrollViewer>("Inspector");
                 inspector.Content = lines;
                 inspector.VerticalOffset = 0;

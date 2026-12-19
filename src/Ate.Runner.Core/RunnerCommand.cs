@@ -12,6 +12,7 @@ internal static class RunnerCommand
     internal static async Task<int> Run(string[] args, Func<RunnerInstance, StationProfile?, string?, int>? desktop = null)
     {
         if (args is ["--script-worker"]) return ScriptWorker.Serve();
+        Simulation.SimulationRuntime.Install();
         // The parent and a windowless child can have different Windows code pages.
         // Give redirected streams a fixed encoding without changing the shared console.
         if (Console.IsOutputRedirected)

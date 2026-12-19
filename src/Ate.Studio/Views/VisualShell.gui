@@ -25,6 +25,7 @@ component VisualShell {
                 MenuButton {
                     Text: "文件"
                     MenuItem NewMenu { Shortcut: "Ctrl+N"; Text: "新建可视化工程" }
+                    MenuItem FromBenchMenu { Text: "从设备配置新建工程…" }
                     MenuItem OpenMenu { Shortcut: "Ctrl+O"; Text: "打开工程…" }
                     MenuItem SaveMenu { Shortcut: "Ctrl+S"; Text: "保存工程" }
                     MenuItem SaveAsMenu { Text: "另存为…"; Shortcut: "Ctrl+Shift+S" }
@@ -83,7 +84,7 @@ component VisualShell {
             Button Redo { use WorkKey; Width: 36; Text: "重做"; ToolTipText: "重做" }
             Separator { Orientation: Vertical; Margin: "5,9" }
             Button RemoteKey { use WorkKey; Width: 76; Text: "目标"; ToolTipText: "管理本机和远程 Runner" }
-            Button Target { use WorkKey; Width: 82 }
+            Button Target { use WorkKey; Width: 104 }
             Button Run { Text: "仿真"; Width: 76; NormalColor: Color.FromRgb(0x11745C); Foreground: Color.White; HoverColor: Color.FromRgb(0x095A47) }
             Button Pause { use WorkKey; Text: "暂停"; Width: 60 }
             Button Step { use WorkKey; Text: "单步"; Width: 60 }

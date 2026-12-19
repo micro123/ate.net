@@ -157,6 +157,8 @@ public static class ScriptBench
             else if (v.ContainsKey("findings"))
                 foreach (var f in Visual.PcsFinding.Read(v))
                     yield return $"{++index:00}   {f.Status}   {f.Name}   {f.Reading}    {f.Rule}";
+            else if (v.TryGetValue("driver", out var driver))
+                yield return $"{v["title"].Text}    {v["resource"].Text} / {v["transport"].Text!.ToUpperInvariant()}    {driver.Text}";
             else if (v.TryGetValue("resource", out var instrument) && v.TryGetValue("channel", out var port))
                 yield return $"{v.GetValueOrDefault("title")?.Text}    {instrument.Text} / {port.Text}    等待 {v["waitMs"].Number:F2} ms";
             else if (!v.ContainsKey("observations") && !v.ContainsKey("basis")) yield return $"{step.State}    {string.Join(" ", step.Diagnostics)}";

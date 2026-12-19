@@ -60,7 +60,8 @@ internal sealed partial class RunnerLedger(RunnerInstance instance)
         var identity = ExecutionIdentity.For(batch, package, TestRunPurpose.Simulation, inputs);
         var operation = new OperatorAdmission(batch, DateTimeOffset.UtcNow, package.Name, package.Version, package.Digest, inputs, checks);
         var ticket = new RunTicket(instance.Id, jobId, identity, operation, package.Stations.Profile?.Encode(),
-            package.Operation.Unique, package.Operation.Review);
+            package.Operation.Unique, package.Operation.Review)
+            { Submitted = package.Visual?.DeviceRoles == null ? null : [] };
         var marker = RunnerPaths.Writing(instance.State, batch);
         string pending = FileFor(batch);
         using var gate = RunnerPaths.BatchLock(instance.State, batch);
@@ -91,9 +92,23 @@ internal sealed partial class RunnerLedger(RunnerInstance instance)
             return operation;
         }
 
+        // Never patch StationPlan.Submitted here. Independent jobs share the plan but have separate durable tickets.
+        var submissionLock = new Lock();
+        void Register(string station, Guid run)
+        {
+            lock (submissionLock)
+            {
+                var submitted = new Dictionary<string, Guid>(ticket.Submitted!) { { station, run } };
+                var updated = ticket with { Submitted = submitted };
+                Durable.Write(pending, updated, replace:true);
+                ticket = updated;
+            }
+        }
+
         try
         {
-            var result = await package.ExecutePrepared(storage, inputs, token, completed, reading, Admit).ConfigureAwait(false);
+            var result = await package.ExecutePrepared(storage, inputs, token, completed, reading, Admit,
+                ticket.Submitted == null ? null : Register).ConfigureAwait(false);
             verifying?.Invoke();
             var ids = result.Results.Select(r => r.StationRunId).ToArray();
             await Verify(ticket, ids).ConfigureAwait(false);
@@ -105,18 +120,22 @@ internal sealed partial class RunnerLedger(RunnerInstance instance)
         {
             // This must happen before StationPlan.Dispatch hands its permit to
             // another station, even if no UI thread processes callbacks.
-            if (ticket.Accepted || File.Exists(pending)) Hold(batch, error.Message);
+            if (ticket.Accepted || File.Exists(pending)) Hold(batch, ticket.SubmissionError() ?? error.Message);
             throw;
         }
     }
 
     private async Task<TestRunResult[]> Verify(RunTicket ticket, Guid[]? runs)
     {
+        if (ticket.SubmissionError() is { } error) throw new InvalidDataException(error);
         var batch = ticket.Identity.Batch;
         byte[] operation = File.ReadAllBytes(Path.Combine(DirectoryFor(batch), "operation.json"));
         if (!operation.AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(ticket.Operation)))
             throw new InvalidDataException("操作记录与准入信息不符。");
-        return await ticket.Identity.VerifyLocked(instance.Storage, runs).ConfigureAwait(false);
+        var records = await ticket.Identity.VerifyLocked(instance.Storage, runs).ConfigureAwait(false);
+        if (ticket.Submitted != null && records.Any(r => ticket.Submitted[r.StationId] != r.StationRunId))
+            throw new InvalidDataException("归档运行号与接纳时登记的工位不符。");
+        return records;
     }
 
     private bool Reviewed(RunTicket ticket)

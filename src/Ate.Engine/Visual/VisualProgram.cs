@@ -75,7 +75,7 @@ public static partial class VisualRun
                 if (jump && groups[parent].Last() != b) throw new InvalidDataException("循环跳转必须放在当前分支末尾");
                 if (b.Container && !groups.Contains(b.Id)) throw new InvalidDataException($"{b.Title} 缺少子步骤");
                 if (jump && loop == null || b.Input == "" && Signals.HasInput(b.Kind) &&
-                    b.Kind is not (BlockKind.Supply or BlockKind.Load or BlockKind.Note))
+                    b.Kind is not (BlockKind.Supply or BlockKind.Load or BlockKind.Note or BlockKind.Device))
                     throw new InvalidDataException($"{b.Title} 输入、循环或范围无效");
                 if (b.Kind == BlockKind.Probe) ProductModels.Resolve(project.Model, b);
                 if (b.Kind == BlockKind.Script)
@@ -148,7 +148,9 @@ public static partial class VisualRun
                 if (step.Parent != "" || groups[""].Last().Id != step.Id)
                     throw new InvalidDataException("异常收尾必须放在主序列末尾");
                 foreach (var b in groups[step.Id])
-                    if (b.Kind is not (BlockKind.Supply or BlockKind.Load or BlockKind.Note or BlockKind.Read) || b.Input != "")
+                    if (b.Kind == BlockKind.Device
+                        ? !Devices.DeviceHost.Current.Describe(project.DeviceRoles!.Single(r => r.Id == b.Device).Driver.Interface).Resolve(b.Action).SafeCleanup
+                        : b.Kind is not (BlockKind.Supply or BlockKind.Load or BlockKind.Note or BlockKind.Read) || b.Input != "")
                         throw new InvalidDataException("收尾仅支持独立的模拟电源、负载、读取和常量记录");
             }
             if (step.Kind != BlockKind.Parallel) continue;
@@ -158,7 +160,7 @@ public static partial class VisualRun
             {
                 foreach (var action in branch.Kind == BlockKind.Group ? groups[branch.Id] : [branch])
                 {
-                    if (action.Container || !action.HasOutput || action.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Component)
+                    if (action.Container || !action.HasOutput || action.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Component or BlockKind.Device)
                         throw new InvalidDataException("并行分支仅支持独立读取、等待、运算和判定，可用子流程组合");
                     if (locals.Contains(action.Input) || action.InputB != null && locals.Contains(action.InputB))
                         throw new InvalidDataException("并行分支间不能引用对方的结果");

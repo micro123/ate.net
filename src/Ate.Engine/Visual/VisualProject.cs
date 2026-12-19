@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Ate.Scripts;
 using Ate.Outputs;
 using Ate.Components;
+using Ate.Devices;
 
 namespace Ate.Visual;
 
@@ -13,7 +14,7 @@ public enum BlockKind
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
     Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit,
-    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection, Channel, Window, Component
+    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection, Channel, Window, Component, Device
 }
 
 public sealed record DiagramPosition(int X, int Y);
@@ -38,6 +39,8 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ComponentCall? Component { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeviceAction? Action { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiagramPosition? DataPosition { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WaveSampling? Sampling { get; init; }
@@ -48,7 +51,8 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     public bool Loop => Kind is BlockKind.Sweep or BlockKind.Repeat;
     public bool Condition => Kind is BlockKind.IfInside or BlockKind.IfOutside;
     public bool Container => Loop || Condition || Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Parallel or BlockKind.Cleanup;
-    public bool HasOutput => Kind == BlockKind.Component ? Judge : Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call or BlockKind.Inspection);
+    public bool HasOutput => Kind == BlockKind.Device ? Action is { Result.Length: > 0 } :
+        Kind == BlockKind.Component ? Judge : Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call or BlockKind.Inspection);
     public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter or BlockKind.Channel or BlockKind.Window;
     public bool Judge => Component is { Primary.Length:>0 } || Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
 }
@@ -69,6 +73,8 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PcsPlan? Pcs { get; init; }
     public Instrument[] Devices { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeviceRole[]? DeviceRoles { get; init; }
     public Spec[] Specs { get; init; } = [];
     public string Model { get; init; } = "DC5";
     public double Nominal { get; init; } = 5.01;
@@ -94,7 +100,8 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     [JsonIgnore] public OperatorPlan Operation => Inspections?.Library(this).Content.Catalog is { } catalog
         ? Operator.ApplyPolicy(catalog) : Pcs == null ? Operator : Operator.PcsLayout();
     public VisualProject WithDisplay(ViewDesign? design) => (this with { Display = design }).WithSchema();
-    internal VisualProject WithSchema() => this with { Schema = RequiresNewReader ? 2 : 1 };
+    internal VisualProject WithSchema() => this with { Schema = RequiredSchema };
+    private int RequiredSchema => DeviceRoles != null ? 3 : RequiresNewReader ? 2 : 1;
     private bool RequiresNewReader => Inspections != null || Display != null || Libraries != null || Tables != null || Blocks?.Any(b => b?.Sampling != null || b?.Component != null) == true;
     internal int MaximumBytes => Pcs != null || Tables != null || Inspections != null ? 64_000_000 : Libraries == null ? 4_000_000 : 12_000_000;
 
@@ -152,7 +159,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public void Validate()
     {
         ScriptRelease.ValidName(Name);
-        if (Schema != (RequiresNewReader ? 2 : 1) || Blocks is not { Length: <= 512 } || Devices == null || Specs == null ||
+        if (Schema != RequiredSchema || Blocks is not { Length: <= 512 } || Devices == null || Specs == null ||
             Dashboard == null || Report == null || Operator == null || !double.IsFinite(Nominal) ||
             !double.IsFinite(Resistance) || Resistance < 0 || (FaultStation != "" && !StationProfile.ValidId(FaultStation)))
             throw new InvalidDataException("工程版本、模型或规模无效");
@@ -214,6 +221,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
             if (b.Container) stack.Add(b.Id);
         }
         SimDriver.Validate(this);
+        DeviceHost.Validate(this);
         var specs = new HashSet<(string, string)>();
         foreach (var spec in Specs)
             if (spec == null || string.IsNullOrWhiteSpace(spec.Name) || spec.Model == null || string.IsNullOrWhiteSpace(spec.Unit) ||

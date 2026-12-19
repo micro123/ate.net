@@ -8,7 +8,7 @@ using SimpleSharp.TestEngine.Communication;
 
 namespace Ate.Simulation;
 
-internal enum SourceFault { None, Disconnect, Late, Malformed, StuckOn, LostEnable, Hold }
+internal enum SourceFault { None, Disconnect, Late, Malformed, StuckOn, LostEnable, Hold, Identity }
 
 /// <summary>Independent instrument state. Both transports parse the same SCPI lines.</summary>
 internal sealed class SimulatedSource : IAsyncDisposable
@@ -86,7 +86,7 @@ internal sealed class SimulatedSource : IAsyncDisposable
         string? reply = null;
         switch (command)
         {
-            case "*IDN?": reply = "ATE,SIM-DC," + Id + ",1"; break;
+            case "*IDN?": reply = "ATE,SIM-DC," + (Fault == SourceFault.Identity ? "unknown" : Id) + ",1"; break;
             case "OUTP?": reply = Enabled ? "1" : "0"; break;
             case "OUTP ON":
                 Enabled = true;

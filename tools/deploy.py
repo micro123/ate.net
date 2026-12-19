@@ -127,6 +127,11 @@ def host_checklist(data, app, version, rid):
     require(rid != "linux-arm64" or app == HEADLESS, "unsupported desktop platform")
     require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version), "invalid release version")
     expected = {app, "Ate.Remote"}
+    # Device projects share the same non-GUI runtime on all three hosts. Keep the complete
+    # pre-device dependency set readable and reject partial additions in either profile.
+    if "Ate.DeviceRuntime.dll" in data:
+        expected.update({"Ate.DeviceRuntime", "Ate.Power", "SimpleSharp.Values",
+                         "SimpleSharp.Communication", "SimpleSharp.TestEngine.Communication"})
     native = set()
     other = set()
     virtual = set()
@@ -209,7 +214,8 @@ def verify(data):
 
 def read_archive(path):
     with zipfile.ZipFile(path) as z:
-        require(len(z.infolist()) <= len(files(APPS[0])) + 3 and sum(i.file_size for i in z.infolist()) <= MAX, "oversize archive")
+        largest = files(APPS[0]) | {MANIFEST, "Ate.Remote.dll", "Ate.DeviceRuntime.dll", "Ate.Power.dll"}
+        require(len(z.infolist()) <= len(largest) and sum(i.file_size for i in z.infolist()) <= MAX, "oversize archive")
         require(len(z.namelist()) == len(set(z.namelist())), "duplicate filenames")
         data = {i.filename: z.read(i) for i in z.infolist()}
         preview = json.loads(data[MANIFEST])

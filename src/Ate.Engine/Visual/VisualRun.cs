@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using SimpleSharp.TestEngine;
 using Ate.Scripts;
 using Ate.Components;
+using Ate.Devices;
 
 namespace Ate.Visual;
 
@@ -26,6 +27,8 @@ public static partial class VisualRun
     {
         public readonly ExtensionExecution Extensions = extensions;
         public StationPlan? Plan { get; init; }
+        public DeviceExecution? Devices { get; init; }
+        public readonly HashSet<string> ProtectedRoles = [];
         public readonly StationSubmission Submission = new();
         public readonly ConcurrentDictionary<string,string> WaveIds = new();
         public readonly Guid Batch = batch;
@@ -86,7 +89,7 @@ public static partial class VisualRun
                     ["findings"] = TestValue.List(findings.Select(row => row.Encode()))
                 }, state);
             }
-            var device = b.Device == "" ? null : frame.Project.Devices.Single(d => d.Id == b.Device);
+            var device = b.Device == "" || b.Kind == BlockKind.Device ? null : frame.Project.Devices.Single(d => d.Id == b.Device);
             var port = frame.Plan?.Port(frame.Station.Id, StationPlan.Role(b));
             if (device != null && port != null) device = port.Bind(device);
             double waitMs = 0;
@@ -101,8 +104,12 @@ public static partial class VisualRun
             double value = input;
             TestValue? capture = null;
             Trace? trace = null;
+            var output = new Dictionary<string, TestValue>();
             switch (b.Kind)
             {
+                case BlockKind.Device:
+                    value = await frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token);
+                    break;
                 case BlockKind.Load:
                 case BlockKind.Supply:
                 case BlockKind.Retest:
@@ -172,11 +179,10 @@ public static partial class VisualRun
             if (!double.IsFinite(value)) throw new InvalidDataException($"{b.Title} 结果无效");
             frame.Numbers[b.Id] = value;
             var verdict = TestVerdict.NotEvaluated;
-            var output = new Dictionary<string, TestValue>
-            {
-                ["node"] = TestValue.String(b.Id), ["title"] = TestValue.String(b.Title),
-                ["value"] = TestValue.Numeric(value), ["unit"] = TestValue.String(b.Unit)
-            };
+            output["node"] = TestValue.String(b.Id);
+            output["title"] = TestValue.String(b.Title);
+            output["value"] = TestValue.Numeric(value);
+            output["unit"] = TestValue.String(b.Unit);
             if (port != null)
             {
                 output["resource"] = TestValue.String(port.Resource);
@@ -205,10 +211,10 @@ public static partial class VisualRun
 
     private static (TestRegistry Registry, CompiledTestPlan Plan) Build(VisualProject project, int version,
         Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading = null, StationPlan? stationsPlan = null,
-        PublishedDebug? debug = null)
+        PublishedDebug? debug = null, DeviceExecution? devices = null, string? packageId = null)
     {
         var program = Compile(project);
-        var registry = new TestRegistry();
+        var registry = DeviceExecution.Registry(project, devices?.Providers ?? []);
         var timeout = TimeSpan.FromMinutes(project.TimeoutMinutes ?? 10);
         var flows = new ComponentFlows(project,program,registry);
         var steps = program.Select((op, index) =>
@@ -217,13 +223,24 @@ public static partial class VisualRun
             if (op.Node.Component != null) return flows.Publish(op,Create,timeout);
             flows.Units(flows.Scalars(op));
             string type = $"visual.{index}";
-            registry.Register(new TestStepRegistration(type, 1, [],
+            bool device = op.Node.Kind == BlockKind.Device;
+            var registration = new TestStepRegistration(type, 1, [],
                 [new("node", TestValueKind.Text, false), new("title", TestValueKind.Text, false), new("value", TestValueKind.Number, false),
                  new("label", TestValueKind.Text, false), new("record", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),
                  new("low", TestValueKind.Number, false), new("high", TestValueKind.Number, false),
                  new("resource", TestValueKind.Text, false), new("channel", TestValueKind.Text, false),
                  new("waitMs", TestValueKind.Number, false, Unit: "ms"),
-                 new("wave", TestValueKind.Artifact, false), PcsFinding.Schema, ..flows.Scalars(op)],Create));
+                 new("wave", TestValueKind.Artifact, false), PcsFinding.Schema, ..flows.Scalars(op),
+                 ..device ? DeviceExecution.Evidence : Array.Empty<TestParameter>()],Create);
+            if (device)
+            {
+                var role = project.DeviceRoles!.Single(r => r.Id == op.Node.Device);
+                registration = registration with
+                {
+                    RequiredDeviceInterfaces = new Dictionary<string, TestContractId> { [role.Id] = role.Driver.Interface }
+                };
+            }
+            registry.Register(registration);
             return new TestStepDefinition { Id = $"n{index}", TypeId = type, Title = op.Node.Title,
                 Timeout = op.Node.Kind == BlockKind.Wait ? timeout : TimeSpan.FromMinutes(observe == null ? 1 : 5) };
         }).ToArray();
@@ -247,6 +264,8 @@ public static partial class VisualRun
         }
         List<TestParameter> parameters = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
+        if (packageId != null)
+            parameters.Add(new("packageId", TestValueKind.Text, Default: TestValue.String(packageId)));
         if (debug != null)
         {
             parameters.Add(new("packageId", TestValueKind.Text, Default: TestValue.String(debug.PackageId)));
@@ -264,6 +283,7 @@ public static partial class VisualRun
             Id = PlanId, Title = project.Name, Version = version,
             Inputs = parameters.ToArray(),
             RunTimeout = timeout,
+            RetainResourcesForRun = project.DeviceRoles != null,
             Main = new() { Id = "main", Kind = TestNodeKind.Sequence, Children = children },
             Cleanup = new() { Id = "cleanup", Kind = TestNodeKind.Sequence, Children = cleanup }
         });
@@ -284,10 +304,15 @@ public static partial class VisualRun
         CancellationToken token, int version = 0, Action<TestRunResult>? completed = null,
         Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null, Action<NodeEvent>? reading = null,
         Dictionary<string,ExtensionStore.Installed>? approved = null, StationPlan? stationsPlan = null,
-        PublishedDebug? debug = null)
+        PublishedDebug? debug = null, DeviceExecution? devices = null, Action<string, Guid>? registered = null, string? packageId = null)
     {
         if (admission == null && debug == null) token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
+        if (project.DeviceRoles != null)
+        {
+            project = System.Text.Json.JsonSerializer.Deserialize<VisualProject>(project.Bytes(), VisualProject.Json)!;
+            if (devices == null) Check(project, token);
+        }
         if (project.Inspections != null)
         {
             project.Operation.ValidateSerials(stations);
@@ -297,23 +322,31 @@ public static partial class VisualRun
         var id = debug?.Batch ?? admission?.Batch ?? Guid.NewGuid();
         using var extensions = new ExtensionExecution(approved ?? ExtensionStore.Verify(project));
         stationsPlan ??= StationPlan.For(project);
-        using var reservation = new BenchReservation(stationsPlan, stations);
-        var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions) { Plan = stationsPlan });
-        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan, debug);
+        using var reservation = devices == null ? new BenchReservation(stationsPlan, stations) : null;
+        await using var equipment = devices ?? (project.DeviceRoles == null ? null : DeviceExecution.Prepare(project, stationsPlan, stations));
         string folder = Path.Combine(storage, id.ToString("N"));
         project.Save(Path.Combine(folder, "source.atevis"));
         stationsPlan.Save(folder);
         admission?.Save(folder);
+        if (equipment != null) await equipment.OpenAsync(token);
+        var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions)
+            { Plan = stationsPlan, Devices = equipment });
+        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan, debug, equipment, packageId);
         TestRunResult[] runs;
         await using (var data = new TestDataStore(Path.Combine(folder, "data")) { UseWindowsWriteThrough = true })
         {
             await using var host = new TestEngineHost(registry, data, stationsPlan.Options);
-            foreach (var s in stations) host.ConfigureStation(new(s.Id, []));
+            if (equipment != null) await equipment.ConnectAsync(host, token);
+            foreach (var s in stations) host.ConfigureStation(new(s.Id, equipment?.Station(s.Id) ?? []));
             runs = await Task.WhenAll(stations.Select(async s =>
             {
                 var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 || debug != null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
                     Report: new("visual", 1, project.Name), ReportDirectory: Path.Combine(folder, "reports", s.Id), ReportRequired: true);
-                var run = await frames[s.Id].Submission.Run(host,s,plan,options,token,stationsPlan.Submitted);
+                var run = await frames[s.Id].Submission.Run(host,s,plan,options,token,(station, runId) =>
+                {
+                    registered?.Invoke(station, runId);
+                    stationsPlan.Submitted?.Invoke(station, runId);
+                });
                 run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed?.Invoke(run);
                 return run;

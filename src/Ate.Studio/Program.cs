@@ -11,6 +11,7 @@ using SimpleSharp.Gui.Rendering;
 using SimpleSharp.TestEngine;
 
 if (args is ["--script-worker"]) return Ate.Scripts.ScriptWorker.Serve();
+Ate.Simulation.SimulationRuntime.Install();
 
 if (args is ["--pack-plugin", var folder, var destination])
 {
@@ -127,6 +128,8 @@ return DesktopThread.Run(() =>
     if (!legacy && !args.Contains("--lab") && !args.Contains("--scripts"))
     {
         var desk = new VisualDesk(storage, app.Dispatcher);
+        desk.ChooseBenchFile = () => platform.Files.OpenFile(window, new() { Title = "从调试配置新建设备工程",
+            Filters = [new("设备调试配置", "*.atebench")] }).Paths.FirstOrDefault();
         if (runnerData != null) desk.RunnerStorage = runnerData;
         desk.Choose = () => platform.Files.OpenFile(window, new() { Title = "打开可视化工程", Filters = [new("可视化工程", "*.atevis")] }).Paths.FirstOrDefault();
         desk.ChooseProjects = () => platform.Files.OpenFile(window, new() { Title = "添加到工程树", AllowMultiple = true, Filters = [new("可视化工程", "*.atevis")] }).Paths.ToArray();

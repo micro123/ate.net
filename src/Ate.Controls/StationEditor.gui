@@ -69,14 +69,14 @@ layout for StationEditor {
                     Grid.Row: 1
                     Padding: "0,0,12,0"
                     BackgroundColor: Color.FromRgb(0xDFEBF5)
-                    Grid {
+                    Grid WiringHeader {
                         ColumnSpec: "*,2*,126,66,70"
                         ColumnSpacing: 6
                         TextBlock { use MonitorText; Text: "工位"; Margin: "6,0" }
-                        TextBlock { Grid.Column: 1; use MonitorText; Text: "实际仪器名" }
-                        TextBlock { Grid.Column: 2; use MonitorText; Text: "共享方式" }
-                        TextBlock { Grid.Column: 3; use MonitorText; Text: "总通道" }
-                        TextBlock { Grid.Column: 4; use MonitorText; Text: "通道号" }
+                        TextBlock DeviceHeading { Grid.Column: 1; use MonitorText; Text: "实际仪器名" }
+                        TextBlock AccessHeading { Grid.Column: 2; use MonitorText; Text: "共享方式" }
+                        TextBlock CapacityHeading { Grid.Column: 3; use MonitorText; Text: "总通道" }
+                        TextBlock ChannelHeading { Grid.Column: 4; use MonitorText; Text: "通道号" }
                     }
                 }
                 ScrollViewer Rows { Grid.Row: 2; VerticalScrollBarVisibility: ScrollBarVisibility.Visible; AccessibleName: "各工位的仪器接线" }

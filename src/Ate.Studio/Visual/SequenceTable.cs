@@ -12,6 +12,8 @@ public sealed partial class VisualDesk
         BlockKind.Probe => b.Values + " · " + N(b.Value),
         BlockKind.Script => b.Code,
         BlockKind.Component => $"{b.Component!.Package} / {b.Component.Node}",
+        BlockKind.Device => b.Device + (b.Unit.Length == 0 ? "" :
+            b.HasOutput ? "  →  " + b.Unit : "  ·  " + (b.Input == "" ? N(b.Value) : b.Input) + " " + b.Unit),
         BlockKind.Report => "仅记录   " + b.Unit,
         _ when ScalarMath.Binary(b.Kind) => ScalarMath.Formula(b.Kind) + (b.Input == "" || b.InputB == null ? "   未连接" : "   " + b.Unit),
         BlockKind.Absolute => "|A|   " + b.Unit,
@@ -89,7 +91,7 @@ public sealed partial class VisualDesk
             }
             Cell(1, ScalarMath.Binary(b.Kind) ? $"{source}  /  {nodes.GetValueOrDefault(b.InputB ?? "")?.Title ?? "—"}" : source);
             Cell(2, Summary(Project.Resolve(b)));
-            Cell(3, b.Id);
+            Cell(3, b.Kind == BlockKind.Device && !b.HasOutput ? "—" : b.Id);
         }
         _treeBinding = tree.Connect(children[""], b => b.Id, b => children[b.Id], b =>
         {

@@ -1,5 +1,6 @@
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
+using Ate.Devices;
 
 namespace Ate.Controls;
 
@@ -13,13 +14,9 @@ public sealed partial class StationEditor : ContainerControl
     private readonly Action<StationProfile> _validate;
     private readonly Action<StationProfile?> _apply;
     private readonly Action _close;
-    private sealed record Wiring(string Name, int Access, string Capacity, string Channel);
-    private sealed record Row(TextBox Device, ComboBox Sharing, TextBox Capacity, TextBox Channel)
-    {
-        public Wiring Read() => new(Device.Text.Trim(), Sharing.SelectedIndex, Capacity.Text.Trim(), Channel.Text.Trim());
-    }
+    private sealed record Wiring(string Name, int Access, string Capacity, string Channel, SimulationLink? Connection = null);
     private readonly Dictionary<(string Role, string Id), Wiring> _draft = [];
-    private readonly Dictionary<string, Row> _rows = [];
+    private readonly Dictionary<string, Func<Wiring>> _rows = [];
     private InstrumentRole[] _roles = [];
     private string[] _ids = [];
     private InstrumentRole? _editing;
@@ -67,7 +64,7 @@ public sealed partial class StationEditor : ContainerControl
         ParallelInput.Text = (profile?.MaxParallel ?? Math.Min(8, _ids.Length)).ToString();
         foreach (var map in profile?.Mappings ?? [])
             foreach (var (id, channel) in map.Ports)
-                _draft[(map.Role, id)] = new(map.Resource, (int)map.Access, map.Capacity.ToString(), channel.ToString());
+                _draft[(map.Role, id)] = new(map.Resource, (int)map.Access, map.Capacity.ToString(), channel.ToString(), map.Connection);
         var known = _program?.Roles.ToArray() ?? [];
         var missing = _draft.Keys.Select(k => k.Role).Distinct().Where(role => !known.Any(r => r.Id == role));
         _roles = [..known, ..missing.Select(r => new InstrumentRole(r, r + " · 未匹配", "", ""))];
@@ -91,7 +88,7 @@ public sealed partial class StationEditor : ContainerControl
         if (_editing == null) return;
         foreach (var (id, row) in _rows)
         {
-            var wire = row.Read();
+            var wire = row();
             var key = (_editing.Id, id);
             if (wire.Name.Length == 0) _draft.Remove(key);
             else _draft[key] = wire;
@@ -112,14 +109,25 @@ public sealed partial class StationEditor : ContainerControl
         }
 
         Role.ToolTipText = role.Title;
+        bool simulated = role.Simulation != null;
+        WiringHeader.ColumnSpec = simulated ? "*,2*,132,76,116" : "*,2*,126,66,70";
+        DeviceHeading.Text = simulated ? "模拟资源名" : "实际仪器名";
+        AccessHeading.Text = simulated ? "传输" : "共享方式";
+        CapacityHeading.Text = simulated ? "超时 ms" : "总通道";
+        ChannelHeading.Text = simulated ? "故障注入" : "通道号";
+        Access.IsEnabled = Capacity.IsEnabled = !simulated;
+        Sequential.Text = simulated ? "每站独立" : "依次分配";
+        Sequential.ToolTipText = simulated ? "按工位名称生成不同的模拟资源" : "按扫码顺序从 CH1 开始分配";
+        Same.Text = simulated ? "整机共用" : "共用 CH1";
         string hint = role.Resource == "" ? "程序默认模拟值" : $"默认  {role.Resource}  {role.Channel}";
         int count = _draft.Keys.Count(k => k.Role == role.Id);
         RoleHint.ToolTipText = RoleHint.Text = $"{hint}\n已分配 {count} / {_ids.Length} 个工位\n多台仪器可逐行设置。";
         var first = _draft.GetValueOrDefault((role.Id, _ids[0]));
-        Device.Text = first?.Name ?? (role.Resource.Length > 0 && !role.Resource.Contains("{station}") ? role.Resource : "DAQ1");
+        Device.Text = simulated ? role.Id : first?.Name ?? (role.Resource.Length > 0 && !role.Resource.Contains("{station}") ? role.Resource : "DAQ1");
         Access.SelectedIndex = first?.Access ?? 0;
         Same.IsEnabled = Access.SelectedIndex == 0 || _ids.Length == 1;
-        Capacity.Text = first?.Capacity ?? _ids.Length.ToString();
+        Capacity.Text = simulated ? "1" : first?.Capacity ?? _ids.Length.ToString();
+        if (simulated) RoleHint.ToolTipText = RoleHint.Text = $"仿真 · 整机独占\n同名资源在各工位间分时使用。\n导出配置可切换传输和注入故障。";
 
         var table = new Grid { RowSpec = string.Join(",", _ids.Select(_ => "38")), RowSpacing = 4 };
         foreach (var id in _ids)
@@ -128,21 +136,54 @@ public sealed partial class StationEditor : ContainerControl
             TextBox Box(string title, string value) => new() { Text = value, AccessibleName = id + " " + title };
             var name = new TextBlock { Text = id, ToolTipText = id, FontSize = 14, VerticalAlignment = Alignment.Center,
                 Margin = new(6, 0), ScrollOnOverflow = true, Wrap = false };
-            var row = new Row(Box("仪器", item?.Name ?? ""),
-                new() { Items = Sharing, SelectedIndex = item?.Access ?? 0, AccessibleName = id + " 共享方式" },
-                Box("通道总数", item?.Capacity ?? "1"), Box("通道号", item?.Channel ?? "1"));
-            var line = new Grid { ColumnSpec = "*,2*,126,66,70", ColumnSpacing = 6 };
-            Grid.SetColumn(row.Device, 1);
-            Grid.SetColumn(row.Sharing, 2);
-            Grid.SetColumn(row.Capacity, 3);
-            Grid.SetColumn(row.Channel, 4);
-            line.Add(name, row.Device, row.Sharing, row.Capacity, row.Channel);
-            Grid.SetRow(line, _rows.Count);
+            var line = new Grid { ColumnSpec = WiringHeader.ColumnSpec, ColumnSpacing = 6 };
+            var resource = Box("仪器", item?.Name ?? (simulated ? role.Resource.Replace("{station}", id) : ""));
+            void Cells(Control second, Control third, Control fourth)
+            {
+                Grid.SetColumn(resource, 1);
+                Grid.SetColumn(second, 2);
+                Grid.SetColumn(third, 3);
+                Grid.SetColumn(fourth, 4);
+                line.Add(name, resource, second, third, fourth);
+            }
+            if (role.Simulation != null)
+            {
+                var link = item?.Connection ?? role.Simulation;
+                var transport = new ComboBox { AccessibleName = id + " 模拟传输",
+                    Items = role.Transports.Select(v => v switch { "tcp" => "回环 TCP", "uart" => "虚拟 UART", _ => "内存" }).ToArray(),
+                    SelectedIndex = role.Transports.IndexOf(link.Transport) };
+                var timeout = Box("通信超时", link.TimeoutMs.ToString());
+                var fault = new ComboBox { AccessibleName = id + " 故障注入", Items = role.Faults.Select(FaultLabel).ToArray(),
+                    SelectedIndex = role.Faults.IndexOf(link.Fault) };
+                Cells(transport, timeout, fault);
+                _rows.Add(id, () =>
+                {
+                    var next = link with { Transport = role.Transports.ElementAtOrDefault(transport.SelectedIndex) ?? link.Transport,
+                        Fault = role.Faults.ElementAtOrDefault(fault.SelectedIndex) ?? link.Fault,
+                        TimeoutMs = int.TryParse(timeout.Text, out int n) ? n : -1 };
+                    return new(resource.Text.Trim(), 0, "1", "1", item?.Connection == null && next == role.Simulation ? null : next);
+                });
+            }
+            else
+            {
+                var access = new ComboBox { Items = Sharing, SelectedIndex = item?.Access ?? 0, AccessibleName = id + " 共享方式" };
+                var capacity = Box("通道总数", item?.Capacity ?? "1");
+                var channel = Box("通道号", item?.Channel ?? "1");
+                Cells(access, capacity, channel);
+                _rows.Add(id, () => new(resource.Text.Trim(), access.SelectedIndex, capacity.Text.Trim(), channel.Text.Trim(), item?.Connection));
+            }
+            Grid.SetRow(line, table.Children.Count);
             table.Add(line);
-            _rows.Add(id, row);
         }
         Rows.Content = table;
     }
+
+    private static string FaultLabel(string fault) => fault switch
+    {
+        "none" => "正常", "identity" => "身份不符", "late" => "延迟应答", "disconnect" => "断开连接",
+        "malformed" => "无效读数", "stuckon" => "关断失效", "lostenable" => "开启后失联",
+        "crc" => "校验错误", "short" => "响应截断", _ => fault
+    };
 
     private void GenerateIds() => Try(() =>
     {
@@ -183,6 +224,18 @@ public sealed partial class StationEditor : ContainerControl
         if (!ParseIds().SequenceEqual(_ids)) throw new InvalidDataException("请先更新工位列表。");
         string name = Device.Text.Trim();
         if (name == "") throw new InvalidDataException("请指定实际仪器名。");
+        if (_editing.Simulation != null)
+        {
+            Store();
+            foreach (var id in _ids)
+            {
+                var key = (_editing.Id, id);
+                _draft[key] = new(sequential ? name + "-" + id : name, 0, "1", "1", _draft.GetValueOrDefault(key)?.Connection);
+            }
+            ShowRole();
+            Message("已分配模拟资源，应用前请核对传输与故障设置。");
+            return;
+        }
         int capacity = Number(Capacity.Text, 4096, "通道总数");
         if (sequential && capacity < _ids.Length) throw new InvalidDataException("通道数不足。可在下表逐个填写各台仪器和通道。");
         for (int i = 0; i < _ids.Length; i++)
@@ -202,12 +255,13 @@ public sealed partial class StationEditor : ContainerControl
         else if (CountInput.Text.Trim() != _ids.Length.ToString())
             throw new InvalidDataException("请先点“生成工位”，或将工位数改回 " + _ids.Length + "。");
         Store();
-        var mappings = _draft.GroupBy(x => (x.Key.Role, x.Value.Name, x.Value.Access, x.Value.Capacity))
+        var mappings = _draft.GroupBy(x => (x.Key.Role, x.Value.Name, x.Value.Access, x.Value.Capacity, x.Value.Connection))
             .Select(g => new InstrumentMapping(g.Key.Role, g.Key.Name, (InstrumentAccess)g.Key.Access,
                 Number(g.Key.Capacity, 4096, g.Key.Name + " 通道总数"),
-                g.ToDictionary(x => x.Key.Id, x => Number(x.Value.Channel, 4096, x.Key.Id + " 通道号")))).ToArray();
+                g.ToDictionary(x => x.Key.Id, x => Number(x.Value.Channel, 4096, x.Key.Id + " 通道号")))
+                { Connection = g.Key.Connection }).ToArray();
         var result = new StationProfile(_ids, (StationMode)Mode.SelectedIndex,
-            Number(ParallelInput.Text, _ids.Length, "并发上限"), mappings);
+            Number(ParallelInput.Text, _ids.Length, "并发上限"), mappings, mappings.Any(m => m.Connection != null) ? 2 : 1);
         result.Validate();
         _validate(result);
         return result;

@@ -108,6 +108,7 @@ internal sealed class PackageLibrary
 
     internal static string? Restriction(RunPackage package)
     {
+        if (package.Visual?.DeviceRoles != null) return "FormatUnsupported";
         if (package.Visual is not { } project || package.UsesWorker) return "ScriptUnsupported";
         if (project.HasInspectionPlan) return "InspectionUnsupported";
         if (package.Operation is { Unique:true } or { Review:true } or { Checks.Length: > 0 }) return "OperatorRequired";

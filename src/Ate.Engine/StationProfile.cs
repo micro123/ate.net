@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ate.Components;
+using Ate.Devices;
 using Ate.Scripts;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
@@ -17,7 +18,11 @@ public enum InstrumentAccess { Exclusive, Channels }
 
 // Roles belong to the program. The physical endpoint and the wiring belong to a particular bench.
 public sealed record InstrumentMapping(string Role, string Resource, InstrumentAccess Access, int Capacity,
-    Dictionary<string, int> Ports);
+    Dictionary<string, int> Ports)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SimulationLink? Connection { get; init; }
+}
 
 public sealed record StationProfile(string[] Stations, StationMode Mode, int MaxParallel, InstrumentMapping[] Mappings,
     int Schema = 1)
@@ -36,7 +41,7 @@ public sealed record StationProfile(string[] Stations, StationMode Mode, int Max
 
     public void Validate()
     {
-        if (Schema != 1 || !Enum.IsDefined(Mode) || Stations is not { Length: >= 1 and <= Maximum } ||
+        if (Schema != (Mappings?.Any(m => m?.Connection != null) == true ? 2 : 1) || !Enum.IsDefined(Mode) || Stations is not { Length: >= 1 and <= Maximum } ||
             Stations.Any(s => !ValidId(s)) || Stations.Distinct(StringComparer.OrdinalIgnoreCase).Count() != Stations.Length)
             throw new InvalidDataException("工位名称必须唯一，限 1 至 24 位英文、数字、横线或下划线，最多 256 个工位。");
         if (MaxParallel < 1 || MaxParallel > Stations.Length)
@@ -53,6 +58,7 @@ public sealed record StationProfile(string[] Stations, StationMode Mode, int Max
                 map.Resource.Any(char.IsControl) || !Enum.IsDefined(map.Access) || map.Capacity is < 1 or > 4096 ||
                 map.Ports is not { Count: > 0 and <= Maximum })
                 throw new InvalidDataException("仪器名、访问方式或通道数无效。");
+            map.Connection?.Validate();
             if (devices.TryGetValue(map.Resource, out var prior) && prior != (map.Access, map.Capacity))
                 throw new InvalidDataException($"{map.Resource} 的访问方式或通道数不一致。");
             devices[map.Resource] = (map.Access, map.Capacity);
@@ -108,9 +114,15 @@ public sealed record StationProfile(string[] Stations, StationMode Mode, int Max
     }
 }
 
-public sealed record InstrumentRole(string Id, string Title, string Resource, string Channel);
-internal sealed record InstrumentPort(string Resource, string Channel, InstrumentAccess Access, int Capacity = 0)
+public sealed record InstrumentRole(string Id, string Title, string Resource, string Channel)
 {
+    public SimulationLink? Simulation { get; init; }
+    public ImmutableArray<string> Transports { get; init; } = [];
+    public ImmutableArray<string> Faults { get; init; } = [];
+}
+internal sealed record InstrumentPort(string Resource, string Channel, InstrumentAccess Access, int Capacity = 0, SimulationLink? Connection = null)
+{
+    internal string? DeviceLanguage { get; init; }
     internal Instrument Bind(Instrument device) => device with
     {
         Resource = Resource,
@@ -142,8 +154,14 @@ public sealed class StationPlan
         SimDriver.Role(block.Kind) != "" || block.Kind == BlockKind.Capture ? "#" + block.Id : null;
     private static IEnumerable<InstrumentRole> VisualRoles(VisualProject project)
     {
+        foreach (var role in project.DeviceRoles ?? [])
+        {
+            var domain = DeviceHost.Current.Describe(role.Driver.Interface);
+            yield return new(role.Id, role.Id + " · " + domain.Title, role.Id + "-{station}", "CH1")
+                { Simulation = role.Link, Transports = [..domain.Transports], Faults = [..domain.Faults] };
+        }
         var devices = project.Devices.ToDictionary(d => d.Id);
-        foreach (var b in project.Blocks.Where(b => Role(b) != null).DistinctBy(b => (b.Device, Role(b))))
+        foreach (var b in project.Blocks.Where(b => b.Kind != BlockKind.Device && Role(b) != null).DistinctBy(b => (b.Device, Role(b))))
         {
             if (b.Device != "")
             {
@@ -195,8 +213,10 @@ public sealed class StationPlan
         foreach (var map in profile?.Mappings ?? [])
         {
             if (!roles.Contains(map.Role)) throw new InvalidDataException($"当前程序没有仪器或采集节点 {map.Role}。");
+            if (map.Connection != null && project?.DeviceRoles?.Any(r => r.Id == map.Role) != true)
+                throw new InvalidDataException($"仅设备扩展角色允许覆写连接，{map.Role} 不支持。");
             foreach (var (id, channel) in map.Ports)
-                _ports.Add((id, map.Role), new(map.Resource, $"CH{channel}", map.Access, map.Capacity));
+                _ports.Add((id, map.Role), new(map.Resource, $"CH{channel}", map.Access, map.Capacity, map.Connection));
         }
         var parallel = _ports.Values.Where(p => p.Access == InstrumentAccess.Channels)
             .Select(p => p.Resource).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -208,6 +228,17 @@ public sealed class StationPlan
                 if (parallel.Contains(name)) throw new InvalidDataException($"{role.Id} 仍按整机使用 {name}，请明确分配通道。");
                 _ports.Add((id, role.Id), new(name, role.Channel, InstrumentAccess.Exclusive));
             }
+        if (project?.DeviceRoles != null)
+        {
+            var disabled = project.DisabledSteps();
+            var active = project.Blocks.Where(b => b.Kind == BlockKind.Device && !disabled.Contains(b.Id))
+                .Select(b => b.Device).ToHashSet();
+            foreach (var device in DeviceExecution.Bind(project, this, Ids))
+            {
+                var key = (device.Station, device.Role);
+                _ports[key] = _ports[key] with { DeviceLanguage = active.Contains(device.Role) ? device.Driver.Language : "" };
+            }
+        }
     }
 
     internal InstrumentPort? Port(string station, string? role) =>
@@ -215,7 +246,7 @@ public sealed class StationPlan
     internal IEnumerable<InstrumentPort> Ports(IEnumerable<StationInput> inputs)
     {
         var selected = inputs.Select(s => s.Id).ToHashSet();
-        return _ports.Where(p => selected.Contains(p.Key.Station)).Select(p => p.Value);
+        return _ports.Where(p => selected.Contains(p.Key.Station) && p.Value.DeviceLanguage != "").Select(p => p.Value);
     }
 
     internal static void Verify(string folder, TestRunResult run)

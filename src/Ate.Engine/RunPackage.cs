@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ate.Scripts;
+using Ate.Devices;
 
 namespace Ate;
 
@@ -18,7 +19,8 @@ public sealed class RunPackage
     };
     private const string VisualFormat = "ATE.NET/Visual/1";
     private const string ComposedFormat = "ATE.NET/Visual/2";
-    public const int VisualReaderVersion = 2;
+    private const string DeviceFormat = "ATE.NET/Visual/3";
+    public const int VisualReaderVersion = 3;
     private sealed record VisualEnvelope(string Format, int Version, VisualProject Project, string Checksum)
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MinimumRunner { get; init; }
@@ -26,14 +28,16 @@ public sealed class RunPackage
 
     private static VisualEnvelope EnvelopeFor(VisualProject project, int version) =>
         project.Schema == 1 ? new(VisualFormat,version,project,"") :
-            new(ComposedFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
+        project.Schema == 2 ? new(ComposedFormat,version,project,"") { MinimumRunner = 2 } :
+            new(DeviceFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
     private readonly ScriptRelease? _script;
     public ScriptRelease Release => _script ?? throw new InvalidOperationException("当前运行包为可视化工程");
     internal VisualProject? Visual { get; }
     public string Name => Visual?.Name ?? Release.Name;
     public int Version { get; }
-    internal string FormatName => Visual == null ? Format : Visual.Schema == 1 ? VisualFormat : ComposedFormat;
-    internal bool UsesWorker => Visual == null || Visual.Blocks.Any(b => b.Kind == BlockKind.Script);
+    internal string FormatName => Visual == null ? Format : EnvelopeFor(Visual, Version).Format;
+    internal bool UsesWorker => Visual == null || Visual.Blocks.Any(b => b.Kind == BlockKind.Script) ||
+        Visual.DeviceRoles?.Any(r => r.Driver.Language == "JavaScript") == true;
     public string Digest { get; }
     // Identity of the exact published envelope, including the release version.
     public string PackageId { get; private set; } = "";
@@ -142,7 +146,7 @@ public sealed class RunPackage
             PackageFormat.CheckGuiSize(bytes.Length);
             throw new GuiPackageUnsupportedException();
         }
-        if (format is VisualFormat or ComposedFormat)
+        if (format is VisualFormat or ComposedFormat or DeviceFormat)
         {
             var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
             if (visual.Project != null && bytes.Length > visual.Project.MaximumBytes + 1_000_000) throw new InvalidDataException("运行包大小无效");
@@ -221,10 +225,22 @@ public sealed class RunPackage
     // Hosted runs assign the batch only after acquiring an execution slot. The
     // callback returns after the durable intent and serial reservation agree.
     internal Task<BatchResult> ExecutePrepared(string storage, StationInput[] snapshot, CancellationToken token,
-        Action<SimpleSharp.TestEngine.TestRunResult>? completed, Action<NodeEvent>? reading, Func<OperatorAdmission?> admit)
+        Action<SimpleSharp.TestEngine.TestRunResult>? completed, Action<NodeEvent>? reading, Func<OperatorAdmission?> admit,
+        Action<string, Guid>? registered = null)
     {
         token.ThrowIfCancellationRequested();
         var approved = Visual == null ? null : Components.ExtensionStore.Verify(Visual);
+        var devices = Visual?.DeviceRoles == null ? null : DeviceExecution.Prepare(Visual, Stations, snapshot);
+        if (devices != null) return RunDevices();
+        async Task<BatchResult> RunDevices()
+        {
+            using var reservation = new BenchReservation(Stations, snapshot);
+            token.ThrowIfCancellationRequested();
+            return await VisualRun.Execute(storage, Visual!, snapshot, token, Version, completed, admission: admit(),
+                reading: reading, approved: approved, stationsPlan: Stations, devices: devices, registered: registered,
+                packageId: PackageId).ConfigureAwait(false);
+        }
+        token.ThrowIfCancellationRequested();
         var admission = admit();
         if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed,
             admission: admission, reading: reading, approved: approved, stationsPlan: Stations);

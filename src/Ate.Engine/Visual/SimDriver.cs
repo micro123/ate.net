@@ -127,7 +127,7 @@ public static class SimDriver
             if (!resources.TryAdd((d.Resource, d.Channel), d.Id))
                 throw new InvalidDataException($"{d.Resource} / {d.Channel} 被 {resources[(d.Resource,d.Channel)]} 和 {d.Id} 重复占用");
         }
-        foreach (var b in project.Blocks.Where(b => b.Device != ""))
+        foreach (var b in project.Blocks.Where(b => b.Device != "" && b.Kind != BlockKind.Device))
             if (!devices.TryGetValue(b.Device, out var d) || Role(b.Kind) != d.Kind)
                 throw new InvalidDataException(b.Title + " 仪器不存在或操作不匹配");
     }

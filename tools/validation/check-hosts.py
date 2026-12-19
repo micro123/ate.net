@@ -44,6 +44,9 @@ def check(archive, root):
     if native:
         check_worker(exe, env)
         print(app, rid, "standalone script worker passed")
+    if "Ate.DeviceRuntime.dll" in data:
+        for required in ("Ate.DeviceRuntime.dll", "Ate.Power.dll", "SimpleSharp.TestEngine.Communication.dll"):
+            reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != required}))
     if app != deploy["HEADLESS"]:
         reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != "Ate.Controls.dll"}))
         if rid == "win-x64":

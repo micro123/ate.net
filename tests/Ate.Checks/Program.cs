@@ -8,6 +8,7 @@ using SimpleSharp.Gui.Charts;
 using SimpleSharp.Gui.Dsl;
 using SimpleSharp.TestEngine;
 
+Ate.Simulation.SimulationRuntime.Install();
 return DesktopThread.Run(() =>
 {
     var output = Path.GetFullPath("build/validation");
@@ -22,6 +23,8 @@ return DesktopThread.Run(() =>
         if (args.Contains("--remote-debug")) { StationChecks.DebugRemote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--remote")) { StationChecks.Remote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--runner-core")) { StationChecks.Core(root); return 0; }
+        if (args.Contains("--device-project")) { StationChecks.DeviceProject(root).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--device-desktop")) { StationChecks.DeviceDesktop(root, args); return 0; }
         if (args.Contains("--gui-host")) { GuiHostChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args is ["--power-source"]) { VoltageSourceChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args is ["--communication"]) { CommunicationChecks.Run(root).GetAwaiter().GetResult(); return 0; }

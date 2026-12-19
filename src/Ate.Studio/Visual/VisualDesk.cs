@@ -3,6 +3,8 @@ using Ate.Controls;
 using Ate.Views;
 using Ate.Outputs;
 using Ate.Visual;
+using Ate.Devices;
+using Ate.Simulation;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Core;
@@ -34,6 +36,7 @@ public sealed partial class VisualDesk
     private bool _running;
     internal Task Pending = Task.CompletedTask;
     internal Func<string?>? Choose;
+    internal Func<string?>? ChooseBenchFile;
     internal Action? Scripts;
     private TextBox Name => Shell.Find<TextBox>("ProjectName");
     internal string Status { get => Shell.Find<TextBlock>("Message").Text; set => Shell.Find<TextBlock>("Message").Text = value; }
@@ -108,6 +111,7 @@ public sealed partial class VisualDesk
         Shell.Find<MenuItem>("GuideMenu").Click += (_, _) => Guard(() => { Page = "使用引导"; Refresh(); });
         Bind("Check", () => CheckPlan(publish: false));
         Bind("New", () => Replace(new("Untitled", []), null));
+        Shell.Find<MenuItem>("FromBenchMenu").Click += (_, _) => Guard(ImportBench);
         Bind("Open", () => { if (Choose?.Invoke() is { } path) OpenProject(path); });
         Bind("Example", () => Replace(VisualExamples.LoadSweep(), null));
         Bind("Scripts", () => Scripts?.Invoke());
@@ -240,11 +244,27 @@ public sealed partial class VisualDesk
         Refresh();
     }
 
+    private void ImportBench()
+    {
+        if (ChooseBenchFile?.Invoke() is not { } file) return;
+        var settings = BenchSettings.Open(RunPackage.ReadSnapshot(file, 512 * 1024, default));
+        NewDeviceProject(SimulationRuntime.FromBench(settings));
+    }
+
+    internal void NewDeviceProject(VisualProject project)
+    {
+        VisualRun.Check(project);
+        Replace(project, null);
+        _saved = "";
+        UpdateHeader();
+        Status = "已复制驱动和模拟参数。工位单独配置，回环端口自动分配。";
+    }
+
     internal void Edit(VisualProject next, string? selected = null)
     {
         next = next.Sync().WithSchema();
         next.Validate();
-        if ((next.HasInspectionPlan || next.Tables != null || next.Libraries != null) && next.Bytes().Length > next.MaximumBytes)
+        if ((next.HasInspectionPlan || next.Tables != null || next.Libraries != null || next.DeviceRoles != null) && next.Bytes().Length > next.MaximumBytes)
             throw new InvalidDataException($"工程超过 {next.MaximumBytes / 1_000_000} MB，修改未写入，请减少附件或按项目拆分");
         _upgrade = null;
         PreservePreview(next);
@@ -310,6 +330,7 @@ public sealed partial class VisualDesk
         BlockKind.Call => "调用已有流程", BlockKind.Repeat => "重复执行", BlockKind.Continue => "跳过本轮",
         BlockKind.Parallel => "并行执行", BlockKind.Cleanup => "结束与异常收尾",
         BlockKind.Component => "组合节点",
+        BlockKind.Device => "设备方法",
         BlockKind.Inspection => "PCS 检测项目",
         BlockKind.Channel => "记录通道", BlockKind.Window => "截取时间窗",
         BlockKind.IfInside => "如果在区间内", BlockKind.IfOutside => "如果在区间外",
@@ -362,6 +383,9 @@ public sealed partial class VisualDesk
         else if (Page == "产品模板")
         {
             var list = new Panel { Padding = new(18), Spacing = 8 };
+            list.Add(Section("设备工程"), Row("直流电压源 · SCPI 精度测试", () => Guard(() =>
+                NewDeviceProject(SimulationRuntime.FromBench(BenchSettings.Default())))),
+                Row("从设备调试配置新建…", () => Guard(ImportBench)));
             list.Add(Section("从模板新建仿真工程"), Row("负载扫描 · 多工位视图", () => Guard(() => { Replace(ViewExamples.LoadSweep(), null); Page = "视图设计"; Refresh(); })));
             foreach (var m in ProductModels.All)
                 list.Add(Row(m.Name + "     " + m.Points + " " + m.Unit, () => Guard(() => Replace(ProductModels.Create(m), null))));
@@ -444,10 +468,23 @@ public sealed partial class VisualDesk
                 ShowPcs("检查证据");
             })));
         }
-        var devices = new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray();
+        var role = b.Action == null ? null : Project.DeviceRoles!.Single(r => r.Id == b.Device);
+        var domain = role == null ? null : DeviceHost.Current.Describe(role.Driver.Interface);
+        var primitive = domain?.Resolve(b.Action);
+        var devices = role == null
+            ? new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray()
+            : Project.DeviceRoles!.Where(r => r.Driver.Interface == role.Driver.Interface).Select(r => r.Id).ToArray();
         if (devices.Length > 1 || Signals.HasInput(b.Kind) || b.Loop || b.Kind is BlockKind.Wait or BlockKind.Capture or BlockKind.Constant)
             panel.Add(Section("输入与参数"));
-        var device = devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
+        var device = role != null ? Options(panel, "设备角色 · " + domain!.Title, devices, b.Device) :
+            devices.Length > 1 ? Options(panel, "模拟仪器", devices, b.Device) : null;
+        if (role != null)
+        {
+            device!.AccessibleName = "设备角色";
+            panel.Add(Hint($"{role.Driver.Id}  v{role.Driver.Version}\n{primitive!.Method.Name}  {primitive.Result}"));
+            if (primitive.Protect) panel.Add(Hint("宿主会登记关断，并在结束时核验。"));
+            panel.Add(Row("工位与仪器…", () => Guard(ConfigureStations)));
+        }
         var prior = Signals.Candidates(Project, b);
         bool binary = ScalarMath.Binary(b.Kind);
         bool convert = b.Kind == BlockKind.ConvertUnit;
@@ -457,7 +494,7 @@ public sealed partial class VisualDesk
         string Display(BlockKind kind) => Label(kind) + "    " + ScalarMath.Formula(kind);
         var operation = binary ? Options(panel, "运算", operators.Select(Display).ToArray(), Display(b.Kind)) : null;
         var targetUnit = convert ? Options(panel, "目标单位", ScalarMath.Units, b.Unit) : null;
-        var input = !Signals.HasInput(b.Kind) ? null : Options(panel, binary ? "输入 A" : b.Kind == BlockKind.Call ? "已执行的子流程" : "输入变量", Sources(),
+        var input = !Signals.HasInput(b.Kind) || primitive != null && primitive.Input == null ? null : Options(panel, binary ? "输入 A" : b.Kind == BlockKind.Call ? "已执行的子流程" : "输入变量", Sources(),
             prior.FirstOrDefault(x => x.Id == b.Input) is { } source ? Source(source) : "");
         var inputB = !binary ? null : Options(panel, "输入 B", Sources(),
             prior.FirstOrDefault(x => x.Id == b.InputB) is { } other ? Source(other) : "");
@@ -466,7 +503,8 @@ public sealed partial class VisualDesk
         var formula = binary ? new TextBlock { Text = Expression(b), Wrap = true, Foreground = Color.FromRgb(0x075FAB) } : null;
         if (formula != null) panel.Add(formula);
         string SourceId() => input is { SelectedIndex: > 0 } ? prior[input.SelectedIndex - 1].Id : "";
-        var value = b.Kind == BlockKind.Repeat ? Field(panel, "重复次数", N(b.Value)) :
+        var value = primitive?.Input != null ? Field(panel, $"固定值 · {primitive.Minimum} 至 {primitive.Maximum} {primitive.Unit}", N(b.Value)) :
+            b.Kind == BlockKind.Repeat ? Field(panel, "重复次数", N(b.Value)) :
             b.Kind == BlockKind.Constant ? Field(panel, "常量值", N(b.Value)) :
             b.Kind is BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.ErrorPercent or BlockKind.Note or BlockKind.Gain or BlockKind.Capture or BlockKind.Probe
             ? Field(panel, b.Kind switch { BlockKind.Supply => "电源电压 (V)", BlockKind.Load => "固定电流 (A)", BlockKind.Wait => "时长 (ms)", BlockKind.Capture => "正弦峰值 (V)", BlockKind.Gain => "增益倍数", BlockKind.Probe => Project.Model == "Converter" ? "负载 (A)" : "通道", _ => "参考值" }, N(b.Value)) : null;
@@ -512,7 +550,7 @@ public sealed partial class VisualDesk
             Sampling = Sampling(),
             Code = code?.Text ?? b.Code,
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
-            Device = device is { SelectedIndex: > 0 } ? devices[device.SelectedIndex] : "",
+            Device = device is { SelectedIndex: >= 0 } && (role != null || device.SelectedIndex > 0) ? devices[device.SelectedIndex] : "",
             Title = binary && title.Text == Label(b.Kind) ? Label(Operator()) : title.Text,
             Value = value == null ? b.Value : Number(value),
             Unit = channel is { SelectedIndex: > 0 } ? channels[channel.SelectedIndex - 1].Unit : OutputUnit(),
@@ -591,7 +629,7 @@ public sealed partial class VisualDesk
         bool edit = !Busy && !overlay;
         foreach (string id in new[] { "New","Open","Save","Example","Scripts","Publish","Check" })
             Shell.Find<Button>(id).IsEnabled = Shell.Find<MenuItem>(id + "Menu").IsEnabled = edit;
-        foreach (string id in new[] { "SaveAsMenu","StationMenu","GuideMenu","ResetMenu" })
+        foreach (string id in new[] { "SaveAsMenu","StationMenu","GuideMenu","ResetMenu","FromBenchMenu" })
             Shell.Find<MenuItem>(id).IsEnabled = edit;
         Shell.Find<Button>("Undo").IsEnabled = Shell.Find<MenuItem>("UndoMenu").IsEnabled =
             edit && (_draft != null || _undo.Count > 0);

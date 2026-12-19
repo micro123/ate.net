@@ -2,6 +2,8 @@
 
 基于 SimpleSharp 的桌面自动测试软件。**Studio** 开发测试工程、设备驱动和测试项，**Runner** 装载发布包、执行测试并生成报告。两款程序分别部署，共享无界面的执行内核。常规样例使用模拟设备。储能变流器工程另支持文件回放和只读采集，现场设备尚未验收。
 
+[模拟设备工程上手](docs/device-projects.md)介绍如何从设备调试配置建立正式测试工程，发布后在桌面及无界面 Runner 切换模拟台架。
+
 **第一次使用 Studio？** 从 [Studio 使用指南](docs/studio-guide.md)开始。前半部分带你用负载扫描示例打开工程、修改步骤和仿真，后半部分介绍如何运行和修改 `music.net` GUI 测试。
 
 [四类虚拟产品快速上手](docs/virtual-products.md) · [双程序目标与验收计划](docs/product-goals.md) · [脚本教程](docs/scripting.md) · [开发计划](docs/roadmap.md) · [评审记录](docs/goal.md) · [Studio 视图](src/Ate.Studio/Views/VisualShell.gui) · [Runner 视图](src/Ate.Runner/Views/RunnerWindow.gui)

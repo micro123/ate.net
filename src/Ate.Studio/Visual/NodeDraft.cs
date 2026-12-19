@@ -26,6 +26,11 @@ public sealed partial class VisualDesk
         try { next = _draft!(); }
         catch (FormatException) { throw new InvalidDataException("数值格式无效，请修正或放弃本次输入"); }
         VisualRun.CheckParameters(Project.Resolve(next));
+        if (next.Action != null)
+        {
+            var role = Project.DeviceRoles!.Single(r => r.Id == next.Device);
+            Devices.DeviceHost.Current.Describe(role.Driver.Interface).Resolve(next.Action).CheckValue(next.Value);
+        }
         return next;
     }
 

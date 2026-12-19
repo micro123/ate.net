@@ -17,7 +17,8 @@ internal sealed record ExecutionIdentity(Guid Batch, string PackageId, string Pr
         var input = Stations.SingleOrDefault(s => s.Id == run.StationId);
         if (input == null || run.DutId != input.Serial || run.CampaignId != Batch || !run.Simulation ||
             run.Purpose != Purpose || run.PlanVersion != Version ||
-            Purpose == TestRunPurpose.LiveDebug && run.Inputs.GetValueOrDefault("packageId")?.Text != PackageId ||
+            (Purpose == TestRunPurpose.LiveDebug || record.Snapshot?.DeviceRoles != null) &&
+                run.Inputs.GetValueOrDefault("packageId")?.Text != PackageId ||
             run.Inputs.GetValueOrDefault("sourceHash")?.Text != Digest ||
             run.Inputs.GetValueOrDefault("project")?.Text != Project ||
             run.Inputs.ContainsKey("stationProfileHash") != (StationProfileHash != null) ||
@@ -47,6 +48,19 @@ internal sealed record ExecutionIdentity(Guid Batch, string PackageId, string Pr
 internal sealed record RunTicket(Guid RunnerId, Guid JobId, ExecutionIdentity Identity, OperatorAdmission Operation,
     byte[]? Wiring, bool Unique, bool Review, bool Accepted = false, Guid[]? Runs = null, bool TemplateFailed = false)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, Guid>? Submitted { get; init; }
+
+    internal string? SubmissionError()
+    {
+        if (Submitted == null) return null;
+        var missing = Identity.Stations.Where(s => !Submitted.ContainsKey(s.Id)).Select(s => s.Id).ToArray();
+        if (missing.Length > 0) return $"接纳后中断，工位 {string.Join("、", missing)} 未登记运行号，须本机复核。";
+        if (Submitted.Count != Identity.Stations.Length || Submitted.Values.Contains(Guid.Empty) ||
+            Submitted.Values.Distinct().Count() != Submitted.Count) return "工位运行号存在冲突，须本机复核。";
+        return null;
+    }
+
     internal void Check(RunPackage package)
     {
         if (Identity.PackageId != package.PackageId || Identity.Digest != package.Digest ||
@@ -55,7 +69,8 @@ internal sealed record RunTicket(Guid RunnerId, Guid JobId, ExecutionIdentity Id
             Operation.Batch != Identity.Batch || Operation.Digest != package.Digest || Operation.Project != package.Name ||
             Operation.Version != package.Version || !Operation.Stations.SequenceEqual(Identity.Stations) ||
             !Operation.Confirmed.SequenceEqual(package.Operation.Checks) ||
-            Unique != package.Operation.Unique || Review != package.Operation.Review)
+            Unique != package.Operation.Unique || Review != package.Operation.Review ||
+            (package.Visual?.DeviceRoles != null) != (Submitted != null))
             throw new InvalidDataException("批次身份或操作策略冲突。");
         package.ValidateInputs(Identity.Stations);
     }

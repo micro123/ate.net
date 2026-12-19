@@ -1,0 +1,151 @@
+using System.Text;
+using Ate.Scripts;
+using Ate.Visual;
+using SimpleSharp.TestEngine;
+
+namespace Ate.Devices;
+
+/// <summary>A reference to exact, host-known contracts plus a self-contained driver. No runtime authority is serialized.</summary>
+public sealed record DeviceDriver(string Id, string Version, string Language, TestExtensionId Extension,
+    TestContractId Interface, TestServiceRequirement? Service, string Source, string Digest)
+{
+    internal DeviceDriver Seal() => this with { Digest = PluginPackage.Hash(this with { Digest = "" }) };
+
+    internal void Validate()
+    {
+        if (!PluginManifest.ValidId(Id) || !PluginManifest.ValidVersion(Version) || Extension == null || Interface == null ||
+            Language is not ("C#" or "JavaScript") || Source == null || Encoding.UTF8.GetByteCount(Source) > 65536 ||
+            (Language == "C#" ? Source.Length != 0 : string.IsNullOrWhiteSpace(Source)) || Digest != Seal().Digest)
+            throw new InvalidDataException("设备驱动标识、版本、源代码或内容摘要无效。");
+        var domain = DeviceHost.Current.Describe(Interface);
+        if (domain.Extension.Identity != Extension || domain.Service != Service || !domain.Languages.Contains(Language))
+            throw new InvalidDataException($"驱动 {Id} 的扩展、协议或接口版本与宿主不匹配。");
+        if (Language == "JavaScript")
+        {
+            try { new Acornima.Parser().ParseScript(Source, Id + ".js", strict: true); }
+            catch (Acornima.SyntaxErrorException error) { throw new InvalidDataException($"驱动 {Id} 语法错误，{error.Message}", error); }
+        }
+    }
+}
+
+/// <summary>Only simulated transports exist in the project format. A TCP listener always gets a new loopback port.</summary>
+public sealed record SimulationLink(string Transport, int TimeoutMs = 2000, int Baud = 115200, string Terminator = "lf",
+    string Fault = "none")
+{
+    internal void Validate()
+    {
+        if (Transport is not ("tcp" or "uart" or "memory") || TimeoutMs is < 100 or > 8000 ||
+            Baud is < 1 or > 4_000_000 || Terminator is not ("lf" or "crlf") || string.IsNullOrEmpty(Fault))
+            throw new InvalidDataException("模拟连接类型、通信时限、波特率或行结束符无效。");
+    }
+}
+
+public sealed record DeviceRole(string Id, DeviceDriver Driver, SimulationLink Link);
+public sealed record DeviceAction(string Method, string Result = "");
+
+internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, string Result = "",
+    double Default = 0, double? Minimum = null, double? Maximum = null, bool Protect = false, bool SafeCleanup = false)
+{
+    internal TestParameter? Input => Method.Inputs.SingleOrDefault();
+    internal TestParameter? Output
+    {
+        get
+        {
+            if (Result.Length == 0) return null;
+            var parts = Result.Split('.');
+            var port = Method.Outputs.Single(p => p.Name == parts[0]);
+            foreach (var name in parts.Skip(1)) port = port.Members!.Single(p => p.Name == name);
+            return port;
+        }
+    }
+    internal string Unit => (Output ?? Input)?.Unit ?? "";
+    internal DeviceAction Action => new(Method.Name, Result);
+    internal void CheckValue(double value)
+    {
+        if (!double.IsFinite(value) || value < Minimum || value > Maximum)
+            throw new InvalidDataException($"{Title} 需要 {Minimum} 至 {Maximum} {Unit} 的有限数值。");
+    }
+
+    internal Block Block(string id, string role, string parent = "", string input = "") =>
+        new(id, BlockKind.Device, Title, parent, input, Value: Default, Unit: Unit, Device: role) { Action = Action };
+}
+
+internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension, TestDeviceInterface Contract,
+    TestServiceRequirement? Service, string[] Languages, string[] Transports, string[] Faults, DevicePrimitive[] Primitives,
+    Func<string, TestStepContext, CancellationToken, Task>? Cleanup = null)
+{
+    internal DevicePrimitive Resolve(DeviceAction? action) =>
+        Primitives.SingleOrDefault(p => p.Action == action) ??
+        throw new InvalidDataException($"{Title} 缺少对应的方法或输出字段。");
+
+    internal void Check(SimulationLink link)
+    {
+        link.Validate();
+        if (!Transports.Contains(link.Transport) || !Faults.Contains(link.Fault))
+            throw new InvalidDataException($"{Title} 不支持该模拟传输或故障类型。");
+    }
+}
+
+// The composition root is fixed by the application, never by a project, station profile or script.
+internal interface IDeviceRuntime
+{
+    DeviceDomain Describe(TestContractId id);
+    void Authorize(IReadOnlyList<DeviceDriver> drivers);
+    IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices);
+}
+
+internal interface IDeviceBatch : IAsyncDisposable
+{
+    ITestEngineExtension[] Providers { get; }
+    Task ConnectAsync(TestEngineHost host, CancellationToken token);
+}
+
+internal static class DeviceHost
+{
+    private static IDeviceRuntime? _current;
+    internal static IDeviceRuntime Current => _current ?? throw new InvalidDataException("宿主未加载设备运行组件。");
+    internal static void Install(IDeviceRuntime runtime)
+    {
+        if (Interlocked.CompareExchange(ref _current, runtime, null) is { } installed && installed != runtime)
+            throw new InvalidOperationException("设备运行组件已经安装。");
+    }
+
+    internal static void Validate(VisualProject project)
+    {
+        if (project.DeviceRoles == null)
+        {
+            if (project.Blocks.Any(b => b is { Kind: BlockKind.Device } or { Action: not null }))
+                throw new InvalidDataException("设备步骤缺少角色声明。");
+            return;
+        }
+        if (project.DeviceRoles.Length is < 1 or > 32) throw new InvalidDataException("设备工程需要 1 至 32 个角色。");
+        var roles = new Dictionary<string, DeviceRole>();
+        var ids = project.Devices.Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var drivers = new Dictionary<string, DeviceDriver>();
+        foreach (var role in project.DeviceRoles)
+        {
+            if (role?.Id is not { Length: > 0 and <= 48 } || role.Driver == null || role.Link == null ||
+                role.Id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.')) || !ids.Add(role.Id))
+                throw new InvalidDataException("设备角色须唯一，限 1 至 48 个英文字母、数字、点、横线或下划线。");
+            role.Driver.Validate();
+            if (!drivers.TryAdd(role.Driver.Id, role.Driver) && drivers[role.Driver.Id] != role.Driver)
+                throw new InvalidDataException($"同一驱动 {role.Driver.Id} 只能锁定一个版本及摘要。");
+            Current.Describe(role.Driver.Interface).Check(role.Link);
+            roles.Add(role.Id, role);
+        }
+        foreach (var block in project.Blocks)
+        {
+            if (block.Kind != BlockKind.Device)
+            {
+                if (block.Action != null) throw new InvalidDataException("仅设备步骤可以引用设备方法。");
+                continue;
+            }
+            if (!roles.TryGetValue(block.Device, out var role)) throw new InvalidDataException($"{block.Title} 设备角色缺失。");
+            var primitive = Current.Describe(role.Driver.Interface).Resolve(block.Action);
+            if (block.Unit != primitive.Unit || primitive.Input == null && (block.Input.Length != 0 || block.Value != 0) ||
+                block.InputB != null || block.Code.Length != 0 || block.Values.Length != 0)
+                throw new InvalidDataException($"{block.Title} 的输入、单位或输出不符合设备接口。");
+            primitive.CheckValue(block.Value);
+        }
+    }
+}

@@ -79,7 +79,15 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
 
     public void Register(TestExtensionBuilder builder) =>
         builder.ImplementDeviceInterface(ProviderId, 1, _contract, _methods,
-            contract => new Provider(contract, _project, _model, _grant, _devices));
+            CreateProvider);
+
+    internal ITestDeviceProvider CreateProvider(TestDeviceInterface contract)
+    {
+        if (contract.Identity != _contract ||
+            !_methods.Order(StringComparer.Ordinal).SequenceEqual(contract.Methods.Select(m => m.Name).Order(StringComparer.Ordinal)))
+            throw new InvalidDataException("驱动方法集与设备接口不匹配。");
+        return new Provider(contract, _project, _model, _grant, _devices);
+    }
 
     private sealed class Provider(TestDeviceInterface contract, ScriptProject project, string model,
         ScriptServiceGrant? defaultGrant, IReadOnlyDictionary<string, ScriptServiceGrant>? devices) : ITestDeviceProvider
