@@ -7,8 +7,10 @@ using SimpleSharp.TestEngine.Gui;
 
 namespace Ate.GuiAutomation.Runtime;
 
-public sealed class EntryPoint : IGuiAutomationRuntime
+public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
 {
+    IPanelSession IPanelRuntime.Prepare(PanelInstallation install) => new PanelSession(install);
+
     private const string Station = "gui";
     private static string DefaultConfigurationRoot => OperatingSystem.IsWindows()
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Ate.Net", "gui-automation")

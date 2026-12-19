@@ -190,6 +190,8 @@ public sealed class StationPlan
         if (Independent) _slots = new(MaxParallel, MaxParallel);
         if (project != null)
         {
+            if (project.HasPanel && (Ids is not ["A"] || Independent || MaxParallel != 1))
+                throw new InvalidDataException("联合仿真只支持本机 A 工位整批运行。");
             if (project.HasInspectionPlan && (!Ids.SequenceEqual(StationProfile.Legacy(operation.Order).Order()) || Independent))
                 throw new InvalidDataException("检测方案须保留原工位和整批执行方式。");
             foreach (var b in project.Blocks.Where(b => b.Component != null))

@@ -9,6 +9,11 @@ using SimpleSharp.Gui.Dsl;
 using SimpleSharp.TestEngine;
 
 // The GUI host check calls the real Runner entry point in process. Never switch audiences after installation.
+if (args is ["--panel-owner", var panelRoot])
+{
+    PanelChecks.Owner(panelRoot).GetAwaiter().GetResult();
+    return 0;
+}
 Ate.Simulation.SimulationRuntime.Install(runner: args.Contains("--gui-host"));
 return DesktopThread.Run(() =>
 {
@@ -37,6 +42,13 @@ return DesktopThread.Run(() =>
         if (args.Contains("--device-extensions")) { StationChecks.DeviceExtensions(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--extension-desktop")) { StationChecks.ExtensionDesktop(root, args); return 0; }
         if (args.Contains("--gui-host")) { GuiHostChecks.Run(root).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--panel-project"]) { PanelChecks.Project(root).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--panel-system", var panelFixture, ..])
+        { PanelChecks.SystemRun(root, panelFixture, output, args.Contains("--preview-panel")).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--panel-pick", var previewFolder])
+        { PanelChecks.Pick(previewFolder).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--panel-target", var installation, ..])
+        { PanelChecks.Target(installation, output, args.Contains("--preview-panel")).GetAwaiter().GetResult(); return 0; }
         if (args is ["--power-source"]) { VoltageSourceChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args is ["--communication"]) { CommunicationChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--device-bench")) { DeviceWorkspaceChecks.Run(root, args); return 0; }

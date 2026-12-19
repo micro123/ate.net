@@ -10,6 +10,43 @@ internal static class ModuleExample
     internal static DeviceRole Role(DeviceDomain domain, string id, string transport) =>
         new(id, Driver(domain, "JavaScript"), new(transport));
 
+    internal static VisualProject Panel() => new("DcPanel",
+    [
+        PanelActions.Make("launch", PanelOperation.Launch),
+        PanelActions.Make("locate", PanelOperation.Wait),
+        new("target", BlockKind.Constant, "设定电压", Value:5, Unit:"V"),
+        PanelActions.Make("enter", PanelOperation.Enter) with { Input = "target" },
+        PanelActions.Make("click", PanelOperation.Click),
+        PanelActions.Make("ready", PanelOperation.Wait, "ready") with { Title = "等待设定生效" },
+        Source.Primitives[0].Block("setV", "supply", input:"target"),
+        Source.Primitives[1].Block("powerOn", "supply"),
+        Load.Primitives[0].Block("setLoad", "load") with { Value = .5 },
+        Load.Primitives[1].Block("loadOn", "load"),
+        Meter.Primitives[0].Block("measured", "meter"),
+        Meter.Primitives[1].Block("measuredI", "meter"),
+        PanelActions.Make("shown", PanelOperation.Read) with { Title = "读取显示电压" },
+        PanelActions.Make("shownI", PanelOperation.Read, "current") with { Title = "读取显示电流" },
+        PanelActions.Make("reading", PanelOperation.Assert) with { Spec = "面板范围" },
+        new Block("delta", BlockKind.Subtract, "显示值减实测值", Input:"shown", Unit:"V") { InputB = "measured" },
+        new("compare", BlockKind.Check, "电压显示误差", Input:"delta", Unit:"V", Spec:"电压显示误差"),
+        new Block("deltaI", BlockKind.Subtract, "电流显示值减实测值", Input:"shownI", Unit:"A") { InputB = "measuredI" },
+        new("compareI", BlockKind.Check, "电流显示误差", Input:"deltaI", Unit:"A", Spec:"电流显示误差"),
+        new("displayV", BlockKind.Report, "面板电压", Input:"shown", Unit:"V"),
+        new("meterV", BlockKind.Report, "万用表电压", Input:"measured", Unit:"V"),
+        new("displayI", BlockKind.Report, "面板电流", Input:"shownI", Unit:"A"),
+        new("meterI", BlockKind.Report, "万用表电流", Input:"measuredI", Unit:"A"),
+        PanelActions.Make("snapshot", PanelOperation.Screenshot),
+        new("shutdown", BlockKind.Cleanup, "安全收尾"),
+        Load.Primitives[3].Block("loadOff", "load", "shutdown"),
+        Source.Primitives[3].Block("powerOff", "supply", "shutdown")
+    ], 4)
+    {
+        FaultStation = "",
+        Template = ReportTemplate.Default with { Title = "直流监视器 · 联合仿真报告", Decimals = 3 },
+        DeviceRoles = [Role(Source, "supply", "tcp"), Role(Load, "load", "uart"), Role(Meter, "meter", "uart")],
+        Specs = [new("面板范围", "V", 4.9, 5.1), new("电压显示误差", "V", -.05, .05), new("电流显示误差", "A", -.01, .01)]
+    };
+
     internal static VisualProject Create() => new("DcModule",
     [
         new("init", BlockKind.Group, "初始化与供电"),

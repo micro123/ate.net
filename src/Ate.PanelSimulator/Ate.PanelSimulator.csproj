@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <IsPackable>false</IsPackable>
+    <Description>Local opt-in ATE.NET DC panel simulator for GUI automation.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../Ate.Controls/Assets/Icons/dc-panel.png" LogicalName="Ate.Panel.png" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/SimpleSharp.Gui.Automation.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Platform/SimpleSharp.Gui.Platform.csproj" />
+  </ItemGroup>
+  <Import Project="$(SimpleSharpRoot)/Directory.Build.targets" />
+</Project>

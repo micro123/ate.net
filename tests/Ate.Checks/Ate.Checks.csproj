@@ -12,6 +12,7 @@
     <ProjectReference Include="../../src/Ate.Runner/Ate.Runner.csproj" />
     <ProjectReference Include="../../src/Ate.Runner.Headless/Ate.Runner.Headless.csproj" />
     <ProjectReference Include="../../src/Ate.GuiAutomation.Runtime/Ate.GuiAutomation.Runtime.csproj" />
+    <ProjectReference Include="../../src/Ate.GuiAutomation.Studio/Ate.GuiAutomation.Studio.csproj" />
     <ProjectReference Include="../../src/Ate.Studio/Ate.Studio.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/SimpleSharp.Gui.Automation.csproj" />
     <Compile Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/Remote/PngImage.cs" Link="PngImage.cs" />

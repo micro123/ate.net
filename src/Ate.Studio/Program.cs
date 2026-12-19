@@ -21,7 +21,7 @@ if (args is ["--pack-plugin", var folder, var destination])
 }
 if (args.Contains("--pack-plugin")) return 2;
 
-if (args is ["--create-device-example" or "--create-instrument-example" or "--create-protocol-example", var example])
+if (args is ["--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example", var example])
 {
     try
     {
@@ -31,6 +31,7 @@ if (args is ["--create-device-example" or "--create-instrument-example" or "--cr
         {
             "--create-instrument-example" => Ate.Simulation.InstrumentExamples.Circuit(),
             "--create-protocol-example" => Ate.Simulation.InstrumentExamples.Frames(),
+            "--create-panel-example" => Ate.Simulation.ModuleExample.Panel(),
             _ => Ate.Simulation.ModuleExample.Create()
         };
         Ate.Visual.VisualRun.Check(project);
@@ -40,7 +41,7 @@ if (args is ["--create-device-example" or "--create-instrument-example" or "--cr
     }
     catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
 }
-if (args.Any(a => a is "--create-device-example" or "--create-instrument-example" or "--create-protocol-example")) return 2;
+if (args.Any(a => a is "--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example")) return 2;
 
 if (args is ["--publish-visual", var sourceFile, var packages])
 {
@@ -53,6 +54,23 @@ if (args is ["--publish-visual", var sourceFile, var packages])
     catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
 }
 if (args.Contains("--publish-visual")) return 2;
+
+if (args is ["--inspect-panel", var operation])
+{
+    try
+    {
+        if (!Enum.TryParse<Ate.Visual.PanelOperation>(operation, ignoreCase:true, out var action) ||
+            !Enum.GetNames<Ate.Visual.PanelOperation>().Contains(operation, StringComparer.OrdinalIgnoreCase) ||
+            action == Ate.Visual.PanelOperation.Launch)
+            throw new ArgumentException("请指定 Wait、Enter、Click、Read、Assert 或 Screenshot。");
+        var controls = Ate.Components.GuiAutomationHost.Current.PreviewAsync(action, false, () => { }, default)
+            .GetAwaiter().GetResult();
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(controls));
+        return 0;
+    }
+    catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
+}
+if (args.Contains("--inspect-panel")) return 2;
 
 var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ate.Net", "Simulation");
 if (args.Length >= 2 && args[0] == "--data-root" && !string.IsNullOrWhiteSpace(args[1]))

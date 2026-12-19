@@ -18,6 +18,7 @@ public sealed record RunIndex(RunSummary[] Rows, int Unavailable)
 public sealed record ArchivedRun(TestRunResult Run, Trace? Trace, string Evidence, string[] Events, bool ReportVerified)
 {
     public Trace[] Traces { get; init; } = [];
+    internal Visual.PanelImage[] PanelImages { get; init; } = [];
     public bool IntegrityVerified { get; init; }
     // Cancellation may leave a verified partial archive. It is still unsuitable
     // for complete-evidence replay.
@@ -133,6 +134,12 @@ public sealed class RunArchive(string storage)
         Trace[] traces = [];
         try { traces = RunData.ReadTraces(data, run, source).ToArray(); }
         catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("原始波形"); }
+        Visual.PanelImage[] panelImages = [];
+        if (source?.HasPanel == true)
+        {
+            try { panelImages = Visual.PanelImage.Read(data, run, source); }
+            catch (Exception error) when (error is not OutOfMemoryException) { problems.Add("面板调用或截图"); }
+        }
         string evidence = problems.Count > 0 ? "缺失或损坏  " + string.Join("、", problems.Distinct())
             : $"附件 {files.Count} 件    证据{(run.EvidenceComplete ? "完整" : "待复核")}";
         var journal = data.ReadEvents(key.Run);
@@ -140,7 +147,7 @@ public sealed class RunArchive(string storage)
             $"#{e.Sequence}   {e.Utc.ToLocalTime():HH:mm:ss.fff}   {e.Kind}   {e.Invocation?.StepPath}   {e.Message}").ToArray();
         return new(run, traces.FirstOrDefault(), evidence, events, verified)
         {
-            Journal = journal, Traces = traces, Snapshot = source, FilesVerified = problems.Count == 0,
+            Journal = journal, Traces = traces, PanelImages = panelImages, Snapshot = source, FilesVerified = problems.Count == 0,
             IntegrityVerified = problems.Count == 0 && run.EvidenceComplete
         };
     }

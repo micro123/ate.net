@@ -14,6 +14,10 @@ PUBLISH = Path(__file__).resolve().parents[1] / "build/managed/publish"
 MANIFEST = "ate-release.json"
 GUI_INSTALL = "gui-automation.install.json"
 GUI_MANIFEST = "component.json"
+PANEL_INSTALL = "panel-simulator.install.json"
+PANEL = "Ate.PanelSimulator"
+PANEL_MANAGED = {PANEL, "SimpleSharp.Core", "SimpleSharp.Gui", "SimpleSharp.Gui.Platform",
+                 "SimpleSharp.Gui.Automation", "SimpleSharp.Gui.Automation.Protocol"}
 GUI_FILES = {"Ate.GuiAutomation.Runtime.dll", "SimpleSharp.Gui.Automation.Client.dll",
              "SimpleSharp.Gui.Automation.Protocol.dll", "SimpleSharp.TestEngine.Gui.dll", "LICENSE.txt"}
 APPS = ("Ate.Studio", "Ate.Runner")
@@ -160,6 +164,10 @@ def host_checklist(data, app, version, rid):
             native.add("libSystem.IO.Ports.Native.so")
     else:
         expected.add("Ate.Runner.Core")
+    return runtime_checklist(data, app, version, rid, expected, native, other, virtual)
+
+
+def runtime_checklist(data, app, version, rid, expected, native, other, virtual):
     exe = entrypoint(app, rid)
     metadata = {exe, app + ".runtimeconfig.json", app + ".deps.json"}
     required = {ASSEMBLIES.get(d, d) + ".dll" for d in expected} | native | other | metadata
@@ -404,12 +412,41 @@ def stage_gui_component(app, version, host, runtime, editor, license_file, desti
             shutil.rmtree(stage)
 
 
-def installation_id(data, extensions, component=None):
+def read_panel(folder, meta, component, *, published=False):
+    if folder is None:
+        return {}
+    require(component and meta["rid"] == "win-x64" and meta["format"] == PORTABLE,
+            "the DC panel requires an installed Windows x64 host with GUI automation")
+    component_directory(folder)
+    native = NATIVE_NO_ICU if (folder / "zlib1.dll").exists() else NATIVE
+    names = {path.name for path in folder.iterdir()
+             if not (published and path.suffix in (".pdb", ".xml") and path.stem in PANEL_MANAGED)}
+    require(len(names) <= 64, "too many panel files")
+    allowed = {name + ".dll" for name in PANEL_MANAGED | native} | {"SimpleSharp.Gui.Pinyin-LICENSE.txt",
+              PANEL + ".exe", PANEL + ".deps.json", PANEL + ".runtimeconfig.json"}
+    require(names == allowed, "unexpected panel files: " + ", ".join(sorted(names ^ allowed)))
+    files = {name: component_entry(folder / name, MAX) for name in sorted(names)}
+    runtime_checklist(files, PANEL, "1", "win-x64", PANEL_MANAGED, {name + ".dll" for name in native},
+                      {"SimpleSharp.Gui.Pinyin-LICENSE.txt"}, set())
+    protocol = "SimpleSharp.Gui.Automation.Protocol.dll"
+    require(files[protocol] == component[protocol], "panel and GUI component protocol mismatch")
+    return files
+
+
+def panel_record(app, component, panel):
+    return encode({"Format": "ATE.NET/DcPanel/1", "Host": app, "GuiDigest": digest(component[GUI_MANIFEST]).upper(),
+                   "Files": {name: {"Length": len(image), "Digest": digest(image).upper()} for name, image in panel.items()}})
+
+
+def installation_id(data, extensions, component=None, panel=None):
     if component:
         require(json.loads(data[MANIFEST])["format"] in (CURRENT, PORTABLE), "unsupported host release format")
-        return digest(encode({"application": digest(data[MANIFEST]),
-                              "extensions": {name: digest(b) for name, b in extensions.items()},
-                              "gui-automation": {name: digest(b) for name, b in component.items()}}))
+        identity = {"application": digest(data[MANIFEST]),
+                    "extensions": {name: digest(b) for name, b in extensions.items()},
+                    "gui-automation": {name: digest(b) for name, b in component.items()}}
+        if panel:
+            identity["dc-panel"] = {name: digest(b) for name, b in panel.items()}
+        return digest(encode(identity))
     if not extensions:
         return digest(data[MANIFEST])
     require(json.loads(data[MANIFEST])["format"] in (CURRENT, PORTABLE), "older releases cannot load extensions")
@@ -425,6 +462,9 @@ def validated(home, ref):
     install_record = folder / GUI_INSTALL
     has_component = component_root.exists() or component_root.is_symlink() or install_record.exists() or install_record.is_symlink()
     excluded = {"extensions", "components", GUI_INSTALL} if has_component else {"extensions"}
+    has_panel = any(p.exists() or p.is_symlink() for p in [folder / PANEL_INSTALL, folder / "dc-panel"])
+    if has_panel:
+        excluded.update({"dc-panel", PANEL_INSTALL})
     data = {p.name: p.read_bytes() for p in folder.iterdir() if p.name not in excluded}
     meta = verify(data)
     component = {}
@@ -437,7 +477,11 @@ def validated(home, ref):
     registry = folder / "extensions"
     require(registry.resolve().parent == folder.resolve(), "unexpected extension directory")
     extensions = read_extensions(registry if registry.exists() else None)
-    require(installation_id(data, extensions, component) == ref, "installation changed")
+    panel = read_panel(folder / "dc-panel" if has_panel else None, meta, component)
+    if panel:
+        require(component_entry(folder / PANEL_INSTALL, 64 * 1024) == panel_record(meta["app"], component, panel),
+                "panel installation record mismatch")
+    require(installation_id(data, extensions, component, panel) == ref, "installation changed")
     exe = folder / entrypoint(meta["app"], meta["rid"])
     if meta["rid"].startswith("linux-"):
         require(exe.stat().st_mode & 0o111, "missing executable bit")
@@ -455,11 +499,12 @@ def switch(home, current, previous):
     return path
 
 
-def install(home, archive, registry=None, gui=None):
+def install(home, archive, registry=None, gui=None, enable_panel_simulator=None):
     data, meta = read_archive(archive)
     extensions = read_extensions(registry)
     component = read_gui_component(gui, meta["app"], data)
-    ref = installation_id(data, extensions, component)
+    panel = read_panel(enable_panel_simulator, meta, component, published=True)
+    ref = installation_id(data, extensions, component, panel)
     state = home / "active.json"
     current = None
     if state.exists():
@@ -492,6 +537,11 @@ def install(home, archive, registry=None, gui=None):
                 for name, content in component.items():
                     (location / name).write_bytes(content)
                 (stage / GUI_INSTALL).write_bytes(gui_install_record(meta["app"], component))
+            if panel:
+                (stage / "dc-panel").mkdir()
+                for name, content in panel.items():
+                    (stage / "dc-panel" / name).write_bytes(content)
+                (stage / PANEL_INSTALL).write_bytes(panel_record(meta["app"], component, panel))
             stage.rename(versions / ref)
         finally:
             if stage.exists():
@@ -514,6 +564,7 @@ def main():
     p.add_argument("home", type=Path)
     p.add_argument("--extensions", type=Path, help="explicit trusted directory of precompiled .ateext/.dll pairs")
     p.add_argument("--gui-automation", type=Path, help="explicit trusted directory of GUI automation component files")
+    p.add_argument("--enable-panel-simulator", type=Path, help="opt in to the trusted Windows DC simulator publish directory")
     p = commands.add_parser("stage-gui")
     p.add_argument("--app", choices=HOSTS, required=True)
     p.add_argument("--version", required=True)
@@ -543,7 +594,7 @@ def main():
         for app, data in builds.items():
             pack(app, data, args.output)
     elif args.command == "install":
-        print(install(args.home.resolve(), args.archive, args.extensions, args.gui_automation))
+        print(install(args.home.resolve(), args.archive, args.extensions, args.gui_automation, args.enable_panel_simulator))
     elif args.command == "stage-gui":
         stage_gui_component(args.app, args.version, args.host, args.runtime, args.editor, args.license, args.output)
     else:

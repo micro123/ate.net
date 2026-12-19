@@ -54,6 +54,7 @@ public static partial class VisualRun
         foreach (var d in project.Devices) SimDriver.CheckPort(d, true);
         var disabled = project.DisabledSteps();
         var active = project.Blocks.Where(b => !disabled.Contains(b.Id)).ToArray();
+        PanelActions.CheckSequence(project, active);
         foreach (var b in active)
         {
             if (disabled.Contains(b.Input)) throw new InvalidDataException($"“{b.Title}”依赖已禁用的步骤 {b.Input}");
@@ -75,7 +76,7 @@ public static partial class VisualRun
                 if (jump && groups[parent].Last() != b) throw new InvalidDataException("循环跳转必须放在当前分支末尾");
                 if (b.Container && !groups.Contains(b.Id)) throw new InvalidDataException($"{b.Title} 缺少子步骤");
                 if (jump && loop == null || b.Input == "" && Signals.HasInput(b.Kind) &&
-                    b.Kind is not (BlockKind.Supply or BlockKind.Load or BlockKind.Note or BlockKind.Device))
+                    b.Kind is not (BlockKind.Supply or BlockKind.Load or BlockKind.Note or BlockKind.Device or BlockKind.Panel))
                     throw new InvalidDataException($"{b.Title} 输入、循环或范围无效");
                 if (b.Kind == BlockKind.Probe) ProductModels.Resolve(project.Model, b);
                 if (b.Kind == BlockKind.Script)

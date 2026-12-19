@@ -88,6 +88,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
     internal const string Missing = "〔缺失〕";
     internal Visual.PcsReport? Pcs { get; init; }
     internal RunKey? Origin { get; init; }
+    internal Visual.PanelImage[] PanelImages { get; init; } = [];
     internal Components.ClauseSummary[] Clauses { get; init; } = [];
 
     internal static HistoryReport Build(ReportTemplate template, RunKey key, ArchivedRun record)
@@ -159,7 +160,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         return new(template.Title, $"{plan.Project} {version}    /    {run.DutId}    /    {purpose}",
             $"{state}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
             $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary)
-            { Origin = key, Pcs = pcs, Clauses=Components.ClauseSummary.Read(run) };
+            { Origin = key, Pcs = pcs, Clauses=Components.ClauseSummary.Read(run), PanelImages=record.PanelImages };
     }
 
     internal static (int Passed, int Judged) Summary(ReportLine[] rows) =>
@@ -201,6 +202,13 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
                     .Append($"<td>{H(line.Unit)}</td><td>{H(line.Limits)}</td><td>{H(line.Verdict)}</td></tr>");
             if (Pages[i].Length == 0) builder.Append("<tr><td colspan=\"6\">无测量结果</td></tr>");
             builder.Append("</tbody></table>");
+            if (i == Pages.Length - 1)
+                foreach (var shot in PanelImages)
+                    builder.Append("<figure style=\"margin:1em 0;break-inside:avoid\"><figcaption>")
+                        .Append(H(shot.Title + " · " + shot.Control)).Append("</figcaption>")
+                        .Append($"<img style=\"max-width:100%\" alt=\"{H(shot.Title)}\" src=\"data:image/png;base64,")
+                        .Append(Convert.ToBase64String(shot.Png)).Append("\"><br><small>")
+                        .Append($"附件 {shot.Artifact:N}</small></figure>");
             var (passed, judged) = Summary(Pages[i]);
             if (!HideSummary && judged > 0)
                 builder.Append($"<p>本页合格　<meter min=0 max={judged} value={passed}></meter>　{passed} / {judged}</p>");

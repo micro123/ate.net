@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
+using Ate.Visual;
 using SimpleSharp.TestEngine;
 
 namespace Ate.Components;
@@ -49,7 +50,11 @@ internal sealed class GuiAutomationHost
 
     private readonly string _root;
     private readonly string _host;
-    private readonly Lazy<IGuiAutomationRuntime> _runtime;
+    // A collectible load context can finalize while its types are still live. Keep it for the
+    // host lifetime so late protocol dependencies are resolvable even after a full collection.
+    private sealed record Loaded(IGuiAutomationRuntime Runtime, string ManifestDigest, IPanelEditor? Editor,
+        AssemblyLoadContext Context);
+    private readonly Lazy<Loaded> _runtime;
 
     internal GuiAutomationHost(string root, string host)
     {
@@ -59,9 +64,28 @@ internal sealed class GuiAutomationHost
     }
 
     internal bool IsInstalled => File.Exists(Path.Combine(_root, InstallRecord));
-    internal IGuiAutomationRuntime Runtime => _runtime.Value;
+    internal IGuiAutomationRuntime Runtime => _runtime.Value.Runtime;
 
-    private IGuiAutomationRuntime LoadRuntime()
+    internal IPanelSession? PreparePanel(VisualProject project, StationPlan plan, StationInput[] stations)
+    {
+        if (!project.HasPanel) return null;
+        if (stations is not [{ Id: "A" }] || plan.Ids is not ["A"] || plan.Independent || plan.MaxParallel != 1)
+            throw new InvalidDataException("联合仿真只支持本机 A 工位。");
+        var loaded = _runtime.Value;
+        if (loaded.Runtime is not IPanelRuntime panels)
+            throw new InvalidOperationException("请更新本机 GUI 自动化运行组件以支持联合仿真。");
+        return panels.Prepare(PanelInstallation.Open(_root, _host, loaded.ManifestDigest));
+    }
+
+    internal Task<PanelControl[]> PreviewAsync(PanelOperation operation, bool pick, Action ready, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var loaded = _runtime.Value;
+        if (loaded.Editor == null) throw new InvalidOperationException("请安装 Studio 的 GUI 自动化编辑组件。");
+        return loaded.Editor.PreviewAsync(PanelInstallation.Open(_root, _host, loaded.ManifestDigest), operation, pick, ready, token);
+    }
+
+    private Loaded LoadRuntime()
     {
         if (!IsInstalled) throw new InvalidOperationException("请为当前宿主安装 GUI 自动化组件。");
         try
@@ -97,7 +121,16 @@ internal sealed class GuiAutomationHost
                     pair.Key != EditorAssembly + ".dll").ToDictionary(pair => pair.Key, pair => pair.Value.Digest, StringComparer.Ordinal);
                 implementation.Add("SimpleSharp.TestEngine.dll", manifest.Shared["SimpleSharp.TestEngine"]);
                 var identity = new GuiComponentIdentity(new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(implementation));
-                return (IGuiAutomationRuntime)Activator.CreateInstance(type, identity)!;
+                var runtime = (IGuiAutomationRuntime)Activator.CreateInstance(type, identity)!;
+                IPanelEditor? preview = null;
+                if (editor)
+                {
+                    var editorType = context.LoadFromAssemblyName(new(EditorAssembly)).GetType(EditorAssembly + ".EntryPoint", true)!;
+                    if (!typeof(IPanelEditor).IsAssignableFrom(editorType) || editorType.Assembly.GetName().Name != EditorAssembly)
+                        throw new InvalidDataException();
+                    preview = (IPanelEditor)Activator.CreateInstance(editorType)!;
+                }
+                return new(runtime, installed.ManifestDigest, preview, context);
             }
             catch
             {

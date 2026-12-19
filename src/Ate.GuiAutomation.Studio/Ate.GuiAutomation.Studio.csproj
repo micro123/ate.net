@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Optional ATE.NET Studio element picker.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ate.Checks" />
+    <ProjectReference Include="../Ate.GuiAutomation.Runtime/Ate.GuiAutomation.Runtime.csproj" />
+  </ItemGroup>
+</Project>

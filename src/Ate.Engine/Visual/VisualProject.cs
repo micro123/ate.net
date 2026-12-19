@@ -14,7 +14,7 @@ public enum BlockKind
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
     Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit,
-    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection, Channel, Window, Component, Device
+    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection, Channel, Window, Component, Device, Panel
 }
 
 public sealed record DiagramPosition(int X, int Y);
@@ -41,6 +41,8 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeviceAction? Action { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PanelAction? Panel { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SimpleSharp.TestEngine.TestValue? Settings { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiagramPosition? DataPosition { get; init; }
@@ -53,11 +55,13 @@ public sealed record Block(string Id, BlockKind Kind, string Title, string Paren
     public bool Loop => Kind is BlockKind.Sweep or BlockKind.Repeat;
     public bool Condition => Kind is BlockKind.IfInside or BlockKind.IfOutside;
     public bool Container => Loop || Condition || Kind is BlockKind.Group or BlockKind.IfFail or BlockKind.IfPass or BlockKind.Parallel or BlockKind.Cleanup;
-    public bool HasOutput => Kind == BlockKind.Device ? Action is { Result.Length: > 0 } :
+    public bool HasOutput => Kind == BlockKind.Panel ? Panel?.Operation is PanelOperation.Read or PanelOperation.Assert :
+        Kind == BlockKind.Device ? Action is { Result.Length: > 0 } :
         Kind == BlockKind.Component ? Judge : Loop || !Container && Kind is not (BlockKind.Break or BlockKind.Continue or BlockKind.Call or BlockKind.Inspection);
     public bool Wave => Kind is BlockKind.Capture or BlockKind.Filter or BlockKind.Channel or BlockKind.Window ||
         Kind == BlockKind.Device && Action is { Wave: true };
-    public bool Judge => Component is { Primary.Length:>0 } || Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
+    public bool Judge => Panel?.Operation == PanelOperation.Assert || Component is { Primary.Length:>0 } ||
+        Kind is BlockKind.Check or BlockKind.ErrorPercent or BlockKind.Retest;
 }
 
 public sealed record SimLink(string Ending = "LF", string Response = "数值", int DelayMs = 0, int TimeoutMs = 1000);
@@ -99,15 +103,21 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public InspectionSet? Inspections { get; init; }
 
     [JsonIgnore] public bool HasInspectionPlan => Inspections != null || Pcs != null;
+    [JsonIgnore] public bool HasPanel => Blocks?.Any(b => b?.Kind == BlockKind.Panel) == true;
     [JsonIgnore] public string RequiredSerial => Inspections?.Serial ?? Pcs?.Session.Serial ?? "";
-    [JsonIgnore] public OperatorPlan Operation => Inspections?.Library(this).Content.Catalog is { } catalog
+    [JsonIgnore] public OperatorPlan Operation => HasPanel ? Operator with
+    {
+        Caption = Operator.Caption == OperatorPlan.Default.Caption ? "直流监视器 · 联合仿真" : Operator.Caption,
+        StartLabel = Operator.StartLabel == OperatorPlan.Default.StartLabel ? "启动联合仿真" : Operator.StartLabel,
+        Order = "A", Layout = "rows"
+    } : Inspections?.Library(this).Content.Catalog is { } catalog
         ? Operator.ApplyPolicy(catalog) : Pcs == null ? Operator : Operator.PcsLayout();
     public VisualProject WithDisplay(ViewDesign? design) => (this with { Display = design }).WithSchema();
     internal VisualProject WithSchema() => this with { Schema = RequiredSchema };
     internal DeviceSampling? InstrumentSampling(Block node) => node.Kind == BlockKind.Device && node.Wave
         ? DeviceHost.Current.Describe(DeviceRoles!.Single(r => r.Id == node.Device).Driver.Interface)
             .Resolve(node.Action).Acquisition!(node.Settings!) : null;
-    private int RequiredSchema => DeviceRoles != null
+    private int RequiredSchema => HasPanel ? 4 : DeviceRoles != null
         ? DeviceRoles.Any(r => r?.Driver?.Interface != null && DeviceHost.Current.Describe(r.Driver.Interface).ReaderVersion >= 4) ? 4 : 3
         : RequiresNewReader ? 2 : 1;
     private bool RequiresNewReader => Inspections != null || Display != null || Libraries != null || Tables != null || Blocks?.Any(b => b?.Sampling != null || b?.Component != null) == true;
@@ -185,7 +195,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
         Display?.ValidateShape();
         if (Operation.Order.Length == 1 && Dashboard.Any(t => t.Field != "文本" &&
             !t.Field.EndsWith(" A") && !t.Field.EndsWith(" " + DashboardLayout.Current)))
-            throw new InvalidDataException("单台 PCS 仅使用 A 工位，请先调整操作台信息卡绑定");
+            throw new InvalidDataException("当前工程仅使用 A 工位，请先调整操作台信息卡绑定");
         Template?.Validate();
         var stack = new List<string> { "" };
         var seen = new Dictionary<string, Block>();
@@ -197,6 +207,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
                 !double.IsFinite(b.Value) || !double.IsFinite(b.Low) || !double.IsFinite(b.High))
                 throw new InvalidDataException("节点字段无效");
             ComponentRules.Shape(this,b);
+            PanelActions.Shape(b);
             if (b.Sampling != null)
             {
                 if (b.Kind != BlockKind.Capture || b.Unit != "V") throw new InvalidDataException("仅仿真正弦电压源支持采样配置");

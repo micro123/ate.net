@@ -22,6 +22,7 @@ public static class Signals
             BlockKind.IfFail or BlockKind.IfPass => input.Judge,
             BlockKind.ConvertUnit => ScalarMath.Factor(input.Unit, b.Unit) != null,
             BlockKind.Device => b.Action is { Result: "" } && b.Unit != "" && b.Unit == input.Unit,
+            BlockKind.Panel => b.Panel?.Operation == PanelOperation.Enter && b.Unit == input.Unit,
             BlockKind.Check or BlockKind.Supply or BlockKind.Load or BlockKind.Gain or BlockKind.Report or BlockKind.Absolute
                 or BlockKind.IfInside or BlockKind.IfOutside => b.Unit == input.Unit,
             _ => true

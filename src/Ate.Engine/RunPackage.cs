@@ -185,7 +185,7 @@ public sealed class RunPackage
     internal Task<BatchResult> DebugAsync(string storage, StationInput input, PublishedDebug debug,
         Func<NodeEvent, CancellationToken, Task> observe, CancellationToken token)
     {
-        if (Visual == null || !Stations.Ids.Contains(input.Id) || debug.PackageId != PackageId ||
+        if (Visual == null || Visual.HasPanel || !Stations.Ids.Contains(input.Id) || debug.PackageId != PackageId ||
             debug.Batch == Guid.Empty || debug.DebugId == Guid.Empty || Operation.Unique || Operation.Review ||
             !Operation.Checks.IsEmpty || Visual.HasInspectionPlan)
             throw new InvalidOperationException("运行包或工位不支持单工位调试。");
@@ -232,6 +232,7 @@ public sealed class RunPackage
     {
         token.ThrowIfCancellationRequested();
         var approved = Visual == null ? null : Components.ExtensionStore.Verify(Visual);
+        var panel = Visual == null ? null : Components.GuiAutomationHost.Current.PreparePanel(Visual, Stations, snapshot);
         var devices = Visual?.DeviceRoles == null ? null : DeviceExecution.Prepare(Visual, Stations, snapshot);
         if (devices != null) return RunDevices();
         async Task<BatchResult> RunDevices()
@@ -240,7 +241,7 @@ public sealed class RunPackage
             token.ThrowIfCancellationRequested();
             return await VisualRun.Execute(storage, Visual!, snapshot, token, Version, completed, admission: admit(),
                 reading: reading, approved: approved, stationsPlan: Stations, devices: devices, registered: registered,
-                packageId: PackageId).ConfigureAwait(false);
+                packageId: PackageId, preparedPanel: panel).ConfigureAwait(false);
         }
         token.ThrowIfCancellationRequested();
         var admission = admit();

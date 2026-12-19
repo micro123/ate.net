@@ -28,6 +28,7 @@ public static partial class VisualRun
         public readonly ExtensionExecution Extensions = extensions;
         public StationPlan? Plan { get; init; }
         public DeviceExecution? Devices { get; init; }
+        public IPanelSession? Panel { get; init; }
         public readonly HashSet<string> ProtectedRoles = [];
         public readonly StationSubmission Submission = new();
         public readonly ConcurrentDictionary<string,string> WaveIds = new();
@@ -107,6 +108,9 @@ public static partial class VisualRun
             var output = new Dictionary<string, TestValue>();
             switch (b.Kind)
             {
+                case BlockKind.Panel:
+                    value = await frame.Panel!.ExecuteAsync(context, b.Panel!, input, output, token);
+                    break;
                 case BlockKind.Device:
                     var result = await frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token);
                     value = result.Value;
@@ -191,7 +195,7 @@ public static partial class VisualRun
             var verdict = TestVerdict.NotEvaluated;
             output["node"] = TestValue.String(b.Id);
             output["title"] = TestValue.String(b.Title);
-            output["value"] = TestValue.Numeric(value);
+            if (b.Kind != BlockKind.Panel || b.HasOutput) output["value"] = TestValue.Numeric(value);
             output["unit"] = TestValue.String(b.Unit);
             if (port != null)
             {
@@ -242,7 +246,8 @@ public static partial class VisualRun
                  new("resource", TestValueKind.Text, false), new("channel", TestValueKind.Text, false),
                  new("waitMs", TestValueKind.Number, false, Unit: "ms"),
                  new("wave", TestValueKind.Artifact, false), PcsFinding.Schema, ..flows.Scalars(op),
-                 ..primitive != null ? DeviceExecution.Evidence(primitive) : Array.Empty<TestParameter>()],Create);
+                 ..primitive != null ? DeviceExecution.Evidence(primitive) : Array.Empty<TestParameter>(),
+                 ..op.Node.Panel != null ? PanelEvidence : Array.Empty<TestParameter>()],Create);
             if (role != null)
             {
                 registration = registration with
@@ -276,6 +281,8 @@ public static partial class VisualRun
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
         if (packageId != null)
             parameters.Add(new("packageId", TestValueKind.Text, Default: TestValue.String(packageId)));
+        if (project.HasPanel && frames.Values.SingleOrDefault()?.Panel is { } simulation)
+            parameters.Add(new("panelDigest", TestValueKind.Text, Default: TestValue.String(simulation.Digest)));
         if (debug != null)
         {
             parameters.Add(new("packageId", TestValueKind.Text, Default: TestValue.String(debug.PackageId)));
@@ -314,7 +321,8 @@ public static partial class VisualRun
         CancellationToken token, int version = 0, Action<TestRunResult>? completed = null,
         Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null, Action<NodeEvent>? reading = null,
         Dictionary<string,ExtensionStore.Installed>? approved = null, StationPlan? stationsPlan = null,
-        PublishedDebug? debug = null, DeviceExecution? devices = null, Action<string, Guid>? registered = null, string? packageId = null)
+        PublishedDebug? debug = null, DeviceExecution? devices = null, Action<string, Guid>? registered = null, string? packageId = null,
+        IPanelSession? preparedPanel = null)
     {
         if (admission == null && debug == null) token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
@@ -332,6 +340,7 @@ public static partial class VisualRun
         var id = debug?.Batch ?? admission?.Batch ?? Guid.NewGuid();
         using var extensions = new ExtensionExecution(approved ?? ExtensionStore.Verify(project));
         stationsPlan ??= StationPlan.For(project);
+        await using var panel = preparedPanel ?? GuiAutomationHost.Current.PreparePanel(project, stationsPlan, stations);
         using var reservation = devices == null ? new BenchReservation(stationsPlan, stations) : null;
         await using var equipment = devices ?? (project.DeviceRoles == null ? null : DeviceExecution.Prepare(project, stationsPlan, stations));
         string folder = Path.Combine(storage, id.ToString("N"));
@@ -340,12 +349,13 @@ public static partial class VisualRun
         admission?.Save(folder);
         if (equipment != null) await equipment.OpenAsync(token);
         var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions)
-            { Plan = stationsPlan, Devices = equipment });
+            { Plan = stationsPlan, Devices = equipment, Panel = panel });
         var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan, debug, equipment, packageId);
         TestRunResult[] runs;
         await using (var data = new TestDataStore(Path.Combine(folder, "data")) { UseWindowsWriteThrough = true })
         {
             await using var host = new TestEngineHost(registry, data, stationsPlan.Options);
+            if (panel != null) host.RegisterScreenshotProvider(IPanelSession.Provider, panel);
             if (equipment != null) await equipment.ConnectAsync(host, token);
             foreach (var s in stations) host.ConfigureStation(new(s.Id, equipment?.Station(s.Id) ?? []));
             runs = await Task.WhenAll(stations.Select(async s =>
@@ -356,6 +366,7 @@ public static partial class VisualRun
                 {
                     registered?.Invoke(station, runId);
                     stationsPlan.Submitted?.Invoke(station, runId);
+                    panel?.Bind(runId);
                 });
                 run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed?.Invoke(run);
@@ -383,4 +394,11 @@ public static partial class VisualRun
         }
         return new(id, folder, runs, new Dictionary<string, Trace>()) { TemplateFailed = failed };
     }
+
+    private static readonly TestParameter[] PanelEvidence =
+    [
+        new("panelAction", TestValueKind.Text), new("panelTarget", TestValueKind.Text),
+        new("panelControl", TestValueKind.Text), new("panelDigest", TestValueKind.Text),
+        new("panelInput", TestValueKind.Number, false), new("screenshot", TestValueKind.Artifact, false)
+    ];
 }

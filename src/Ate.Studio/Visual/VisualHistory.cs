@@ -254,6 +254,15 @@ public sealed partial class VisualDesk
                 Identity("工程摘要", plan.Digest);
                 if (record.Snapshot?.DeviceRoles != null)
                 {
+                    if (record.IntegrityVerified)
+                        foreach (var image in record.PanelImages)
+                        {
+                            using var png = new MemoryStream(image.Png, writable:false);
+                            var bitmap = BitmapImage.Load(png);
+                            lines.Add(Hint(image.Title + " · " + image.Control),
+                                new Image { Name = "PanelCapture", AccessibleName = image.Title, Bitmap = bitmap,
+                                    Height = 108, ToolTipText = "原始附件 " + image.Artifact.ToString("N") });
+                        }
                     if (record.Run.Inputs.TryGetValue("packageId", out var package)) Identity("运行包", package.Text!);
                     if (record.Run.Inputs.TryGetValue("stationProfileHash", out var profile)) Identity("工位配置", profile.Text!);
                     foreach (var evidence in record.Run.Steps.Select(s => s.Outputs).Where(v => v.ContainsKey("identity"))
