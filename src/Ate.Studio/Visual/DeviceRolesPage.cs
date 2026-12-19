@@ -109,8 +109,6 @@ public sealed partial class VisualDesk
             availability.Text = errors.Length == 0 ? "本机 Studio 与 Runner 均可用。" : string.Join("\n", errors);
             availability.Foreground = Color.FromRgb(errors.Length == 0 ? 0x11644Cu : 0x9D412Bu);
         }
-        choice.SelectionChanged += (_, _) => PreviewDriver();
-        PreviewDriver();
         body.Add(Section("接口方法"));
         foreach (var primitive in domain.Primitives)
             body.Add(Hint(primitive.Title + "     " + DriverDraft.Signature(primitive.Method)));
@@ -143,9 +141,9 @@ public sealed partial class VisualDesk
         var fault = Options(props, "模拟故障", domain.Faults.Select(DriverWorkspace.Fault).ToArray(), DriverWorkspace.Fault(link.Fault));
         fault.Name = "RoleFault";
 
-        void Change(DeviceRole? updated)
+        void Change(DeviceRole? updated, bool updateReferences = false)
         {
-            var next = DeviceAuthor.Change(Project, selected?.Id, updated);
+            var next = DeviceAuthor.Change(Project, selected?.Id, updated, updateReferences);
             if (selected != null && selected.Id != updated?.Id && Stations?.Mappings.Any(m => m.Role == selected.Id) == true)
                 throw new InvalidDataException("该角色已绑定工位。请先在工位与仪器中恢复默认配置。");
             _ = StationPlan.For(next, Stations);
@@ -154,7 +152,7 @@ public sealed partial class VisualDesk
             Edit(next);
             Status = updated == null ? "角色已移除。" : "已绑定 " + updated.Id + "。回到测试序列可从工具箱添加步骤。";
         }
-        props.Add(Key(selected == null ? "添加角色" : "应用更改", () => Guard(() =>
+        void ApplyRole(bool updateReferences)
         {
             int Integer(TextBox field) => int.TryParse(field.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int result)
                 ? result : throw new InvalidDataException("通信超时和波特率需要填写整数。");
@@ -162,8 +160,26 @@ public sealed partial class VisualDesk
             DeviceExtensionStore.Local.Read().Authorize(pick, DeviceAudience.Studio);
             var updated = new SimulationLink(domain.Transports[transport.SelectedIndex], Integer(timeout),
                 baud.Visible ? Integer(baud) : link.Baud, end?.SelectedIndex == 1 ? "crlf" : "lf", domain.Faults[fault.SelectedIndex]);
-            Change(new(id.Text.Trim(), pick, updated));
-        })));
+            Change(new(id.Text.Trim(), pick, updated), updateReferences);
+        }
+        var apply = Key(selected == null ? "添加角色" : "应用更改", () => Guard(() => ApplyRole(false)));
+        var synchronize = Key("应用并同步更新其他角色", () => Guard(() => ApplyRole(true)));
+        var affected = Hint("");
+        void UpdateSelection()
+        {
+            PreviewDriver();
+            if (choice.SelectedIndex < 0) return;
+            var pick = choicesWithPin[choice.SelectedIndex];
+            var other = roles.Where(r => r.Id != selected?.Id && r.Driver.Id == pick.Id && r.Driver != pick)
+                .Select(r => r.Id).ToArray();
+            synchronize.Visible = affected.Visible = other.Length != 0;
+            apply.Visible = !synchronize.Visible;
+            affected.Text = $"同一工程只能锁定一个版本。下列角色将一并改用 {pick.Id}@{pick.Version}，各自连接保留。\n" +
+                string.Join("、", other);
+        }
+        props.Add(apply, affected, synchronize);
+        choice.SelectionChanged += (_, _) => UpdateSelection();
+        UpdateSelection();
         if (selected != null)
             props.Add(Row("移除角色", () => Guard(() => Change(null))));
         props.Add(Hint("工位配置可覆盖默认传输与故障。回环 TCP 自动分配端口。"));

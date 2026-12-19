@@ -38,6 +38,16 @@ internal static partial class StationChecks
         }
         Console.WriteLine("Four templates · 11 typed methods · approved cleanup · method and package checks · redacted by default");
         var source = DriverDraft.New(SimulationRuntime.Source);
+        var brokenInit = source with { Source = "throw new Error('PRIVATE_SENTINEL');\n" + source.Source };
+        var startup = await new DriverProbe(brokenInit).RunAsync(data, true, default);
+        Check(!startup.Passed && !startup.Log.Contains("PRIVATE_SENTINEL") && startup.Log.Contains(brokenInit.DebugFile),
+            "initialization diagnostics must be redacted and retain a location " + startup.Log);
+        var explicitTrace = await new DriverProbe(brokenInit).RunAsync(data, true, default, DriverView.Text);
+        Check(!explicitTrace.Passed && explicitTrace.Log.Contains("PRIVATE_SENTINEL"), "local diagnostic opt-in");
+        var brokenMethod = source with { Source = source.Source.Replace("return {};", "throw new Error('METHOD_PRIVATE');") };
+        var methodError = await new DriverProbe(brokenMethod).RunAsync(data, false, default);
+        Check(!methodError.Passed && !methodError.Log.Contains("METHOD_PRIVATE") && methodError.Log.Contains(brokenMethod.DebugFile),
+            "method diagnostics must be redacted " + methodError.Log);
         Check(DriverDraft.Open(BenchSettings.Default().Save()).Input == 5, "v1 import");
         var broken = Path.Combine(root, "broken.atebench");
         (source with { Source = "bad {" }).Save(broken);

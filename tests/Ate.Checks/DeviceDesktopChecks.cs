@@ -53,6 +53,25 @@ internal static partial class StationChecks
         Grant(0);
         Check(store.Read().Active(second), desk.Status);
         Preview(ui, args, "extensions");
+        var firstRole = source.DeviceRoles![0] with { Driver = first };
+        var backup = firstRole with { Id = "backup", Link = new("uart", 1750, 57600) };
+        var pair = source with { DeviceRoles = [firstRole, backup], Name = "SharedVersion" };
+        desk.NewDeviceProject(pair);
+        desk.Page = "设备角色";
+        desk.Refresh();
+        var version = Panel("Board").Children.OfType<ComboBox>().Single();
+        version.SelectedIndex = 3; // pinned, built-in JS, built-in C#, approved replacement
+        Check(Panel("Inspector").Children.OfType<TextBlock>().Any(t => t.Visible && t.Text.Contains("backup")),
+            "show affected roles before changing pins");
+        Use("Inspector", "应用并同步更新其他角色");
+        Check(desk.Project.DeviceRoles!.All(r => r.Driver == second) &&
+            desk.Project.DeviceRoles![1].Link == backup.Link && desk.Project.Blocks.SequenceEqual(pair.Blocks),
+            "atomic shared driver upgrade " + desk.Status);
+        Click(ui, desk.Shell.Find<Button>("Undo"));
+        Check(desk.Project.Digest() == pair.Digest(), "undo shared driver upgrade");
+        desk.NewDeviceProject(source);
+        desk.Page = "设备扩展";
+        desk.Refresh();
         Use("Inspector", "回滚到 1.0.0");
         Check(store.Read().Active(first), desk.Status);
         Use("Inspector", "撤销此版本授权");

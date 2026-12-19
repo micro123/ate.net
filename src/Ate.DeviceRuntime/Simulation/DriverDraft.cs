@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Acornima.Ast;
 using Ate.Devices;
 using Ate.Extensions;
 using Ate.Scripts;
@@ -74,26 +73,6 @@ internal sealed record DriverDraft(int Version, string Id, string Release, TestC
         var driver = SimulationRuntime.Driver(Domain, "JavaScript", Source, Id, Release);
         DeviceModules.CheckScript(driver);
         DeviceExtensionStore.Local.Read().CheckModules(driver);
-        // The workbench template exports a literal table. Inspect it without running top-level code.
-        // Worker startup and each device call still validate the actual exports and typed values.
-        var program = new Acornima.Parser().ParseScript(driver.Source, Entry, strict: true);
-        var exports = program.Body.OfType<ExpressionStatement>().Select(s => s.Expression)
-            .OfType<AssignmentExpression>().Where(a => a.Left is MemberExpression
-                { Object: Identifier { Name: "module" }, Property: Identifier { Name: "exports" }, Computed:false }).ToArray();
-        if (exports.Length != 1 || exports[0].Right is not ObjectExpression table)
-            throw new InvalidDataException("请按模板使用一次 module.exports = { … } 导出同步方法。");
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in table.Properties)
-        {
-            if (item is not Property { Computed:false, Key: Identifier key } property ||
-                property.Value is not (FunctionExpression { Async:false, Generator:false } or ArrowFunctionExpression { Async:false }) ||
-                !names.Add(key.Name) || !Domain.Contract.Methods.Any(m => m.Name == key.Name))
-                throw new InvalidDataException($"第 {item.Location.Start.Line} 行需要接口声明的同步方法，不可重复。");
-        }
-        var missing = Domain.Contract.Methods.Where(m => !names.Contains(m.Name)).Select(m => m.Name).ToArray();
-        if (missing.Length != 0) throw new InvalidDataException("缺少方法 " + string.Join("、", missing));
-        var plugins = BuiltInDriver.Create(SimulationRuntime.Template(Domain), driver.Source, Domain.Contract, Domain.Service!, Id, Release);
-        _ = new ModuleGraph(new("", "", "", Plugins:plugins));
         return driver;
     }
 

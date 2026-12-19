@@ -106,7 +106,13 @@ internal sealed class DriverProbe(DriverDraft draft) : ITestEngineExtension, ITe
         var plan = registry.Compile(Plan());
         await using var data = new TestDataStore(storage);
         await using var host = new TestEngineHost(registry, data);
-        await batch.ConnectAsync(host, token);
+        try { await batch.ConnectAsync(host, token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (monitor.Text.Length == 0) monitor.Diagnose(error);
+            return new(false, "连接未完成，请核对模拟身份、通信和驱动。", monitor.Text);
+        }
         if (connectOnly)
             return new(true, $"已核验 {draft.Domain.Title} 驱动和连接，断开模拟会话。", monitor.Text);
         host.ConfigureStation(new("A", [new("device", device.Id)]));

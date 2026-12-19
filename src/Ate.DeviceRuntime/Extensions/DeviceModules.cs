@@ -1,3 +1,5 @@
+using Acornima.Ast;
+using Ate.Scripts;
 using Ate.Devices;
 using Ate.Simulation;
 using SimpleSharp.TestEngine;
@@ -71,5 +73,27 @@ internal static class DeviceModules
         if (driver.Language != "JavaScript" ||
             SimulationRuntime.Domains.Any(d => d.Languages.Any(l => SimulationRuntime.Driver(d, l).Id == driver.Id)))
             throw new InvalidDataException("只能安装自定义 JavaScript 驱动，驱动标识不能与宿主内置驱动相同。");
+        var domain = DeviceHost.Current.Describe(driver.Interface);
+        var name = SimulationRuntime.Template(domain);
+        // The workbench template exports a literal table. Inspect it without running top-level code.
+        // Worker startup and each device call still validate the actual exports and typed values.
+        var program = new Acornima.Parser().ParseScript(driver.Source, name + ".js", strict: true);
+        var exports = program.Body.OfType<ExpressionStatement>().Select(s => s.Expression)
+            .OfType<AssignmentExpression>().Where(a => a.Left is MemberExpression
+                { Object: Identifier { Name: "module" }, Property: Identifier { Name: "exports" }, Computed:false }).ToArray();
+        if (exports.Length != 1 || exports[0].Operator != Acornima.Operator.Assignment || exports[0].Right is not ObjectExpression table)
+            throw new InvalidDataException("请按模板使用一次 module.exports = { … } 导出同步方法。");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in table.Properties)
+        {
+            if (item is not Property { Kind: PropertyKind.Init, Computed:false, Key: Identifier key } property ||
+                property.Value is not (FunctionExpression { Async:false, Generator:false } or ArrowFunctionExpression { Async:false }) ||
+                !names.Add(key.Name) || !domain.Contract.Methods.Any(m => m.Name == key.Name))
+                throw new InvalidDataException($"第 {item.Location.Start.Line} 行需要接口声明的同步方法，不可重复。");
+        }
+        var missing = domain.Contract.Methods.Where(m => !names.Contains(m.Name)).Select(m => m.Name).ToArray();
+        if (missing.Length != 0) throw new InvalidDataException("缺少方法 " + string.Join("、", missing));
+        var plugins = BuiltInDriver.Create(name, driver.Source, domain.Contract, domain.Service!, driver.Id, driver.Version);
+        _ = new ModuleGraph(new("", "", "", Plugins:plugins));
     }
 }

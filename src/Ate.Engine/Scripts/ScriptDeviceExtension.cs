@@ -108,7 +108,16 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
                 if (!grant.Plan.Requires.Select(r => r.Alias).Order(StringComparer.Ordinal).SequenceEqual(policy.Methods.Keys.Order(StringComparer.Ordinal)))
                     throw new InvalidDataException("服务门面与授权不匹配。");
                 var identity = await policy.IdentifyAsync(cancellationToken).ConfigureAwait(false);
-                var worker = ScriptWorker.OpenDevice(project, cancellationToken, policy.Methods, grant.Debug);
+                ScriptWorker worker;
+                try { worker = ScriptWorker.OpenDevice(project, cancellationToken, policy.Methods, grant.Debug); }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    // Top-level plugin code can include arbitrary text in its exception. Only the local
+                    // diagnostic sink may inspect it. Do not forward that message as an inner error.
+                    grant.Diagnostic?.Invoke(error);
+                    throw new InvalidDataException("设备驱动初始化未完成，请在驱动工作区核对脚本。");
+                }
                 return new ServiceSession(new Session(definition.Id, model, contract, worker), scope, policy,
                     identity with { Model = identity.Model + "/" + model }, grant.Diagnostic);
             }

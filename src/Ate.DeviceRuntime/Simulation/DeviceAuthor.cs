@@ -36,7 +36,8 @@ internal static class DeviceAuthor
         return name + number;
     }
 
-    internal static VisualProject Change(VisualProject project, string? original, DeviceRole? replacement)
+    internal static VisualProject Change(VisualProject project, string? original, DeviceRole? replacement,
+        bool updateReferences = false)
     {
         var roles = (project.DeviceRoles ?? []).ToList();
         var blocks = project.Blocks;
@@ -58,6 +59,17 @@ internal static class DeviceAuthor
                 roles[index] = replacement;
                 if (original != replacement.Id) blocks = blocks.Select(b => b.Kind == BlockKind.Device && b.Device == original
                     ? b with { Device = replacement.Id } : b).ToArray();
+            }
+        }
+        if (updateReferences && replacement != null)
+        {
+            for (int i = 0; i < roles.Count; i++)
+            {
+                var role = roles[i];
+                if (role.Driver.Id != replacement.Driver.Id) continue;
+                if (role.Driver.Interface != replacement.Driver.Interface)
+                    throw new InvalidDataException("同名驱动版本的接口不同，请先核对使用该驱动的角色。");
+                roles[i] = role with { Driver = replacement.Driver };
             }
         }
         var updated = (project with { Blocks = blocks, DeviceRoles = roles.Count == 0 ? null : [..roles] }).WithSchema();
