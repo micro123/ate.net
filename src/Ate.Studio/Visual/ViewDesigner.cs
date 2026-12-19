@@ -117,7 +117,7 @@ public sealed partial class VisualDesk
         {
             var preview = new Grid();
             area.Content = preview;
-            var canvas = DesignCanvas = new OutputCanvas(page, ports, order, StationIds, Station, editing:true);
+            var canvas = DesignCanvas = new OutputCanvas(page, ports, Domains, order, StationIds, Station, editing:true);
             var occupied = new Grid
             {
                 ColumnSpec = string.Join(",",Enumerable.Repeat("*",12)),

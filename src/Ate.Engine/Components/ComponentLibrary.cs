@@ -135,6 +135,11 @@ internal static class LibraryFile
     internal static ComponentLibrary Read(string path)
     {
         using var stream = File.OpenRead(path);
+        return Read(stream);
+    }
+
+    internal static ComponentLibrary Read(Stream stream)
+    {
         if (stream.Length is < 1 or > Maximum + 512) throw new InvalidDataException("组件包大小无效");
         try
         {

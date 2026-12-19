@@ -21,6 +21,7 @@ internal static class RunnerCommand
             Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
         try
         {
+            if (args is ["--domains"]) return DomainCatalog.ListCommand();
             if (args is ["--device-extensions", ..]) return Extensions.DeviceCommands.Run(args[1..]);
             if (args is ["--run-gui" or "--gui-recover" or "--gui-initialize" or "--gui-pack", ..])
                 return await RunGui(args, GuiAutomationHost.Current);

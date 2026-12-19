@@ -11,6 +11,7 @@ using SimpleSharp.Gui.Rendering;
 using SimpleSharp.TestEngine;
 
 if (args is ["--script-worker"]) return Ate.Scripts.ScriptWorker.Serve();
+if (args is ["--domains"]) return Ate.Components.DomainCatalog.ListCommand();
 Ate.Simulation.SimulationRuntime.Install();
 if (args is ["--device-extensions", ..]) return Ate.Extensions.DeviceCommands.Run(args[1..]);
 

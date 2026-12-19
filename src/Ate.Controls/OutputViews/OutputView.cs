@@ -90,6 +90,7 @@ public sealed partial class OutputView : ContainerControl
     {
         _connection?.Dispose();
         _connection = null;
+        DomainContent.Visible = SwitchViewer.Visible = false;
         _columns = [];
         _rows = [];
         Table.ClearSelection();
@@ -128,6 +129,15 @@ public sealed partial class OutputView : ContainerControl
             Search.Text = data.Filter;
             Footnote.Text = data.Origin;
             if (!cell.HasValue) Empty.Text = OutputText.Format(cell);
+            if (ShowDomain(data)) return;
+            if (_viewerFailed && _parents.Count == 0)
+            {
+                const string warning = "专用视图不可用，已切换通用视图";
+                if (!data.Origin.StartsWith(warning, StringComparison.Ordinal))
+                    data = data with { Origin = Join(warning, data.Origin) };
+                _content = data with { View = mode };
+                Footnote.Text = data.Origin;
+            }
             if (mode is "table" or "record") { ShowTable(cell, data); return; }
             if (!cell.HasValue) return;
             if (cell.Type.Trace)

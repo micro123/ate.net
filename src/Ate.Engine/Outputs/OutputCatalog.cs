@@ -49,8 +49,10 @@ public static class OutputCatalog
             if (b.Component is { } call)
             {
                 var node = project.ResolveComponent(call);
+                var pin = project.Libraries!.Single(l => l.Pin.Id == call.Package).Pin;
                 foreach (var output in node.Outputs)
-                    list.Add(new(b.Id,output.Key,b.Title + " · " + output.Title,ComponentRules.Effective(node,call,output)));
+                    list.Add(new(b.Id,output.Key,b.Title + " · " + output.Title,ComponentRules.Effective(node,call,output))
+                        { Library = pin, Component = node.Key });
             }
             if (b.Kind == BlockKind.Capture || b.Kind == BlockKind.Device && b.Wave)
                 list.Add(new(b.Id, "wave", b.Title, OutputType.Channel(b.Kind == BlockKind.Device ? b.Unit : "V")));

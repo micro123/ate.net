@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ate.Checks" />
+    <InternalsVisibleTo Include="Ate.Studio" />
     <EmbeddedResource Include="Assets/Icons/*.png" LogicalName="Ate.Icons.%(Filename)%(Extension)" />
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui/SimpleSharp.Gui.csproj" />

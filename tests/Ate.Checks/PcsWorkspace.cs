@@ -28,12 +28,12 @@ internal static partial class VisualChecks
         internal VisualDesk Desk = null!;
         internal TestDispatcher Dispatcher = null!;
         internal TestSession Ui;
-        internal PcsWorkspace(string root)
+        internal PcsWorkspace(string root, Ate.Controls.DesktopDomains? domains = null)
         {
             Ui = TestSession.Start("PCS", () =>
             {
                 Dispatcher = new(Application.Current!.Dispatcher);
-                Desk = new(root, Dispatcher);
+                Desk = new(root, Dispatcher) { Domains = domains ?? Ate.Controls.DesktopDomains.Current };
                 return Desk.Shell.Root;
             }, 1440, 900, backend: BackendKind.Offscreen, initialize: app => app.Theme = ConsoleBindings.StudioTheme());
         }

@@ -24,6 +24,15 @@ public sealed class PrivateOutputProbe : IAteExtension, ITestStep
         ]
     };
 
+    internal static ComponentLibrary Library(LibraryPin pin)
+    {
+        var node = new ComponentDefinition("sample", "模拟采样", [], [new("result", "采样", Result, "result")], [])
+        {
+            Managed = new(pin, "sample", 1), Report = [new("result", "采样电压", "rows.value")]
+        };
+        return new("demo.restricted", 1, "读数", [node]);
+    }
+
     public ExtensionDeclaration Declaration => new("test.redaction", 1, [new("sample", 1, [], [new("result", Result)])]);
     public TestStepRegistration Register(ExtensionAlgorithm algorithm, IExtensionInputs inputs) => algorithm.Register(() => this);
     public IExtensionType Converter(string typeIdentity) => throw new InvalidDataException(typeIdentity);
@@ -55,11 +64,8 @@ internal static partial class VisualChecks
         try
         {
             var pin = ExtensionStore.Stage(new PrivateOutputProbe(), store);
-            var node = new ComponentDefinition("sample", "模拟采样", [], [new("result", "采样", PrivateOutputProbe.Result, "result")], [])
-            {
-                Managed = new(pin, "sample", 1), Report = [new("result", "采样电压", "rows.value")]
-            };
-            var lib = new ComponentLibrary("demo.restricted", 1, "读数", [node]);
+            var lib = PrivateOutputProbe.Library(pin);
+            var node = lib.Nodes.Single();
             Reject(() => (lib with { Nodes = [node with { Report = [new("result", "私有字段", "rows.trim")] }] }).Validate());
             var typed = new VisualProject("PublicReadings", []).Reference(lib);
             var step = ComponentAuthor.Instance(typed, lib.Id, node.Key, "sample");

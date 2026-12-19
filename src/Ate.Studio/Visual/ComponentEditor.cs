@@ -101,9 +101,10 @@ public sealed partial class VisualDesk
         if (node.View is not { } view) return;
         var page = new ViewPage(view.Key,view.Name,view.Views);
         var ports = view.Inputs.Select(p => p.Port).ToArray();
-        var preview = DesignCanvas = new OutputCanvas(page,ports) { Height=480,Width=720 };
-        preview.Show(ViewSamples.Build(ports,"A",false),"A");
+        // This preview is cropped to the occupied template rows. Give each row its full height.
         int rows = page.Views.Max(v => v.Bounds.Y + v.Bounds.Height);
+        var preview = DesignCanvas = new OutputCanvas(page,ports,Domains,layoutRows:rows) { Height=rows*60,Width=720 };
+        preview.Show(ViewSamples.Build(ports,"A",false),"A");
         list.Add(Section((node.UseViewByDefault ? "配套视图   ·   整个结果的默认组合" : "配套视图") + "   ·   示例数据，未执行"),
             new ScrollViewer { Height=rows*60+18,Content=preview,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Auto });

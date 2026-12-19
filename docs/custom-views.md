@@ -88,6 +88,8 @@
 
 评审时的[操作台编辑器](../src/Ate.Studio/Visual/DashboardEditor.cs)已有拖放、缩放和预览，[信息卡](../src/Ate.Engine/Visual/DashboardLayout.cs)只支持文本、工位状态、序列号与摘要。[运行监视](monitoring.md)已有数值、标尺和趋势，当时尚不能按数据类型自由组合。
 
+领域需要额外图形或专用参数输入时，可以在[领域包](domain-packages.md)中附带 Viewer 和 Designer。桌面控件可按宿主独立部署，普通模板与通用控件仍可用于无扩展的归档复核。
+
 当前版本在“视图设计”中支持直接拖入记录或字段、点击匹配视图以及按回车添加。包作者可[指定默认组合](data-view-acceptance.md#选择默认组合)。选中组件配套视图后可以[整组重绑或拆分](data-view-acceptance.md#复用整组视图)。没有自定义页面的第二版工程可在 Runner 打开“公开结果”。历史回放用同一套基础控件和冻结数据。
 
 |位置|原设计范围|

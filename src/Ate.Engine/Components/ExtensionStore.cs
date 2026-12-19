@@ -57,7 +57,7 @@ public static class ExtensionStore
     internal static string Root => AppContext.GetData("Ate.ExtensionRoot") as string ??
         Path.Combine(AppContext.BaseDirectory,"extensions");
 
-    private static Installed Load(LibraryPin module)
+    internal static Installed Load(LibraryPin module)
     {
         module.Check();
         // An uppercase SHA-256 value is the only filename stem. No CLR or path input from a package.
@@ -71,6 +71,7 @@ public static class ExtensionStore
         var bytes = Read(path + ".dll",MaxModuleBytes);
         if (Convert.ToHexString(SHA256.HashData(bytes)) != module.Digest)
             throw new InvalidDataException("扩展程序集 SHA-256 摘要不符");
+        DomainCatalog.Current.CheckRuntime(module,bytes);
         return new(registration.Contract,bytes);
     }
 

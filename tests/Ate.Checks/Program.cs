@@ -79,6 +79,12 @@ return DesktopThread.Run(() =>
         if (args.Contains("--inspection-ui")) { VisualChecks.InspectionWorkspace(root,args); return 0; }
         if (args.Contains("--inspection-matrix")) { VisualChecks.InspectionMatrix(root,args); return 0; }
         if (args.Contains("--inspections")) { VisualChecks.Inspections(root,args); return 0; }
+        if (args is ["--domain-fixtures", var domainFolder]) { VisualChecks.DomainLibraries(domainFolder); return 0; }
+        if (args is ["--domain-ui", var domainStudio, var domainRunner, var domainHeadless, var domainHistory, ..])
+        {
+            VisualChecks.DomainUi(root, domainStudio, domainRunner, domainHeadless, domainHistory, args);
+            return 0;
+        }
         if (args.Contains("--extensions")) { VisualChecks.Extensions(root,args); return 0; }
         if (args.Contains("--efficiency-ui")) { VisualChecks.EfficiencyWorkspace(root,args); return 0; }
         if (args.Contains("--efficiency")) { VisualChecks.Efficiency(root,args); return 0; }

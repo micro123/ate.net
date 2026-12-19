@@ -18,6 +18,7 @@ public sealed partial class VisualDesk
         panel.Add(Row($"{locked.Pin}  /  {node.Key}",() => Guard(() => ShowLibrary(call.Package,node.Key))));
         panel.Spacing = 5;
         var read = new List<Func<Connection?>>();
+        Action? editorChanged = null;
         bool inspection = block.IsPcsItem() && Project.Inspections?.Package == call.Package;
         if (inspection)
         {
@@ -72,6 +73,29 @@ public sealed partial class VisualDesk
                 input.Check(value);
                 return value.Equals(input.Default) ? null : new(input.Key,Value:value);
             }
+            try
+            {
+                if (Domains.CreateEditor(locked.Pin,node.Key,input.Key,current,() => editorChanged?.Invoke()) is { } editor)
+                {
+                    if (editor.Content == null || editor.Read == null) throw new InvalidDataException("参数编辑器声明不完整");
+                    panel.Add(new TextBlock { Text=label },new Border { Child=editor.Content });
+                    read.Add(() =>
+                    {
+                        TestValue value;
+                        try { value = editor.Read() ?? throw new InvalidDataException("参数为空"); }
+                        catch (Exception e) when (e is not OutOfMemoryException)
+                        {
+                            throw new InvalidDataException($"{input.Title} 专用编辑器读取失败，请放弃本次输入或检查已安装的模块", e);
+                        }
+                        return Value(value);
+                    });
+                    continue;
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                panel.Add(Hint("专用编辑器不可用，已切换到通用输入。"));
+            }
             if (input.Type.Kind == OutputKind.Number)
             {
                 var number = Field(panel,label,N(current.Number));
@@ -108,6 +132,7 @@ public sealed partial class VisualDesk
         var discard = Row("放弃本次输入",() => Inspect(block));
         discard.Visible = false;
         void Changed() { _draft = Read; discard.Visible=true; UpdateHeader(); }
+        editorChanged = Changed;
         foreach (var field in panel.Children.OfType<TextBox>()) field.Observe(TextBox.TextProperty,_ => Changed());
         foreach (var select in panel.Children.OfType<ComboBox>()) select.SelectionChanged += (_,_) => Changed();
         panel.Add(Key(inspection ? "应用名称" : "应用实例参数",() => Guard()),discard);

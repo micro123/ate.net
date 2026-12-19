@@ -11,6 +11,7 @@ namespace Ate;
 
 public sealed partial class VisualDesk
 {
+    internal DesktopDomains Domains { get; init; } = DesktopDomains.Current;
     internal Func<string[]?>? ChooseLibraries;
     internal Func<string,string?>? ExportLibrary;
     private string _libraryId = "", _libraryNode = "";
@@ -57,7 +58,11 @@ public sealed partial class VisualDesk
     private void LoadLibraries()
     {
         if (ChooseLibraries?.Invoke() is not { Length:>0 } files) return;
-        var items = files.Select(ComponentLibrary.Read).ToArray();
+        LoadLibraries(files.Select(ComponentLibrary.Read).ToArray());
+    }
+
+    private void LoadLibraries(ComponentLibrary[] items)
+    {
         if (items.Select(l => l.Id).Distinct().Count() != items.Length)
             throw new InvalidDataException("每个包标识请选择一个版本");
         if (items.Any(i => Project.Libraries?.Any(l => l.Pin.Id == i.Id && l.Pin != i.Pin()) == true))
@@ -102,6 +107,21 @@ public sealed partial class VisualDesk
             Row("返回测试序列",() => Guard(() => { Page="测试序列"; Refresh(); })));
         if (_extract != null || _candidate != null)
             tools.Add(Row("取消本次编辑",() => Guard(() => ShowLibrary(_libraryId))));
+        var catalog = Domains.Catalog;
+        if (catalog.Error != null) tools.Add(Hint(catalog.Error));
+        if (catalog.Installed.Count > 0) tools.Add(Section("已安装领域包"));
+        foreach (var domain in catalog.Installed)
+        {
+            bool locked = locks.Any(l => l.Pin == domain.Pin);
+            var button = Row((locked ? "已引用  " : "＋  ") + domain.Library.Title, () => Guard(() =>
+            {
+                if (locked) ShowLibrary(domain.Pin.Id);
+                else LoadLibraries(catalog.References(domain.Pin));
+            }));
+            button.AccessibleName = "领域包 " + domain.Pin.Id;
+            button.ToolTipText = $"{domain.Pin}    {domain.Roles}";
+            tools.Add(button);
+        }
         tools.Add(Section($"已锁定    {locks.Length}"));
         var selected = locks.FirstOrDefault(l => l.Pin.Id == _libraryId) ?? locks.FirstOrDefault();
         foreach (var item in locks)
@@ -161,6 +181,13 @@ public sealed partial class VisualDesk
         var pin = Hint($"{selected.Pin}\nSHA-256   {selected.Pin.Digest[..16]}…");
         pin.ToolTipText = selected.Pin.Digest;
         props.Add(Section("版本与来源"),pin);
+        if (catalog.Find(selected.Pin) is { } installed)
+        {
+            var roles = Hint("已安装    运行" + (installed.Viewer != null ? " · 查看" : "") +
+                (installed.Designer != null ? " · 编辑" : ""));
+            roles.ToolTipText = installed.Roles;
+            props.Add(roles);
+        }
         foreach (var dependency in library.Dependencies) props.Add(Hint("依赖  " + dependency));
         if (library.Catalog != null && Project.Inspections?.Package != library.Id)
         {

@@ -1,5 +1,6 @@
 using System.Text;
 using Ate.Outputs;
+using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Dsl;
@@ -27,6 +28,11 @@ public sealed partial class OutputCanvas : ContainerControl, IDisposable
 
     public OutputCanvas(ViewPage page, OutputPort[] ports, string order = "ABCD",
         string[]? stations = null, string? selected = null, bool editing = false, bool compact = false)
+        : this(page, ports, DesktopDomains.Current, order, stations, selected, editing, compact) { }
+
+    internal OutputCanvas(ViewPage page, OutputPort[] ports, DesktopDomains domains, string order = "ABCD",
+        string[]? stations = null, string? selected = null, bool editing = false, bool compact = false,
+        int layoutRows = DashboardLayout.Rows)
     {
         page.RequireValid(ports,order);
         if (stations != null && selected != null) page = ViewExamples.Overview(page, stations, selected, editing, compact);
@@ -38,7 +44,8 @@ public sealed partial class OutputCanvas : ContainerControl, IDisposable
             .Property<string>(nameof(Grid.ColumnSpec), static (g,v) => g.ColumnSpec = v)
             .Content(static (g,c) => g.Add(c), multiple:true);
         controls.Add("OutputView",static () => new OutputView());
-        var layout = new StringBuilder("Grid Layout { ColumnSpec: \"*,*,*,*,*,*,*,*,*,*,*,*\"; RowSpec: \"*,*,*,*,*,*,*,*\"\n");
+        var layout = new StringBuilder("Grid Layout { ColumnSpec: \"*,*,*,*,*,*,*,*,*,*,*,*\"; RowSpec: \"")
+            .AppendJoin(',',Enumerable.Repeat("*",layoutRows)).AppendLine("\"");
         for (int i = 0; i < page.Views.Length; i++)
         {
             var r = page.Views[i].Bounds;
@@ -53,6 +60,9 @@ public sealed partial class OutputCanvas : ContainerControl, IDisposable
             var a = view.Binding.Source;
             var pane = _views[view.Id] = _page.Find<OutputView>($"Item{i}");
             _ports[view.Id] = ports.Single(p => p.Instance == a.Instance && p.Output == a.Output);
+            // A linked table is an input to other widgets. Keep its native row-selection behavior.
+            if (!page.Views.Any(v => v.Binding.Rows?.Any(r => r.SelectedBy == view.Id) == true))
+                pane.BindDomain(domains,_ports[view.Id],view);
             pane.FilterChanged += query => _filters[view.Id] = query;
             pane.RowChanged += key => Select(view.Id,key);
             pane.CursorChanged += index => Move(view.Id,index);
@@ -203,6 +213,7 @@ public sealed partial class OutputCanvas : ContainerControl, IDisposable
         if (_disposed) return;
         _disposed = true;
         CancelReads();
+        foreach (var pane in _views.Values) pane.ReleaseDomain();
         _page.Dispose();
     }
 }

@@ -48,6 +48,10 @@ internal static class InstalledComponentLoader
         return assemblies.ToDictionary(a => a.GetName().Name!, StringComparer.OrdinalIgnoreCase);
     }
 
+    // A domain module may import the explicit host API and the .NET framework only.
+    internal static AssemblyLoadContext ModuleContext(params Assembly[] shared) =>
+        new ComponentLoadContext([], shared.ToDictionary(a => a.GetName().Name!, StringComparer.OrdinalIgnoreCase));
+
     internal static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     internal static byte[] ReadFile(string path, int limit)

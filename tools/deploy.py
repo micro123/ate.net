@@ -317,10 +317,20 @@ def read_extensions(folder):
         maximum = 16_000_000 if entry.suffix == ".dll" else 2_000_000
         require(0 < entry.stat().st_size <= maximum, "extension size")
         data[entry.name] = entry.read_bytes()
-    require(sum(map(len, data.values())) <= 64_000_000, "extension set too large")
-    for stem in {entry.stem for entry in entries}:
+    check_extensions(data)
+    return data
+
+
+def check_extensions(data):
+    require(len(data) <= 32 and sum(map(len, data.values())) <= 64_000_000, "extension set too large")
+    for name, body in data.items():
+        require(re.fullmatch(r"[0-9A-F]{64}\.(ateext|dll)", name) and
+                0 < len(body) <= (16_000_000 if name.endswith(".dll") else 2_000_000), "invalid extension entry")
+    registrations = {}
+    for stem in {Path(name).stem for name in data}:
+        require(stem + ".dll" in data and stem + ".ateext" in data, "missing runtime registration or image")
         image = data[stem + ".dll"]
-        registration = json.loads(data[stem + ".ateext"])
+        registration = unique_json(data[stem + ".ateext"])
         pin = registration["Module"]
         contract = registration["Contract"]
         require(registration["Format"] == "ATE.NET/Extension/1" and
@@ -330,7 +340,8 @@ def read_extensions(folder):
                 type(pin["Version"]) is int and 0 < pin["Version"] == contract["Version"] and
                 isinstance(contract["Algorithms"], list) and 0 < len(contract["Algorithms"]) <= 128,
                 "registration or image mismatch")
-    return data
+        registrations[stem] = registration
+    return registrations
 
 
 def unique_json(data):
@@ -354,6 +365,199 @@ def component_entry(path, maximum):
 def component_directory(path):
     require(not path.is_symlink() and path.is_dir() and path.resolve() == path.parent.resolve() / path.name,
             "unexpected component directory")
+
+
+DOMAIN = "ATE.NET/Domain/1"
+DOMAIN_RECORD = "ATE.NET/InstalledDomains/1"
+DOMAIN_LIBRARY = "Runtime/library.atelib"
+DOMAIN_EXT = "Runtime/extensions/"
+DOMAIN_VIEWER = "Desktop/Viewer.dll"
+DOMAIN_DESIGNER = "Desktop/Designer.dll"
+LIBRARY_LIMIT = 2_000_512
+DESKTOP_LIMIT = 16_000_000
+
+
+def domain_library(raw):
+    """Check the exact exported .atelib envelope without re-encoding .NET numbers or strings."""
+    envelope = unique_json(raw)
+    locked = envelope["Library"]
+    pin, content = locked["Pin"], locked["Content"]
+    prefix = b'{"Format":"ATE.NET/Library/1","Library":{"Pin":' + json.dumps(
+        pin, separators=(",", ":")).encode() + b',"Content":'
+    require(0 < len(raw) <= LIBRARY_LIMIT and raw.startswith(prefix) and raw.endswith(b"}}}") and
+            set(pin) == {"Id", "Version", "Digest"} and pin["Id"] == content["Id"] and
+            len(pin["Id"]) <= 80 and re.fullmatch(r"[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*", pin["Id"]) and
+            type(pin["Version"]) is int and 0 < pin["Version"] == content["Version"] and
+            digest(raw[len(prefix):-2]).upper() == pin["Digest"] and
+            content["Schema"] == content["Engine"] == content["Controls"] == 1 and
+            0 < len(content["Nodes"]) <= 128 and len(content["Dependencies"]) <= 16,
+            "invalid exported component library or content digest")
+    return pin, content
+
+
+def domain_manifest(data):
+    pin, library = domain_library(data[DOMAIN_LIBRARY])
+    extensions = {name[len(DOMAIN_EXT):]: raw for name, raw in data.items() if name.startswith(DOMAIN_EXT)}
+    registrations = check_extensions(extensions)
+    required = set()
+    for node in library["Nodes"]:
+        call = node.get("Managed")
+        if call is None:
+            continue
+        module = call["Module"]
+        stem = module["Digest"]
+        require(stem in registrations, "missing runtime registration for " + module["Id"])
+        descriptor = registrations[stem]
+        require(descriptor["Module"] == module and
+                sum(a["Key"] == call["Algorithm"] and a["Version"] == call["Version"]
+                    for a in descriptor["Contract"]["Algorithms"]) == 1, "missing or ambiguous domain algorithm")
+        required.update({stem + ".dll", stem + ".ateext"})
+    require(set(extensions) == required, "domain contains unused or missing runtime extensions")
+    for name in data:
+        require(name in (DOMAIN_LIBRARY, DOMAIN_VIEWER, DOMAIN_DESIGNER) or name.startswith(DOMAIN_EXT),
+                "unexpected domain file")
+    if DOMAIN_VIEWER in data and DOMAIN_DESIGNER in data:
+        require(data[DOMAIN_VIEWER] != data[DOMAIN_DESIGNER], "viewer and designer must be separate assemblies")
+    for name in (DOMAIN_VIEWER, DOMAIN_DESIGNER):
+        if name in data:
+            require(0 < len(data[name]) <= DESKTOP_LIMIT and data[name].startswith(b"MZ"), "invalid desktop image")
+    return {"Format": DOMAIN, "Library": pin, "Files": {k: digest(v).upper() for k, v in data.items()}}
+
+
+def read_domain(path):
+    with zipfile.ZipFile(path) as archive:
+        entries = archive.infolist()
+        require(len(entries) <= 36 and len(entries) == len(set(archive.namelist())) and
+                sum(item.file_size for item in entries) <= 100_000_000, "oversize or duplicate domain entries")
+        data = {}
+        for item in entries:
+            limit = {"manifest.json": 65536, DOMAIN_LIBRARY: LIBRARY_LIMIT,
+                     DOMAIN_VIEWER: DESKTOP_LIMIT, DOMAIN_DESIGNER: DESKTOP_LIMIT}.get(item.filename)
+            if limit is None:
+                require(item.filename.startswith(DOMAIN_EXT) and
+                        re.fullmatch(r"[0-9A-F]{64}\.(dll|ateext)", item.filename[len(DOMAIN_EXT):]),
+                        "unexpected domain entry")
+                limit = 16_000_000 if item.filename.endswith(".dll") else 2_000_000
+            require(0 < item.file_size <= limit and not item.flag_bits & 1 and
+                    item.compress_type in (zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED), "invalid domain entry")
+            data[item.filename] = archive.read(item)
+    raw = data.pop("manifest.json")
+    require(raw == encode(domain_manifest(data)), "domain manifest or file digest mismatch")
+    return data
+
+
+def pack_domain(library, output, registry=None, viewer=None, designer=None):
+    data = {DOMAIN_LIBRARY: component_entry(library, LIBRARY_LIMIT)}
+    data.update({DOMAIN_EXT + name: raw for name, raw in read_extensions(registry).items()})
+    for key, source in ((DOMAIN_VIEWER, viewer), (DOMAIN_DESIGNER, designer)):
+        if source:
+            data[key] = component_entry(source, DESKTOP_LIMIT)
+    write_domain(output, data)
+
+
+def domain_for_host(path, app):
+    # Share the same selection when preparing an offline delivery and when installing the full bundle.
+    data = read_domain(path)
+    if app != "Ate.Studio":
+        data.pop(DOMAIN_DESIGNER, None)
+    if app == HEADLESS:
+        data.pop(DOMAIN_VIEWER, None)
+    return data
+
+
+def write_domain(output, data):
+    data = {**data, "manifest.json": encode(domain_manifest(data))}
+    require(output.suffix.lower() == ".atedomain", "use an .atedomain output")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        stage = Path(folder) / "domain.zip"
+        with zipfile.ZipFile(stage, "w") as archive:
+            for name in sorted(data):
+                archive.writestr(zipfile.ZipInfo(name), data[name], zipfile.ZIP_DEFLATED, 6)
+        read_domain(stage)
+        os.replace(stage, output)
+
+
+def select_domains(app, paths, extensions):
+    """Build a role-specific installation. Only the selected files enter its identity."""
+    if not paths:
+        return {}
+    require(len(paths) <= 32, "at most 32 domains per host")
+    installed, libraries, records, implementations = {}, {}, {}, {}
+    total = 0
+    for path in paths:
+        data = domain_for_host(path, app)
+        raw = data[DOMAIN_LIBRARY]
+        pin, content = domain_library(raw)
+        key = pin["Id"]
+        require(key not in libraries, "duplicate installed domain: " + key)
+        libraries[key] = (pin, content["Dependencies"])
+        for name, body in data.items():
+            if name.startswith(DOMAIN_EXT):
+                require(extensions.setdefault(name[len(DOMAIN_EXT):], body) == body, "conflicting algorithm registration")
+        require(len(extensions) <= 32 and sum(map(len, extensions.values())) <= 64_000_000, "extension set too large")
+
+        def keep(name, suffix):
+            nonlocal total
+            if name not in data:
+                return None
+            identity = digest(data[name]).upper()
+            filename = identity + suffix
+            if filename not in installed:
+                total += len(data[name])
+                require(total <= 128_000_000, "selected domains too large")
+                installed[filename] = data[name]
+            return identity
+
+        records[key] = {"Pin": pin, "Library": keep(DOMAIN_LIBRARY, ".atelib"),
+                        "Viewer": keep(DOMAIN_VIEWER, ".dll"), "Designer": keep(DOMAIN_DESIGNER, ".dll")}
+
+    # Include legacy registrations as well as domain algorithms when checking for conflicting images.
+    for name, body in extensions.items():
+        if name.endswith(".ateext"):
+            module = unique_json(body)["Module"]
+            identity = (module["Id"], module["Version"])
+            require(implementations.setdefault(identity, module["Digest"]) == module["Digest"],
+                    "same runtime ID and version refer to different images")
+
+    heights = {}
+
+    def visit(key, stack):
+        require(key not in stack, "cyclic domain reference")
+        if key in heights:
+            return heights[key]
+        height = 1
+        for dep in libraries[key][1]:
+            name = dep["Id"]
+            require(name in libraries and libraries[name][0] == dep, "missing or mismatched domain dependency: " + name)
+            height = max(height, 1 + visit(name, stack | {key}))
+        require(height <= 8, "domain dependency depth exceeds eight")
+        heights[key] = height
+        return height
+
+    for key in libraries:
+        visit(key, set())
+    installed["installed.json"] = encode({"Format": DOMAIN_RECORD, "Host": app,
+                                           "Libraries": [records[key] for key in sorted(records)]})
+    return installed
+
+
+def installed_domains(folder):
+    if not (folder.exists() or folder.is_symlink()):
+        return {}
+    component_directory(folder)
+    data = {}
+    total = 0
+    for path in folder.iterdir():
+        require(len(data) < 97 and (path.name == "installed.json" or re.fullmatch(r"[0-9A-F]{64}\.(atelib|dll)", path.name)),
+                "unexpected installed domain file")
+        body = component_entry(path, 65536 if path.name == "installed.json" else DESKTOP_LIMIT)
+        total += len(body)
+        require(total <= 128_000_000 + 65536, "installed domains too large")
+        require(path.name == "installed.json" or digest(body).upper() == path.stem, "installed domain digest mismatch")
+        data[path.name] = body
+    require("installed.json" in data, "missing installed domain index")
+    return data
 
 
 def read_gui_component(folder, app, host_data):
@@ -453,7 +657,11 @@ def panel_record(app, component, panel):
                    "Files": {name: {"Length": len(image), "Digest": digest(image).upper()} for name, image in panel.items()}})
 
 
-def installation_id(data, extensions, component=None, panel=None):
+def installation_id(data, extensions, component=None, panel=None, domains=None):
+    if domains:
+        require(json.loads(data[MANIFEST])["format"] == PORTABLE, "domains require a portable host release")
+        return digest(encode({"base": installation_id(data, extensions, component, panel),
+                              "domains": {name: digest(b) for name, b in domains.items()}}))
     if component:
         require(json.loads(data[MANIFEST])["format"] in (CURRENT, PORTABLE), "unsupported host release format")
         identity = {"application": digest(data[MANIFEST]),
@@ -477,6 +685,9 @@ def validated(home, ref):
     install_record = folder / GUI_INSTALL
     has_component = component_root.exists() or component_root.is_symlink() or install_record.exists() or install_record.is_symlink()
     excluded = {"extensions", "components", GUI_INSTALL} if has_component else {"extensions"}
+    domains = installed_domains(folder / "domains")
+    if domains:
+        excluded.add("domains")
     has_panel = any(p.exists() or p.is_symlink() for p in [folder / PANEL_INSTALL, folder / "dc-panel"])
     if has_panel:
         excluded.update({"dc-panel", PANEL_INSTALL})
@@ -496,7 +707,7 @@ def validated(home, ref):
     if panel:
         require(component_entry(folder / PANEL_INSTALL, 64 * 1024) == panel_record(meta["app"], component, panel),
                 "panel installation record mismatch")
-    require(installation_id(data, extensions, component, panel) == ref, "installation changed")
+    require(installation_id(data, extensions, component, panel, domains) == ref, "installation changed")
     exe = folder / entrypoint(meta["app"], meta["rid"])
     if meta["rid"].startswith("linux-"):
         require(exe.stat().st_mode & 0o111, "missing executable bit")
@@ -514,12 +725,13 @@ def switch(home, current, previous):
     return path
 
 
-def install(home, archive, registry=None, gui=None, enable_panel_simulator=None):
+def install(home, archive, registry=None, gui=None, enable_panel_simulator=None, domains=None):
     data, meta = read_archive(archive)
     extensions = read_extensions(registry)
     component = read_gui_component(gui, meta["app"], data)
     panel = read_panel(enable_panel_simulator, meta, component, published=True)
-    ref = installation_id(data, extensions, component, panel)
+    selected = select_domains(meta["app"], domains, extensions)
+    ref = installation_id(data, extensions, component, panel, selected)
     state = home / "active.json"
     current = None
     if state.exists():
@@ -542,6 +754,10 @@ def install(home, archive, registry=None, gui=None, enable_panel_simulator=None)
                 (stage / name).write_bytes(content)
                 if name == meta["app"] and meta["rid"].startswith("linux-"):
                     (stage / name).chmod(0o755)
+            if selected:
+                (stage / "domains").mkdir()
+                for name, content in selected.items():
+                    (stage / "domains" / name).write_bytes(content)
             if extensions:
                 (stage / "extensions").mkdir()
                 for name, content in extensions.items():
@@ -574,7 +790,18 @@ def main():
     p.add_argument("--check-revision", action="store_true",
                    help="verify a Git version label against both Windows builds and their SimpleSharp revision")
     p.add_argument("--output", type=Path, default=PUBLISH)
+    p = commands.add_parser("pack-domain", help="build a portable, role-selectable domain package")
+    p.add_argument("library", type=Path)
+    p.add_argument("output", type=Path)
+    p.add_argument("--extensions", type=Path, help="exact runtime registrations referenced by this library")
+    p.add_argument("--viewer", type=Path, help="optional result viewer assembly")
+    p.add_argument("--designer", type=Path, help="optional Studio parameter editor assembly")
+    p = commands.add_parser("export-domain", help="prepare an existing domain for an offline host")
+    p.add_argument("archive", type=Path)
+    p.add_argument("output", type=Path)
+    p.add_argument("--app", choices=HOSTS, required=True)
     p = commands.add_parser("install")
+    p.add_argument("--domain", action="append", type=Path, help="trusted .atedomain package, repeat for dependencies")
     p.add_argument("archive", type=Path)
     p.add_argument("home", type=Path)
     p.add_argument("--extensions", type=Path, help="explicit trusted directory of precompiled .ateext/.dll pairs")
@@ -608,8 +835,16 @@ def main():
             require(len(revisions) == 1, "Studio and Runner build revisions do not match")
         for app, data in builds.items():
             pack(app, data, args.output)
+    elif args.command == "pack-domain":
+        pack_domain(args.library, args.output, args.extensions, args.viewer, args.designer)
+        print(args.output)
+    elif args.command == "export-domain":
+        require(args.archive.resolve() != args.output.resolve(), "select a separate domain output")
+        write_domain(args.output, domain_for_host(args.archive, args.app))
+        print(args.output)
     elif args.command == "install":
-        print(install(args.home.resolve(), args.archive, args.extensions, args.gui_automation, args.enable_panel_simulator))
+        print(install(args.home.resolve(), args.archive, args.extensions, args.gui_automation,
+                      args.enable_panel_simulator, args.domain))
     elif args.command == "stage-gui":
         stage_gui_component(args.app, args.version, args.host, args.runtime, args.editor, args.license, args.output)
     else:

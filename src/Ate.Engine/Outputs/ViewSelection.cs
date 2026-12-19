@@ -4,6 +4,9 @@ namespace Ate.Outputs;
 
 public sealed record OutputPort(string Instance, string Output, string Title, OutputType Type)
 {
+    // Runtime provenance only. Project files never choose assemblies or installation paths.
+    [JsonIgnore] internal Components.LibraryPin? Library { get; init; }
+    [JsonIgnore] internal string? Component { get; init; }
     public OutputAddress Address(string station = "") => new(Instance, Output, Type.Owner, Type.Key, Type.Version, station);
 }
 
