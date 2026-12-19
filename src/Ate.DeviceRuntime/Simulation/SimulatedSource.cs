@@ -25,6 +25,7 @@ internal sealed class SimulatedSource : IAsyncDisposable
     internal volatile bool Enabled;
     internal int EnableCount;
     internal SourceFault Fault;
+    internal DriverMonitor? Monitor;
     internal readonly TaskCompletionSource Measuring = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal readonly TaskCompletionSource Continue = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal CommunicationServiceProfile Profile { get; }
@@ -84,6 +85,12 @@ internal sealed class SimulatedSource : IAsyncDisposable
     }
 
     private async Task<byte[]> Handle(byte[] data, CancellationToken token)
+    {
+        if (Monitor is not { } monitor || data.AsSpan().StartsWith("*IDN?"u8)) return await Respond(data, token);
+        return await monitor.Exchange(data, () => Respond(data, token));
+    }
+
+    private async Task<byte[]> Respond(byte[] data, CancellationToken token)
     {
         var text = Encoding.ASCII.GetString(data);
         if (!text.EndsWith(_end, StringComparison.Ordinal)) throw new IOException("Incomplete frame");

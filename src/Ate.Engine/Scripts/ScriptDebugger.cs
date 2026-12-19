@@ -66,14 +66,26 @@ internal sealed class ScriptDebugger
 
     private (Engine Owner, string File, int Line, int Depth, int Column)? _last;
 
-    internal ScriptDebugger(ScriptProject project, DebugPlan plan)
+    internal Guid Operation { get; set; }
+
+    internal ScriptDebugger(ScriptProject project, DebugPlan plan, bool driverOnly = false)
     {
         if (plan.Points is not { Length: > 0 and <= 64 } || plan.Watches is not { Length: <= 16 } ||
             plan.Watches.Any(w => string.IsNullOrWhiteSpace(w) || w.Length > 256))
             throw new InvalidDataException("请配置 1 至 64 个断点，最多 16 个监视表达式，每个 256 字符。");
-        for (int i = 0; i < project.FileCount; i++)
-            if (project.FileName(i).EndsWith(".js", StringComparison.Ordinal))
-                _lines.Add(project.FileName(i), project.Source(i).Count(c => c == '\n') + 1);
+        if (driverOnly)
+        {
+            var driver = project.Plugins!.Entries.Single();
+            var entry = driver.Plugin.Entry;
+            var source = driver.Plugin.Files[driver.Plugin.Files.IndexOf(entry)].Text;
+            _lines.Add(driver.PathFor(entry), source.Count(c => c == '\n') + 1);
+        }
+        else
+        {
+            for (int i = 0; i < project.FileCount; i++)
+                if (project.FileName(i).EndsWith(".js", StringComparison.Ordinal))
+                    _lines.Add(project.FileName(i), project.Source(i).Count(c => c == '\n') + 1);
+        }
         foreach (var point in plan.Points)
             if (point.Line < 1 || point.Line > _lines.GetValueOrDefault(point.File) ||
                 point.Condition is not { Length: <= 256 } || !_points.TryAdd((point.File, point.Line), point.Condition))
@@ -130,7 +142,7 @@ internal sealed class ScriptDebugger
             _origin = owner;
             _depth = depth;
             _action = ScriptWorker.Pause(new(file, line, inspector.Variables(), stack,
-                _watches.Select(inspector.Watch).ToArray(), reason, depth));
+                _watches.Select(inspector.Watch).ToArray(), reason, depth), Operation);
         }
         return StepMode.Into;
     }

@@ -26,6 +26,7 @@ return DesktopThread.Run(() =>
         if (args.Contains("--runner-core")) { StationChecks.Core(root); return 0; }
         if (args.Contains("--device-project")) { StationChecks.DeviceProject(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--device-module")) { StationChecks.DeviceModule(root).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--driver-probe")) { StationChecks.DriverMethods(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--device-desktop")) { StationChecks.DeviceDesktop(root, args); return 0; }
         if (args.Contains("--device-extensions")) { StationChecks.DeviceExtensions(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--extension-desktop")) { StationChecks.ExtensionDesktop(root, args); return 0; }

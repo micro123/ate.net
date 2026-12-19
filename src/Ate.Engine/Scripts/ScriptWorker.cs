@@ -23,8 +23,8 @@ internal sealed class ScriptWorker : IDisposable
     public bool Debugging => _debug != null;
     public int ProcessId => _process.Id;
     internal static ScriptWorker OpenDevice(ScriptProject project, CancellationToken token,
-        IReadOnlyDictionary<string, string[]>? services = null) =>
-        new(new WorkerInput("device", project, Services: services), token, null);
+        IReadOnlyDictionary<string, string[]>? services = null, DebugPoint? debug = null) =>
+        new(new WorkerInput("device", project, Services: services, Debug: debug?.Plan), token, debug);
     public ScriptWorker(ScriptProject project, string station, string serial, CancellationToken token, DebugPoint? debug, bool manual = false,
         int? stationIndex = null, Route[]? routes = null)
         : this(new WorkerInput(manual ? "manual" : "init", project, station, serial, debug?.Plan, StationIndex: stationIndex, Routes: routes), token, debug) { }
@@ -84,10 +84,12 @@ internal sealed class ScriptWorker : IDisposable
     public WorkerReply Ask(WorkerInput input, CancellationToken token, ScriptServiceInvocation? invocation = null)
     {
         bool device = input.Action is "device" or "invoke";
+        var remaining = TimeSpan.FromSeconds(8);
+        var activeSince = Stopwatch.GetTimestamp();
         using var deadline = device ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
         if (deadline != null)
         {
-            deadline.CancelAfter(TimeSpan.FromSeconds(8));
+            deadline.CancelAfter(remaining);
             token = deadline.Token;
         }
         using var registration = token.Register(Terminate);
@@ -115,7 +117,16 @@ internal sealed class ScriptWorker : IDisposable
                 }
                 if (reply.Pause == null) return reply;
                 if (_debug == null) throw new IOException("未请求断点。");
+                if (deadline != null)
+                {
+                    // Exclude human pauses only. Time spent running JS and servicing requests stays bounded.
+                    deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+                    remaining -= Stopwatch.GetElapsedTime(activeSince);
+                    if (remaining <= TimeSpan.Zero) throw new TimeoutException("驱动调试执行超时。");
+                }
                 var step = _debug.OnPause(reply.Pause, token).WaitAsync(TimeSpan.FromMinutes(3), token).GetAwaiter().GetResult();
+                activeSince = Stopwatch.GetTimestamp();
+                deadline?.CancelAfter(remaining);
                 _process.StandardInput.WriteLine(step.ToString());
             }
         }
@@ -154,7 +165,8 @@ internal sealed class ScriptWorker : IDisposable
             if (init.Action == "device")
             {
                 var services = init.Services == null ? null : new ScriptServiceClient(init.Services);
-                using var module = new JsModule("driver.js", init.Project!.Driver, "invokeDevice", null,
+                var debugger = init.Debug == null ? null : new ScriptDebugger(init.Project!, init.Debug, driverOnly:true);
+                using var module = new JsModule("driver.js", init.Project!.Driver, "invokeDevice", debugger,
                     new ModuleGraph(init.Project), null, services);
                 Send(new());
                 while (Console.ReadLine() is { } message)
@@ -163,6 +175,7 @@ internal sealed class ScriptWorker : IDisposable
                     if (request.Action != "invoke" || request.Method == null || request.Payload == null)
                         throw new InvalidDataException("无效的设备方法请求。");
                     services?.Begin(request.Operation);
+                    if (debugger != null) debugger.Operation = request.Operation;
                     var result = module.Call("invokeDevice", request.Method, request.Payload);
                     if (!result.IsString() || result.AsString().Length > 262144)
                         throw new InvalidDataException("设备方法返回值无效或过大。");
@@ -211,9 +224,9 @@ internal sealed class ScriptWorker : IDisposable
 
     private static void Send(WorkerReply response) => Console.WriteLine(JsonSerializer.Serialize(response));
 
-    internal static DebugAction Pause(ScriptPause pause)
+    internal static DebugAction Pause(ScriptPause pause, Guid operation = default)
     {
-        Send(new(Pause: pause));
+        Send(new(Pause: pause, Operation: operation));
         if (Enum.TryParse<DebugAction>(Console.ReadLine(), out var action) && Enum.IsDefined(action)) return action;
         throw new IOException("调试已断开。");
     }

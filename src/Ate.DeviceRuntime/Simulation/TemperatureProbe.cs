@@ -74,7 +74,7 @@ internal sealed class TemperatureProbe : ITestEngineExtension
     }
 
     internal static CommunicationServiceProfile Profile(string id, short raw, bool corrupt, bool truncate,
-        int timeoutMs = 400, int baud = 115200)
+        int timeoutMs = 400, int baud = 115200, DriverMonitor? monitor = null)
     {
         Task<byte[]> Respond(byte[] bytes, CancellationToken cancellation)
         {
@@ -86,7 +86,8 @@ internal sealed class TemperatureProbe : ITestEngineExtension
             if (corrupt) frame[4] ^= 1;
             return Task.FromResult(truncate ? frame[..4] : frame);
         }
-        return CommunicationServiceProfile.VirtualUart("probe", id, () => new VirtualWire(Respond), false, timeoutMs, baudRate:baud);
+        return CommunicationServiceProfile.VirtualUart("probe", id, () => new VirtualWire(monitor == null ? Respond :
+            (bytes, token) => monitor.Exchange(bytes, () => Respond(bytes, token))), false, timeoutMs, baudRate:baud);
     }
 
     internal static async Task<(TestRunResult Result, bool Quarantined)> MeasureAsync(string root, short raw,

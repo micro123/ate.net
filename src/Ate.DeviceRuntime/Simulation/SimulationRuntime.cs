@@ -121,8 +121,12 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
     public TestExtensionId Identity => new("ate.simulation", 1);
     public ITestEngineExtension[] Providers => [this];
 
-    internal SimulationBatch(IReadOnlyList<BoundDevice> devices)
+    private readonly DriverMonitor? _monitor;
+    internal bool AnyEnabled => _scpi.Values.Any(s => s.Enabled);
+
+    internal SimulationBatch(IReadOnlyList<BoundDevice> devices, DriverMonitor? monitor = null)
     {
+        _monitor = monitor;
         _unique = devices.DistinctBy(d => d.Id).ToArray();
         _stations = devices.GroupBy(d => d.Station).ToDictionary(g => g.Key, g => g.ToArray());
     }
@@ -177,20 +181,24 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
             {
                 var plugins = BuiltInDriver.Create(SimulationRuntime.Template(domain), driver.Source, contract,
                     domain.Service!, driver.Id, driver.Version);
-                var extension = new ScriptDeviceExtension(plugins, driver.Id, driver.Interface, new(plugins, driver.Id, services, create));
+                var grant = new ScriptServiceGrant(plugins, driver.Id, services, create);
+                if (batch._monitor is { } monitor)
+                    grant = grant with { Debug = monitor.Debug, Diagnostic = monitor.Diagnose };
+                var extension = new ScriptDeviceExtension(plugins, driver.Id, driver.Interface, grant);
                 return extension.CreateProvider(contract).OpenAsync(definition, token);
             }
             if (domain == SimulationRuntime.Temperature)
             {
                 string id = "probe-" + Guid.NewGuid().ToString("N");
-                var profile = TemperatureProbe.Profile(id, 235, link.Fault == "crc", link.Fault == "short", link.TimeoutMs, link.Baud);
+                var profile = TemperatureProbe.Profile(id, 235, link.Fault == "crc", link.Fault == "short",
+                    link.TimeoutMs, link.Baud, batch._monitor);
                 return Script(BuiltInDriver.Bind(profile, domain.Service!),
                     r => new TemperatureProbe.Policy(r.Get<IByteExchangeService>("transport"), id));
             }
             bool load = domain == SimulationRuntime.Load;
             var model = domain == SimulationRuntime.Source ? "SIM-DC" : load ? "SIM-LOAD" : "SIM-DMM";
             var instrument = new SimulatedSource(link.Transport == "tcp", link.TimeoutMs, link.Baud, link.Terminator, model:model)
-                { Fault = Enum.Parse<SourceFault>(link.Fault, ignoreCase: true) };
+                { Fault = Enum.Parse<SourceFault>(link.Fault, ignoreCase: true), Monitor = batch._monitor };
             batch._instruments.Add(instrument);
             batch._scpi.Add(device.Id, instrument);
             var plan = BuiltInDriver.Bind(instrument.Profile, ScpiSource.Requirement);

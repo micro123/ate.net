@@ -5,7 +5,12 @@ namespace Ate.Scripts;
 
 /// <summary>Host-only grant. A manifest can request a capability but cannot supply its own grant.</summary>
 public sealed record ScriptServiceGrant(PluginLock ApprovedLock, string PluginId, TestServicePlan Plan,
-    Func<ITestServiceResolver, IScriptDevicePolicy> CreatePolicy);
+    Func<ITestServiceResolver, IScriptDevicePolicy> CreatePolicy)
+{
+    // Set by the local driver workbench only. Neither a project nor a package carries debug rights.
+    internal DebugPoint? Debug { get; init; }
+    internal Action<Exception>? Diagnostic { get; init; }
+}
 
 /// <summary>Host controls identity, method allowlist, wire calls and independent recovery.</summary>
 public interface IScriptDevicePolicy

@@ -108,9 +108,9 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
                 if (!grant.Plan.Requires.Select(r => r.Alias).Order(StringComparer.Ordinal).SequenceEqual(policy.Methods.Keys.Order(StringComparer.Ordinal)))
                     throw new InvalidDataException("服务门面与授权不匹配。");
                 var identity = await policy.IdentifyAsync(cancellationToken).ConfigureAwait(false);
-                var worker = ScriptWorker.OpenDevice(project, cancellationToken, policy.Methods);
+                var worker = ScriptWorker.OpenDevice(project, cancellationToken, policy.Methods, grant.Debug);
                 return new ServiceSession(new Session(definition.Id, model, contract, worker), scope, policy,
-                    identity with { Model = identity.Model + "/" + model });
+                    identity with { Model = identity.Model + "/" + model }, grant.Diagnostic);
             }
             catch (Exception opening)
             {
@@ -132,7 +132,7 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
     }
 
     private sealed class ServiceSession(Session driver, TestServiceScope scope, IScriptDevicePolicy policy,
-        TestDeviceIdentity identity) : ITestScopedDeviceSession
+        TestDeviceIdentity identity, Action<Exception>? diagnostic) : ITestScopedDeviceSession
     {
         public TestDeviceIdentity Identity => identity;
         private bool _failed;
@@ -156,6 +156,7 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
             catch (Exception error)
             {
                 _failed = true;
+                diagnostic?.Invoke(error);
                 throw new TestStepException("ScriptServiceFailed", "设备方法未确认完成。", stateKnown: false, inner: error);
             }
             finally { _gate.Release(); }
