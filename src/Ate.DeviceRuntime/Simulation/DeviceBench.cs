@@ -21,7 +21,7 @@ internal static class BuiltInDriver
     {
         var declaration = JsonSerializer.Serialize(new { Interface = contract.Identity.Id, contract.Identity.Version,
             Methods = contract.Methods.Select(m => m.Name), Requires = new[] { service } });
-        var package = PluginCatalog.Seal(new("sim-" + name, "1.0.0", name + ".js", "driver", "",
+        var package = PluginPackage.Seal(new("sim-" + name, "1.0.0", name + ".js", "driver", "",
             new([new(name + ".js", source), new("device-interface.json", declaration)])));
         return new([new(package, "driver")]);
     }

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Ate</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
+    <ProjectReference Include="../Ate.Power/Ate.Power.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
+    <EmbeddedResource Include="Simulation/Drivers/*.js" LogicalName="Ate.Drivers.%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="Ate.Checks" />
+    <InternalsVisibleTo Include="Ate.Studio" />
+    <InternalsVisibleTo Include="Ate.Runner.Core" />
+  </ItemGroup>
+</Project>

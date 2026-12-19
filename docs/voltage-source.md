@@ -37,7 +37,7 @@ host.ConfigureStation(new("A", [new("source", "supply")]));
 从「视图 → 设备与通信…」打开独立工作区，也可以在仓库根目录运行 `dotnet run --project src/Ate.Studio -- --device-bench`。
 
 1. 选择工位 A 或 B。测试计划始终使用 `source` 角色，设备名和通信配置随工作区保存。
-2. 选择 C# 内置驱动或 JavaScript。脚本编辑器使用[内置电源模板](../src/Ate.Studio/Simulation/Drivers/source.js)，支持恢复模板与撤销恢复。
+2. 选择 C# 内置驱动或 JavaScript。脚本编辑器使用[内置电源模板](../src/Ate.DeviceRuntime/Simulation/Drivers/source.js)，支持恢复模板与撤销恢复。
 3. 选择 TCP 回环或虚拟 UART。端口 0 由系统分配。虚拟 UART 使用内存字节流，记录波特率，不模拟电气或物理时序。可选 LF 或 CRLF。
 4. 「验证连接」打开新的模拟仪器，检查身份、驱动导出和初始输出状态，然后关闭连接。打开配置只读取文件。验证和运行会执行脚本，使用前请先检查来源。
 5. 「运行测试」按当前编辑内容创建新会话，查看回读、误差、关断结果和通信记录。用「取消」请求停止并等待通信退场。出现隔离时，测量即使符合容差也不能放行。
@@ -59,11 +59,11 @@ host.ConfigureStation(new("A", [new("source", "supply")]));
 }
 ```
 
-[示例宿主](../src/Ate.Studio/Simulation/DeviceBench.cs) 通过 `TestRegistry.CompileServices` 编译显式绑定，授权覆盖入口 ID、完整 PluginLock、依赖版本、摘要、权限、服务计划和宿主策略。使用 `ScriptDeviceExtension.BindDevices` 可将同一插件绑定到多个具体设备。一个连接拥有一个 Worker 和一个私有服务作用域。脚本方法为同步函数，只有父进程持有连接。单次设备方法最多请求 32 次服务，参数和返回数据合计最多 128 KiB，设备 RPC 共用 8 秒上限，嵌套通信还受步骤和通道超时限制。
+[示例宿主](../src/Ate.DeviceRuntime/Simulation/DeviceBench.cs) 通过 `TestRegistry.CompileServices` 编译显式绑定，授权覆盖入口 ID、完整 PluginLock、依赖版本、摘要、权限、服务计划和宿主策略。使用 `ScriptDeviceExtension.BindDevices` 可将同一插件绑定到多个具体设备。一个连接拥有一个 Worker 和一个私有服务作用域。脚本方法为同步函数，只有父进程持有连接。单次设备方法最多请求 32 次服务，参数和返回数据合计最多 128 KiB，设备 RPC 共用 8 秒上限，嵌套通信还受步骤和通道超时限制。
 
 [电源策略](../src/Ate.Power/ScpiSource.cs) 只接受与当前方法及输入匹配的模拟指令。设定值必须与计划一致，回读按顺序查询电压和输出状态，宿主核对实际应答与脚本返回值。清理和初始状态核验直接使用宿主策略。Worker 故障时，健康通道仍可关断和核对。通信状态未知时退出旧会话，禁止重放，重新连接也须独立核验。这个策略仅为该模拟型号定义。接入新协议需要提供受信任的宿主适配策略。
 
-[温度脚本](../src/Ate.Studio/Simulation/Drivers/temperature.js) 通过 `transport.exchange` 使用定长二进制帧。该只读示例限制寄存器地址、帧长和请求次数，校验 CRC16 并解析有符号温度。[模拟传感器及策略](../src/Ate.Studio/Simulation/TemperatureProbe.cs) 由专项测试调用。当前 Studio 配置窗口面向直流电压源。
+[温度脚本](../src/Ate.DeviceRuntime/Simulation/Drivers/temperature.js) 通过 `transport.exchange` 使用定长二进制帧。该只读示例限制寄存器地址、帧长和请求次数，校验 CRC16 并解析有符号温度。[模拟传感器及策略](../src/Ate.DeviceRuntime/Simulation/TemperatureProbe.cs) 由专项测试调用。当前 Studio 配置窗口面向直流电压源。
 
 ## 通信验收
 

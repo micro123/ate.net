@@ -9,7 +9,7 @@ namespace Ate.Scripts;
 public sealed record PluginManifest(string Id, string Version, string Entry, string Roles, string Requires, ProjectFiles Files)
 {
     internal static bool ValidId(string id) => id != null && Regex.IsMatch(id, @"\A[a-z][a-z0-9-]{0,31}\z");
-    private static bool ValidVersion(string value) => value != null &&
+    internal static bool ValidVersion(string value) => value != null &&
         Regex.IsMatch(value, @"\A(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z");
 
     internal static string[] CheckRoles(string roles)
@@ -51,6 +51,12 @@ public sealed record PluginPackage(string Format, PluginManifest Plugin, string 
 {
     internal const string Current = "ATE.NET/Plugin/2";
     internal const int MaxBytes = 160 * 1024;
+    internal static PluginPackage Seal(PluginManifest plugin)
+    {
+        var package = new PluginPackage(Current, plugin, Hash(new { Format = Current, Plugin = plugin }));
+        package.Validate();
+        return package;
+    }
     internal static string Hash<T>(T value) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 

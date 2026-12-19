@@ -10,13 +10,7 @@ internal static class PluginCatalog
     internal sealed record Legacy(string Format, string Id, string Version, string Role, string Source, string Checksum);
     private const string LegacyFormat = "ATE.NET/Plugin/1";
 
-    internal static PluginPackage Seal(PluginManifest plugin)
-    {
-        var package = new PluginPackage(PluginPackage.Current, plugin,
-            PluginPackage.Hash(new { Format = PluginPackage.Current, Plugin = plugin }));
-        package.Validate();
-        return package;
-    }
+    internal static PluginPackage Seal(PluginManifest plugin) => PluginPackage.Seal(plugin);
 
     internal static void Pack(string folder, string output)
     {
