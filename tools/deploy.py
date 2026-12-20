@@ -75,6 +75,10 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def desktop_data_directory(app):
+    return "<local-app-data>/Ate.Net/" + ("Runner/" if app == APPS[1] else "") + "Simulation"
+
+
 def checklist(data, app, version, profile=CURRENT):
     require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version), "invalid release version")
     controls = "Ate.Controls.dll" in data
@@ -107,7 +111,7 @@ def checklist(data, app, version, profile=CURRENT):
     return encode({
         "format": profile, "app": app, "version": version, "rid": "win-x64",
         "simulationOnly": True, "runtime": framework, "dependencies": deps,
-        "userDirectory": "<local-app-data>/Ate.Net/" + ("Runner/" if app == APPS[1] else "") + "Simulation",
+        "userDirectory": desktop_data_directory(app),
         "bytes": length, "files": {name: {"bytes": len(b), "sha256": digest(b)} for name, b in data.items()}
     })
 
@@ -165,7 +169,10 @@ def host_checklist(data, app, version, rid):
             native.add("libSystem.IO.Ports.Native.so")
     else:
         expected.add("Ate.Runner.Core")
-    return runtime_checklist(data, app, version, rid, expected, native, other, virtual)
+    manifest = runtime_checklist(data, app, version, rid, expected, native, other, virtual)
+    if rid == "win-x64" and app in APPS:
+        return encode(json.loads(manifest) | {"userDirectory": desktop_data_directory(app)})
+    return manifest
 
 
 def runtime_checklist(data, app, version, rid, expected, native, other, virtual):
@@ -218,6 +225,12 @@ def verify(data):
     meta = json.loads(raw)
     expected = (host_checklist(data, meta["app"], meta["version"], meta["rid"]) if meta["format"] == PORTABLE
                 else checklist(data, meta["app"], meta["version"], meta["format"]))
+    # Early Host/3 archives did not record the Windows desktop data directory.
+    # Keep those installable for rollback, but never accept an overridden directory.
+    if meta["format"] == PORTABLE and "userDirectory" not in meta:
+        fields = json.loads(expected)
+        fields.pop("userDirectory", None)
+        expected = encode(fields)
     require(raw == expected, "release checksum or metadata mismatch")
     data[MANIFEST] = raw
     return meta
@@ -241,7 +254,10 @@ def read_archive(path):
 def verify_revision(data, version):
     # A Git-based package label must identify the actual Release build. Check the Windows
     # ProductVersion resource, including the SDK's source revision, before writing either ZIP.
-    require(re.fullmatch("[0-9a-fA-F]{7,40}", version), "expected a Git revision as the version")
+    # For a local validation build the assembly metadata identifies its base commit.
+    # Keep the distinction visible in the manifest without skipping revision checks.
+    base = version.removesuffix("-local")
+    require(re.fullmatch("[0-9a-fA-F]{7,40}", base), "expected a Git revision with optional -local suffix")
     marker = "ProductVersion\0".encode("utf-16le")
     revisions = {"Ate.": set(), "SimpleSharp.": set()}
     for name, raw in data.items():
@@ -260,12 +276,12 @@ def verify_revision(data, version):
     for prefix, ids in revisions.items():
         require(len(ids) == 1, "mixed build revisions for " + prefix + "*")
     host = next(iter(revisions["Ate."]))
-    require(host.startswith(version.lower()), "package revision differs from Release binaries")
+    require(host.startswith(base.lower()), "package revision differs from Release binaries")
     return host, next(iter(revisions["SimpleSharp."]))
 
 
-def collect_host(app, version, rid):
-    folder = PUBLISH / app / ("release_" + rid)
+def collect_host(app, version, rid, publish_root=PUBLISH):
+    folder = publish_root / app / ("release_" + rid)
     require(folder.is_dir(), "publish " + app + " for " + rid + " before packaging")
     exe = folder / entrypoint(app, rid)
     if rid.startswith("linux-"):
@@ -276,8 +292,8 @@ def collect_host(app, version, rid):
     return data
 
 
-def collect(app, version):
-    folder = PUBLISH / app / ("release_win-x64" if app == APPS[0] else "release")
+def collect(app, version, publish_root=PUBLISH):
+    folder = publish_root / app / ("release_win-x64" if app == APPS[0] else "release")
     require(folder.is_dir(), "publish " + app + " to " + str(folder) + " before packaging")
     entries = [f for f in folder.rglob("*") if f.is_file() and f.suffix.lower() not in (".xml", ".pdb")]
     data = {f.relative_to(folder).as_posix(): f.read_bytes() for f in entries}
@@ -287,8 +303,11 @@ def collect(app, version):
 
 
 def pack(app, data, output):
+    manifest = json.loads(data[MANIFEST])
+    rid = manifest["rid"]
+    if app == "Ate.Runner" and rid == "win-x64":
+        require(manifest["bytes"] < 50 * 1024 * 1024, "Runner runtime too large")
     output.mkdir(parents=True, exist_ok=True)
-    rid = json.loads(data[MANIFEST])["rid"]
     path = output / (app + "-" + rid + ".zip")
     with tempfile.TemporaryDirectory(dir=output) as staging:
         temp = Path(staging) / path.name
@@ -788,7 +807,9 @@ def main():
     p.add_argument("--app", choices=HOSTS, help="package one standalone application")
     p.add_argument("--rid", choices=RIDS, help="target operating system and architecture for --app")
     p.add_argument("--check-revision", action="store_true",
-                   help="verify a Git version label against both Windows builds and their SimpleSharp revision")
+                   help="verify a Git revision (optionally suffixed -local) against the Windows builds and SimpleSharp")
+    p.add_argument("--publish-root", type=Path, default=PUBLISH,
+                   help="read existing dotnet publish outputs under this directory")
     p.add_argument("--output", type=Path, default=PUBLISH)
     p = commands.add_parser("pack-domain", help="build a portable, role-selectable domain package")
     p.add_argument("library", type=Path)
@@ -821,12 +842,12 @@ def main():
     if args.command == "pack":
         if args.app or args.rid:
             require(args.app and args.rid, "specify both --app and --rid")
-            data = collect_host(args.app, args.version, args.rid)
+            data = collect_host(args.app, args.version, args.rid, args.publish_root)
             if args.check_revision:
                 verify_revision(data, args.version)
             pack(args.app, data, args.output)
             return
-        builds = {app: collect(app, args.version) for app in APPS}
+        builds = {app: collect(app, args.version, args.publish_root) for app in APPS}
         studio, runner = (builds[app] for app in APPS)
         require(all(studio.get(key) == data for key, data in runner.items() if key != MANIFEST and
                     not key.startswith("Ate.Runner.")), "Studio and Runner shared files differ")

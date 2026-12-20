@@ -15,6 +15,8 @@ internal sealed record RunnerReply(bool Ok, string? Error, bool Loaded, bool Run
     public bool AnyRunning { get; init; }
     public bool AnyReceipt { get; init; }
     public string? Station { get; init; }
+    public string? PackageId { get; init; }
+    public string? StationProfileHash { get; init; }
     public string? Mode { get; init; }
     public int? MaxParallel { get; init; }
 }

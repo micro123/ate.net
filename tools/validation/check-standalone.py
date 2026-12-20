@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 from contextlib import asynccontextmanager
+from hashlib import sha256
 import json
 from pathlib import Path
 from runpy import run_path
@@ -79,11 +80,15 @@ async def cancel(request, history, closed):
     await request("cancel")
 
 
-async def run_product(exe, history, closed, package, product):
+async def run_product(exe, history, closed, package, product, package_ids):
     name, prefix, order, layout = product
     original = package.read_bytes()
     release = json.loads(original)["Release"]
     require(release["Name"] == name and release["Version"] == 1, "example identity")
+    def matches(reply):
+        return reply["Digest"] == release["Digest"] and (
+            not package_ids or reply.get("PackageId") == package_ids[name, 1])
+
     batches = [[f"{prefix}-{n:02}-{case}-{slot}" for slot, case in zip("ABCD", marks)]
                for n, marks in enumerate(BATCHES, 1)]
     single = history.parent / "unattended"
@@ -98,7 +103,7 @@ async def run_product(exe, history, closed, package, product):
             await p.wait()
     async with session(exe, history) as request:
         loaded = await request("load", Path=str(package))
-        require(loaded["Loaded"] and not loaded["Running"] and loaded["Digest"] == release["Digest"] and
+        require(loaded["Loaded"] and not loaded["Running"] and matches(loaded) and
                 loaded["Prefix"] == prefix + "-" and loaded["Order"] == order and
                 loaded["Layout"] == layout and loaded["Unique"], f"{name} operator settings")
         package.unlink()  # Only the disposable copy, never the original ZIP or loose packages.
@@ -109,7 +114,7 @@ async def run_product(exe, history, closed, package, product):
                 await cancel(request, history, closed)
             result = await request("wait")
             require(result["Finished"] and result["ReceiptPending"] and result["Serials"] == ids and
-                    result["Digest"] == release["Digest"], "batch result")
+                    matches(result), "batch result")
             require([s.split()[0] for s in result["States"]] == [STATES[m] for m in modes], str(result["States"]))
             require((await request("next", False))["ReceiptPending"], "missing receipt")
             require(not (await request("review"))["ReceiptPending"], "unsaved review")
@@ -119,7 +124,7 @@ async def run_product(exe, history, closed, package, product):
             require(not (await request("next"))["Finished"], "cannot advance")
     package.write_bytes(original)
     async with session(exe, history) as request:
-        await request("load", Path=str(package))
+        require(matches(await request("load", Path=str(package))), "package after restart")
         for ids in batches:
             await prepare(request, [s.lower() for s in ids])
             await request("start")
@@ -128,7 +133,7 @@ async def run_product(exe, history, closed, package, product):
     print(name, "mixed, recovery, cancellation, recovery and rejection after restart passed", flush=True)
 
 
-def check_mismatches(root):
+def check_mismatches(root, package_ids):
     # These are fresh scratch reports. Restore each byte change before testing the next independent case.
     def reject(path, needle, replacement, ledger=False):
         original = path.read_bytes()
@@ -140,7 +145,7 @@ def check_mismatches(root):
                 if ledger:
                     read_admissions(root.parent)
                 else:
-                    validate([root])
+                    validate([root], packages=package_ids)
             except ValueError:
                 return
             raise ValueError("mismatch accepted in " + path.name)
@@ -149,6 +154,12 @@ def check_mismatches(root):
 
     for filename in ("review.json", "operation.json"):
         reject(root / filename, b"PWR-01-OK-A", b"PWR-01-OUT-A")
+    if package_ids:
+        receipt = root / "review.json"
+        review = json.loads(receipt.read_bytes())
+        reject(receipt, review["BatchId"].encode(), b"00000000-0000-0000-0000-000000000000")
+        reject(receipt, review["PackageId"].encode(), package_ids["Temperature", 1].encode())
+        reject(receipt, b'"StationProfileHash":null', b'"StationProfileHash":"unexpected"')
     folder = root / "reports" / "A"
     reject(folder / "measurements.csv", b'"value","9"', b'"value","8"')
     reject(folder / "report.html", b"unit: V<br>", b"unit: mV<br>")
@@ -167,7 +178,7 @@ def check_mismatches(root):
     reject(ledger, data, data[:-1], ledger=True)
 
 
-async def check_admissions(exe, packages, history, scratch):
+async def check_admissions(exe, packages, history, scratch, package_ids):
     # Reproduce the case "admitted, no report" using a disposable copy of just the serial ledgers.
     # The result store containing the 16 primary batches is never altered by this test.
     ledgers = scratch / "admissions"
@@ -206,7 +217,8 @@ async def check_admissions(exe, packages, history, scratch):
             await request("next")
             checked.append(Path(done["LastDirectory"]))
     require(rejected == 64 and set(scratch.iterdir()) == {ledgers, *checked}, "unexpected batch after restart")
-    require(validate(checked) == {"batches": 4, "reports": 16, "Pass": 16, "measurements": 460, "samples": 14592},
+    require(validate(checked, packages=package_ids) ==
+            {"batches": 4, "reports": 16, "Pass": 16, "measurements": 460, "samples": 14592},
             "replacement reports")
     print("Admission-only restart: 64 individual serials rejected on shifted stations, 16 fresh units passed")
 
@@ -215,23 +227,30 @@ async def check(distribution, root, recovery):
     exe = install(root / "运行工具", distribution / "Ate.Runner-win-x64.zip")
     packages = root / "运行包"
     packages.mkdir()
+    current = json.loads((exe.parent / "ate-release.json").read_bytes())["format"] == "ATE.NET/Host/3"
+    package_ids = {}
     with ZipFile(distribution / "Ate.VirtualProducts.zip") as z:
         for name, *_ in PRODUCTS:
             filename = name + "-v1.atepkg"
-            (packages / filename).write_bytes(z.read("packages/" + filename))
+            data = z.read("packages/" + filename)
+            (packages / filename).write_bytes(data)
+            if current:
+                package_ids[name, 1] = sha256(data).hexdigest().upper()
     require(not any(root.rglob("*.js")) and not any(root.rglob("Ate.Studio.*")), "development files")
     history = root / "四站记录"
     closed = []
     for product in PRODUCTS:
-        await run_product(exe, history, closed, packages / (product[0] + "-v1.atepkg"), product)
+        await run_product(exe, history, closed, packages / (product[0] + "-v1.atepkg"), product, package_ids)
     require({p.parent for p in history.glob("*/operation.json")} == set(closed), "unmatched batch")
-    totals = validate(closed)
+    totals = validate(closed, packages=package_ids)
     require(totals == {"batches": 16, "reports": 64, "Pass": 40, "Fail": 4, "Error": 4, "Cancelled": 16,
                        "measurements": 1296, "samples": 41152}, str(totals))
     if recovery:
-        await check_admissions(exe, packages, history, root / "reopened")
-    check_mismatches(closed[0])
-    require(validate(closed) == totals and len(read_admissions(history)) == 16, "scratch reports not restored")
+        await check_admissions(exe, packages, history, root / "reopened", package_ids)
+    check_mismatches(closed[0], package_ids)
+    require(validate(closed, packages=package_ids) == totals and len(read_admissions(history)) == 16,
+            "scratch reports not restored")
+    print(f"Rejected {11 if current else 8} report/receipt and 3 ledger inconsistencies")
     return totals
 
 
@@ -245,4 +264,4 @@ if __name__ == "__main__":
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="samples-", dir=scratch) as work:
         result = asyncio.run(check(args.distribution.resolve(), Path(work), args.recovery))
-    print("Validated standalone examples and rejected eight report and three ledger inconsistencies", json.dumps(result))
+    print("Validated standalone examples", json.dumps(result))

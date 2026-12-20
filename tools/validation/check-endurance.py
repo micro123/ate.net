@@ -65,10 +65,14 @@ def check_application(directory, app, installed=None):
     with ZipFile(path) as z:
         meta = json.loads(z.read("ate-release.json"))
         files = meta["files"]
-        require(meta["format"] in ("ATE.NET/Windows/1", "ATE.NET/Windows/2") and meta["app"] == app and
+        host = meta["format"] == "ATE.NET/Host/3"
+        require((host or meta["format"] in ("ATE.NET/Windows/1", "ATE.NET/Windows/2")) and meta["app"] == app and
                 meta["simulationOnly"] is True and meta["rid"] == "win-x64", name + " release type")
+        if host:
+            require(meta.get("entry") == app + ".exe" and meta.get("deployment") == "framework-dependent",
+                    name + " desktop entry")
         user_dir = "<local-app-data>/Ate.Net/" + ("Runner/" if app == "Ate.Runner" else "") + "Simulation"
-        require(meta["userDirectory"] == user_dir, name + " user data location")
+        require(meta.get("userDirectory") == user_dir, name + " user data location")
         require(sorted(z.namelist()) == sorted([*files, "ate-release.json"]), name + " inventory")
         require(sum(x["bytes"] for x in files.values()) == meta["bytes"], name + " total bytes")
         require(all("/" not in f and "\\" not in f and f.endswith((".dll", ".exe", ".json", ".txt"))
@@ -87,7 +91,7 @@ def check_application(directory, app, installed=None):
         studio = {"SimpleSharp.Gui.Charts", "SimpleSharp.Gui.Charts.Common", "SimpleSharp.Communication",
                   "SimpleSharp.TestEngine.Analysis", "SimpleSharp.TestEngine.Communication", "SimpleSharp.Values"}
         signals = {"SimpleSharp.Data", "SimpleSharp.Data.Analysis", "SimpleSharp.Data.Pipeline"}
-        if meta["format"] == "ATE.NET/Windows/2":
+        if host or meta["format"] == "ATE.NET/Windows/2":
             runtime |= signals | {"Ate.Controls", "SimpleSharp.Gui.RuntimeDsl"}
             studio |= {"SimpleSharp.Communication.Serial", "System.IO.Ports", "ClosedXML", "ClosedXML.Parser",
                        "DocumentFormat.OpenXml", "DocumentFormat.OpenXml.Framework", "RBush.Signed",
@@ -96,11 +100,20 @@ def check_application(directory, app, installed=None):
             studio |= signals
             if "Ate.Controls" in libraries:
                 runtime.add("Ate.Controls")
+        if host:
+            # Both desktop applications now include the simulator. The serial implementation
+            # and authoring tools remain exclusive to Studio. Check the set independently of pack.
+            runtime |= {"Ate.Remote", "Ate.DeviceRuntime", "Ate.Instruments", "Ate.Power", "SimpleSharp.Values",
+                        "SimpleSharp.Communication", "SimpleSharp.TestEngine.Communication"}
+            if app == "Ate.Runner":
+                runtime.add("Ate.Runner.Core")
         expected = runtime | studio if app == "Ate.Studio" else runtime
         require(deps == meta["dependencies"] and len(libraries) == len(deps) and libraries == expected and
                 all(assembly(d) in files for d in libraries), name + " dependencies")
         native = set(("brotlicommon brotlidec bz2 freetype harfbuzz icudt78 icuuc78 libpng16 "
                       "libsharpyuv libwebp libwebpdemux simple_sharp_media simple_sharp_native z").split())
+        if host and "zlib1.dll" in files:
+            native = (native - {"icudt78", "icuuc78", "z"}) | {"zlib1"}
         require({f for f in files if f.endswith(".dll")} == {assembly(d) for d in libraries | native},
                 name + " DLL inventory")
         if installed is not None:
@@ -115,7 +128,7 @@ def check_application(directory, app, installed=None):
                 binaries[filename] = data
     # Labels such as "candidate" are also used to test deployment. Only a Git label claims a revision.
     versions = None
-    if re.fullmatch("[0-9a-fA-F]{7,40}", meta["version"]):
+    if re.fullmatch("[0-9a-fA-F]{7,40}(-local)?", meta["version"]):
         verify_revision = run_path(str(Path(__file__).resolve().parents[1] / "deploy.py"))["verify_revision"]
         versions = verify_revision(binaries, meta["version"])
     return meta, versions
@@ -131,12 +144,15 @@ def check_distribution(directory, header, versions):
     shared = {k for k in runner["files"] if not k.startswith("Ate.Runner.")}
     require(all(studio["files"].get(k) == runner["files"][k] for k in shared), "shared file mismatch")
     runner_only = set(runner["dependencies"]) - set(studio["dependencies"])
-    require(runner_only == {d for d in runner["dependencies"] if d.startswith("Ate.Runner/")},
+    require(runner_only == {d for d in runner["dependencies"] if d.startswith(("Ate.Runner/", "Ate.Runner.Core/"))},
             "shared dependency versions")
     added = {assembly(d.split("/")[0]) for d in set(studio["dependencies"]) - set(runner["dependencies"])}
     require(set(studio["files"]) == shared | added |
             {"Ate.Studio.exe", "Ate.Studio.deps.json", "Ate.Studio.runtimeconfig.json"}, "Studio inventory")
 
+    packages = {(v["Name"], v["Version"]): v["PackageId"] for v in header["versions"] if "PackageId" in v}
+    if runner["format"] == "ATE.NET/Host/3":
+        require(packages.keys() == versions.keys(), "missing package identities")
     with ZipFile(directory / "Ate.VirtualProducts.zip") as z:
         guide = z.read("README.md").decode("utf-8-sig")
         inventory = {"README.md"}
@@ -146,6 +162,8 @@ def check_distribution(directory, header, versions):
             inventory.add("packages/" + name)
             data = z.read("packages/" + name)
             require(data == (directory / "VirtualProducts" / name).read_bytes(), "loose package " + name)
+            if packages:
+                require(digest(data) == packages[product, 1], "installed package " + name)
             model = json.loads(data)
             release = model["Release"]
             require(model["Format"] == "ATE.NET/Simulation/1" and
@@ -179,6 +197,11 @@ def check_header(header):
         require(number >= 96 and number % 32 == 0 and header["target"] == number, "invalid stress target")
     versions = {(x["Name"], x["Version"]): x["Digest"] for x in header["versions"]}
     require(len(versions) == len(header["versions"]) == len(PRODUCTS) * 3, "version list")
+    packages = [entry["PackageId"] for entry in header["versions"] if "PackageId" in entry]
+    if packages:
+        # The rollback returns to identical source bytes, but the versioned envelopes differ.
+        require(len(set(packages)) == len(versions) and all(re.fullmatch("[0-9A-F]{64}", p) for p in packages),
+                "package identities")
     for hash_value in [*versions.values(), *(header[k] for k in HASHES)]:
         require(re.fullmatch("[0-9A-F]{64}", hash_value), "invalid SHA-256")
     for product in PRODUCTS:
@@ -269,6 +292,8 @@ def check(rows, header, summary, distribution=None):
             require(0 <= maxima[k] <= tolerance, "reference error " + k)
         require(0 <= summary["elapsed"] - previous < 60 and summary["replaySeconds"] > 0 and
                 all(v > 0 for v in times.values()), "no replay or inconsistent timing")
+        if any("PackageId" in entry for entry in header["versions"]):
+            require(0 < summary.get("auditSeconds", 0) < 1800, "missing independent report audit")
         if header["mode"] == "soak":
             elapsed = (utc(rows[-1]["utc"]) - start).total_seconds()
             require(min(previous, elapsed) >= header["number"] * 3600, "insufficient duration")

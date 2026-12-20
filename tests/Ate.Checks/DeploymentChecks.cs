@@ -12,7 +12,10 @@ internal static class DeploymentChecks
         if (!ok) throw new InvalidOperationException("Deploy: " + message);
     }
 
-    internal static string Tool(bool accept, params string[] args)
+    internal static string Tool(bool accept, params string[] args) =>
+        Python("tools/deploy.py", 60, accept, args);
+
+    internal static string Python(string script, int timeoutSeconds, bool accept, params string[] args)
     {
         var info = new ProcessStartInfo("python3")
         {
@@ -20,13 +23,13 @@ internal static class DeploymentChecks
         };
         info.Environment["PYTHONUTF8"] = "1";
         info.StandardOutputEncoding = Encoding.UTF8;
-        info.ArgumentList.Add("tools/deploy.py");
+        info.ArgumentList.Add(script);
         foreach (string arg in args) info.ArgumentList.Add(arg);
         using var process = Process.Start(info)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(60000)) { process.Kill(true); process.WaitForExit(); throw new TimeoutException("deploy.py"); }
-        Check(process.ExitCode == (accept ? 0 : 2), string.Join(' ',args) + stderr.Result);
+        if (!process.WaitForExit(timeoutSeconds * 1000)) { process.Kill(true); process.WaitForExit(); throw new TimeoutException(script); }
+        Check(process.ExitCode == (accept ? 0 : 2), script + " " + string.Join(' ',args) + stderr.Result);
         return stdout.Result.Trim();
     }
 
@@ -111,8 +114,9 @@ internal static class DeploymentChecks
         string legacy = Path.GetFullPath(Param("--legacy") ?? PluginChecks.Fixture + "/legacy-run.json");
         string previous = Param("--previous") ?? Path.Combine(root, "previous");
         if (Param("--previous") == null) Tool(true, "pack", "--version", "previous", "--output", previous);
-        string release = Path.Combine(root, "release");
-        Console.WriteLine(Tool(true, "pack", "--version", "candidate", "--output", release));
+        string release = Param("--distribution") ?? Path.Combine(root, "release");
+        if (Param("--distribution") == null)
+            Console.WriteLine(Tool(true, "pack", "--version", "candidate", "--output", release));
         string studioHome = Path.Combine(root, "Studio 安装");
         string runnerHome = Path.Combine(root, "Runner 安装");
         string storage = Path.Combine(root, "data");

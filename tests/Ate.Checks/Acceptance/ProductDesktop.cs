@@ -15,12 +15,13 @@ internal static class ProductDesktop
         RunnerModel model = null!;
         RunnerWindow view = null!;
         bool real = args.Contains("--win32");
+        bool fullHd = !real && args.Contains("--1080p");
         using var session = TestSession.Start("Runner", () =>
         {
             model = new(Application.Current!.Dispatcher, ui.Storage);
             view = new(model);
             return view.Root;
-        }, 1280, 720, backend:real ? BackendKind.Win32 : BackendKind.Offscreen,
+        }, fullHd ? 1920 : 1280, fullHd ? 1080 : 720, backend:real ? BackendKind.Win32 : BackendKind.Offscreen,
             initialize:app => app.Theme = RunnerTheme.Value);
         var window = session.Window;
         if (real)
@@ -28,8 +29,9 @@ internal static class ProductDesktop
             Ensure(window.TryGetScreenGeometry(out var screen) &&
                 window.TrySetScreenBounds(new(screen.WorkArea.X + 40, screen.WorkArea.Y + 64, 1920, 1080)), "Runner screen");
             session.WaitForIdle();
-            Ensure(window.PixelSize is { Width:1920, Height:1080 }, "Runner physical frame");
         }
+        if (real || fullHd) Ensure(window.PixelSize is { Width:1920, Height:1080 }, "Runner 1080p frame");
+        Console.WriteLine($"Runner {(real ? "Win32" : "offscreen")} frame {window.PixelSize} at {window.Scale}x");
         using var bindings = new RunnerBindings(window, view);
         int finger = 0;
         void Tap(string key)
@@ -50,7 +52,10 @@ internal static class ProductDesktop
             model.SelectPackage = () => plan.Path;
             session.WaitForIdle();
             Tap("BrowseKey");
-            Ensure(model.Loaded && !model.Running && model.NeedsCheck && model.Package?.Release == plan.Release, "GUI load");
+            Ensure(model.Loaded && !model.Running && model.NeedsCheck && model.Package?.Release == plan.Release &&
+                model.Package.PackageId == plan.Package.PackageId, "GUI load");
+            string overview = model.Details;
+            Ensure(!string.IsNullOrWhiteSpace(overview) && !overview.Contains(p.Fault), "fresh package overview");
             string[] ids = ProductRun.Serials(p, "GUI", "mixed");
             string order = plan.Package.Operation.Order;
             Ensure(window.Context.TryFocus(bindings.Input(order[0].ToString())), "scanner entry");
@@ -82,10 +87,14 @@ internal static class ProductDesktop
                 PngImage.Write(file, (int)size.Width, (int)size.Height, session.Screenshot());
             }
             Tap("ReceiptKey");
-            ProductRun.CheckReceipt(folder);
+            ProductRun.CheckReceipt(folder, plan);
             Tap("NextKey");
-            Ensure(!model.Finished && model.LastDirectory == null && model.Details == "" &&
-                string.IsNullOrEmpty(model["C"].Serial) && !model.ReceiptPending, "clear previous");
+            Ensure(!model.Finished && !model.Running && !model.CanReport && !model.ReceiptPending &&
+                model.NeedsCheck && model.Confirmed == 0 && model.LastDirectory == null && model.Details == overview &&
+                model.Readings.Count == 0 && model.CompletedOutputs == null && model.OutputError == "" &&
+                model.Active is { DataFile: null, BatchId: null, JobId: null } &&
+                model.Ids.All(id => model[id] is { Serial: "", State: "等待", RunId: null, Verdict: null, Summary: "", Waiting: false }),
+                p.Name + " did not return to its pre-scan overview and four empty stations");
         }
         ui.Reopen();
         Console.WriteLine("Runner view: all four layouts, ordered scans, confirmations, per-station outcomes and receipts verified.");

@@ -113,12 +113,18 @@ internal sealed class ProductRun
     internal static string Outcome(string serial) => serial.Contains("-WAIT-") ? "已取消" :
         serial.Contains("-ERR-") ? "异常" : serial.Contains("-OUT-") ? "超限" : "合格";
 
+    // A rollback to v1 source in a v3 envelope has the same source digest.
+    // Verify the entire package before admitting any serial, and through completion.
+    private static bool Matches(RunnerReply state, ProductVersion plan) =>
+        state.Loaded && state.PackageId == plan.Package.PackageId && state.Digest == plan.Release.Digest &&
+        state.StationProfileHash == plan.Package.Stations.Digest;
+
     private static void Load(RunnerClient client, ProductVersion plan)
     {
         var loaded = client.Load(plan.Path);
         Ensure(loaded is { Loaded:true, Running:false, Finished:false, NeedsCheck:true, ReceiptPending:false, LastDirectory:null } &&
             loaded.Serials.All(string.IsNullOrEmpty) && loaded.States.All(s => s == "等待") &&
-            loaded.Digest == plan.Release.Digest && loaded.Order == plan.Package.Operation.Order &&
+            Matches(loaded, plan) && loaded.Order == plan.Package.Operation.Order &&
             loaded.Layout == plan.Package.Operation.Layout && loaded.Prefix == plan.Product.Prefix &&
             loaded.Title.Contains($"v{plan.Release.Version}") && loaded.Title.Contains(plan.Product.Name), "load " + loaded.Status);
     }
@@ -185,12 +191,15 @@ internal sealed class ProductRun
         return batch;
     }
 
-    internal static void CheckReceipt(string directory)
+    internal static void CheckReceipt(string directory, ProductVersion plan)
     {
         var info = JsonSerializer.Deserialize<OperatorAdmission>(File.ReadAllBytes(Path.Combine(directory, "operation.json")))!;
         using var receipt = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "review.json")));
         var data = receipt.RootElement;
-        Ensure(data.GetProperty("Package").GetString() == info.Digest &&
+        Ensure(data.GetProperty("BatchId").GetGuid() == info.Batch &&
+            data.GetProperty("PackageId").GetString() == plan.Package.PackageId &&
+            data.GetProperty("StationProfileHash").GetString() == plan.Package.Stations.Digest &&
+            data.GetProperty("Package").GetString() == info.Digest &&
             data.GetProperty("Reviewed").GetDateTimeOffset() >= info.Accepted &&
             data.GetProperty("Stations").Deserialize<StationInput[]>()!.SequenceEqual(info.Stations), "wrong review data");
     }
@@ -207,7 +216,10 @@ internal sealed class ProductRun
         }
         // The WAIT input holds the first simulated operation for 5 s. Cancel while the workers own the request.
         Thread.Sleep(400);
-        Ensure(client.Request("status").Running && !client.Load(plan.Path, expected:false).Ok, "not frozen during run");
+        var other = Get(plan.Product, plan.Release.Version == 1 ? 2 : 1);
+        Ensure(client.Request("status").Running, "cancel missed active batch");
+        var refused = client.Load(other.Path, expected:false);
+        Ensure(refused.Running && Matches(refused, plan), "package changed during run");
         var requested = Stopwatch.GetTimestamp();
         client.Request("cancel");
         return requested;
@@ -221,7 +233,7 @@ internal sealed class ProductRun
         Confirm(client, plan, ids);
         var watch = Stopwatch.StartNew();
         var started = client.Request("start");
-        Ensure(started.Running && started.Digest == plan.Release.Digest, "start " + started.Status);
+        Ensure(started.Running && Matches(started, plan), "start " + started.Status);
         long cancel = kind == "cancel" ? Cancel(client, plan) : 0;
         var finished = client.Request("wait");
         if (cancel != 0)
@@ -240,13 +252,32 @@ internal sealed class ProductRun
         _recovering = kind is "mixed" or "cancel" ? Stopwatch.GetTimestamp() : null;
         _previous = plan.Product.Name;
         Ensure(finished is { Running:false, Finished:true, ReceiptPending:true, LastDirectory:not null } &&
-            finished.Serials.SequenceEqual(ids) && finished.Digest == plan.Release.Digest, "finish " + finished.Status);
+            finished.Serials.SequenceEqual(ids) && Matches(finished, plan), "finish " + finished.Status);
         var folder = finished.LastDirectory!;
         var batch = CheckBatch(plan, folder, ids, finished.States);
         client.Next();
-        CheckReceipt(folder);
+        CheckReceipt(folder, plan);
         NoWorkers(client.Process.Id);
         return batch;
+    }
+
+    // The harness owns this directory and removes it on return. Audit while the Runner
+    // is closed and before cleanup, so the result never depends on a second terminal.
+    internal void VerifyReports(string? journal = null)
+    {
+        List<string> args = ["--admissions", Storage, "--reports"];
+        if (journal != null) args.AddRange(["--journal", journal]);
+        string json = DeploymentChecks.Python("tools/validation/check-product-reports.py", 1800, true, [.. args]);
+        using var report = JsonDocument.Parse(json);
+        int Count(string key) => report.RootElement.TryGetProperty(key, out var value) ? value.GetInt32() : 0;
+        Ensure(Count("batches") == Batches && Count("serials") == Records.Count &&
+            Count("measurements") == Reference.Measurements && Count("samples") == Reference.Samples &&
+            Count("reports") == Reference.Reports && Count("Pass") == States.GetValueOrDefault("合格") &&
+            Count("Fail") == States.GetValueOrDefault("超限") && Count("Error") == States.GetValueOrDefault("异常") &&
+            Count("Cancelled") == States.GetValueOrDefault("已取消") &&
+            Counts.All(pair => report.RootElement.GetProperty("projects").GetProperty(pair.Key).GetInt32() == pair.Value),
+            "independent report totals " + json);
+        Console.WriteLine("Independent admissions, receipts, JSON, CSV, HTML and raw samples verified: " + json);
     }
 
     internal void Reopen()
@@ -255,7 +286,7 @@ internal sealed class ProductRun
         Frozen();
         NoWorkers(-1);
         var index = _archive.SearchAsync("").GetAwaiter().GetResult();
-        Ensure(index.Rows.Length == Records.Count && Records.Count == Batches * 4 && index.Unavailable == 0,
+        Ensure(index.Rows.Length == Records.Count && Records.Count == Batches * 4 && index.Unavailable == 0 && index.Processing == 0,
             $"reopen history {index.Rows.Length} vs {Records.Count}, {index.Unavailable} missing");
         foreach (var row in index.Rows)
             Ensure(row.Simulation && Records.GetValueOrDefault(row.Serial) == row.Key &&

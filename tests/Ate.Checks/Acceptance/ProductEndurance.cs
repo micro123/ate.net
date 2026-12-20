@@ -55,7 +55,8 @@ internal static class ProductEndurance
                 Note(new { mode, number, target, pid, startUtc, runtimeVersion, coreclr = runtime.FileVersionInfo.ProductVersion,
                     jit = Hash("Jint.dll"), gui = Hash("SimpleSharp.Gui.dll"), native = Hash("simple_sharp_native.dll"), framework = Hash("SimpleSharp.TestEngine.dll"),
                     engine = Hash("Ate.Engine.dll"), runner = Hash("Ate.Runner.dll"), archive = Hash("ate-release.json"),
-                    versions = All.SelectMany(p => Enumerable.Range(1,3).Select(v => new { p.Name, Version=v, line.Get(p,v).Release.Digest })) });
+                    versions = All.SelectMany(p => Enumerable.Range(1,3).Select(v => new { p.Name, Version=v,
+                        line.Get(p,v).Release.Digest, line.Get(p,v).Package.PackageId })) });
                 Console.WriteLine($"Starting {mode} PID {pid}, {startUtc:O}, .NET {runtimeVersion}, target {target} batches / {duration}.");
                 wall.Start();
                 int cycle = 0;
@@ -114,13 +115,18 @@ internal static class ProductEndurance
             Console.WriteLine("Reopening all history after Runner exit...");
             var replay = Stopwatch.StartNew();
             line.Reopen();
+            replay.Stop();
+            var audit = Stopwatch.StartNew();
+            line.VerifyReports(log);
+            audit.Stop();
             var result = new
             {
                 status = "passed", mode, startUtc, elapsed = wall.Elapsed.TotalSeconds, line.Batches, unique = line.Records.Count,
                 line.Counts, line.States, line.Reference.Measurements, line.Reference.Samples, line.Reference.Reports,
                 line.Reference.ReviewOnly, line.Reference.Maxima, baselineBytes, finalBytes, privateGrowth,
                 baselineHandles, finalHandles, handleGrowth, peakBytes = usage.Max(m => m.Private), peakHandles = usage.Max(m => m.Handles),
-                line.MaxBatchMs, line.MaxCancelMs, line.MaxRecoveryMs, replaySeconds = replay.Elapsed.TotalSeconds
+                line.MaxBatchMs, line.MaxCancelMs, line.MaxRecoveryMs, replaySeconds = replay.Elapsed.TotalSeconds,
+                auditSeconds = audit.Elapsed.TotalSeconds
             };
             Note(result);
             Console.WriteLine(JsonSerializer.Serialize(result));

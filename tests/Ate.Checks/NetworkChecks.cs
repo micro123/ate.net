@@ -166,7 +166,7 @@ internal static class NetworkChecks
         var outputDir = Path.Combine(root, "results");
         if (args.Contains("--published"))
         {
-            using var app = Process.Start(new ProcessStartInfo(Path.GetFullPath("build/managed/publish/Ate.Runner/release/Ate.Runner.exe"))
+            using var app = Process.Start(new ProcessStartInfo(RunnerClient.Published)
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 ArgumentList = { "--run", package, outputDir, "RCA", "RCB", "RCC", "RCD" }

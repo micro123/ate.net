@@ -60,6 +60,13 @@ def journal_cases(text):
         (summary, "Maxima", {}, "missing comparison"),
         (summary, "Maxima", summary["Maxima"] | {"sample": .1}, "reference error sample"),
     ]
+    if "PackageId" in header["versions"][0]:
+        duplicate = deepcopy(header["versions"])
+        duplicate[2]["PackageId"] = duplicate[0]["PackageId"]
+        cases += [
+            (header, "versions", duplicate, "package identities"),
+            (summary, "auditSeconds", 0, "independent report audit"),
+        ]
     for row, field, changed, reason in cases:
         original = row[field]
         row[field] = changed
@@ -83,14 +90,25 @@ def release_cases(directory):
     version = meta["version"]
     verify = run_path(str(HERE.parent / "deploy.py"))["verify_revision"]
     host, framework = verify(files, version)
+    base = version.removesuffix("-local")
+    for label in (base, base + "-local"):
+        if verify(files, label) != (host, framework):
+            raise AssertionError("inconsistent base revision")
+    with rejected("expected a Git revision"):
+        verify(files, base + "-local-local")
 
     def other(value):
         return ("0" if value[0] != "0" else "1") + value[1:]
 
     # Keep every executable and library checksum valid, change only the claimed build or data root.
     read = ZipFile.read
-    for field, value, reason in (("version", other(version), "differs from Release"),
-                                 ("userDirectory", "Runner", "user data location")):
+    cases = [("version", other(version), "differs from Release"),
+             ("userDirectory", "Runner", "user data location"),
+             ("simulationOnly", False, "release type")]
+    if meta["format"] == "ATE.NET/Host/3":
+        cases += [("entry", "Ate.Runner.exe", "desktop entry"),
+                  ("deployment", "self-contained", "desktop entry")]
+    for field, value, reason in cases:
         def changed(z, name):
             if name == "ate-release.json":
                 return json.dumps(meta | {field: value}).encode()
@@ -102,7 +120,7 @@ def release_cases(directory):
         raw = files[name].replace(revision.encode("utf-16le"), other(revision).encode("utf-16le"))
         with rejected("mixed build revisions"):
             verify(files | {name: raw}, version)
-    return 4
+    return len(cases) + 3
 
 
 if __name__ == "__main__":

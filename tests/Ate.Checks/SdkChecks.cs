@@ -110,7 +110,7 @@ internal static class SdkChecks
         var storage = Path.Combine(root, "runner");
         if (args.Contains("--published"))
         {
-            using var runner = Process.Start(new ProcessStartInfo(Path.GetFullPath("build/managed/publish/Ate.Runner/release/Ate.Runner.exe"))
+            using var runner = Process.Start(new ProcessStartInfo(RunnerClient.Published)
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 ArgumentList = { "--run", file, storage, "SDK-A", "SDK-B", "SDK-C", "SDK-D" }

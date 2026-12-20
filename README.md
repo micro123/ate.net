@@ -101,11 +101,11 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --products --publ
 
 Studio 兼容原工程的串口记录输入，指定 `win-x64` 只发布对应平台的实现。Runner 没有串口和采集依赖。两个独立输出目录分别是 `build/managed/publish/Ate.Studio/release_win-x64` 和 `build/managed/publish/Ate.Runner/release`。请分发对应程序的完整运行文件，包括原生 DLL、依赖、运行时配置和许可证。部署机需要匹配的 .NET 10 x64 运行时，无需 SDK、Node.js、工程源码目录或另一款程序。运行包中包含执行所需的 JavaScript。验证命令可在 `build/validation/VirtualLab-v1.atepkg` 留下示例包。
 
-在 Studio 按 Ctrl+Alt+E 检查并授权[本地仿真插件](docs/scripting.md#仿真插件)。运行包包含插件和依赖的冻结版本。要另选工作区，可按顺序指定 `Ate.Studio.exe --data-root <studio-data> --runner-data <runner-data>` 和 `Ate.Runner.exe --data-root <runner-data> [运行包]`。尖括号替换为相互独立的数据目录，中括号表示可选。Studio 的第二个选项指定历史页中 Runner 的查询目录，不会重新启动测试。未指定的选项使用相应的默认目录。
+在 Studio 的脚本工作区按 Ctrl+Alt+E 检查并授权[本地仿真插件](docs/scripting.md#仿真插件)。运行包包含插件和依赖的冻结版本。要另选工作区，可按顺序指定 `Ate.Studio.exe --data-root <studio-data> --runner-data <runner-data> --scripts` 和 `Ate.Runner.exe --data-root <runner-data> [运行包]`。尖括号替换为相互独立的数据目录，中括号表示可选。Studio 的第二个选项指定历史页中 Runner 的查询目录，不会重新启动测试。未指定的选项使用相应的默认目录。
 
 ### 独立分发和回退
 
-发布后可用 Python 3.10 或更新版本执行下列命令。仅打包和可选的版本切换工具需要 Python。直接在两台机器各解压一款软件时只需对应运行时。默认压缩包位于 `build/managed/publish/`，内有 `ate-release.json`，列出依赖、运行时、默认数据位置、文件长度和 SHA-256。只分发核对过来源的压缩包。不要把用户数据放入安装目录。
+发布后可用 Python 3.10 或更新版本执行下列命令。打包、版本切换和独立验收脚本使用 Python。直接在两台机器各解压一款软件时只需对应运行时。默认压缩包位于 `build/managed/publish/`，内有 `ate-release.json`，列出依赖、运行时、默认数据位置、文件长度和 SHA-256。只分发核对过来源的压缩包。不要把用户数据放入安装目录。
 
 ~~~powershell
 python3 tools/deploy.py pack --version (git rev-parse --short HEAD) --check-revision
@@ -115,7 +115,9 @@ $runner = python3 tools/deploy.py locate ./build/validation/runner-home
 & $runner
 ~~~
 
-以 Git 提交号作为版本时，`--check-revision` 会在写入两个 ZIP 前核对应用和托管依赖的 Windows 产品版本。请先提交宿主源码，再构建和发布，确保版本标记与要交付的源码一致。使用自定义版本标签时省略此选项。
+以 Git 提交号作为版本时，`--check-revision` 会在写入两个 ZIP 前核对应用和托管依赖的 Windows 产品版本。正式交付前先提交宿主源码，再构建和发布。若本地验收包含未提交改动，使用 `--version "$(git rev-parse --short HEAD)-local" --check-revision`。此时提交号只标识构建基线，以实际 ZIP 的 SHA-256 区分各次产物。使用其他自定义版本标签时省略此选项。
+
+默认发布目录被占用时，可复用原编译输出，把 `dotnet publish` 的输出单独放在 `<publish-root>/Ate.Studio/release_win-x64` 与 `<publish-root>/Ate.Runner/release`。用 `pack --publish-root <publish-root> --output <zip-directory>` 分别指定发布文件和压缩包根目录，替换尖括号中的占位符。运行带 `--published` 的专项测试时，将环境变量 `ATE_RUNNER_EXE` 设为该目录下 Runner 可执行文件的完整路径。部署复验可传 `--deployment --win32 --distribution=<zip-directory> --previous=<previous-zips> --legacy=<old-run-package>`，后两项分别指定旧版归档目录和对应旧版运行包。
 
 首次安装使用空目录，后续安装同一产品时复用该目录。工具在切换前校验全部文件并更新 active.json。使用 locate 给出的可执行文件启动，在下次启动时生效。安装另一版本后可用 `python3 tools/deploy.py rollback ./build/validation/runner-home` 切回上一版，再次 locate。Studio 用其自己的目录。该流程不改变运行包、已启动的进程和用户数据。回退应用前应保留匹配的工程和运行包，旧应用不保证支持新增字段。
 
@@ -222,6 +224,7 @@ dotnet run --project src/Ate.Studio -c Release -- --console --fullscreen
 dotnet build tests/Ate.Checks/Ate.Checks.csproj -c Release
 dotnet run --project tests/Ate.Checks -c Release --no-build
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --products
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --studio-menu --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --platform
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --modules --published
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --sequence --win32
@@ -237,8 +240,8 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --quality --publi
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --reports --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --operator --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --plugins --published --win32 --capture
-dotnet run --project tests/Ate.Checks -c Release --no-build -- --deployment --win32
 # 先按“独立分发和回退”生成两个应用 ZIP
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --deployment --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --component-delivery --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --win32 --1080p --physical
@@ -246,47 +249,43 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-measuremen
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --only-cycles --cycles=60 --full
 ```
 
-`--platform` 单独验证脚本工作进程、资源互斥、故障、双产品连续运行、报告和历史回退。默认使用离屏窗口，`--win32` 使用真实 Win32 窗口。可在离屏命令后追加 `-- --capture`，在忽略的 `build/validation/` 生成界面截图。测试只删除自己新建的临时仿真批次，用户运行数据独立保存。
+以上界面命令可省略 `--win32` 来使用离屏模式。实际桌面像素复验需同时保留 `--win32 --1080p --physical`，单独验证离屏 1080p 用 `--1080p`。部署测试省略 `--win32` 后执行命令行安装、运行和回退，跳过两个原生窗口的打开和退出。
+
+`--platform` 单独验证脚本工作进程、资源互斥、故障、双产品连续运行、报告和历史回退。默认使用离屏窗口，`--win32` 使用真实 Win32 窗口。在支持截图的测试选项后追加 `--capture`，在忽略的 `build/validation/` 生成界面截图。测试只删除自己新建的临时仿真批次，用户运行数据独立保存。
 
 默认覆盖 1920×1080、800×480、1024×600、1280×720 逻辑尺寸。单独使用 `--1080p` 选择大屏用例，加 `--physical` 时要求桌面工作区足以放下 1920×1080 客户区及边框。连续测试的 `--full` 启用六项判定、电压读回和八个附加读回。验证内容包括合成触摸事件、屏幕键盘输入和撤销、空号和重号、确认、正常及断线、取消、波形范围、按原始数据核对 RMS、工位切换、报告文件和仿真标识。部分校验用例直接设置编辑草稿。未验证实体触摸屏、扫码枪、厂商仪器、硬件同步、生产统计或实际工艺。
 
 ### 四类产品复验
 
-先按“构建与部署”发布两款程序并用工具打包。需要保留现有归档和测量日志时，可以指定 `pack --output <zip-directory>`、`--acceptance --distribution=<zip-directory> --results=<validation-directory>`，分别替换为本轮压缩包目录和验证数据目录。使用最新发布内容，长测期间不要重建或更换已安装的二进制。以下命令从仓库根执行。先准备两个独立压缩包，执行完整验收并生成示例，再做无间隔压力测试和按节拍的长测。每个模式结束后单独复算日志。
+默认使用 SimpleSharp 离屏窗口，不占用交互桌面。Studio 的四类产品建项和历史复核使用 1920×1080。常规验收中，Runner 界面默认使用 1280×720，追加 `--1080p` 时使用 1920×1080。需要验证原生窗口与桌面缩放时可另加 `--win32`。无论哪种渲染后端，测试都从 ZIP 单独安装 Runner 并在独立进程中运行四个虚拟产品。
+
+先按“构建与部署”发布两款程序并用工具打包。需要保留现有归档和测量日志时，可以指定 `pack --output <zip-directory>`、`--acceptance --distribution=<zip-directory> --results=<validation-directory>`，分别替换为本轮压缩包目录和验证数据目录。使用最新发布内容，长测期间不要重建或更换已安装的二进制。以下命令从仓库根执行。先准备两个独立压缩包，执行端到端验收并生成示例，再做无间隔压力测试。下列常规流程不启动长测。
 
 ~~~powershell
 python3 tools/deploy.py pack --version (git rev-parse --short HEAD) --check-revision
-dotnet run --project tests/Ate.Checks -c Release --no-build -- --acceptance --win32 --capture --sample-products
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --acceptance --1080p --capture --sample-products
 python3 tools/validation/check-standalone.py --recovery
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --acceptance --stress=128
 python3 tools/validation/check-endurance.py build/validation/products-stress.jsonl --distribution build/managed/publish
 python3 tools/validation/test-acceptance.py
-dotnet run --project tests/Ate.Checks -c Release --no-build -- --acceptance --soak-hours=16 --win32
-python3 tools/validation/check-endurance.py --distribution build/managed/publish
 ~~~
 
 - `--acceptance` 在新工作区通过 Studio 控件创建空白工程、输入脚本、配置操作台、仿真并导出三个版本。输入来自[四套手写工程](tests/Ate.Checks/Fixtures/Products)，回退版复用首版内容。移除临时工程和发布目录后，从独立 ZIP 安装 Runner，运行 24 批和重开检查。另以 GUI 检查四个布局的录入、确认、混合判定、签收和 Studio 历史回查。文件对话框由测试注入路径。
 - `--sample-products` 通过后把四个首版运行包放在 `build/managed/publish/VirtualProducts/`，压缩包 `build/managed/publish/Ate.VirtualProducts.zip` 含对应可编辑工程和说明。已存在的单个包必须与新包一致。只验证建项可用 `--author-products`，只验证 12 个脚本场景和独立计算可用 `--product-trial`。
-- `check-standalone.py` 单独抽查可信的操作端交付。也可用 `--distribution <zip-directory>` 指定目录，只需 Runner ZIP 和示例 ZIP。使用 Python 3.10+、同目录的报告检查和上级的 deploy.py，在临时目录安装 Runner，仅取四个 .atepkg 文件。按示例编号模拟 16 批，检查装载后移走包文件、逐步确认、签收、恢复与重启排重，再验证八种报告或签收错误，以及编号记录校验错误、重复行和截断尾行均会被拒绝。不会修改发行文件或用户数据。加 `--recovery` 可再用只有编号接纳记录的新目录复核中断恢复。逐个将旧号改为小写、调换工位，确认拒绝整批后其他新号仍可正常使用。
-- `--stress=N` 和 `--soak-hours=H` 分别替换常规 24 批流程。N 至少 96，是 32 的整数倍。H 范围为 8 至 24 的整数。两个模式都重新建项，使用同一已安装 Runner 进程和本机标准输入，按 32 批为一轮切换四个产品、版本和工位故障位置。平均每 12 秒模拟装一批，错误或取消后直接换新件。按完整轮次结束，可能略长于指定时长，之后另计重开核验时间。压力模式不加间隔。
+- `check-standalone.py` 单独抽查可信的操作端交付。也可用 `--distribution <zip-directory>` 指定目录，只需 Runner ZIP 和示例 ZIP。使用 Python 3.10+、同目录的报告检查和上级的 deploy.py，在临时目录安装 Runner，仅取四个 .atepkg 文件。按示例编号模拟 16 批，检查装载后移走包文件、逐步确认、签收、恢复与重启排重，再验证十一种报告或签收错误，以及编号记录校验错误、重复行和截断尾行均会被拒绝。旧版 Windows 清单的签收不含完整运行包标识，验证对应的八种报告或签收错误。不会修改发行文件或用户数据。加 `--recovery` 可再用只有编号接纳记录的新目录复核中断恢复。逐个将旧号改为小写、调换工位，确认拒绝整批后其他新号仍可正常使用。
+- `--stress=N` 和 `--soak-hours=H` 分别替换常规 24 批流程。持续耐久为单独场景，仅在需要长测时给 `--acceptance` 追加 `--soak-hours=H`。N 至少 96，是 32 的整数倍。H 范围为 8 至 24 的整数。两个模式都重新建项，使用同一已安装 Runner 进程和本机标准输入，按 32 批为一轮切换四个产品、版本和工位故障位置。平均每 12 秒模拟装一批，错误或取消后直接换新件。按完整轮次结束，可能略长于指定时长，之后另计重开核验时间。压力模式不加间隔。
 - 可随时用 `python3 tools/validation/check-endurance.py --live` 查看已完成批次，缺少终报时仅作进度统计，不能证明进程仍在运行。重启或进程中断后需重新运行完整长测，不能拼接两个会话。完结后去掉 `--live`，独立复算批次、测量、采样、报告、预期判定、恢复时间上限、资源峰值和两段中位数。加 `--distribution build/managed/publish` 同时核对两个程序各自的发布清单、依赖、共享文件与独立数据目录，以及四个首版运行包、可编辑工程和示例清单。需要先用 `--sample-products` 生成同一版本的示例。对于 Git 提交号标签，还会从两个 ZIP 再次核对应用、引擎和 SimpleSharp 的托管程序集版本，复用 `tools/deploy.py` 的版本读取函数。
 - `test-acceptance.py` 使用已通过的压力日志和以 Git 提交号标记的发布物。可将长测日志路径作为位置参数。先核验原件，再检查缺少终报、批次重复、数据计数变化、恢复超时、资源增长、回退不一致和发布版本混用等情况。所有反例都在内存中构造。
 - 在长测或压力运行输出首批记录后，可从另一个终端执行 `python3 tools/validation/check-product-reports.py --follow build/validation/products-soak.jsonl`，压力模式改用 `products-stress.jsonl`。若用 `--results=<目录>` 另存日志，传入该目录中的日志路径，并加 `--validation-root build/validation` 指向测试程序创建临时批次的父目录。它只读已签收的批次，核对 JSON、CSV 和 HTML 的工位、编号、测量、限值、判定及波形附件，收到终报后退出。测试结束会清理临时批次，需在运行期间启动检查。也可将 Runner 中这四个示例的已签收批次目录作为位置参数，直接核对独立批次。限本例的编号约定与完整故障场景，取消应在 WAIT 的首次等待期间进行。
-- Runner 退出后，`python3 tools/validation/check-product-reports.py --admissions <runner-data>` 可只读检查同一目录下的接纳记录、去重、批次操作与结果签收。将占位符换成只含这些示例且已全部签收的记录目录。启动中的 Runner 会独占编号文件，请先退出。已接纳但未签收的批次会令此检查失败。
+- 常规、压力与长测在 Runner 退出后自动重开历史，并在清理临时目录前调用独立 Python 脚本，逐批核对接纳与签收、JSON、CSV、HTML 和原始采样。压力与长测还对照逐批日志和完整运行包标识。检查失败时不会产生通过终报。可选的 `--follow` 适合在运行中提前发现差异。
 - 验收边界和预设标准见[阶段记录](docs/goal.md)。按批核对原始数据和[独立参考](tests/Ate.Checks/Acceptance/ProductReference.cs)，自第 33 批起取 32 批与末尾 32 批比较。长测会临时保留每条历史和报告，启动时至少需 20 GiB 空间，建议按每小时 2 GiB 以上预留。在忽略目录 `build/validation/` 输出监测记录。验证完成后清理本次临时工作区，原始验证产物不进入 Git。
 
 #### 对照长测的编号记录
 
-可在首批完成后另开一个 PowerShell 终端，运行以下命令。压力模式将文件名换成 `products-stress.jsonl`。先确认是本次正在运行的会话，等对应 Runner 退出再打开编号文件。测试宿主重开历史期间可以对照日志中的批次、版本、摘要和编号。重开完成后临时历史会被清理，仍需单独用 `check-endurance.py` 复核终报。
+使用自行保留的、仅含这四类示例且已全部签收的数据目录时，可单独复验。退出 Runner 后，把 `<runner-data>` 换为本次运行的数据目录，`<journal>` 换为对应压力或长测日志。运行中的 Runner 独占编号记录。未签收的接纳、重复编号、版本或工位不一致都会令复核失败。
 
 ~~~powershell
-$journal = 'build/validation/products-soak.jsonl'
-$header, $first = Get-Content -LiteralPath $journal -Encoding utf8 -TotalCount 2 | ForEach-Object { ConvertFrom-Json $_ }
-$batch = $first.key.Replace('-', '')
-$line = (Get-Item "build/validation/simulation-*/line/$batch/operation.json").Directory.Parent
-$runner = Get-Process -Id $header.pid -ErrorAction Stop
-$install = Join-Path $line.Parent.FullName 'installed/versions'
-if ($runner.ProcessName -ne 'Ate.Runner' -or !$runner.Path.StartsWith((Resolve-Path -LiteralPath $install).Path)) { throw 'Runner mismatch' }
-$runner.WaitForExit()
-python3 tools/validation/check-product-reports.py --admissions $line.FullName --journal $journal
+python3 tools/validation/check-product-reports.py --admissions "<runner-data>" --journal "<journal>" --reports
 ~~~
+
+仅核对接纳、排重和签收时可省略 `--reports`。没有节拍日志的常规批次可省略 `--journal "<journal>"`。测试宿主已自动执行上述复核，临时数据清理后仍需用 `check-endurance.py` 校验压力或长测终报。

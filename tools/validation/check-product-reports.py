@@ -99,7 +99,7 @@ def check_station(root, plan, station, seen, totals):
     totals["reports"] += 1
 
 
-def read_signed_batch(root):
+def read_signed_batch(root, packages=None):
     operation = (root / "operation.json").read_bytes()
     plan = json.loads(operation)
     receipt = json.loads((root / "review.json").read_bytes())
@@ -107,6 +107,14 @@ def read_signed_batch(root):
     require(UUID(plan["Batch"]).hex == root.name and len(stations) == 4 and
             sorted(s["Id"] for s in stations) == list("ABCD") and
             receipt["Package"] == plan["Digest"] and receipt["Stations"] == stations, "sign-off " + root.name)
+    # Older Windows/1 and Windows/2 receipts only had the source digest.
+    if packages or {"BatchId", "StationProfileHash", "PackageId"}.intersection(receipt):
+        require(receipt.get("BatchId") == plan["Batch"] and "StationProfileHash" in receipt and
+                receipt["StationProfileHash"] is None and
+                re.fullmatch("[0-9A-F]{64}", receipt.get("PackageId", "")), "sign-off identity " + root.name)
+        if packages:
+            require(receipt["PackageId"] == packages.get((plan["Project"], plan["Version"])),
+                    "sign-off package " + root.name)
     return plan, operation
 
 
@@ -137,12 +145,19 @@ def read_admissions(history):
     return batches
 
 
-def match_journal(batches, journal):
+def package_ids(header):
+    ids = {(p["Name"], p["Version"]): p["PackageId"] for p in header["versions"] if "PackageId" in p}
+    require(not ids or len(ids) == len(header["versions"]), "incomplete package identities")
+    return ids
+
+
+def match_journal(batches, journal, history):
     # This can run during the harness's history replay after Runner exits. It cannot certify duration.
     header, *rows = [json.loads(line) for line in journal.read_bytes().splitlines()]
     if rows and "status" in rows[-1]:
         require(rows.pop()["status"] == "passed", "failed execution")
     versions = {(p["Name"], p["Version"]): p["Digest"] for p in header["versions"]}
+    packages = package_ids(header)
     keys = [UUID(row["key"]).hex for row in rows]
     require(len(batches) == len(keys) >= header["target"] and set(batches) == set(keys), "ledger batch list")
     for number, (key, row) in enumerate(zip(keys, rows), 1):
@@ -151,16 +166,20 @@ def match_journal(batches, journal):
         require(row["pid"] == header["pid"] and row["batch"] == number and
                 (entry["Project"], entry["Version"], entry["Digest"]) == (name, version, versions[name, version]),
                 "ledger version " + key)
+        if packages:
+            receipt = json.loads((history / key / "review.json").read_bytes())
+            require(receipt.get("BatchId") == entry["Batch"] and receipt.get("PackageId") == packages[name, version],
+                    "ledger package " + key)
         marker = f'-{header["mode"].upper()}{number:06d}-'
         require(all(marker in part["Serial"] for part in entry["Stations"]), "ledger serial " + key)
 
 
-def validate(folders, seen=None):
+def validate(folders, seen=None, packages=None):
     totals = Counter()
     if seen is None:
         seen = set()
     for root in folders:
-        plan, _ = read_signed_batch(root)
+        plan, _ = read_signed_batch(root, packages)
         for station in plan["Stations"]:
             try:
                 check_station(root, plan, station, seen, totals)
@@ -202,6 +221,7 @@ def follow(journal, validation_root=None):
             if header is None:
                 header = row
                 require(header["mode"] in ("soak", "stress"), "journal type")
+                packages = package_ids(header)
                 continue
             if "status" in row:
                 require(row["status"] == "passed" and row["Batches"] == totals["batches"] and
@@ -215,7 +235,7 @@ def follow(journal, validation_root=None):
                 matches = list(search_root.glob("simulation-*/line/" + key + "/operation.json"))
                 require(len(matches) == 1, "start --follow while this endurance run is still collecting reports")
                 root = matches[0].parent.parent
-            totals.update(validate([root / key], seen))
+            totals.update(validate([root / key], seen, packages))
             for counter in ("reports", "samples", "measurements"):
                 require(totals[counter] == row[counter.title()], f"{key} {counter}")
             if totals["batches"] == 1 or totals["batches"] % 160 == 0:
@@ -230,18 +250,24 @@ if __name__ == "__main__":
                         help="simulation directory parent for --follow (defaults to the journal directory)")
     parser.add_argument("--admissions", type=Path, help="check the closed example data root only after Runner exits")
     parser.add_argument("--journal", type=Path, help="match --admissions to a soak or stress batch list")
+    parser.add_argument("--reports", action="store_true", help="also verify every signed-off report in --admissions")
     args = parser.parse_args()
     if args.validation_root and not args.follow:
         parser.error("--validation-root requires --follow")
-    if args.journal and not args.admissions:
-        parser.error("--journal requires --admissions")
+    if (args.journal or args.reports) and not args.admissions:
+        parser.error("--journal and --reports require --admissions")
     if sum(map(bool, (args.batches, args.follow, args.admissions))) != 1:
         parser.error("supply completed directories, one --follow journal, or a closed --admissions data root")
     if args.admissions:
         batches = read_admissions(args.admissions)
         if args.journal:
-            match_journal(batches, args.journal)
-        print(json.dumps({"batches": len(batches), "serials": len(batches)*4,
-                          "projects": Counter(b["Project"] for b in batches.values())}))
+            match_journal(batches, args.journal, args.admissions)
+        result = {"batches": len(batches), "serials": len(batches)*4,
+                  "projects": Counter(b["Project"] for b in batches.values())}
+        if args.reports:
+            totals = validate(args.admissions / key for key in batches)
+            require(totals["reports"] == result["serials"], "missing station reports")
+            result.update(totals)
+        print(json.dumps(result))
     else:
         print(json.dumps(follow(args.follow, args.validation_root) if args.follow else validate(args.batches)))

@@ -72,6 +72,7 @@ internal static class ProductAcceptance
             }
         }
         trials.Reopen();
+        trials.VerifyReports();
         Ensure(trials.Batches == 24 && trials.Records.Count == 96 && trials.States["合格"] == 64 &&
             trials.States["超限"] == 12 && trials.States["异常"] == 4 && trials.States["已取消"] == 16, "totals");
         Console.WriteLine($"End-to-end {watch.Elapsed.TotalSeconds:F2}s {trials.Batches} batches {trials.Records.Count} unique IDs; " +

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Ate;
 using Ate.Views;
 using Ate.Runner;
@@ -12,17 +13,37 @@ internal static class ProductChecks
 {
     private static void VerifyPublishedRunner(string root, string package)
     {
-        var folder = Path.GetFullPath("build/managed/publish/Ate.Runner/release");
-        var deps = File.ReadAllText(Path.Combine(folder, "Ate.Runner.deps.json"));
-        foreach (var forbidden in new[] { "Ate.Studio", "Ate.Checks", "Ate.Desktop", "SimpleSharp.Gui.Charts",
-            "SimpleSharp.Gui.Automation", "Ate.Pcs.Analysis", "Ate.Harmonics", "SimpleSharp.Communication",
-            "System.IO.Ports", "ClosedXML" })
-            Check(!deps.Contains(forbidden, StringComparison.OrdinalIgnoreCase) &&
-                !Directory.EnumerateFiles(folder, forbidden + ".*", SearchOption.AllDirectories).Any(), forbidden);
-        Check(!Directory.EnumerateFiles(folder, "*.js", SearchOption.AllDirectories).Any(), "IDE templates in distribution");
+        var executable = RunnerClient.Published;
+        var folder = Path.GetDirectoryName(executable)!;
+        using var deps = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "Ate.Runner.deps.json")));
+        // The in-memory instruments use the communication abstractions. Serial, IDE, authoring
+        // and automation assemblies are deliberately absent, including unreferenced copies.
+        var runtime = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Ate.Runner", "Ate.Runner.Core", "Ate.Engine", "Ate.Controls", "Ate.Remote",
+            "Ate.DeviceRuntime", "Ate.Instruments", "Ate.Power", "Acornima", "Jint",
+            "SimpleSharp.Core", "SimpleSharp.Values", "SimpleSharp.Communication",
+            "SimpleSharp.TestEngine", "SimpleSharp.TestEngine.Communication",
+            "SimpleSharp.Data", "SimpleSharp.Data.Analysis", "SimpleSharp.Data.Pipeline",
+            "SimpleSharp.Gui", "SimpleSharp.Gui.Platform", "SimpleSharp.Gui.RuntimeDsl"
+        };
+        var libraries = deps.RootElement.GetProperty("libraries").EnumerateObject().Select(p => p.Name.Split('/')[0]).ToArray();
+        Check(libraries.Length == runtime.Count && runtime.SetEquals(libraries),
+            "Runner dependency mismatch: " + string.Join(", ", libraries.Except(runtime).Concat(runtime.Except(libraries))));
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var name = Path.GetFileName(file);
+            if (name.StartsWith("Ate.", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("SimpleSharp.", StringComparison.OrdinalIgnoreCase))
+                Check(runtime.Contains(Path.GetFileNameWithoutExtension(name)) ||
+                    name is "Ate.Runner.deps.json" or "Ate.Runner.runtimeconfig.json" or "SimpleSharp.Gui.Pinyin-LICENSE.txt", name);
+            Check(!name.EndsWith(".js", StringComparison.OrdinalIgnoreCase) &&
+                !name.StartsWith("System.IO.Ports.", StringComparison.OrdinalIgnoreCase) &&
+                !name.StartsWith("ClosedXML.", StringComparison.OrdinalIgnoreCase), name);
+        }
         void Execute(string path, string destination, int expected)
         {
-            using var process = Process.Start(new ProcessStartInfo(Path.Combine(folder, "Ate.Runner.exe"))
+            using var process = Process.Start(new ProcessStartInfo(executable)
             {
                 WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
                 ArgumentList = { "--run", path, destination, "UNIT-A", "UNIT-B", "UNIT-C", "UNIT-D" }

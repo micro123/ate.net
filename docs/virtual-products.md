@@ -25,11 +25,11 @@
 将示例包解压到新的可写目录。以下路径相对示例目录，程序名换成各自安装位置。选择一个新的 Studio 工作目录时，请确保它下方有完整的 projects 子目录。
 
 ~~~powershell
-Ate.Studio.exe --data-root . --runner-data ./results
+Ate.Studio.exe --data-root . --runner-data ./results --scripts
 Ate.Runner.exe --data-root ./results ./packages/Converter-v1.atepkg
 ~~~
 
-在 Studio 左侧填写工程名（如 Converter），点“打开”，从树中切换 driver.js、items.js、flow.js、lab.json 和 fixture.json。它们分别定义仪器和 DUT 响应、测量算法、执行顺序、路由与操作台、模型参数。在工程目录内保留 ate.files.json 以装载 fixture.json。也可从空白工程粘贴前三个脚本和 lab.json，按 Ctrl+Shift+N 新建 fixture.json 并填入对应内容。
+`--scripts` 直接进入脚本工作区。省略该选项时会打开可视化工作区。在脚本工作区左侧填写工程名（如 Converter），点“打开”，从树中切换 driver.js、items.js、flow.js、lab.json 和 fixture.json。它们分别定义仪器和 DUT 响应、测量算法、执行顺序、路由与操作台、模型参数。在工程目录内保留 ate.files.json 以装载 fixture.json。也可从空白工程粘贴前三个脚本和 lab.json，按 Ctrl+Shift+N 新建 fixture.json 并填入对应内容。
 
 先检查，再仿真，在输出页核对本次工位结果。所有输入都可以在工程内修改。Ctrl+Alt+O 调整操作台。保存全部、发布、导出到新文件。导入示例源码不会导入历史版本库，首次本地发布从 v1 开始。修改 fixture.json 的 revision 从 1 到 2 再发布，会改变该工程的模拟参数。需要回退时打开历史版本，选择 v1，载入草稿、保存并追加发布。之前导出的文件不会被修改。
 
