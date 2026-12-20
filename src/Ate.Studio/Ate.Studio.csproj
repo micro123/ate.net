@@ -4,6 +4,7 @@
     <IsPackable>false</IsPackable>
     <RootNamespace>Ate</RootNamespace>
     <SimpleSharpBaseTheme>Ate.Views.ConsoleTheme</SimpleSharpBaseTheme>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Ate.Studio.Mcp/StudioLink.cs" Link="Collaboration/StudioLink.cs" />
@@ -13,6 +14,7 @@
                       ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
     <InternalsVisibleTo Include="Ate.Checks" />
     <PackageReference Include="ClosedXML" Version="0.105.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" ExcludeAssets="analyzers" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Communication.Serial/SimpleSharp.Communication.Serial.csproj" />
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
     <ProjectReference Include="../Ate.DeviceRuntime/Ate.DeviceRuntime.csproj" />
@@ -20,6 +22,8 @@
     <ProjectReference Include="../Ate.Controls/Ate.Controls.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Platform/SimpleSharp.Gui.Platform.csproj" />
     <EmbeddedResource Include="Scripts/Example/*.js" LogicalName="Ate.Example.%(Filename)%(Extension)" />
+    <Compile Remove="Scripts/Example/*.cs" />
+    <EmbeddedResource Include="Scripts/Example/*.cs" LogicalName="Ate.Example.%(Filename)%(Extension)" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Charts/SimpleSharp.Gui.Charts.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui/SimpleSharp.Gui.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
@@ -27,6 +31,16 @@
     <!-- Simulation fixture only. Do not link the sample entry point or GUI. -->
     <Compile Include="$(SimpleSharpRoot)/samples/SimpleSharp.TestEngine.ScpiHost/ScpiLoopbackRack.cs;$(SimpleSharpRoot)/samples/SimpleSharp.TestEngine.ScpiHost/ScpiSimulationWorkspace.cs" Link="Simulation/%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- Compile against the same four reference assemblies on a machine without a development SDK. -->
+  <Target Name="EmbedManagedScriptReferences" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveFrameworkReferences">
+    <PropertyGroup>
+      <_AteReferenceDir Condition="'%(ResolvedTargetingPack.Identity)' == 'Microsoft.NETCore.App'">%(ResolvedTargetingPack.Path)/ref/$(TargetFramework)</_AteReferenceDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ScriptRef Include="$(_AteReferenceDir)/System.Runtime.dll;$(_AteReferenceDir)/System.Collections.dll;$(_AteReferenceDir)/System.Threading.dll;$(_AteReferenceDir)/System.Threading.Tasks.dll" />
+      <EmbeddedResource Include="@(_ScriptRef)" LogicalName="Ate.Reference.%(_ScriptRef.Filename)%(_ScriptRef.Extension)" WithCulture="false" />
+    </ItemGroup>
+  </Target>
   <Import Project="$(SimpleSharpRoot)/tools/SimpleSharp.Gui.DslCompiler/SimpleSharp.Gui.Dsl.targets" />
   <Import Project="$(SimpleSharpRoot)/Directory.Build.targets" />
 </Project>

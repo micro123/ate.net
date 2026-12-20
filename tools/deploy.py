@@ -42,8 +42,10 @@ BASE = LEGACY_BASE | set(("Ate.Controls SimpleSharp.Data SimpleSharp.Data.Analys
 EXTRA = LEGACY_EXTRA | set(("SimpleSharp.Communication.Serial System.IO.Ports ClosedXML ClosedXML.Parser "
                             "DocumentFormat.OpenXml DocumentFormat.OpenXml.Framework ExcelNumberFormat "
                             "RBush.Signed SixLabors.Fonts System.IO.Packaging").split())
-ASSEMBLIES = {"RBush.Signed": "RBush"}
+ROSLYN = {"Microsoft.CodeAnalysis.Common", "Microsoft.CodeAnalysis.CSharp"}
+ASSEMBLIES = {"RBush.Signed": "RBush", "Microsoft.CodeAnalysis.Common": "Microsoft.CodeAnalysis"}
 MAX = 64 * 1024 * 1024
+STUDIO_MAX = 80 * 1024 * 1024
 
 
 def require(ok, message):
@@ -164,6 +166,10 @@ def host_checklist(data, app, version, rid):
             native.add("libsimple_sharp_native.so")
     if app == APPS[0]:
         expected.update(EXTRA)
+        # Old Host/3 editors remain installable. Only a complete, matching compiler
+        # pair is accepted, and neither executable Runner can carry the compiler.
+        if "Microsoft.CodeAnalysis.CSharp.dll" in data:
+            expected.update(ROSLYN)
         if rid == "linux-x64":
             virtual.update({"runtime.native.System.IO.Ports", "runtime.linux-x64.runtime.native.System.IO.Ports"})
             native.add("libSystem.IO.Ports.Native.so")
@@ -197,6 +203,9 @@ def runtime_checklist(data, app, version, rid, expected, native, other, virtual)
     deps = sorted(graph["libraries"])
     require({d.split("/")[0] for d in deps} == expected | virtual and len(deps) == len(expected | virtual)
             and sorted(graph["targets"][target]) == deps, "dependency mismatch")
+    if ROSLYN <= expected:
+        require({d for d in deps if d.split("/")[0] in ROSLYN} == {d + "/5.6.0" for d in ROSLYN},
+                "unexpected Studio compiler version")
     for key, assets in graph["targets"][target].items():
         assembly = key.split("/")[0]
         runtime_files = assets.get("runtime", {})
@@ -213,7 +222,10 @@ def runtime_checklist(data, app, version, rid, expected, native, other, virtual)
                 ({ports} if assembly == "runtime.linux-x64.runtime.native.System.IO.Ports" else set()),
                 "native assets differ for " + key)
     size = sum(map(len, data.values()))
-    require(size < MAX, "distribution too large")
+    limit = STUDIO_MAX if app == APPS[0] and ROSLYN <= expected else MAX
+    if app == APPS[1] and rid == "win-x64":
+        limit = 50 * 1024 * 1024
+    require(size < limit, "distribution too large")
     return encode({"format": PORTABLE, "app": app, "version": version, "rid": rid,
                    "entry": exe, "deployment": "framework-dependent", "simulationOnly": True,
                    "runtime": framework, "dependencies": deps, "bytes": size,
@@ -239,7 +251,8 @@ def verify(data):
 def read_archive(path):
     with zipfile.ZipFile(path) as z:
         largest = files(APPS[0]) | {MANIFEST, "Ate.Remote.dll", "Ate.DeviceRuntime.dll", "Ate.Power.dll", "Ate.Instruments.dll"}
-        require(len(z.infolist()) <= len(largest) and sum(i.file_size for i in z.infolist()) <= MAX, "oversize archive")
+        largest |= {ASSEMBLIES.get(name, name) + ".dll" for name in ROSLYN}
+        require(len(z.infolist()) <= len(largest) and sum(i.file_size for i in z.infolist()) <= STUDIO_MAX, "oversize archive")
         require(len(z.namelist()) == len(set(z.namelist())), "duplicate filenames")
         data = {i.filename: z.read(i) for i in z.infolist()}
         preview = json.loads(data[MANIFEST])

@@ -55,7 +55,8 @@ def digest(data):
 
 
 def assembly(package):
-    return ("RBush" if package == "RBush.Signed" else package) + ".dll"
+    names = {"RBush.Signed": "RBush", "Microsoft.CodeAnalysis.Common": "Microsoft.CodeAnalysis"}
+    return names.get(package, package) + ".dll"
 
 
 def check_application(directory, app, installed=None):
@@ -107,6 +108,10 @@ def check_application(directory, app, installed=None):
                         "SimpleSharp.Communication", "SimpleSharp.TestEngine.Communication"}
             if app == "Ate.Runner":
                 runtime.add("Ate.Runner.Core")
+            if "Microsoft.CodeAnalysis.CSharp" in libraries:
+                studio |= {"Microsoft.CodeAnalysis.Common", "Microsoft.CodeAnalysis.CSharp"}
+                require({"Microsoft.CodeAnalysis.Common/5.6.0", "Microsoft.CodeAnalysis.CSharp/5.6.0"} <= set(deps),
+                        name + " compiler versions")
         expected = runtime | studio if app == "Ate.Studio" else runtime
         require(deps == meta["dependencies"] and len(libraries) == len(deps) and libraries == expected and
                 all(assembly(d) in files for d in libraries), name + " dependencies")

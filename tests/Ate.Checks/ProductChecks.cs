@@ -39,6 +39,7 @@ internal static class ProductChecks
                     name is "Ate.Runner.deps.json" or "Ate.Runner.runtimeconfig.json" or "SimpleSharp.Gui.Pinyin-LICENSE.txt", name);
             Check(!name.EndsWith(".js", StringComparison.OrdinalIgnoreCase) &&
                 !name.StartsWith("System.IO.Ports.", StringComparison.OrdinalIgnoreCase) &&
+                !name.StartsWith("Microsoft.CodeAnalysis", StringComparison.OrdinalIgnoreCase) &&
                 !name.StartsWith("ClosedXML.", StringComparison.OrdinalIgnoreCase), name);
         }
         void Execute(string path, string destination, int expected)

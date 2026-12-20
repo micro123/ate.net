@@ -14,7 +14,7 @@ public sealed partial class ConsoleViewModel
     internal int FileIndex(string name) => Array.IndexOf(_fileNames, name);
     internal int FileCount => _scripts?.FileCount ?? 4;
     private string FileName(int index) => _scripts?.FileName(index) ?? ScriptProject.Names[index];
-    internal static bool IsScript(string name) => name.EndsWith(".js", StringComparison.Ordinal);
+    internal static bool IsScript(string name) => name.EndsWith(".js", StringComparison.Ordinal) || name.EndsWith(".cs", StringComparison.Ordinal);
 
     private static ProjectEntry[] ProjectTreeEntries(IReadOnlyList<string> files)
     {
@@ -66,7 +66,7 @@ public sealed partial class ConsoleViewModel
 
     private void AddModule(string name, string? content)
     {
-        ProjectFiles.ValidateName(name);
+        ProjectFiles.ValidateName(name, ManagedProject);
         if (File.Exists(ScriptProject.LocalPath(_scriptFolder, name)))
             throw new IOException("工程目录已有同名文件，请先检查并将路径加入清单。");
         var project = _scripts!.AddFile(name, content ?? Path.GetExtension(name) switch
@@ -90,6 +90,7 @@ public sealed partial class ConsoleViewModel
 
     [Command] private void ShowDependencies() => StudioAction(() =>
     {
+        if (ManagedProject) { ShowManagedSdk(); return; }
         SetDependencies(null);
         SetDependencies(new ModuleMap(_scripts!, this));
         ScriptStatus = "已检查工程依赖。点击行号定位引用，点击文件名打开文件。";

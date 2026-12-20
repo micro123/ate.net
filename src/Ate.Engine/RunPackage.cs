@@ -7,7 +7,7 @@ using Ate.Devices;
 
 namespace Ate;
 
-// Self-contained snapshot. Reading a package never evaluates JavaScript.
+// Self-contained snapshot. Reading a package never executes project code.
 public sealed class RunPackage
 {
     internal const string Format = "ATE.NET/Simulation/1";
@@ -37,7 +37,8 @@ public sealed class RunPackage
     internal VisualProject? Visual { get; }
     public string Name => Visual?.Name ?? Release.Name;
     public int Version { get; }
-    internal string FormatName => Visual == null ? Format : EnvelopeFor(Visual, Version).Format;
+    internal string FormatName => Visual == null ? ScriptFormat(Release) : EnvelopeFor(Visual, Version).Format;
+    internal static string ScriptFormat(ScriptRelease release) => release.Source.CSharp ? ManagedImage.Format : Format;
     internal bool UsesWorker => Visual == null || Visual.Blocks.Any(b => b.Kind == BlockKind.Script) ||
         Visual.DeviceRoles?.Any(r => r.Driver.Language == "JavaScript") == true;
     public string Digest { get; }
@@ -106,7 +107,7 @@ public sealed class RunPackage
     }
 
     internal static string Checksum(ScriptRelease release) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Format, Release = release })));
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Format = ScriptFormat(release), Release = release })));
 
     public static RunPackage Open(string path) => Open(path, default);
 
@@ -160,18 +161,19 @@ public sealed class RunPackage
             VisualRun.Check(visual.Project, token);
             return new(visual);
         }
-        if (format != Format) throw new InvalidDataException("运行包格式或版本不受支持。");
+        if (format is not (Format or ManagedImage.Format)) throw new InvalidDataException("运行包格式或版本不受支持。");
         if (bytes.Length > 5_000_000) throw new InvalidDataException("脚本运行包过大");
         var file = json.RootElement.Deserialize<Envelope>(Strict);
-        if (file?.Format != Format) throw new InvalidDataException("运行包格式或版本不受支持。");
+        if (file == null || file.Format != format) throw new InvalidDataException("运行包格式或版本不受支持。");
         var r = file.Release;
         if (r is not { Name: not null, Version: > 0, Source: { Driver: not null, Items: not null, Flow: not null } } ||
-            r.Digest != r.Source.Digest() || file.Checksum != Checksum(r))
+            file.Format != ScriptFormat(r) || r.Digest != r.Source.Digest() || file.Checksum != Checksum(r))
             throw new InvalidDataException("运行包内容或摘要不一致。");
         ScriptRelease.ValidName(r.Name);
         r.Source.CheckSize();
+        r.VerifyImage();
         var plan = r.Source.Lab == null ? null : LabPlan.Parse(r.Source.Lab);
-        _ = new ModuleGraph(r.Source);
+        if (!r.Source.CSharp) _ = new ModuleGraph(r.Source);
         return new(r, plan);
     }
 
@@ -249,6 +251,7 @@ public sealed class RunPackage
         if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed,
             admission: admission, reading: reading, approved: approved, stationsPlan: Stations, registered:registered, packageId:PackageId);
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,
-            completed ?? (_ => { }), Release.Name, admission: admission, stationsPlan: Stations, registered:registered);
+            completed ?? (_ => { }), Release.Name, admission: admission, stationsPlan: Stations, registered:registered,
+            packageId: Release.Managed == null ? null : PackageId);
     }
 }

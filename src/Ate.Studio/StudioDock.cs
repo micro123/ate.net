@@ -15,6 +15,8 @@ internal sealed partial class StudioDock : IDisposable
     private readonly ConsoleViewModel _model;
     private readonly GuiWindow _window;
     private readonly DockWorkspace _workspace;
+    private bool? _layoutManaged;
+    private readonly HashSet<string> _hiddenByLanguage = [];
     private ScriptEditor[] _editors;
     private readonly DockLayout _layout;
     private readonly TreeView<int> _tree;
@@ -67,7 +69,7 @@ internal sealed partial class StudioDock : IDisposable
                 shell.Find<DockItem>("ExplorerPane").Title = e.NewValue.Width < 206 ? "解决方案" : "解决方案资源管理器";
             if (e.NewValue.Height == e.OldValue.Height) return;
             var compact = e.NewValue.Height < 430;
-            shell.Find<Button>("LabNewKey").Visible = !compact;
+            shell.Find<Grid>("ProjectTemplates").Visible = !compact;
             shell.Find<Grid>("ExplorerHeading").Visible = e.NewValue.Height >= 350;
             shell.Find<TreeView<int>>("Explorer").ItemHeight = compact ? 27 : 32;
             explorer.Padding = new(compact ? 5 : 8);
@@ -84,6 +86,9 @@ internal sealed partial class StudioDock : IDisposable
                 shell.Find<Button>(name).Width=compact?54:62;
         }));
         _model = shell.ViewModel;
+        _generatedSdk = shell.Find<ScriptEditor>("GeneratedSdk");
+        _generatedSdk.CSharp = true;
+        BindOutput(shell.Find<ComponentHost>("ResultPanel").MountedComponent!, shell.Find<DataGrid<int>>("ErrorList"));
         BindInspection(shell.Find<ComponentHost>("Inspection").MountedComponent!);
         var recipe = shell.Find<ComponentHost>("RecipeView").MountedComponent!;
         recipe.Find<Border>("HeadingIcon").Child = DesktopIcons.Create("sequence",22);
@@ -239,6 +244,7 @@ internal sealed partial class StudioDock : IDisposable
         editor.Padding = new Thickness(76, 8, 14, 12);
         editor.BreakpointRequested += ToggleLine;
         editor.CompletionRequested += Complete;
+        editor.SymbolRequested += HandleEditor;
         editor.EditorMessage += Message;
         editor.GotFocus += Focused;
         _subscriptions.Add(editor.Observe(TextBox.TextProperty, _ =>
@@ -264,11 +270,12 @@ internal sealed partial class StudioDock : IDisposable
         editor.GotFocus -= Focused;
         editor.BreakpointRequested -= ToggleLine;
         editor.CompletionRequested -= Complete;
+        editor.SymbolRequested -= HandleEditor;
     }
 
     private void SyncExtraFiles()
     {
-        if (_model.FileNames.SequenceEqual(_documents.Select(item => item.ItemId))) return;
+        if (_model.FileNames.Skip(4).SequenceEqual(_documents.Skip(4).Select(item => item.ItemId))) return;
         // Keep existing editors (including their native selections) for an unchanged prefix.
         int keep = 4;
         while (keep < _model.FileCount && keep < _documents.Length && _documents[keep].ItemId == _model.FileNames[keep]) keep++;
@@ -353,6 +360,7 @@ internal sealed partial class StudioDock : IDisposable
         _syncing = true;
         try
         {
+            SyncLanguageTools();
             SyncExtraFiles();
             if (_workspace.FindItem("@plugins") is { } plugins)
             {
@@ -364,7 +372,8 @@ internal sealed partial class StudioDock : IDisposable
             for (int i = 0; i < _editors.Length; i++)
             {
                 var item = _documents[i];
-                string title = item.ItemId + (_model.DocumentDirty(i) ? " *" : "");
+                string title = _model.FileNames[i] + (_model.DocumentDirty(i) ? " *" : "");
+                _editors[i].CSharp = _model.ManagedProject && i != 3;
                 if (item.Title != title)
                 {
                     item.Title = title;
@@ -377,14 +386,47 @@ internal sealed partial class StudioDock : IDisposable
         finally { _syncing = false; }
     }
 
+    // Only reopen tabs we hid ourselves. Preserve the user's own closed tabs, splits
+    // and floating windows when switching to a project in the other language.
+    private void SyncLanguageTools(bool restored = false)
+    {
+        if (!restored && _layoutManaged == _model.ManagedProject) return;
+        _layoutManaged = _model.ManagedProject;
+        foreach (var id in new[] { "@network", "@plugins", "@sdk", "errors" })
+        {
+            bool available = _model.ManagedProject == (id is "@sdk" or "errors");
+            bool closed = _workspace.Snapshot.ClosedItemIds.Contains(id);
+            if (!available && !closed)
+            {
+                if (_workspace.HideAsync(id).GetAwaiter().GetResult().Succeeded) _hiddenByLanguage.Add(id);
+            }
+            else if (available && _hiddenByLanguage.Remove(id) && closed && !restored)
+            {
+                var group = id == "errors" ? "diagnostics" : "documents";
+                if (!_workspace.Show(id, new("main", group)).Succeeded) _workspace.Show(id);
+            }
+        }
+        _visible = ActiveDocuments(_workspace.Snapshot);
+    }
+
+    // Keep the original four dock IDs for layout compatibility. Captions, tree nodes,
+    // diagnostics and breakpoints always use the current project's actual names.
+    private string DocumentPath(string id)
+    {
+        if (_model.ManagedProject)
+            for (int index = 0; index < ScriptProject.Names.Count; index++)
+                if (ScriptProject.Names[index] == id) return ScriptProject.ManagedNames[index];
+        return id;
+    }
+
     private HashSet<string> ActiveDocuments(DockSnapshot snapshot)
     {
         var active = new HashSet<string>();
         void Visit(DockNode? node)
         {
             if (node is DockSplit split) { Visit(split.First); Visit(split.Second); }
-            if (node is DockGroup { ActiveItemId: { } id } && (id.StartsWith('@') || _model.FileNames.Contains(id)))
-                active.Add(id);
+            if (node is DockGroup { ActiveItemId: { } id } && (id.StartsWith('@') || _model.FileNames.Contains(DocumentPath(id))))
+                active.Add(DocumentPath(id));
         }
         Visit(snapshot.MainRoot);
         foreach (var floating in snapshot.FloatingWindows) Visit(floating.Root);
@@ -452,9 +494,9 @@ internal sealed partial class StudioDock : IDisposable
             if (_disposed || _window.IsClosed) return;
             try
             {
-                string names = string.Join("、", _documents.Where((_, i) => _model.DocumentDirty(i)).Select(d => d.ItemId));
+                string names = string.Join("、", _documents.Where((_, i) => _model.DocumentDirty(i)).Select(d => DocumentPath(d.ItemId)));
                 if (_model.PluginsDirty) names += (names == "" ? "" : "、") + PluginLock.FileName;
-                var prompt=new SavePrompt(document==null?"退出前保存工程更改？":$"关闭 {document} 前保存更改？",names,"保存全部并关闭");
+                var prompt=new SavePrompt(document==null?"退出前保存工程更改？":$"关闭 {DocumentPath(document)} 前保存更改？",names,"保存全部并关闭");
                 ClosePrompt=prompt.Dialog;
                 var task=prompt.Show(_window);
                 _ = task.ContinueWith(done => _window.Application.Dispatcher.TryPost(() =>
@@ -528,6 +570,7 @@ internal sealed partial class StudioDock : IDisposable
                 }
                 if (!result.Succeeded) throw new InvalidDataException(result.Outcome.ToString());
                 if (_disposed || _workspace.IsDisposed) return;
+                SyncLanguageTools(restored: true);
                 if (id == "reset") { _model.ScriptStatus = "已恢复脚本工作区的默认布局。"; Save(false); }
                 var active = _model.FileNames[_model.ActiveFile];
                 if (!_visible.Contains(active) && _visible.FirstOrDefault() is { } selected)
@@ -537,14 +580,15 @@ internal sealed partial class StudioDock : IDisposable
             }
             string group = id switch
             {
-                "output" or "toolbox" or "points" or "inspection" => "diagnostics", "properties" or "lab" => "bench",
+                "output" or "toolbox" or "points" or "inspection" or "errors" => "diagnostics", "properties" or "lab" => "bench",
                 "modules" => "bench", "versions" or "debug" => "debugger", "explorer" => "project", _ => "documents"
             };
+            if (_model.FileIndex(id) is var file && file >= 0) id = _documents[file].ItemId;
             var show = _workspace.Snapshot.ClosedItemIds.Contains(id) ? _workspace.Show(id, new("main", group)) : _workspace.Show(id);
             if (show.Outcome == DockOutcome.InvalidTarget) show = _workspace.Show(id);
             if (!show.Succeeded) throw new InvalidOperationException(show.Detail ?? show.Outcome.ToString());
             var activate = _workspace.Activate(id);
-            if (activate.Succeeded && (id.StartsWith('@') || _model.FileIndex(id) >= 0))
+            if (activate.Succeeded && (id.StartsWith('@') || _model.FileIndex(DocumentPath(id)) >= 0))
                 _designerTab = id.StartsWith('@') ? id : null;
             if (!activate.Succeeded) throw new InvalidOperationException(activate.Detail ?? activate.Outcome.ToString());
         }
@@ -555,6 +599,7 @@ internal sealed partial class StudioDock : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _model.CancelManagedCheck();
         _recipe.Dispose();
         _model.FitSignal -= FitReview;
         foreach (var size in _viewSizes) size.Dispose();

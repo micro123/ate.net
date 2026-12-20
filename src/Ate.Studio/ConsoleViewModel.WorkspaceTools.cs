@@ -72,7 +72,9 @@ public sealed partial class ConsoleViewModel
         DocumentKind = _scriptIndex < 4 ? DocumentKinds[_scriptIndex] : IsScript(DocumentName) ? "公共模块" : "工程资源";
         DocumentState = DocumentDirty(_scriptIndex) ? "已修改" : "已保存";
         DocumentBytes = $"{Encoding.UTF8.GetByteCount(ScriptSource)} B";
-        (PrimaryTool, SecondaryTool, ToolHint) = _scriptIndex switch
+        (PrimaryTool, SecondaryTool, ToolHint) = ManagedProject
+            ? ("查看设备 SDK", "添加 C# 文件", "Ctrl+Space 补全成员，Ctrl+Shift+Space 查看签名，F12 转到工程或生成的 SDK 定义。")
+            : _scriptIndex switch
         {
             0 => ("插入驱动函数", "插入通道校验", "在当前选区插入设备调用示例。请按台架角色修改函数名和通道。"),
             1 => ("插入平均值算法", "插入峰峰值算法", "在当前选区插入波形计算函数。在 evaluate 中调用后才会参与判定。"),
@@ -93,6 +95,11 @@ public sealed partial class ConsoleViewModel
 
     private void UseTool(bool secondary) => StudioAction(() =>
     {
+        if (ManagedProject)
+        {
+            if (secondary) ShowModules(); else ShowManagedSdk();
+            return;
+        }
         if (_scriptIndex >= 4)
         {
             ShowModules();

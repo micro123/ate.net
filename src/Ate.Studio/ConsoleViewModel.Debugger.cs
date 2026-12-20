@@ -127,7 +127,7 @@ public sealed partial class ConsoleViewModel
     [Command] private void ApplyPoint() => StudioAction(() =>
     {
         if (!CanDebugScript || !int.TryParse(BreakLine, out int line) || line <= 0 || line > ScriptSource.Count(c => c == '\n') + 1)
-            throw new InvalidDataException("请输入当前 JS 文件的有效断点行。");
+            throw new InvalidDataException("请输入当前源文件的有效断点行。");
         if (PointCondition.Length > 256) throw new InvalidDataException("条件最多 256 字符。");
         var point = new SourceBreakpoint(DocumentName, line, PointCondition.Trim());
         int index = _breakpoints.FindIndex(p => p.File == DocumentName && p.Line == line);

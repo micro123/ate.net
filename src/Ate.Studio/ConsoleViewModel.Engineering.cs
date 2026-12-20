@@ -18,8 +18,8 @@ public sealed partial class ConsoleViewModel
     {
         get
         {
-            if (ScriptMode) return [new("创建设备会话","driver.js"), new("逐项执行","flow.js"),
-                new("测试项计算","items.js"), new("保存记录及报告")];
+            if (_batchScript is { } script) return [new("创建设备会话",script.Source.FileName(0)), new("逐项执行",script.Source.FileName(2)),
+                new("测试项计算",script.Source.FileName(1)), new("保存记录及报告")];
             if (!CatalogAvailable) return [new("发布目录异常","请检查程序版本")];
             var p = _catalogState.Active.Program;
             var steps = new List<TimelineEntry> { new("模拟上电与回读确认") };

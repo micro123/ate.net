@@ -80,30 +80,42 @@ internal sealed class ScriptSequence : IDisposable
     }
 
     public static CompiledTestPlan Prepare(TestRegistry registry, string digest, Func<string, ScriptSequence> sequence,
-        string name = "draft", int version = 1, bool debug = false, string? profileHash = null)
+        string name = "draft", int version = 1, bool debug = false, string? profileHash = null) =>
+        PreparePlan(registry, digest, () => new Step(sequence), name, version, debug, profileHash);
+
+    internal static CompiledTestPlan PreparePlan(TestRegistry registry, string digest, Func<ITestStep> step,
+        string name, int version, bool debug, string? profileHash, string? imageHash = null, string? packageId = null)
     {
-        registry.Register(new TestStepRegistration("ate.js", 1, [],
+        var type = imageHash == null ? "ate.js" : "ate.csharp";
+        registry.Register(new TestStepRegistration(type, 1, [],
             [new("label", TestValueKind.Text), new("command", TestValueKind.Text), new("argument", TestValueKind.Number),
              new("item", TestValueKind.Text), new("raw", TestValueKind.Number), new("value", TestValueKind.Number),
              new("unit", TestValueKind.Text), new("low", TestValueKind.Number), new("high", TestValueKind.Number),
              new("resource", TestValueKind.Text), new("channel", TestValueKind.Text), new("signal", TestValueKind.Text, Required: false),
              new("waitMs", TestValueKind.Number, Unit: "ms"), new("wave", TestValueKind.Artifact, Required: false),
-             new("recipeNumber", TestValueKind.Number), new("done", TestValueKind.Boolean)], () => new Step(sequence),
-            RequiredDeviceCapabilities: new Dictionary<string, string> { ["bench"] = "exchange" }));
+             new("recipeNumber", TestValueKind.Number), new("done", TestValueKind.Boolean)], step,
+            RequiredDeviceCapabilities: imageHash == null
+                ? new Dictionary<string, string> { ["bench"] = "exchange" } : ManagedRack.Required));
         var parameters = new List<TestParameter>
         {
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(digest)),
             new("project", TestValueKind.Text, Default: TestValue.String(name))
         };
         if (profileHash != null) parameters.Add(new("stationProfileHash", TestValueKind.Text, Default: TestValue.String(profileHash)));
+        if (imageHash != null) parameters.Add(new("managedImageHash", TestValueKind.Text, Default: TestValue.String(imageHash)));
+        if (packageId != null) parameters.Add(new("packageId", TestValueKind.Text, Default: TestValue.String(packageId)));
         return registry.Compile(new()
         {
-            Id = "script-bench", Version = version, Title = "JavaScript / " + name, RunTimeout = TimeSpan.FromSeconds(debug ? 600 : 30),
+            Id = "script-bench", Version = version, Title = (imageHash == null ? "JavaScript / " : "C# / ") + name,
+            // The simulated supply stays enabled across points. Run its registered
+            // shutdown and independent readback once, after the final step or abort.
+            RetainResourcesForRun = imageHash != null,
+            RunTimeout = TimeSpan.FromSeconds(debug ? 600 : 30),
             Inputs = parameters,
             Main = new()
             {
-                Id = "main", Kind = TestNodeKind.Repeat, Iterations = StepLimit + 1,
-                Children = [new() { Id = "test", TypeId = "ate.js", Timeout = TimeSpan.FromSeconds(debug ? 300 : 10) }],
+                Id = "main", Kind = TestNodeKind.Repeat, Iterations = (imageHash == null ? StepLimit : 3 * StepLimit) + 1,
+                Children = [new() { Id = "test", TypeId = type, Timeout = TimeSpan.FromSeconds(debug ? 300 : 10) }],
                 Exports = new Dictionary<string, TestExport> { ["done"] = new("test", "done", TestReduction.Last) },
                 Until = new(TestPredicateKind.Equal, "done", TestValue.Bool(true)),
                 UntilExhausted = TestVerdict.Indeterminate

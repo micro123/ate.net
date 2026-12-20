@@ -12,6 +12,9 @@ using SimpleSharp.TestEngine;
 
 if (args is ["--studio-simulation"]) return Ate.Collaboration.SimulationWorker.Serve().GetAwaiter().GetResult();
 if (args is ["--script-worker"]) return Ate.Scripts.ScriptWorker.Serve();
+if (args is ["--managed-worker"]) return Ate.Scripts.ManagedWorker.Serve().GetAwaiter().GetResult();
+if (args is ["--create-managed" or "--check-managed" or "--publish-managed", ..])
+    return Ate.Scripts.ManagedCommands.Run(args);
 if (args is ["--domains"]) return Ate.Components.DomainCatalog.ListCommand();
 Ate.Simulation.SimulationRuntime.Install();
 if (args is ["--device-extensions", ..]) return Ate.Extensions.DeviceCommands.Run(args[1..]);
@@ -186,7 +189,7 @@ return DesktopThread.Run(() =>
         app.Run(window);
         return 0;
     }
-    if (!legacy && !args.Contains("--lab") && !args.Contains("--scripts"))
+    if (!legacy && !args.Contains("--lab") && !args.Contains("--scripts") && !args.Contains("--managed"))
     {
         var desk = new VisualDesk(storage, app.Dispatcher);
         desk.ChooseWorkflowTemplate = () => platform.Files.OpenFile(window,new() { Title="打开工作流模板",
@@ -245,6 +248,14 @@ return DesktopThread.Run(() =>
             return file.Paths.Single();
         }
         desk.Scripts = () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Ate.Studio.exe" : "Ate.Studio")) { ArgumentList = { "--data-root", storage, "--scripts" } });
+        desk.Shell.Find<MenuItem>("ManagedMenu").Click += (_, _) =>
+        {
+            var launch = new System.Diagnostics.ProcessStartInfo(Ate.Scripts.ScriptWorker.Executable())
+                { ArgumentList = { "--data-root", storage } };
+            if (runnerData != null) { launch.ArgumentList.Add("--runner-data"); launch.ArgumentList.Add(runnerData); }
+            launch.ArgumentList.Add("--managed");
+            System.Diagnostics.Process.Start(launch)?.Dispose();
+        };
         desk.Shell.Find<MenuItem>("DeviceBenchMenu").Click += (_, _) =>
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Ate.Scripts.ScriptWorker.Executable())
                 { ArgumentList = { "--data-root", storage, "--device-bench" } })?.Dispose();
@@ -279,7 +290,8 @@ return DesktopThread.Run(() =>
             if (!result.Succeeded) throw new IOException("导入文件选择失败，" + result.Outcome);
             return result.Paths.Single();
         }
-        model.ChooseImportPath = () => PickSource("导入公共模块或资源到草稿", "模块和资源", "*.js;*.json;*.csv;*.txt");
+        model.ChooseImportPath = () => PickSource("导入公共模块或资源到草稿", "模块和资源",
+            model.ManagedProject ? "*.cs" : "*.js;*.json;*.csv;*.txt");
         model.ChoosePluginPath = () => PickSource("检查仿真插件", "ATE.NET 插件", "*.ateplugin");
         string? SaveAs(string name, string extension, string label)
         {
@@ -305,7 +317,7 @@ return DesktopThread.Run(() =>
             if (!result.Succeeded) throw new IOException("选择报告模板失败，" + result.Outcome);
             return result.Paths.Single();
         };
-        model.OpenStudio(laboratory: args.Contains("--lab"));
+        model.OpenStudio(laboratory: args.Contains("--lab"), managed: args.Contains("--managed"));
         docking.Restore();
         try { app.Run(window); }
         finally { model.RememberWorkspace(); model.ShutdownAsync().GetAwaiter().GetResult(); }

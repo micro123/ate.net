@@ -1,0 +1,71 @@
+namespace Ate.Views
+using Ate
+
+style OutputCell for TextBlock {
+    Wrap: false
+    ScrollOnOverflow: true
+    VerticalAlignment: Center
+    FontSize: 14
+}
+
+component ManagedOutput {
+    viewmodel ConsoleViewModel
+    Grid {
+        RowSpec: "40,*,auto"
+        Border { Grid.RowSpan: 3; BackgroundColor: theme.Surface }
+        Grid ResultHeader {
+            ColumnSpec: "4,auto,*,auto,92"
+            ColumnSpacing: 10
+            Border { Visible: OutputPass; BackgroundColor: theme.StudioGood }
+            Border { Visible: !OutputPass; BackgroundColor: theme.ErrorForeground }
+            TextBlock { Grid.Column: 1; use SectionTitle; Text: OutputHeading; Foreground: theme.StudioGood; Visible: OutputPass }
+            TextBlock { Grid.Column: 1; use SectionTitle; Text: OutputHeading; Foreground: theme.ErrorForeground; Visible: !OutputPass }
+            TextBlock ResultSummary { Grid.Column: 2; Text: OutputSummary; use OutputCell; Foreground: theme.MutedForeground }
+            TextBlock ResultTime { Grid.Column: 3; Text: OutputTime; use OutputCell; Foreground: theme.MutedForeground }
+            Button ToggleLog { Grid.Column: 4; use SubtleKey; Text: OutputToggle; Margin: "0,4,6,4"; on Click: bind(ToggleOutputLogCommand) }
+        }
+        DataGrid<int> Results {
+            Grid.Row: 1
+            Visible: !ShowOutputLog
+            AccessibleName: "输出明细，按 Enter 打开对应源码或规格"
+            ItemHeight: 31
+            HeaderHeight: 28
+            HeaderBackground: theme.StudioCanvas
+            AlternatingRowBackground: theme.StudioCanvas
+            SelectedKey: bind(SelectedOutput, mode: TwoWay)
+            ColumnDefinitions: [
+                new DataGridColumn("module", "模块", 110),
+                new DataGridColumn("file", "程序集", 156),
+                new DataGridColumn("entry", "入口类型", 182),
+                new DataGridColumn("result", "调试符号", 154),
+            ]
+            repeat row: ManagedOutputRow in ManagedOutputRows key row.Id {
+                DataGridRow {
+                    TextBlock { Text: Module; use OutputCell; Foreground: theme.MutedForeground }
+                    TextBlock { Text: File; use OutputCell; Foreground: theme.Accent }
+                    TextBlock { Text: Entry; use OutputCell }
+                    TextBlock { Text: Result; use OutputCell; Foreground: Ink }
+                }
+            }
+        }
+        TextBox Transcript {
+            Grid.Row: 1
+            Visible: ShowOutputLog
+            AccessibleName: "详细日志，按 Ctrl+A 全选，按 Esc 返回概览"
+            AcceptsReturn: true
+            IsReadOnly: true
+            Text: ScriptOutput
+            FontSize: 14
+            Padding: "10,6"
+            CornerRadius: 0
+        }
+        Grid ResultFooter {
+            Grid.Row: 2
+            ColumnSpec: "*,94"
+            Height: 34
+            Border { Grid.ColumnSpan: 2; BackgroundColor: theme.StudioCanvas }
+            TextBlock { Text: OutputContext; use Meta; Margin: "10,0" }
+            Button OpenResult { Grid.Column: 1; use SubtleKey; Text: OutputAction; Margin: "0,2,6,2"; IsEnabled: SelectedOutput > 0; Visible: !ShowOutputLog; on Click: bind(OpenOutputSourceCommand) }
+        }
+    }
+}

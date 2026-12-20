@@ -134,7 +134,8 @@ public sealed partial class RunnerModel : ObservableObject
         Info = $"{Path.GetFileName(Bench.LocalFile) ?? "已启用版本"}    ·    整包  {release.PackageId[..12]}…";
         string details = release.Visual is { } visual
             ? $"{(visual.InspectionPlan() == null ? "可视化仿真" : "记录复算")}   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
-            : release.Release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程";
+            : (release.Release.Source.CSharp ? "C# / DC/1    仅限可信仿真程序集\n" : "") +
+                (release.Release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程");
         DisplayPages = release.Visual switch
         {
             { Display.Pages.Length:>0 } configured => configured.Display.Pages,

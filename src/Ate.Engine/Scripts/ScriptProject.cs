@@ -13,9 +13,15 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
     PluginLock? Plugins = null)
 {
     public static readonly IReadOnlyList<string> Names = Array.AsReadOnly(["driver.js", "items.js", "flow.js", "lab.json"]);
+    public static readonly IReadOnlyList<string> ManagedNames = Array.AsReadOnly(["Meter.cs", "TestItems.cs", "LoadSweep.cs", "lab.json"]);
+    internal const string ManagedManifest = "ate.csharp.json";
+    private sealed record ProjectMarker(string Format);
+    private static readonly ProjectMarker ManagedMarker = new("ATE.NET/CSharpProject/1");
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CSharp { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public int FileCount => Names.Count + (Extras?.Count ?? 0);
-    public string FileName(int index) => index < Names.Count ? Names[index] : Extras![index - Names.Count].Path;
+    public string FileName(int index) => index < Names.Count ? (CSharp ? ManagedNames : Names)[index] : Extras![index - Names.Count].Path;
     public int Find(string path)
     {
         for (int i = 0; i < FileCount; i++) if (FileName(i) == path) return i;
@@ -50,13 +56,20 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public void CheckSize()
     {
+        if (CSharp && (Lab == null || Plugins != null))
+            throw new InvalidDataException("C# 工程需要 lab.json，不能使用 JavaScript 插件。");
         int total = 0;
         for (int i = 0; i < FileCount; i++)
         {
             if (i == 3 && Lab == null) continue;
             int bytes = Utf8.GetByteCount(Source(i));
             if (bytes > 65536) throw new InvalidDataException($"{FileName(i)} 超过 64 KiB。");
-            if (i >= Names.Count) total += bytes;
+            if (i >= Names.Count)
+            {
+                if (FileName(i).EndsWith(".cs", StringComparison.Ordinal) != CSharp)
+                    throw new InvalidDataException(CSharp ? "C# 公共库仅支持 .cs 文件。" : "请在 C# 工程中添加 .cs 文件。");
+                total += bytes;
+            }
         }
         if (total > 384 * 1024) throw new InvalidDataException("附加文件合计超过 384 KiB。");
     }
@@ -81,18 +94,31 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
             if (new FileInfo(file).Length > 65539) throw new InvalidDataException($"{name} 超过 64 KiB。");
             return File.ReadAllText(file, Utf8);
         }
+        bool managed = File.Exists(LocalPath(folder, ManagedManifest));
+        if (managed)
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<ProjectMarker>(Load(ManagedManifest), RunPackage.Strict) != ManagedMarker)
+                    throw new InvalidDataException($"{ManagedManifest} 工程版本不受支持。");
+            }
+            catch (JsonException e) { throw new InvalidDataException($"{ManagedManifest} 工程标记无效。", e); }
+            if (Names.Take(3).Any(n => File.Exists(LocalPath(folder, n))))
+                throw new InvalidDataException("C# 工程不能混用 JavaScript 入口。");
+        }
+        var names = managed ? ManagedNames : Names;
         ProjectFiles? extra = null;
         if (File.Exists(LocalPath(folder, ProjectFiles.Manifest)))
         {
             var paths = JsonSerializer.Deserialize<string[]>(Load(ProjectFiles.Manifest));
             if (paths is not { Length: > 0 and <= 48 } || paths.Any(name => name == null))
                 throw new InvalidDataException("附加文件清单无效。");
-            extra = new(paths.Select(name => new ProjectFile(ProjectFiles.ValidateName(name), Load(name))).ToArray());
+            extra = new(paths.Select(name => new ProjectFile(ProjectFiles.ValidateName(name, managed), Load(name))).ToArray());
         }
         string lockPath = LocalPath(folder, PluginLock.FileName);
-        var project = new ScriptProject(Load(Names[0]), Load(Names[1]), Load(Names[2]),
-            File.Exists(LocalPath(folder, Names[3])) ? Load(Names[3]) : null, extra,
-            File.Exists(lockPath) ? PluginLock.Read(lockPath) : null);
+        var project = new ScriptProject(Load(names[0]), Load(names[1]), Load(names[2]),
+            File.Exists(LocalPath(folder, names[3])) ? Load(names[3]) : null, extra,
+            File.Exists(lockPath) ? PluginLock.Read(lockPath) : null) { CSharp = managed };
         project.CheckSize();
         return project;
     }
@@ -100,6 +126,7 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
     private Dictionary<string,string> DiskFiles()
     {
         var result = new Dictionary<string,string>(StringComparer.Ordinal);
+        if (CSharp) result.Add(ManagedManifest, JsonSerializer.Serialize(ManagedMarker));
         for (int i = 0; i < FileCount; i++)
             if (i != 3 || Lab != null) result.Add(FileName(i), Source(i));
         if (Plugins != null) result.Add(PluginLock.FileName, JsonSerializer.Serialize(Plugins));
@@ -113,7 +140,7 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
         CheckSize();
         Directory.CreateDirectory(folder);
         var files = DiskFiles();
-        if (files.Keys.Concat(Names).Append(ProjectFiles.Manifest).Append(PluginLock.FileName).Any(name => File.Exists(LocalPath(folder, name))))
+        if (files.Keys.Concat(Names).Concat(ManagedNames).Append(ManagedManifest).Append(ProjectFiles.Manifest).Append(PluginLock.FileName).Any(name => File.Exists(LocalPath(folder, name))))
             throw new IOException("脚本工程已有文件，未覆盖。");
         foreach (var (name, text) in files)
         {
@@ -127,6 +154,7 @@ public sealed record ScriptProject(string Driver, string Items, string Flow,
     public void Save(string folder, ScriptProject baseline)
     {
         CheckSize();
+        if (CSharp != baseline.CSharp) throw new IOException("不能直接更改工程语言，请新建工程。");
         if (Read(folder) != baseline) throw new IOException("脚本已在外部更改，请先核对并重新载入。");
         var original = baseline.DiskFiles();
         var next = DiskFiles();

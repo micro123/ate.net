@@ -25,7 +25,7 @@ public sealed class ProjectFiles : IEquatable<ProjectFiles>
         foreach (var file in _files)
         {
             if (file is not { Text: not null, Path: not null }) throw new InvalidDataException("无效的工程文件。");
-            ValidateName(file.Path);
+            ValidateName(file.Path, allowManaged: true);
             if (!names.Add(file.Path)) throw new InvalidDataException("文件名重复 " + file.Path);
         }
         foreach (var path in names)
@@ -39,7 +39,7 @@ public sealed class ProjectFiles : IEquatable<ProjectFiles>
         }
     }
 
-    internal static string ValidateName(string name)
+    internal static string ValidateName(string name, bool allowManaged = false)
     {
         static bool Segment(string part)
         {
@@ -51,9 +51,11 @@ public sealed class ProjectFiles : IEquatable<ProjectFiles>
         }
         var parts = name.Split('/');
         if (parts.Length > 10 || Encoding.UTF8.GetByteCount(name) > 116 ||
-            !parts.All(Segment) || Path.GetExtension(name) is not (".js" or ".json" or ".txt" or ".csv") ||
-            ScriptProject.Names.Append(Manifest).Contains(parts[0], StringComparer.OrdinalIgnoreCase))
-            throw new InvalidDataException($"无效工程路径 {name}。请使用工程内的 .js、.json、.txt 或 .csv 文件。");
+            !parts.All(Segment) || (Path.GetExtension(name) is not (".js" or ".json" or ".txt" or ".csv") &&
+                !(allowManaged && Path.GetExtension(name) == ".cs")) ||
+            ScriptProject.Names.Concat(ScriptProject.ManagedNames).Append(Manifest).Append(ScriptProject.ManagedManifest)
+                .Append("BenchSdk.g.cs").Contains(parts[0], StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException($"无效工程路径 {name}。请使用工程内的文件，避开内置文档和清单。");
         return name;
     }
 

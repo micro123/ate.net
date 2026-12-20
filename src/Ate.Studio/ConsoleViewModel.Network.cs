@@ -34,6 +34,7 @@ public sealed partial class ConsoleViewModel
 
     [Command] private void ShowNetwork()
     {
+        if (ManagedProject) { ShowManagedSdk(); return; }
         DockRequested?.Invoke("@network");
         FitNetwork?.Invoke();
     }
@@ -45,6 +46,13 @@ public sealed partial class ConsoleViewModel
         _diagramPlan = null;
         _diagram = null;
         EditingSignal = false;
+        if (ManagedProject)
+        {
+            SignalInfo = "DC/1 仿真使用电源、负载和万用表的固定连接。";
+            Signals = new([], []);
+            OnPropertyChanged(nameof(Signals));
+            return;
+        }
         try
         {
             var lab = CurrentLab();

@@ -9,6 +9,7 @@ public static class ScriptBench
     public static void Check(ScriptProject project, string station, string serial, CancellationToken token)
     {
         project.CheckSize();
+        if (project.CSharp) throw new InvalidOperationException("请在 Studio 中编译 C# 工程。");
         using var sequence = new ScriptSequence(project, station, serial, token);
         ScriptSequence.Prepare(new TestRegistry(), project.Digest(), _ => sequence);
     }
@@ -34,13 +35,30 @@ public static class ScriptBench
         return DataFiles.DataExport.Finish(ExecuteAsync(storage, release.Source, inputs, release, token, completed, release.Name));
     }
 
+    internal static async Task<ScriptRun> RunManagedAsync(string storage, ScriptProject project, ManagedImage image,
+        string station, string serial, CancellationToken token, string name, DebugPoint? debug = null, Action<int>? pointer = null)
+    {
+        if (!StationProfile.ValidId(station)) throw new ArgumentException("无效工位。");
+        StationInput[] inputs = [new(station, serial)];
+        RunData.ValidateSerials(inputs, "");
+        var batch = await DataFiles.DataExport.Finish(ExecuteAsync(storage, project, inputs, null, token, _ => {},
+            ScriptRelease.ValidName(name), debug, stepStarted: pointer, compiled: image));
+        var result = batch.Results.Single();
+        return new(new(batch.Id, result.StationRunId), result, batch.Directory);
+    }
+
     internal static async Task<BatchResult> ExecuteAsync(string storage, ScriptProject project, StationInput[] inputs,
         ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName, DebugPoint? debug = null, Guid? group = null, Guid? campaign = null,
         Action<int>? stepStarted = null, OperatorAdmission? admission = null, StationPlan? stationsPlan = null,
-        Action<string, Guid>? registered = null)
+        Action<string, Guid>? registered = null, ManagedImage? compiled = null, string? packageId = null)
     {
         if (admission == null) token.ThrowIfCancellationRequested();
         project.CheckSize();
+        var managed = release?.Managed ?? compiled;
+        if (project.CSharp != (managed != null) || managed != null && managed.SourceHash != project.Digest())
+            throw new InvalidDataException("缺少与本次 C# 源码匹配的编译输出。");
+        if (managed != null && debug == null) managed.Verify(project);
+        var lab = managed == null ? null : LabPlan.Parse(project.Lab!);
         using var capacity = admission == null && stationsPlan == null
             ? DataFiles.StorageBudget.Original(storage,inputs.Length,token) : null;
         using var reservation = stationsPlan == null
@@ -50,12 +68,18 @@ public static class ScriptBench
         // A cancelled admission must not start a script worker.
         var sequences = inputs.ToDictionary(s => s.Id, s => new Lazy<ScriptSequence>(() =>
             new(project, s.Id, s.Serial, token, debug, stationsPlan) { StepStarted = stepStarted }));
+        var sessions = managed == null ? null : inputs.ToDictionary(s => s.Id, s =>
+            new Lazy<ManagedSequence>(() => new(managed, lab!, s, debug, stationsPlan, stepStarted)));
         try
         {
-            if (admission == null && stationsPlan?.Digest == null)
+            if (managed == null && admission == null && stationsPlan?.Digest == null)
                 foreach (var seq in sequences.Values) _ = seq.Value;
             var registry = new TestRegistry();
-            var plan = ScriptSequence.Prepare(registry, project.Digest(), id => sequences[id].Value, projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest);
+            var plan = managed == null
+                ? ScriptSequence.Prepare(registry, project.Digest(), id => sequences[id].Value, projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest)
+                : ScriptSequence.PreparePlan(registry, project.Digest(), () => new ManagedSequence.Step(id => sessions![id].Value),
+                    projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest,
+                    ManagedContract.Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(managed)), packageId);
             var batch = admission?.Batch ?? Guid.NewGuid();
             string folder = Path.Combine(storage, batch.ToString("N"));
             project.Create(Path.Combine(folder, "source"));
@@ -65,6 +89,11 @@ public static class ScriptBench
             await using var host = new TestEngineHost(registry, data, stationsPlan?.Options);
             foreach (var input in inputs)
             {
+                if (managed != null)
+                {
+                    await ManagedRack.ConnectAsync(host, input.Id, lab!, admission == null ? token : default);
+                    continue;
+                }
                 string id = "virtual-" + input.Id;
                 host.Devices.RegisterProvider(id, 1, () => new ScriptDevice(() => sequences[input.Id].Value, input.Id));
                 host.Devices.Add(new(id, id, 1, new Dictionary<string, TestValue>(), "SIMULATED:js-" + input.Id));
@@ -77,7 +106,7 @@ public static class ScriptBench
             {
                 var options = new TestRunOptions(CampaignId: campaign ?? batch, RetestGroupId: group,
                     Purpose: release == null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
-                    Report: new("js", 1, "脚本工程 / " + (release?.Name ?? "仿真调试")),
+                    Report: new(managed == null ? "js" : "csharp", 1, (managed == null ? "脚本工程 / " : "C# 仿真 / ") + (release?.Name ?? "仿真调试")),
                     ReportDirectory: Path.Combine(folder, "reports", input.Id), ReportRequired: true);
                 var run = await submissions[input.Id].Run(host,input,plan,options,token,(station,id) =>
                 {
@@ -85,6 +114,7 @@ public static class ScriptBench
                     stationsPlan?.Submitted?.Invoke(station,id);
                 });
                 if (sequences[input.Id].IsValueCreated) sequences[input.Id].Value.Dispose();
+                if (sessions?[input.Id].IsValueCreated == true) await sessions[input.Id].Value.DisposeAsync();
                 run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed(run);
                 return run;
@@ -94,7 +124,12 @@ public static class ScriptBench
                 if (RunData.ReadTrace(data, result) is { } trace) traces.Add(result.StationId, trace);
             return new(batch, folder, results, traces);
         }
-        finally { foreach (var seq in sequences.Values) if (seq.IsValueCreated) seq.Value.Dispose(); }
+        finally
+        {
+            foreach (var seq in sequences.Values) if (seq.IsValueCreated) seq.Value.Dispose();
+            if (sessions != null)
+                foreach (var session in sessions.Values) if (session.IsValueCreated) await session.Value.DisposeAsync();
+        }
     }
 
     public static Visual.VisualProject? VerifySource(string folder, TestRunResult run)

@@ -42,7 +42,9 @@ public sealed record PluginManifest(string Id, string Version, string Entry, str
         CheckRoles(Roles);
         Requirements();
         foreach (var file in Files.Files)
-            if (System.Text.Encoding.UTF8.GetByteCount(file.Text) > 65536)
+            if (file.Path.EndsWith(".cs", StringComparison.Ordinal))
+                throw new InvalidDataException("JavaScript 插件不支持托管源文件。");
+            else if (System.Text.Encoding.UTF8.GetByteCount(file.Text) > 65536)
                 throw new InvalidDataException($"插件 {Id}/{file.Path} 超过 64 KiB。");
     }
 }

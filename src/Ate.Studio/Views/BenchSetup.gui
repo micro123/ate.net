@@ -55,7 +55,8 @@ component BenchSetup {
                     Grid {
                         ColumnSpec: "*,112"
                         TextBlock { Text: "接线预览"; Foreground: theme.Accent; VerticalAlignment: Center }
-                        Button Network { Grid.Column: 1; use SubtleKey; Text: "编辑接线图"; on Click: bind(ShowNetworkCommand) }
+                        Button Network { Grid.Column: 1; use SubtleKey; Visible: !ManagedProject; Text: "编辑接线图"; on Click: bind(ShowNetworkCommand) }
+                        Button Sdk { Grid.Column: 1; use SubtleKey; Visible: ManagedProject; Text: "查看设备 SDK"; on Click: bind(ShowManagedSdkCommand) }
                     }
                     ScrollViewer { Grid.Row: 1; BenchConnections Preview { Source: Bench } }
                     TextBlock { Grid.Row: 2; use Meta; Text: SignalInfo }

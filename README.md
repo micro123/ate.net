@@ -18,6 +18,8 @@
 
 **第一次使用 Studio？** 从 [Studio 使用指南](docs/studio-guide.md)开始。前半部分带你用负载扫描示例打开工程、修改步骤和仿真，后半部分介绍如何运行和修改 `music.net` GUI 测试。
 
+**用 C# 开发测试过程和虚拟驱动**　从 Studio 的「文件 → 打开 C# 仿真工程」进入，或执行 `Ate.Studio.exe --managed`。按 F6 编译、F9 设断点、F5 调试、Ctrl+F5 试跑。设备 SDK 由 DC/1 台架生成。保存并发布后，把冻结的 `.atepkg` 交给独立 Runner 或 Headless。只运行可信工程和运行包。见 [C# 仿真工程、编辑器与交付](docs/managed-scripting.md)。
+
 [四类虚拟产品快速上手](docs/virtual-products.md) · [双程序目标与验收计划](docs/product-goals.md) · [脚本教程](docs/scripting.md) · [开发计划](docs/roadmap.md) · [评审记录](docs/goal.md) · [Studio 视图](src/Ate.Studio/Views/VisualShell.gui) · [Runner 视图](src/Ate.Runner/Views/RunnerWindow.gui)
 
 ## 可视化开发
@@ -224,6 +226,7 @@ dotnet run --project src/Ate.Studio -c Release -- --console --fullscreen
 dotnet build tests/Ate.Checks/Ate.Checks.csproj -c Release
 dotnet run --project tests/Ate.Checks -c Release --no-build
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --products
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --managed --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --studio-menu --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --platform
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --modules --published
@@ -233,6 +236,7 @@ dotnet run --project tests/Ate.Checks -c Release --no-build -- --sdk --published
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --instruments --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --network --published --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --debugger --win32 --capture
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --driver-probe
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --specifications --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --signals --published --win32 --capture
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --monitor

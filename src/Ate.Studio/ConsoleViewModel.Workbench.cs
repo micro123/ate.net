@@ -73,7 +73,8 @@ public sealed partial class ConsoleViewModel
             throw new InvalidOperationException("请打开目标工程，保存并发布后再导出。");
         var name = Path.GetFileName(_scriptFolder);
         var published = ScriptRelease.At(_storage, name, _scriptVersion);
-        if (published.Source != _scripts || ScriptRelease.Latest(_storage, name) != published)
+        if (published.Source != _scripts || ScriptRelease.Latest(_storage, name) != published ||
+            ScriptProject.Read(_scriptFolder) != _savedScripts)
             throw new InvalidOperationException("当前工程与最新发布版不同，请先发布或重新打开。");
         var path = ChoosePackagePath?.Invoke($"{name}-v{_scriptVersion}.atepkg");
         if (path == null) return;
@@ -188,6 +189,7 @@ public sealed partial class ConsoleViewModel
 
     [Command] private void LocateError()
     {
+        if (ManagedProject && ManagedDiagnostics.Length > 0) { LocateDiagnostic(); return; }
         var match = Regex.Match(ScriptOutput, "(" + string.Join("|", FileNames.OrderByDescending(x => x.Length).Select(Regex.Escape)) + @")(?:[:(]| 第 )(\d+)");
         if (match.Success)
         {

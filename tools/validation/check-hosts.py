@@ -1,6 +1,8 @@
 """Verify trusted host archives, script workers and the local headless service without a display."""
 import argparse
+from hashlib import sha256
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -38,6 +40,14 @@ def check(archive, root, installed):
     assert exe.name == meta["entry"]
     reject(lambda: deploy["verify"]({**data, "Ate.Checks.dll": b"extra"}))
     reject(lambda: deploy["verify"]({**data, exe.name: b"wrong machine"}))
+    compiler = {"Microsoft.CodeAnalysis.dll", "Microsoft.CodeAnalysis.CSharp.dll"}
+    if app == "Ate.Studio" and compiler.intersection(data):
+        assert compiler <= data.keys()
+        for omit in compiler:
+            reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != omit}))
+    elif app != "Ate.Studio":
+        assert compiler.isdisjoint(data)
+        reject(lambda: deploy["verify"]({**data, **dict.fromkeys(compiler, b"authoring only")}))
     local = {"AMD64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine())
     native = rid == (("win-" if os.name == "nt" else "linux-") + str(local))
     env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY", "SIMPLESHARP_NATIVE_DIR"}}
@@ -149,9 +159,94 @@ def check_device_system(installed, root):
             print(host, name, "installed host and report passed")
 
 
+def check_managed(installed, root):
+    """Author through installed Studio, then run each binary without the workspace or a compiler on PATH."""
+    missing = set(deploy["HOSTS"]) - installed.keys()
+    if missing:
+        raise ValueError("missing native hosts for C# check: " + ", ".join(sorted(missing)))
+    env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY", "SIMPLESHARP_NATIVE_DIR"}}
+    env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32") if os.name == "nt" else ""
+
+    def run(host, *args, expected=0):
+        exe = installed[host]
+        proc = subprocess.run([exe, *args], cwd=exe.parent, env=env, timeout=35,
+                              capture_output=True, encoding="utf-8", errors="replace")
+        if proc.returncode != expected:
+            raise AssertionError(f"{host} {args[0]} returned {proc.returncode}: {proc.stderr} {proc.stdout}")
+        return proc
+
+    package = root / "Sweep-v1.atepkg"
+    overload = root / "Sweep-v2.atepkg"
+    with tempfile.TemporaryDirectory(dir=root) as workspace:
+        project = Path(workspace) / "Sweep"
+        run("Ate.Studio", "--create-managed", project)
+        run("Ate.Studio", "--create-managed", project, expected=2)
+        run("Ate.Studio", "--check-managed", project)
+        for path in (package, project / "repeat.atepkg"):
+            run("Ate.Studio", "--publish-managed", project, "1", path)
+        assert package.read_bytes() == (project / "repeat.atepkg").read_bytes()
+        lab = project / "lab.json"
+        plan = json.loads(lab.read_bytes())
+        plan["Sequence"][-1]["Argument"] = 2
+        lab.write_text(json.dumps(plan), encoding="utf-8")
+        run("Ate.Studio", "--publish-managed", project, "2", overload)
+        run("Ate.Studio", "--publish-managed", project, "2", package, expected=2)
+        flow = project / "LoadSweep.cs"
+        flow.write_text(flow.read_text(encoding="utf-8").replace("bench.Nominal", "new Amperes(5)"), encoding="utf-8")
+        bad = run("Ate.Studio", "--check-managed", project, expected=2)
+        assert "CS1503" in bad.stderr and "LoadSweep.cs(" in bad.stderr, bad.stderr
+        run("Ate.Studio", "--publish-managed", project, "3", root / "bad.atepkg", expected=2)
+        assert not (root / "bad.atepkg").exists()
+
+    assert not project.exists()
+    damaged = root / "damaged.atepkg"
+    data = json.loads(package.read_bytes())
+    assert data["Format"] == "ATE.NET/ManagedSimulation/1"
+    data["Release"]["Managed"]["Procedure"]["Pdb"] = ""
+    damaged.write_text(json.dumps(data), encoding="utf-8")
+    for host in ("Ate.Runner", "Ate.Runner.Headless"):
+        folder = installed[host].parent
+        assert not any(f.name.startswith(("Microsoft.CodeAnalysis", "Ate.Studio", "BenchSdk", "Meter.", "LoadSweep."))
+                       or f.suffix in {".cs", ".csproj"} for f in folder.rglob("*"))
+        rejected = root / (host + "-rejected")
+        run(host, "--run", damaged, rejected, "A", "B", "C", "D", expected=2)
+        assert not rejected.exists()
+        for version, path in enumerate((package, overload), 1):
+            info = json.loads(path.read_bytes())["Release"]
+            assert info["Version"] == version and info["Managed"]["Contract"] == "DC/1"
+            storage = root / f"{host}-managed-{version}"
+            run(host, "--run", path, storage, "CS-A", "CS-B", "CS-C", "CS-D", expected=version - 1)
+            reports = sorted(storage.glob("*/reports/*/result.json"))
+            assert len(reports) == 4
+            for station, report in zip("ABCD", reports):
+                r = json.loads(report.read_bytes())["Result"]
+                assert r["Simulation"] and r["State"] == "Completed" and r["EvidenceComplete"]
+                assert r["Verdict"] == ("Pass" if version == 1 else "Fail")
+                assert r["StationId"] == station and r["DutId"] == "CS-" + station and r["PlanVersion"] == version
+                assert r["Inputs"]["packageId"]["value"] == sha256(path.read_bytes()).hexdigest().upper()
+                assert r["Inputs"]["managedImageHash"]["value"] == info["ImageHash"]
+                assert r["Inputs"]["sourceHash"]["value"] == info["Digest"]
+                assert len(r["Steps"]) == 9 and len(r["Operations"]) == 14
+                assert [(op["Role"], op["Operation"]) for op in r["Operations"]] == (
+                    [("supply", "setVoltage")] +
+                    [("load", "setCurrent"), ("meter", "measureVoltage"), ("meter", "measureCurrent")] * 3 +
+                    [("load", "disableInput"), ("supply", "disableOutput"), ("load", "readInput"), ("supply", "readOutput")])
+                assert all(op["StateKnown"] and op["Retirement"] and op["CallbackReturned"] for op in r["Operations"])
+                assert all(op["Invocation"]["StepPath"] == "cleanup/managed-off" for op in r["Operations"][-4:])
+                for i, amps in enumerate((0, .5, version)):
+                    volts = 4.99 - .03 * amps
+                    for step, unit, target in zip(r["Steps"][3*i:3*i+3], "VAW", (volts, amps, volts * amps)):
+                        output = step["Outputs"]
+                        assert output["unit"]["value"] == unit and output["recipeNumber"]["value"] == i + 1
+                        assert math.isclose(output["value"]["value"], target, abs_tol=1e-10)
+                assert report.with_name("report.html").stat().st_size > 0
+            print(host, "frozen C# v" + str(version), "four stations, nine values, shutdown and reports passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device-system", action="store_true", help="exercise all three native hosts with a simulated DC module")
+    parser.add_argument("--managed", action="store_true", help="compile a C# project and run frozen packages in both installed Runners")
     parser.add_argument("archives", type=Path, nargs="+")
     args = parser.parse_args()
     folder = HERE.parent / "build" / "validation"
@@ -162,6 +257,8 @@ def main():
             check(archive.resolve(), Path(root), installed)
         if args.device_system:
             check_device_system(installed, Path(root))
+        if args.managed:
+            check_managed(installed, Path(root))
 
 
 if __name__ == "__main__":

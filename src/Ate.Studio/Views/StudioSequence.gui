@@ -87,7 +87,7 @@ component StudioSequence {
             Button UndoKey { Width: 64; Text: "撤销"; on Click: bind(RecipeUndoCommand) }
             Separator { Orientation: Vertical; Margin: "3,6" }
             Button ProductKey { Width: 144; use SubtleKey; Text: ProductAction; on Click: bind(NextProductCommand) }
-            Button InstallKey { Width: 124; use SubtleKey; Text: "安装示例库"; on Click: bind(InstallLabCommand) }
+            Button InstallKey { Width: 124; use SubtleKey; Visible: !ManagedProject; Text: "安装示例库"; on Click: bind(InstallLabCommand) }
         }
     }
 }

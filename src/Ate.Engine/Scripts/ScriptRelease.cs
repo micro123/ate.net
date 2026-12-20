@@ -1,9 +1,24 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ate.Scripts;
 
 public sealed record ScriptRelease(string Name, int Version, ScriptProject Source, string Digest)
 {
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal ManagedImage? Managed { get; init; }
+
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? ImageHash { get; init; }
+
+    internal void VerifyImage()
+    {
+        if (Source.CSharp != (Managed != null) || ImageHash != (Managed == null ? null :
+            ManagedContract.Hash(JsonSerializer.SerializeToUtf8Bytes(Managed))))
+            throw new InvalidDataException("工程语言、编译输出或编译清单摘要不符。");
+        Managed?.Verify(Source);
+    }
+
     public static string ValidName(string name)
     {
         if (name.Length is 0 or > 48 || name.Any(c => !char.IsLetterOrDigit(c) && c is not '-' and not '_'))
@@ -30,6 +45,7 @@ public sealed record ScriptRelease(string Name, int Version, ScriptProject Sourc
         if (release?.Source == null || release.Version != version || Path.GetFileName(file) != $"{release.Version:D8}.json" ||
             release.Name != name || release.Digest != release.Source.Digest()) throw new InvalidDataException("脚本版本或源码摘要不一致。");
         release.Source.CheckSize();
+        release.VerifyImage();
         return release;
     }
 

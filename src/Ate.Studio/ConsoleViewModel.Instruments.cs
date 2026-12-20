@@ -9,7 +9,7 @@ public sealed record InstrumentRow(int Id, string Role, string Driver, string Ch
 {
     public SimpleSharp.Gui.Color StatusInk => State switch
     {
-        "已连接" => StudioUi.Good,
+        "已连接" or "已绑定" => StudioUi.Good,
         "未连接" => StudioUi.Muted,
         "操作中" => StudioUi.Accent,
         _ => StudioUi.Danger
@@ -64,6 +64,23 @@ public sealed partial class ConsoleViewModel
         var route = new Route(InstrumentRole.Trim(), InstrumentDriver.Trim(), InstrumentChannel.Trim(),
             InstrumentResource.Trim(), InstrumentUnit.Trim());
         int index = _configuringId - 1;
+        if (ManagedProject)
+        {
+            if (operation != "update" || index < 0 || index >= routes.Count)
+                throw new InvalidDataException("DC/1 仅允许更改已有三台虚拟仪器的角色、通道或资源。");
+            var previous = routes[index];
+            routes[index] = route;
+            var draft = lab with
+            {
+                Routes = routes.ToArray(),
+                Library = lab.Library.Select(item => item.Role == previous.Role ? item with { Role = route.Role } : item).ToArray()
+            };
+            draft.Validate();
+            _ = ManagedContract.Bind(draft);
+            ApplyLabDraft(draft, "已更新 DC/1 角色绑定与设备 SDK，请检查并重新编译。");
+            ConfiguringInstrument = false;
+            return;
+        }
         if (operation == "add") { index = routes.Count; routes.Add(route); }
         else if (index < 0 || index >= routes.Count) throw new InvalidDataException("请选择仪器。");
         else if (operation == "remove") routes.RemoveAt(index);
@@ -82,6 +99,7 @@ public sealed partial class ConsoleViewModel
     [Command] private void ResetInstruments() => ManualOperation("reset");
     [Command] private void OpenInstrumentPanel() => StudioAction(() =>
     {
+        if (ManagedProject) { EditScript(0); return; }
         var selected = Instruments.FirstOrDefault(i => i.Id == InstrumentId) ?? throw new InvalidOperationException("请选择仪器。");
         var plan = _manual?.Plan ?? CurrentLab();
         if (!_panels.TryGetValue(selected.Role, out var panel))
@@ -104,7 +122,7 @@ public sealed partial class ConsoleViewModel
         }
         string station = _manual?.Station ?? _stations[_scriptStation].Id;
         bool stale = _manual != null && _manual.Project != _scripts;
-        string Status(string role) => _manual == null ? "未连接" : stale ? "需重连" :
+        string Status(string role) => ManagedProject ? "已绑定" : _manual == null ? "未连接" : stale ? "需重连" :
             _manual.Faulted ? "驱动错误" : _manual.IsDisconnected(role) ? "模拟断线" : Busy ? "操作中" : "已连接";
         string Address(Route r) => r.Resource.Replace("{station}", station);
         foreach (var panel in _panels.Values)
@@ -117,9 +135,10 @@ public sealed partial class ConsoleViewModel
             panel.CanReset = !Busy && !stale && _manual != null;
         }
         Instruments = (plan?.Routes ?? []).Select((r, i) => new InstrumentRow(i + 1, r.Role, r.Driver, r.Channel,
-            Address(r), r.Unit, Status(r.Role), _panels.GetValueOrDefault(r.Role)?.Reading ?? "—")).ToArray();
+            Address(r), r.Unit, Status(r.Role), ManagedProject ? "—" : _panels.GetValueOrDefault(r.Role)?.Reading ?? "—")).ToArray();
         OnPropertyChanged(nameof(Instruments));
-        InstrumentSummary = $"工位 {station}    ·    {Instruments.Length} 台    ·    {Instruments.Count(r => r.State=="已连接")} 已连接";
+        InstrumentSummary = ManagedProject ? $"工位 {station}    ·    DC/1    ·    {Instruments.Length} 台" :
+            $"工位 {station}    ·    {Instruments.Length} 台    ·    {Instruments.Count(r => r.State=="已连接")} 已连接";
         InstrumentId = Math.Clamp(InstrumentId, Instruments.Length == 0 ? 0 : 1, Instruments.Length);
         if (stale) ManualStatus = "工程已更改，请断开并重新连接以载入最新驱动。";
     }
@@ -127,6 +146,11 @@ public sealed partial class ConsoleViewModel
     internal void ManualOperation(string action, InstrumentViewModel? panel = null)
     {
         if (Busy || !StudioOpen || !Engineer || _scripts == null || SequenceOpen) return;
+        if (ManagedProject)
+        {
+            ManualStatus = ScriptStatus = "C# 设备由仿真过程控制。请在 Meter.cs 设置断点并启动调试。";
+            return;
+        }
         var source = _scripts;
         var station = _stations[_scriptStation].Id;
         if (action != "close" && _manual != null && _manual.Project != source)

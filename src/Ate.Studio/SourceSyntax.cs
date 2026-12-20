@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using SimpleSharp.Gui;
+using Microsoft.CodeAnalysis.CSharp;
+using CsKind = Microsoft.CodeAnalysis.CSharp.SyntaxKind;
 
 namespace Ate;
 
@@ -27,6 +29,31 @@ internal static partial class SourceSyntax
     };
 
     internal static bool NameChar(char c) => c is '_' or '$' || char.IsLetterOrDigit(c);
+
+    internal static IEnumerable<SourceSpan> ScanCSharp(string source)
+    {
+        foreach (var token in SyntaxFactory.ParseTokens(source))
+        {
+            foreach (var trivia in token.LeadingTrivia)
+                if (trivia.Kind() is CsKind.SingleLineCommentTrivia or CsKind.MultiLineCommentTrivia)
+                    yield return new(trivia.SpanStart, trivia.Span.End, SyntaxKind.Comment);
+            SyntaxKind? kind = token.Kind() switch
+            {
+                CsKind.NumericLiteralToken => SyntaxKind.Number,
+                CsKind.StringLiteralToken or CsKind.CharacterLiteralToken or CsKind.InterpolatedStringToken
+                    or CsKind.SingleLineRawStringLiteralToken or CsKind.MultiLineRawStringLiteralToken => SyntaxKind.String,
+                CsKind.IdentifierToken when SyntaxFacts.GetContextualKeywordKind(token.ValueText) != CsKind.None => SyntaxKind.Keyword,
+                CsKind.IdentifierToken when token.Span.End < source.Length && source[token.Span.End] == '(' => SyntaxKind.Function,
+                CsKind.IdentifierToken when token.SpanStart > 0 && source[token.SpanStart - 1] == '.' => SyntaxKind.Property,
+                var k when SyntaxFacts.IsKeywordKind(k) => SyntaxKind.Keyword,
+                _ => null
+            };
+            if (kind != null) yield return new(token.SpanStart, token.Span.End, kind.Value);
+            foreach (var trivia in token.TrailingTrivia)
+                if (trivia.Kind() is CsKind.SingleLineCommentTrivia or CsKind.MultiLineCommentTrivia)
+                    yield return new(trivia.SpanStart, trivia.Span.End, SyntaxKind.Comment);
+        }
+    }
 
     // Tolerate partially typed strings and comments without running the script.
     internal static IEnumerable<SourceSpan> Scan(string text, bool json)

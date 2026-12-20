@@ -73,6 +73,7 @@ public sealed partial class ConsoleViewModel
         };
         lab.Routes[_routeIndex] = route;
         lab.Validate();
+        if (ManagedProject) _ = ManagedContract.Bind(lab);
         var draft = _scripts! with { Lab = lab.Text() };
         if (draft != _scripts)
         {

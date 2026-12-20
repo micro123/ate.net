@@ -196,6 +196,7 @@ public sealed partial class ConsoleViewModel
 
     public async Task ShutdownAsync()
     {
+        CancelManagedCheck();
         Stop();
         var opening = _opening;
         var line = _line;

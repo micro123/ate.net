@@ -16,6 +16,18 @@ internal static class Templates
 
     public static ScriptProject Example() => new(Resource(ScriptProject.Names[0]), Resource(ScriptProject.Names[1]), Resource(ScriptProject.Names[2]));
 
+    public static ScriptProject Managed()
+    {
+        var lab = new LabPlan("DC5", 5, 0.03, "",
+            [new("supply", "supply", "OUT", "PS-{station}", "V"),
+             new("load", "load", "I1", "Load-{station}", "A"),
+             new("meter", "meter", "VI", "DMM-{station}", "V")],
+            [new("Output", "meter", "read", "voltage", "V", 0, 5, "直流输出")],
+            [new("Output", 0, 4.95, 5.05), new("Output", 0.5, 4.95, 5.05), new("Output", 1, 4.95, 5.05)]);
+        static string Source(string name) => Resource(name).ReplaceLineEndings("\n");
+        return new(Source("Meter.cs"), Source("TestItems.cs"), Source("LoadSweep.cs"), lab.Text()) { CSharp = true };
+    }
+
     public static LabPlan Demo(string rack = "Rack1") => new("DC5", 5, 0.03, "D",
         [new("load", "load", "I1", "Load-{station}", "A"),
          new("meter", "measure", "OUT", rack + "-DMM", "V"),

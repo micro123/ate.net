@@ -17,10 +17,17 @@ public sealed class ScriptEditor : TextBox
     private const float Gutter = 66;
     private int[] _markers = [];
     private bool _json;
+    private bool _csharp;
+    internal bool CSharp
+    {
+        get => _csharp;
+        set { if (_csharp != value) { _csharp = value; _layout = null; InvalidateMeasure(); } }
+    }
     private bool _revealPending;
     private ScrollViewer? View => Parent as ScrollViewer;
     internal event Action<int>? BreakpointRequested;
     internal event Action? CompletionRequested;
+    internal event Action<string>? SymbolRequested;
     internal event Action<string>? EditorMessage;
     internal int ActiveLine => (LayoutText()?.LineIndexFor(CaretIndex) ?? 0) + 1;
     internal int Breakpoint { get; private set; }
@@ -59,7 +66,7 @@ public sealed class ScriptEditor : TextBox
             _scale = Scale;
             _font = font;
             _layout = TextLayout.Create(font, Text, float.PositiveInfinity, scale: Scale);
-            _spans = SourceSyntax.Scan(Text, Json).ToArray();
+            _spans = (CSharp ? SourceSyntax.ScanCSharp(Text) : SourceSyntax.Scan(Text, Json)).ToArray();
         }
         return _layout;
     }
@@ -123,6 +130,13 @@ public sealed class ScriptEditor : TextBox
     {
         if (e.IsDown && !e.Handled && e.IsCurrent && PreeditText.Length == 0)
         {
+            if (CSharp && !IsReadOnly && (e.Key == (int)Key.F12 && e.Modifiers == 0 ||
+                e.Key == (int)Key.Space && e.Modifiers == (uint)(KeyModifiers.Ctrl | KeyModifiers.Shift)))
+            {
+                e.Handled = true;
+                SymbolRequested?.Invoke(e.Key == (int)Key.F12 ? "definition" : "signature");
+                return;
+            }
             if (e.Key == (int)Key.F9 && !Json && !IsReadOnly)
             {
                 e.Handled = true;

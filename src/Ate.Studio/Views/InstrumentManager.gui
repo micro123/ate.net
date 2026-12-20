@@ -13,9 +13,10 @@ component InstrumentManager {
             Border DevicesIcon {}
             TextBlock { Grid.Column: 1; use SectionTitle; Text: "虚拟仪器" }
             TextBlock { Grid.Column: 2; use Meta; Text: InstrumentSummary; Margin: "8,0" }
-            Button ConnectKey { Grid.Column: 3; Text: "连接台架"; use PrimaryKey; IsEnabled: !ManualConnected && !Busy; on Click: bind(ConnectInstrumentsCommand) }
-            Button ResetKey { Grid.Column: 4; Text: "全部复位"; IsEnabled: ManualConnected && !Busy; on Click: bind(ResetInstrumentsCommand) }
-            Button CloseKey { Grid.Column: 5; Text: "断开连接"; IsEnabled: ManualConnected && !Busy; on Click: bind(DisconnectInstrumentsCommand) }
+            Button ConnectKey { Grid.Column: 3; Visible: !ManagedProject; Text: "连接台架"; use PrimaryKey; IsEnabled: !ManualConnected && !Busy; on Click: bind(ConnectInstrumentsCommand) }
+            Button ResetKey { Grid.Column: 4; Visible: !ManagedProject; Text: "全部复位"; IsEnabled: ManualConnected && !Busy; on Click: bind(ResetInstrumentsCommand) }
+            Button CloseKey { Grid.Column: 5; Visible: !ManagedProject; Text: "断开连接"; IsEnabled: ManualConnected && !Busy; on Click: bind(DisconnectInstrumentsCommand) }
+            Button OpenDriver { Grid.Column: 4; Grid.ColumnSpan: 2; Visible: ManagedProject; Text: "打开万用表驱动"; IsEnabled: !Busy; on Click: bind(DriverTabCommand) }
         }
         Border {
             use Sheet
@@ -54,9 +55,11 @@ component InstrumentManager {
             ColumnSpec: "*,112,146"
             ColumnSpacing: 6
             Visible: !ConfiguringInstrument
-            TextBlock { use Meta; Text: "仅仿真，手动读数不写入测试记录" }
+            TextBlock { use Meta; Visible: !ManagedProject; Text: "仅仿真，手动读数不写入测试记录" }
+            TextBlock { use Meta; Visible: ManagedProject; Text: "DC/1    电源、负载和万用表各一台" }
             Button SetupKey { Grid.Column: 1; use SubtleKey; Text: "配置仪器"; IsEnabled: !ManualConnected && !Busy; on Click: bind(ConfigureInstrumentCommand) }
-            Button PanelKey { Grid.Column: 2; Text: "打开独立面板"; use PrimaryKey; Foreground: theme.OnAccent; IsEnabled: !Busy; on Click: bind(OpenInstrumentPanelCommand) }
+            Button PanelKey { Grid.Column: 2; Visible: !ManagedProject; Text: "打开独立面板"; use PrimaryKey; Foreground: theme.OnAccent; IsEnabled: !Busy; on Click: bind(OpenInstrumentPanelCommand) }
+            Button SdkKey { Grid.Column: 2; Visible: ManagedProject; Text: "查看设备 SDK"; use PrimaryKey; Foreground: theme.OnAccent; on Click: bind(ShowManagedSdkCommand) }
         }
         TextBlock { Grid.Row: 3; Visible: !ConfiguringInstrument; Text: ManualStatus; use Meta; Foreground: theme.Accent }
         Border {
@@ -71,14 +74,15 @@ component InstrumentManager {
                 ColumnSpacing: 8
                 IsEnabled: !Busy
                 TextBlock { Grid.ColumnSpan: 2; use SectionTitle; Text: "仪器定义" }
-                TextBlock { Grid.Column: 2; Grid.ColumnSpan: 2; use Meta; Text: "修改设备角色或添加新仪器" }
+                TextBlock { Grid.Column: 2; Grid.ColumnSpan: 2; use Meta; Visible: !ManagedProject; Text: "修改设备角色或添加新仪器" }
+                TextBlock { Grid.Column: 2; Grid.ColumnSpan: 2; use Meta; Visible: ManagedProject; Text: "修改角色会改变 SDK 成员名" }
                 Border { Grid.Row: 1; Grid.ColumnSpan: 4; BackgroundColor: theme.StudioRule }
                 TextBlock { Grid.Row: 2; Text: "设备角色"; VerticalAlignment: Center }
                 TextBox RoleInput { Grid.Row: 2; Grid.Column: 1; Text: bind(InstrumentRole, mode: TwoWay) }
                 TextBlock { Grid.Row: 2; Grid.Column: 2; Text: "单位"; VerticalAlignment: Center }
-                TextBox UnitInput { Grid.Row: 2; Grid.Column: 3; Text: bind(InstrumentUnit, mode: TwoWay) }
+                TextBox UnitInput { Grid.Row: 2; Grid.Column: 3; IsReadOnly: ManagedProject; Text: bind(InstrumentUnit, mode: TwoWay) }
                 TextBlock { Grid.Row: 3; Text: "驱动函数"; VerticalAlignment: Center }
-                TextBox DriverInput { Grid.Row: 3; Grid.Column: 1; Text: bind(InstrumentDriver, mode: TwoWay) }
+                TextBox DriverInput { Grid.Row: 3; Grid.Column: 1; IsReadOnly: ManagedProject; Text: bind(InstrumentDriver, mode: TwoWay) }
                 TextBlock { Grid.Row: 3; Grid.Column: 2; Text: "通道"; VerticalAlignment: Center }
                 TextBox ChannelInput { Grid.Row: 3; Grid.Column: 3; Text: bind(InstrumentChannel, mode: TwoWay) }
                 TextBlock { Grid.Row: 4; Text: "资源名"; VerticalAlignment: Center }
@@ -89,9 +93,9 @@ component InstrumentManager {
                     Grid.ColumnSpan: 4
                     ColumnSpec: "96,*,86,92,108"
                     ColumnSpacing: 7
-                    Button RemoveKey { Text: "删除选中"; use RemoveKeyStyle; on Click: bind(RemoveInstrumentCommand) }
+                    Button RemoveKey { Visible: !ManagedProject; Text: "删除选中"; use RemoveKeyStyle; on Click: bind(RemoveInstrumentCommand) }
                     Button BackKey { Grid.Column: 2; Text: "返回"; on Click: bind(CloseInstrumentSetupCommand) }
-                    Button AddKey { Grid.Column: 3; Text: "新增"; on Click: bind(AddInstrumentCommand) }
+                    Button AddKey { Grid.Column: 3; Visible: !ManagedProject; Text: "新增"; on Click: bind(AddInstrumentCommand) }
                     Button UpdateKey { Grid.Column: 4; use PrimaryKey; Text: "更新选中"; on Click: bind(ApplyInstrumentCommand) }
                 }
             }

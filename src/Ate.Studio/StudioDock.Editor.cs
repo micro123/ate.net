@@ -7,11 +7,14 @@ namespace Ate;
 internal sealed partial class StudioDock
 {
     private readonly TextBox _finder, _replacement;
+    private readonly ScriptEditor _generatedSdk;
     private Flyout? _completion;
     private void UpdateBreakpoint(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ConsoleViewModel.ReviewTab)) FitReview();
         if (e.PropertyName == nameof(ConsoleViewModel.InspectionRows)) _resetInspection();
+        if (e.PropertyName == nameof(ConsoleViewModel.ManagedOutputRows)) _resetOutput();
+        if (e.PropertyName == nameof(ConsoleViewModel.ShowOutputLog) && _model.ShowManagedOutput) _focusOutput();
         if (e.PropertyName is nameof(ConsoleViewModel.Busy) or nameof(ConsoleViewModel.SequenceOpen))
             for (int i = 4; i < _editors.Length; i++)
             {
@@ -40,6 +43,32 @@ internal sealed partial class StudioDock
         var editor = _editors[_model.ActiveFile];
         switch (command)
         {
+            case "definition":
+            case "signature":
+                if (_model.Busy || _model.SequenceOpen || !_model.ManagedProject) return;
+                try
+                {
+                    var target = _model.InspectManaged(editor.CaretIndex);
+                    if (target == null) { Message("请把光标放在 C# 类型、成员或变量名上。"); return; }
+                    if (command == "definition" && target.File != null)
+                    {
+                        if (target.File == "BenchSdk.g.cs")
+                        {
+                            Request("@sdk");
+                            editor = _generatedSdk;
+                        }
+                        else if (_model.FileIndex(target.File) is var index && index >= 0)
+                        {
+                            _model.OpenDocument(index);
+                            editor = _editors[index];
+                        }
+                        editor.GoTo(target.Offset, target.Length);
+                    }
+                    _model.ScriptHelp = target.Signature;
+                    Message(target.Signature);
+                }
+                catch (Exception error) when (error is not OutOfMemoryException) { Message(error.Message); }
+                return;
             case "find":
                 if (editor.SelectionLength is > 0 and <= 256)
                 {
@@ -77,7 +106,13 @@ internal sealed partial class StudioDock
         string source = editor.Text;
         while (start > 0 && SourceSyntax.NameChar(source[start - 1])) start--;
         string prefix = source[start..editor.CaretIndex];
-        string[] candidates = SourceSyntax.Suggest(source, index, prefix, start);
+        string[] candidates;
+        try
+        {
+            candidates = editor.CSharp ? _model.CompleteManaged(index, prefix, start)
+                : SourceSyntax.Suggest(source, index, prefix, start);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { _model.ScriptStatus = e.Message; return; }
         if (candidates.Length == 0) { _model.ScriptStatus = "没有匹配的补全项。"; return; }
         void Apply(string word)
         {

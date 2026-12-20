@@ -25,7 +25,11 @@ public sealed partial class ConsoleViewModel
     internal bool PluginsDirty => !Equals(_scripts?.Plugins, _savedScripts?.Plugins);
     internal PluginLock? CurrentPlugins => _scripts?.Plugins;
 
-    [Command] private void ShowPlugins() => DockRequested?.Invoke("@plugins");
+    [Command] private void ShowPlugins()
+    {
+        if (ManagedProject) { ScriptStatus = "C# 工程仅使用当前工程内的驱动与公共库。"; return; }
+        DockRequested?.Invoke("@plugins");
+    }
 
     private void RefreshPlugins(bool force = false)
     {
@@ -105,6 +109,7 @@ public sealed partial class ConsoleViewModel
     [Command] private void RemovePlugin() => ChangePlugin(true);
     private void ChangePlugin(bool remove) => StudioAction(() =>
     {
+        if (ManagedProject) throw new InvalidOperationException("C# 工程不支持 JavaScript 插件。");
         if (_candidate == null || (remove ? !CanRemovePlugin : !CanInstallPlugin)) return;
         if (ManualConnected) throw new IOException("请先断开手动仪器连接。");
         var chosen = _candidate;

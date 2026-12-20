@@ -1,5 +1,6 @@
 namespace Ate.Views
 using Ate
+using Ate.Scripts
 
 component StudioShell {
     viewmodel ConsoleViewModel
@@ -27,10 +28,11 @@ component StudioShell {
                     Text: "文件"
                     MenuItem { Text: "新建三文件示例"; IsEnabled: !Busy; on Click: bind(NewScriptsCommand) }
                     MenuItem { Text: "新建空白工程"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
+                    MenuItem { Text: "新建 C# 仿真工程"; IsEnabled: !Busy; on Click: bind(NewManagedCommand) }
                     MenuItem { Text: "新建异步 SDK 工程"; Shortcut: "Ctrl+Alt+N"; IsEnabled: !Busy; on Click: bind(NewSdkCommand) }
                     MenuItem { Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
                     MenuItem { Text: "打开工程"; IsEnabled: !Busy; on Click: bind(OpenScriptsCommand) }
-                    MenuItem { Text: "仿真插件"; Shortcut: "Ctrl+Alt+E"; IsEnabled: !Busy; on Click: bind(ShowPluginsCommand) }
+                    MenuItem { Text: "仿真插件"; Shortcut: "Ctrl+Alt+E"; IsEnabled: !Busy && !ManagedProject; on Click: bind(ShowPluginsCommand) }
                     MenuItem { Text: "模块与资源"; Shortcut: "Ctrl+Shift+N"; IsEnabled: !Busy; on Click: bind(ShowModulesCommand) }
                     MenuItem { Text: "打开工程目录"; IsEnabled: !Busy; on Click: bind(ProjectFolderCommand) }
                     MenuItem { IsSeparator: true }
@@ -46,6 +48,8 @@ component StudioShell {
                     MenuItem { Text: "替换"; Shortcut: "Ctrl+H"; IsEnabled: !Busy; on Click: bind(OpenReplaceCommand) }
                     MenuItem { Text: "查找下一个"; Shortcut: "F3"; on Click: bind(FindNextCommand) }
                     MenuItem { Text: "补全单词"; Shortcut: "Ctrl+Space"; IsEnabled: !Busy; on Click: bind(CompleteWordCommand) }
+                    MenuItem { Text: "查看 C# 签名"; Shortcut: "Ctrl+Shift+Space"; IsEnabled: ManagedProject && CanDebugScript; on Click: bind(ShowSignatureCommand) }
+                    MenuItem { Text: "转到定义"; Shortcut: "F12"; IsEnabled: ManagedProject && CanDebugScript; on Click: bind(GoToDefinitionCommand) }
                     MenuItem { Text: "切换断点"; Shortcut: "F9"; IsEnabled: CanDebugScript; on Click: bind(ToggleBreakpointCommand) }
                     MenuItem { Text: "对照磁盘版本"; IsEnabled: !Busy; on Click: bind(DifferencesCommand) }
                     MenuItem { Text: "还原全部文件"; IsEnabled: ScriptDirty && !Busy; on Click: bind(RevertScriptsCommand) }
@@ -57,12 +61,14 @@ component StudioShell {
                     MenuItem { Text: "历史、分析与报告"; Shortcut: "Ctrl+Alt+R"; on Click: bind(ShowReviewCommand) }
                     MenuItem { Text: "测试项与产品矩阵"; Shortcut: "Ctrl+Alt+P"; IsEnabled: !Busy; on Click: bind(ShowSpecificationsCommand) }
                     MenuItem { IsSeparator: true }
-                    MenuItem { Text: "虚拟实验室"; Shortcut: "Ctrl+Alt+L"; on Click: bind(ShowNetworkCommand) }
+                    MenuItem { Text: "虚拟实验室"; Shortcut: "Ctrl+Alt+L"; IsEnabled: !ManagedProject; on Click: bind(ShowNetworkCommand) }
                     MenuItem { Text: "虚拟仪器管理"; Shortcut: "Ctrl+Alt+I"; on Click: bind(ShowInstrumentsCommand) }
                     MenuItem { Text: "变量与表达式"; Shortcut: "Ctrl+Alt+V"; IsEnabled: !Busy; on Click: bind(ShowVariablesCommand) }
                     MenuItem SetupMenu { Text: "台架配置"; IsEnabled: !Busy; on Click: bind(ShowBenchSetupCommand) }
                     MenuItem { IsSeparator: true }
                     MenuItem { Text: "解决方案资源管理器"; on Click: bind(ShowExplorerCommand) }
+                    MenuItem { Text: "生成的设备 SDK"; IsEnabled: ManagedProject; on Click: bind(ShowManagedSdkCommand) }
+                    MenuItem { Text: "C# 错误列表"; IsEnabled: ManagedProject; on Click: bind(ShowManagedErrorsCommand) }
                     MenuItem { Text: "调试"; on Click: bind(ShowDebugCommand) }
                     MenuItem { Text: "台架与测试项"; on Click: bind(ShowLabCommand) }
                     MenuItem { Text: "工具箱"; Shortcut: "Ctrl+Alt+X"; on Click: bind(ShowToolboxCommand) }
@@ -75,6 +81,7 @@ component StudioShell {
                 }
                 MenuButton {
                     Text: "调试"
+                    MenuItem { Text: "检查与编译"; Shortcut: "F6"; IsEnabled: CanRunScript; on Click: bind(CheckScriptsCommand) }
                     MenuItem { Text: "运行仿真"; Shortcut: "Ctrl+F5"; IsEnabled: CanRunScript; on Click: bind(RunScriptsCommand) }
                     MenuItem { Text: "断点与监视"; Shortcut: "Ctrl+Alt+B"; on Click: bind(ShowBreakpointsCommand) }
                     MenuItem { Text: "调用栈与变量"; IsEnabled: ScriptPaused; on Click: bind(ShowInspectionCommand) }
@@ -111,7 +118,7 @@ component StudioShell {
             Button UndoKey { use WorkKey; Width: 44; Text: "撤销"; ToolTipText: "撤销上一步"; IsEnabled: CanUndoScript; on Click: bind(UndoChangeCommand) }
             Button DiffKey { Width: 60; use WorkKey; Text: "差异"; IsEnabled: !Busy; on Click: bind(DifferencesCommand) }
             Separator { Orientation: Vertical; Margin: "5,10" }
-            Button CheckKey { Width: 60; use WorkKey; Text: "检查"; IsEnabled: CanRunScript; on Click: bind(CheckScriptsCommand) }
+            Button CheckKey { Width: 60; use WorkKey; Text: CheckCaption; ToolTipText: "检查与编译  F6"; IsEnabled: CanRunScript; on Click: bind(CheckScriptsCommand) }
             Button TargetKey { Width: 84; Text: ScriptTarget; IsEnabled: !Busy; on Click: bind(NextTargetCommand) }
             Button RunKey { Width: 76; use WorkKey; Text: "仿真"; ToolTipText: "运行仿真  Ctrl+F5"; Foreground: Color.FromRgb(0x087342); IsEnabled: CanRunScript; on Click: bind(RunScriptsCommand) }
             Button StepKey { Width: 60; use WorkKey; Text: "步入"; ToolTipText: "步入  F11"; IsEnabled: ScriptPaused; on Click: bind(StepScriptCommand) }
@@ -162,10 +169,10 @@ component StudioShell {
                         Ratio: 0.67
                         [first] DockGroupLayout {
                             GroupId: "documents"
-                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@setup", "@variables", "@instruments", "@network", "@specifications", "@review", "@operator", "@plugins"]
+                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@setup", "@variables", "@instruments", "@network", "@specifications", "@review", "@operator", "@plugins", "@sdk"]
                             ActiveItemId: "driver.js"
                         }
-                        [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "inspection", "points", "toolbox"] }
+                        [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "inspection", "points", "toolbox", "errors"] }
                     }
                     [second] DockSplitLayout {
                         SplitId: "tools-height"
@@ -200,7 +207,13 @@ component StudioShell {
                         Button OpenKey { use PrimaryKey; Text: "打开"; IsEnabled: !Busy; on Click: bind(OpenScriptsCommand) }
                         Button NewKey { Grid.Column: 1; Text: "新建空白"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
                     }
-                    Button LabNewKey { Grid.Row: 3; use SubtleKey; Height: 32; Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
+                    Grid ProjectTemplates {
+                        Grid.Row: 3
+                        ColumnSpec: "*,*"
+                        ColumnSpacing: 4
+                        Button LabNewKey { use SubtleKey; Height: 32; Text: "多仪器"; ToolTipText: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
+                        Button NewManagedKey { Grid.Column: 1; use SubtleKey; Height: 32; Text: "新建 C#"; ToolTipText: "使用上方工程名新建 C# 仿真工程"; IsEnabled: !Busy; on Click: bind(NewManagedCommand) }
+                    }
                     Grid {
                         Grid.Row: 4
                         ColumnSpec: "*,29,29"
@@ -268,13 +281,60 @@ component StudioShell {
                             ColumnSpacing: 6
                             TextBlock { use Meta; Text: BenchNotice }
                             Button OpenSetup { Grid.Column: 1; Text: "台架配置"; on Click: bind(ShowBenchSetupCommand) }
-                            Button OpenMap { Grid.Column: 2; Text: "接线图"; on Click: bind(ShowNetworkCommand) }
+                            Button OpenMap { Grid.Column: 2; Visible: !ManagedProject; Text: "接线图"; on Click: bind(ShowNetworkCommand) }
+                            Button OpenSdk { Grid.Column: 2; Visible: ManagedProject; Text: "设备 SDK"; on Click: bind(ShowManagedSdkCommand) }
                         }
                     }
                     ScrollViewer CodeScroll3 {
                         Grid.Row: 1
                         HorizontalScrollBarVisibility: Auto
                         ScriptEditor Source3 { IsReadOnly: Busy }
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "@sdk"
+                Title: "BenchSdk.g.cs"
+                Kind: Document
+                CanAutoHide: false
+                IsEnabled: ManagedProject && !SequenceOpen
+                ScrollViewer {
+                    HorizontalScrollBarVisibility: Auto
+                    ScriptEditor GeneratedSdk { Text: ManagedSdkSource; IsReadOnly: true; AccessibleName: "生成的 C# 设备 SDK，只读" }
+                }
+            }
+            DockItem {
+                ItemId: "errors"
+                Title: "错误列表"
+                IsEnabled: ManagedProject && !SequenceOpen
+                Grid {
+                    RowSpec: "34,*"
+                    Grid {
+                        ColumnSpec: "*,92"
+                        TextBlock { Text: CompileSummary; Visible: DiagnosticId > 0; use Meta; Margin: "10,0"; Foreground: theme.ErrorForeground }
+                        TextBlock { Text: CompileSummary; Visible: DiagnosticId == 0; use Meta; Margin: "10,0"; Foreground: theme.Accent }
+                        Button LocateDiagnosticKey { Grid.Column: 1; Text: "定位源码"; IsEnabled: !Busy && DiagnosticId > 0; use SubtleKey; on Click: bind(LocateDiagnosticCommand) }
+                    }
+                    DataGrid<int> ErrorList {
+                        Grid.Row: 1
+                        ItemHeight: 28
+                        HeaderHeight: 28
+                        AccessibleName: "编译错误列表，按 Enter 定位源码"
+                        HeaderBackground: theme.StudioCanvas
+                        AlternatingRowBackground: theme.StudioCanvas
+                        SelectedKey: bind(DiagnosticId, mode: TwoWay)
+                        ColumnDefinitions: [
+                            new DataGridColumn("code", "编号", 84),
+                            new DataGridColumn("location", "文件与位置", 190),
+                            new DataGridColumn("message", "说明", 590),
+                        ]
+                        repeat issue: ManagedDiagnostic in ManagedDiagnostics key issue.Id {
+                            DataGridRow {
+                                TextBlock { Text: Code; VerticalAlignment: Center; Foreground: theme.ErrorForeground }
+                                TextBlock { Text: Location; ScrollOnOverflow: true; Wrap: false; VerticalAlignment: Center }
+                                TextBlock { Text: Message; ScrollOnOverflow: true; Wrap: false; VerticalAlignment: Center }
+                            }
+                        }
                     }
                 }
             }
@@ -389,10 +449,10 @@ component StudioShell {
                                 ColumnSpec: "*,*"
                                 ColumnSpacing: 6
                                 Button AddFileKey { use PrimaryKey; Height: 32; Text: "添加文件"; on Click: bind(CreateModuleCommand) }
-                                Button DependenciesKey { Grid.Column: 1; use SubtleKey; Text: "检查依赖"; on Click: bind(ShowDependenciesCommand) }
+                                Button DependenciesKey { Grid.Column: 1; use SubtleKey; Text: DependencyCaption; on Click: bind(ShowDependenciesCommand) }
                             }
                             Button ImportFileKey { Text: "从磁盘导入副本…"; Height: 32; on Click: bind(ImportModuleCommand) }
-                            TextBlock { Text: "支持 js、json、txt 与 csv。目录以 / 结尾时保留原文件名。"; Wrap: true; FontSize: 13; Foreground: theme.StudioHint }
+                            TextBlock { Text: ModuleGuidance; Wrap: true; FontSize: 13; Foreground: theme.StudioHint }
                             ModuleNavigator ModuleLinks { Source: Dependencies }
                         }
                     }
@@ -469,7 +529,9 @@ component StudioShell {
                 IsEnabled: !SequenceOpen
                 Grid {
                     RowSpec: "36,*"
+                    view ManagedOutput ResultPanel { Grid.RowSpan: 2; Visible: ShowManagedOutput }
                     Border {
+                        Visible: !ShowManagedOutput
                         use Inset
                         Padding: "10,3"
                         Grid {
@@ -482,6 +544,7 @@ component StudioShell {
                         }
                     }
                     ScrollViewer {
+                        Visible: !ShowManagedOutput
                         Grid.Row: 1
                         Margin: "12,8"
                         TextBlock { Text: ScriptOutput; Wrap: true; VerticalContentAlignment: Start; VerticalAlignment: Start }
@@ -520,6 +583,8 @@ component StudioShell {
                         Panel {
                             Spacing: 7
                             Button DebugTableKey { use SubtleKey; Text: "断点与监视"; Height: 31; ToolTipText: "管理断点与监视  Ctrl+Alt+B"; on Click: bind(ShowBreakpointsCommand) }
+                            Button SdkSourceKey { use SubtleKey; Visible: ManagedProject; Text: "查看设备 SDK"; Height: 31; on Click: bind(ShowManagedSdkCommand) }
+                            Button ErrorsKey { use SubtleKey; Visible: ManagedProject; Text: CompileSummary; Height: 31; on Click: bind(ShowManagedErrorsCommand) }
                             TextBlock { Text: DebugSummary; FontSize: 13; Wrap: true; Foreground: theme.Accent }
                             TextBlock { Text: ScriptHelp; FontSize: 13; Wrap: true; Foreground: theme.StudioHint }
                         }
@@ -580,7 +645,7 @@ component StudioShell {
                 ColumnSpacing: 10
                 StatusBar StudioStatus {
                     Padding: "0,3"
-                    TextBlock { Text: "仅仿真    /    JavaScript"; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                    TextBlock { Text: ScriptLanguage; Foreground: theme.OnAccent; VerticalAlignment: Center }
                     Separator { Orientation: Vertical }
                     TextBlock { Text: ScriptStatus; Foreground: theme.OnAccent; VerticalAlignment: Center; Wrap: false }
                 }

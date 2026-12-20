@@ -13,7 +13,8 @@ public sealed partial class ConsoleViewModel
     private ScriptRelease? _batchScript;
     [Observable] private bool _scriptMode;
     public string ReadingHeader => ScriptMode ? "通过 / 执行" : "RMS  /  V";
-    public string ChannelSummary => ScriptMode ? "每个工位独立的 JavaScript 模拟会话" : "A / B     M01  共享          C     M02          D     M03";
+    public string ChannelSummary => _batchScript?.Source.CSharp == true ? "每个工位独立的 C# 仿真进程" :
+        ScriptMode ? "每个工位独立的 JavaScript 模拟会话" : "A / B     M01  共享          C     M02          D     M03";
 
     public void UsePublishedProject(string name)
     {
@@ -60,14 +61,19 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _scriptTarget = "工位 A";
     [Observable] private bool _scriptDirty;
 
-    public void OpenStudio(bool laboratory = false)
+    public void OpenStudio(bool laboratory = false, bool managed = false)
     {
         if (!Engineer || Busy || StudioOpen || !(AtHome || EngineeringOpen)) return;
         if (!CatalogAvailable) { ScriptStatus = "旧操作台目录损坏，仍可编辑和导出脚本工程。"; }
         HideKeyboard?.Invoke();
         StudioOpen = true;
         if (_scripts != null) return;
-        if (laboratory)
+        if (managed)
+        {
+            ProjectName = "ManagedSweep";
+            LoadScripts(!Directory.Exists(SelectedFolder()), Templates.Managed());
+        }
+        else if (laboratory)
         {
             ProjectName = "VirtualLab";
             LoadScripts(!Directory.Exists(SelectedFolder()), Templates.Laboratory(Templates.Demo()));
@@ -93,6 +99,7 @@ public sealed partial class ConsoleViewModel
     }
 
     [Command] private void NewScripts() => LoadScripts(true);
+    [Command] private void NewManaged() => LoadScripts(true, Templates.Managed());
     [Command] private void OpenScripts() => LoadScripts(false);
     private void LoadScripts(bool create, ScriptProject? template = null)
     {
@@ -103,14 +110,20 @@ public sealed partial class ConsoleViewModel
             if (ManualConnected) throw new IOException("请先断开手动仪器连接。");
             if (ScriptDirty) throw new IOException("请先保存当前更改，或点“还原”恢复已载入版本。");
             string folder = SelectedFolder();
+            var latest = ScriptRelease.Latest(_storage, Path.GetFileName(folder));
+            if (create && latest != null && latest.Source.CSharp != (template?.CSharp == true))
+                throw new InvalidDataException("该名称已用于另一种工程语言，请更换工程名。");
             if (create) (template ?? Templates.Example()).Create(folder);
             var source = ScriptProject.Read(folder);
-            var latest = ScriptRelease.Latest(_storage, Path.GetFileName(folder));
+            if (latest != null && latest.Source.CSharp != source.CSharp)
+                throw new InvalidDataException("该名称已用于另一种工程语言，请更换工程名。");
             _scriptVersion = latest?.Version ?? 0;
             _publishedSource = latest?.Source;
             _scriptFolder = folder;
             _specSource = null;
             _operatorSource = null;
+            _networkSource = null;
+            ManualStatus = source.CSharp ? "驱动由仿真进程调用。角色和测试项变更后会重新生成 SDK。" : "选择仪器并连接仿真台架。";
             Bench = null;
             MatrixDraft = "";
             EditingProduct = false;
@@ -126,11 +139,20 @@ public sealed partial class ConsoleViewModel
             _watches.Clear();
             RefreshDebugger();
             _fileLines.Clear();
-            _fileLines["flow.js"] = "3";
+            if (source.CSharp)
+            {
+                int start = source.Flow.IndexOf("await bench.SetVoltageAsync", StringComparison.Ordinal);
+                if (start >= 0) _fileLines[source.FileName(2)] = (source.Flow.AsSpan(0, start).Count('\n') + 1).ToString();
+            }
+            else _fileLines["flow.js"] = "3";
             _savedScripts = _scripts = source;
+            ManagedProject = source.CSharp;
+            NewFilePath = source.CSharp ? "lib/Calculations.cs" : "lib/sample.js";
             RefreshPlugins(true);
             EditScript(2);
-            ScriptOutput = source.Lab != null
+            ScriptOutput = source.CSharp
+                ? "C# 12  /  .NET 10  /  DC/1    仅仿真\n编辑驱动、测试项和过程。F6 编译全部源文件，F9 设断点，F5 调试。只运行可信的本地代码。"
+                : source.Lab != null
                 ? "可在序列中编辑步骤与产品规格，在 lab.json 配置设备、接线和故障。空白工程可先安装示例库。"
                 : "选中工位后点“运行仿真”。示例按负载阶梯测量电压，D 站会触发偏差复核。";
             ScriptStatus = "已载入    " + Path.GetFileName(folder) + "    ·    仅运行可信的本地模拟脚本";
@@ -152,7 +174,7 @@ public sealed partial class ConsoleViewModel
         try { ScriptSource = _scripts.Source(index); }
         finally { _loadingSource = false; }
         RememberWorkspace();
-        ScriptHelp = index switch
+        ScriptHelp = _scripts.CSharp ? ManagedHelp(index) : index switch
         {
             2 when _scripts.Lab?.Contains("\"SdkVersion\"") == true => "SDK 1.0    await ate.device(role).read(command, argument, options) 或 await ate.sequence()。",
             0 when _scripts.Lab != null => "驱动函数 (command, argument, station, route, dut)    返回读数或含采样的对象。",
@@ -175,6 +197,7 @@ public sealed partial class ConsoleViewModel
         RefreshFileNames();
         if (Dependencies != null && !ReferenceEquals(Dependencies.Source, _scripts)) SetDependencies(null);
         UpdateTools();
+        RefreshManaged();
         RefreshVariables();
         RefreshSpecifications();
         UpdateInstruments();
@@ -263,7 +286,7 @@ public sealed partial class ConsoleViewModel
         DebugPoint? point = null;
         if (debug)
         {
-            if (!IsScript(FileName(_scriptIndex))) { ScriptStatus = "请先选择 JS 文件。"; return; }
+            if (!IsScript(FileName(_scriptIndex))) { ScriptStatus = "请先选择脚本源文件。"; return; }
             var points = _breakpoints.ToArray();
             if (points.Length == 0 && int.TryParse(BreakLine, out int line)) points = [new(FileName(_scriptIndex), line)];
             if (points.Length == 0) { ScriptStatus = "请用 F9 设置断点，或输入断点行。"; return; }
@@ -289,7 +312,14 @@ public sealed partial class ConsoleViewModel
         Busy = CanStop = true;
         ScriptOutput = "";
         string name = Path.GetFileName(_scriptFolder);
-        ScriptStatus = publish ? "正在检查并发布…" : run ? "正在运行脚本快照…" : "正在检查入口与首项…";
+        ScriptStatus = publish ? "正在检查并发布…" : source.CSharp ? "正在编译 C# 工程…" :
+            run ? "正在运行脚本快照…" : "正在检查入口与首项…";
+        if (source.CSharp)
+        {
+            CancelManagedCheck();
+            CompileSummary = "正在编译…";
+            ScriptOutput = ScriptStatus;
+        }
         _cancel = new();
         var token = _cancel.Token;
         Action<int>? pointer = null;
@@ -305,18 +335,45 @@ public sealed partial class ConsoleViewModel
         {
             string status, output;
             ScriptRelease? published = null;
+            ManagedImage? build = null;
+            SimpleSharp.TestEngine.TestRunResult? measurement = null;
+            var timer = Stopwatch.StartNew();
+            ManagedDiagnostic[] diagnostics = [];
+            bool compiled = false;
             try
             {
                 if (publish)
                 {
                     published = Publisher.Publish(_storage, name, _scriptVersion, source, token);
+                    build = published.Managed;
                     status = $"已发布 {name} v{published.Version}";
                     output = $"已发布    {name} v{published.Version}    {published.Digest[..12]}\n\n请在 Studio 导出运行包并在 Runner 中打开。";
                 }
+                else if (source.CSharp && !run)
+                {
+                    build = ManagedCompiler.Build(source, token);
+                    status = "C# 编译通过    0 个错误";
+                    output = "";
+                }
                 else if (run)
                 {
-                    var execution = await ScriptBench.RunAsync(_storage, source, station, serial, token, name, point, pointer);
+                    ScriptRun execution;
+                    if (source.CSharp)
+                    {
+                        build = ManagedCompiler.Build(source, token, point?.Plan);
+                        compiled = true;
+                        _dispatcher.TryPost(() =>
+                        {
+                            if (token.IsCancellationRequested || !ReferenceEquals(_scripts, source)) return;
+                            SetManagedDiagnostics([]);
+                            ScriptStatus = debug ? "正在调试 C# 仿真…" : "正在执行 C# 仿真…";
+                        });
+                        execution = await ScriptBench.RunManagedAsync(_storage, source, build,
+                            station, serial, token, name, point, pointer);
+                    }
+                    else execution = await ScriptBench.RunAsync(_storage, source, station, serial, token, name, point, pointer);
                     var result = execution.Result;
+                    measurement = result;
                     output = string.Join("\n\n", ScriptBench.Describe(result));
                     status = $"{station}    {result.State}    {result.Verdict}    ·    {result.Steps.Count} 步    ·    已记录到历史";
                 }
@@ -326,12 +383,22 @@ public sealed partial class ConsoleViewModel
                     status = "入口与首项检查通过";
                     output = "已载入三个模块并验证首个请求。请运行仿真验证驱动、测试项及后续分支。";
                 }
+                compiled = true;
             }
             catch (Exception e)
             {
                 status = token.IsCancellationRequested ? "已取消" : "脚本检查或执行失败";
                 output = e.Message;
+                if (e is ManagedCompileError failure)
+                {
+                    diagnostics = failure.Diagnostics;
+                    status = $"C# 编译失败    {diagnostics.Length} 个错误";
+                }
+                else if (source.CSharp && !compiled && !token.IsCancellationRequested && e is InvalidDataException)
+                    diagnostics = [ManagedDiagnostic.Configuration(e)];
             }
+            timer.Stop();
+            if (!run && build != null) output = BuildTranscript(build, name, timer.Elapsed, published?.Version);
             _dispatcher.TryPost(() =>
             {
                 if (published != null)
@@ -347,10 +414,21 @@ public sealed partial class ConsoleViewModel
                 ScriptStatus = status;
                 ScriptOutput = output;
                 Busy = CanStop = false;
+                if (source.CSharp)
+                {
+                    SetManagedDiagnostics(diagnostics);
+                    if (build != null && (!run || measurement is { State: SimpleSharp.TestEngine.TestRunState.Completed,
+                        Verdict: SimpleSharp.TestEngine.TestVerdict.Pass or SimpleSharp.TestEngine.TestVerdict.Fail }))
+                        PresentOutput(build, measurement, timer.Elapsed, published?.Version);
+                    if (diagnostics.Length > 0)
+                        CompileSummary = $"编译失败    ·    {diagnostics.Length} 个错误    ·    耗时 {Elapsed(timer.Elapsed)}";
+                    if (!compiled && diagnostics.Length == 0) CompileSummary = token.IsCancellationRequested ? "已取消编译" : "未完成编译";
+                    if (!SequenceOpen) DockRequested?.Invoke(diagnostics.Length == 0 ? "output" : "errors");
+                }
                 if (debug)
                 {
                     EditScript(_scriptIndex);
-                    ShowOutput();
+                    if (diagnostics.Length == 0) ShowOutput();
                 }
                 _cancel?.Dispose();
                 _cancel = null;
