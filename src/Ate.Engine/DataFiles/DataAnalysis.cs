@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Xml;
 using SimpleSharp.TestEngine;
+using SimpleSharp.SignalProcessing;
 using static Ate.DataFiles.DataContainer;
 
 namespace Ate.DataFiles;
@@ -91,36 +92,23 @@ internal sealed class DataAnalysis
 
     internal static Statistics Calculate(MeasurementSeries series, double from, double to, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var (first, last) = series.Range(from, to);
         if (first < 0) return new(0, 0, 0, null, null, null, null, null);
-        double scale = 0, low = double.PositiveInfinity, high = double.NegativeInfinity;
-        int n = 0, failed = 0;
+        var accumulator = new SampleStatisticsAccumulator();
+        int failed = 0;
         for (int i = first; i <= last; i++)
         {
-            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            if (((i - first) & 4095) == 0) token.ThrowIfCancellationRequested();
             double v = series[i];
             if (!double.IsFinite(v)) continue;
-            low = Math.Min(low, v);
-            high = Math.Max(high, v);
-            scale = Math.Max(scale, Math.Abs(v));
-            n++;
+            accumulator.Add(v);
             if (!series.ReviewBand && series.State(i) is ReadingState.Low or ReadingState.High or ReadingState.Fail) failed++;
         }
-        if (n == 0) return new(0, last-first+1, 0, null, null, null, null, null);
-        double mean = 0, squares = 0, m2 = 0;
-        int seen = 0;
-        for (int i = first; i <= last; i++)
-        {
-            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
-            if (!double.IsFinite(series[i])) continue;
-            double x = scale == 0 ? 0 : series[i] / scale;
-            double delta = x - mean;
-            mean += delta / ++seen;
-            m2 += delta * (x - mean);
-            squares += x * x;
-        }
-        return new(n, last-first+1-n, failed, low, high, mean*scale, Math.Sqrt(squares/n)*scale,
-            n < 2 ? null : Math.Sqrt(Math.Max(0,m2)/(n-1))*scale);
+        var stats = accumulator.Snapshot;
+        int valid = checked((int)stats.ValidCount);
+        return new(valid, last - first + 1 - valid, failed, stats.Minimum, stats.Maximum,
+            stats.Mean, stats.Rms, stats.SampleStandardDeviation);
     }
 
     internal void Export(string target, double from, double to, bool image, CancellationToken token)

@@ -98,23 +98,36 @@ public static class Signals
             (samples[(i + samples.Length - 1) % samples.Length] + x + samples[(i + 1) % samples.Length]) / 3).ToArray() };
     }
 
+    internal const string StatisticsVersion = "scaled-statistics/1";
+    internal static bool Statistical(BlockKind kind) => kind is BlockKind.Rms or BlockKind.Span or
+        BlockKind.Minimum or BlockKind.Maximum or BlockKind.Mean or BlockKind.StdDev;
+
     internal static double Measure(BlockKind kind, Signal signal, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
+        if (kind == BlockKind.Spectrum) return PeakFrequency(signal, token);
+        var accumulator = new SampleStatisticsAccumulator();
         var samples = signal.Values;
-        if (kind == BlockKind.StdDev)
+        for (int i = 0; i < samples.Length; i++)
         {
-            double mean = samples.Average();
-            return Math.Sqrt(samples.Average(x => (x - mean) * (x - mean)));
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            // Execution requires a complete waveform. Offline review may skip missing values.
+            if (!double.IsFinite(samples[i])) throw new InvalidDataException("波形含无效样点");
+            accumulator.Add(samples[i]);
         }
-        return kind switch
+        var stats = accumulator.Snapshot;
+        double? result = kind switch
         {
-            BlockKind.Rms => Math.Sqrt(samples.Average(x => x * x)),
-            BlockKind.Span => samples.Max() - samples.Min(),
-            BlockKind.Spectrum => PeakFrequency(signal, token),
-            BlockKind.Minimum => samples.Min(), BlockKind.Maximum => samples.Max(),
-            BlockKind.Mean => PcsSeries.Mean(samples),
+            BlockKind.Rms => stats.Rms,
+            BlockKind.Span => stats.PeakToPeak,
+            BlockKind.Minimum => stats.Minimum,
+            BlockKind.Maximum => stats.Maximum,
+            BlockKind.Mean => stats.Mean,
+            BlockKind.StdDev => stats.PopulationStandardDeviation,
             _ => throw new InvalidDataException("不支持的波形分析")
         };
+        return result is double value && double.IsFinite(value) ? value :
+            throw new InvalidDataException("没有有效样点或统计结果超出数值范围");
     }
 
     internal static Signal? Preview(VisualProject project, Block selected)

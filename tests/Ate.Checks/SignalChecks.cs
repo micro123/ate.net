@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using Ate;
 using Ate.Scripts;
+using Ate.DataFiles;
+using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Charts;
@@ -61,8 +63,85 @@ internal static class SignalChecks
         throw new Exception("Invalid signal accepted");
     }
 
+    private static void StatisticsAndUnits()
+    {
+        static double Measure(BlockKind kind, params double[] input) => Signals.Measure(kind, new(input, 1, "V"));
+        static Statistics Offline(params double[] values) =>
+            DataAnalysis.Calculate(new("key","sample","V",values), 1, values.Length);
+
+        foreach (double level in new[] { 1e-200, 1e200, double.MaxValue, 0d })
+            Check(Measure(BlockKind.Rms, level, level) == level && Offline(level,level).Rms == level, "scaled RMS");
+        Check(Measure(BlockKind.StdDev,3,4) == .5 && Math.Abs(Offline(3,4).Deviation!.Value - Math.Sqrt(.5)) < 1e-15 &&
+            Offline(3).Deviation == null && Measure(BlockKind.StdDev,3) == 0, "population versus sample");
+        Check(Offline(1e16,1e16+2,1e16+4).Deviation == 2, "large offset");
+        var range = new MeasurementSeries("k","t","V",[100,3,double.NaN,4,-100],limits:new(0,3),
+            verdicts:[SimpleSharp.TestEngine.TestVerdict.Fail,SimpleSharp.TestEngine.TestVerdict.Pass,
+                SimpleSharp.TestEngine.TestVerdict.NotEvaluated,SimpleSharp.TestEngine.TestVerdict.Fail,SimpleSharp.TestEngine.TestVerdict.Fail]);
+        var part = DataAnalysis.Calculate(range,2,4);
+        Check(part is { Valid:2, Missing:1, Low:3, High:4, Mean:3.5, Failures:1 } &&
+            DataAnalysis.Calculate(range,3,3) is { Valid:0, Missing:1, Rms:null } &&
+            DataAnalysis.Calculate(range,6,8) is { Valid:0, Missing:0 }, "inclusive endpoints and gaps");
+        Check(DataAnalysis.Calculate(new("k","t","V",[3,4],limits:new(0,3),periodMs:1),1,2).Failures == 0,
+            "waveform review band changes no verdict");
+        foreach (var input in new double[][] { [], [0,double.NaN], [1,double.PositiveInfinity] })
+        {
+            try { Measure(BlockKind.Rms,input); throw new Exception("Partial waveform accepted"); }
+            catch (InvalidDataException) { }
+        }
+        try { Signals.Measure(BlockKind.StdDev,new([2,4],1,"V"),new(true)); throw new Exception("Cancellation ignored"); }
+        catch (OperationCanceledException) { }
+        Check(ScalarMath.Units.Length == 29 && ScalarMath.Factor("kΩ","Ω") == 1000 &&
+            ScalarMath.Factor("1","%") == 100 && ScalarMath.Factor("mA","A") == .001 &&
+            ScalarMath.Factor("Ohm","Ω") == null && ScalarMath.Factor("us","ms") == null &&
+            ScalarMath.Factor("V","A") == null && LabPlan.Unit("°C") && LabPlan.Unit("us") &&
+            LabPlan.Unit("Ohm") && !LabPlan.Unit("Ω") && !LabPlan.Unit("degC") &&
+            ScalarMath.Unit(BlockKind.Divide, "kW","W") == "kW/(W)" &&
+            ScalarMath.Unit(BlockKind.Multiply, "A","kV") == "kW", "project spellings and scale");
+    }
+
+    private static void LegacyUnits(string root)
+    {
+        // Schema 1 wrote display text, including micro sign U+00B5 and Greek capital omega.
+        // Pin every pair to the original quotient, including pairs with no allowed conversion.
+        (string[] Names, double[] Scales)[] families =
+        [
+            (["mV","V","kV"], [.001,1,1000]), (["mA","A","kA"], [.001,1,1000]),
+            (["mW","W","kW","MW"], [.001,1,1000,1e6]), (["var","kvar","Mvar"], [1,1000,1e6]),
+            (["Wh","kWh","MWh"], [1,1000,1e6]), (["Hz","kHz","MHz"], [1,1000,1e6]),
+            (["µs","ms","s","min","h"], [1e-6,.001,1,60,3600]), (["1","%"], [1,.01]),
+            (["Ω","kΩ","MΩ"], [1,1000,1e6])
+        ];
+        var names = families.SelectMany(f => f.Names).ToArray();
+        Check(ScalarMath.Units.SequenceEqual(names), "legacy unit menu order");
+        foreach (var (units, scales) in families)
+            for (int i = 0; i < units.Length; i++)
+                foreach (string target in names)
+                {
+                    int at = Array.IndexOf(units, target);
+                    double? expected = at < 0 ? null : scales[i] / scales[at];
+                    Check(ScalarMath.Factor(units[i], target) == expected, $"legacy conversion {units[i]} to {target}");
+                }
+        var project = new VisualProject("LegacyUnits", names.Select((unit, i) =>
+            new Block("u" + i, BlockKind.Constant, "信号 " + i, Value: 1, Unit: unit)).ToArray());
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "units.json");
+        File.WriteAllBytes(path, project.Bytes());
+        var copy = VisualProject.Read(path);
+        Check(copy.Schema == 1 && copy.Digest() == project.Digest() && copy.Blocks.Select(b => b.Unit).SequenceEqual(names),
+            "original unit strings and project digest survive schema 1 read/write");
+        var band = new LimitRange(1, 2);
+        foreach (double x in new[] { Math.BitDecrement(1), 1, Math.BitIncrement(1), Math.BitDecrement(2), 2, Math.BitIncrement(2) })
+        {
+            double rms = Signals.Measure(BlockKind.Rms, new([x, x], 1, "V"));
+            Check(rms == x && band.Compare(rms) == (x < 1 ? ReadingState.Low : x > 2 ? ReadingState.High : ReadingState.Pass),
+                "RMS either side of inclusive threshold");
+        }
+    }
+
     public static void Run(string root, string output, string[] args)
     {
+        StatisticsAndUnits();
+        LegacyUnits(root);
         var home = Path.Combine(root, "author");
         Publisher.Publish(home, "Stereo", 0, Project, default);
         string package = Path.Combine(root, "stereo.atepkg");

@@ -2,6 +2,8 @@ using Ate.Components;
 using Ate.Outputs;
 using SimpleSharp.TestEngine;
 
+using SimpleSharp.SignalProcessing;
+
 namespace Ate.Harmonics;
 
 public sealed class HarmonicAnalysis : IAteExtension
@@ -35,44 +37,27 @@ public sealed class HarmonicAnalysis : IAteExtension
     public static TestStepOutput Evaluate(ExtensionSignal input,double fundamental,double orders,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var samples = input.Samples;
-        double cycles = samples.Count * input.PeriodMs / 1000 * fundamental;
-        if (input.Unit != "V" || !double.IsInteger(orders) || orders is <2 or >32 ||
-            !double.IsFinite(cycles) || input.PeriodMs <= 0 || fundamental <= 0 || cycles < .999999999 ||
-            Math.Abs(cycles-Math.Round(cycles)) > 1e-8 || 2 * orders * cycles >= samples.Count)
-            throw new InvalidDataException("需要整周期电压记录、2 至 32 阶且最高分析频率低于采样率的一半");
-        var bins = new List<TestValue>();
-        double first = 0, sum = 0;
-        for (int order=1; order<=orders; order++)
+        if (input.Unit != "V" || !double.IsInteger(orders) || orders is < 2 or > 32)
+            throw new InvalidDataException("需要电压记录和 2 至 32 阶谐波");
+        HarmonicResult spectrum;
+        try
         {
-            double omega = Math.Tau*order*Math.Round(cycles)/samples.Count;
-            double x = 0, y = 0;
-            for (int i=0; i<samples.Count; i++)
-            {
-                if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
-                var (sin,cos) = Math.SinCos(omega*i);
-                x += samples[i]*sin;
-                y += samples[i]*cos;
-            }
-            double rms = double.Hypot(x,y) * Math.Sqrt(2) / samples.Count;
-            double angle = Math.Atan2(y,x) * (180/Math.PI);
-            if (order == 1)
-            {
-                if (rms <= 1e-12 || !double.IsFinite(rms)) throw new InvalidDataException("基波有效值无效，无法求失真率");
-                first = rms;
-            }
-            else sum += (rms/first)*(rms/first);
-            bins.Add(TestValue.Record(new Dictionary<string,TestValue>
-            {
-                ["frequency"]=TestValue.Numeric(order*fundamental,"Hz"),
-                ["rms"]=TestValue.Numeric(rms,"V"),
-                ["phase"]=rms > first*1e-12 ? TestValue.Numeric(angle,"deg") : TestValue.Null
-            }));
+            spectrum = HarmonicSpectrum.Project(input.Samples, 1000 / input.PeriodMs, fundamental, (int)orders,
+                PhaseReference.Sine, minimumFundamentalRms: 1e-12, token: token);
         }
-        token.ThrowIfCancellationRequested();
+        catch (ArgumentException error)
+        {
+            throw new InvalidDataException("需要有效基波、整周期电压记录且最高分析频率低于采样率的一半", error);
+        }
+        var bins = spectrum.Bins.Select(bin => TestValue.Record(new Dictionary<string,TestValue>
+        {
+            ["frequency"] = TestValue.Numeric(bin.FrequencyHz, "Hz"),
+            ["rms"] = TestValue.Numeric(bin.Rms, "V"),
+            ["phase"] = bin.PhaseDegrees is { } phase ? TestValue.Numeric(phase, "deg") : TestValue.Null
+        })).ToList();
         return new(new Dictionary<string,TestValue>
         {
-            ["bins"]=TestValue.List(bins),["ratio"]=TestValue.Numeric(100*Math.Sqrt(sum),"%")
-        },Diagnostics:[$"整周期投影 · {samples.Count} 点 · {Math.Round(cycles):G} 周期 · 相位参考为首样本正弦"]);
+            ["bins"] = TestValue.List(bins), ["ratio"] = TestValue.Numeric(spectrum.ThdPercent, "%")
+        }, Diagnostics: [$"整周期投影 · {spectrum.SampleCount} 点 · {spectrum.FundamentalCycles} 周期 · 相位参考为首样本正弦"]);
     }
 }

@@ -79,8 +79,7 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
 
     internal static bool Name(string? s) => !string.IsNullOrWhiteSpace(s) && s.Length <= 32 &&
         s.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');
-    internal static bool Unit(string? unit) => unit is "A" or "V" or "mA" or "mV" or "W" or "mW" or "Hz" or "Ohm" or "%" or "count" or
-        "°C" or "°C/s" or "s" or "ms" or "us" or "dB" or "dBV" or "deg" or "rad" or "kHz" or "V/V";
+    internal static bool Unit(string? unit) => MeasurementUnits.ScriptUnit(unit);
 
     public void Validate()
     {

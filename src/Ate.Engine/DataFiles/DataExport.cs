@@ -234,9 +234,12 @@ internal static class DataExport
             _ when run.Simulation => "内置仿真",
             _ => "来源未证明"
         };
+        string? calculation = run.Inputs.GetValueOrDefault("inspectionMethod")?.Text ?? run.Inputs.GetValueOrDefault("pcsMethod")?.Text;
+        if (run.Inputs.GetValueOrDefault("statisticsMethod")?.Text is { } stats)
+            calculation = calculation == null ? stats : calculation + "+" + stats;
         return new(summary, run.CampaignId, run.Inputs.GetValueOrDefault("packageId")?.Text,
             run.Inputs.GetValueOrDefault("stationProfileHash")?.Text, run.PlanHash, run.FinishedAt, record.ReportVerified,
             calls, [..series], PortableJournal.WriteLog(zip, folder, run, runs, initial, token),
-            values.Finish(),origin,run.Inputs.GetValueOrDefault("inspectionMethod")?.Text ?? run.Inputs.GetValueOrDefault("pcsMethod")?.Text);
+            values.Finish(),origin,calculation);
     }
 }

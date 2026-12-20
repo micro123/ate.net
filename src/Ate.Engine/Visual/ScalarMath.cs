@@ -2,26 +2,8 @@ namespace Ate.Visual;
 
 public static class ScalarMath
 {
-    private static readonly (string[] Names, double[] Scale)[] Families =
-    [
-        (["mV", "V", "kV"], [.001, 1, 1000]), (["mA", "A", "kA"], [.001, 1, 1000]),
-        (["mW", "W", "kW", "MW"], [.001, 1, 1000, 1e6]), (["var", "kvar", "Mvar"], [1, 1000, 1e6]),
-        (["Wh", "kWh", "MWh"], [1, 1000, 1e6]), (["Hz", "kHz", "MHz"], [1, 1000, 1e6]),
-        (["µs", "ms", "s", "min", "h"], [1e-6, .001, 1, 60, 3600]), (["1", "%"], [1, .01]),
-        (["Ω", "kΩ", "MΩ"], [1, 1000, 1e6])
-    ];
-
-    public static string[] Units => Families.SelectMany(f => f.Names).ToArray();
-    public static double? Factor(string from, string to)
-    {
-        foreach (var family in Families)
-        {
-            int i = Array.IndexOf(family.Names, from);
-            int j = Array.IndexOf(family.Names, to);
-            if (i >= 0 && j >= 0) return family.Scale[i] / family.Scale[j];
-        }
-        return null;
-    }
+    public static string[] Units => MeasurementUnits.Options();
+    public static double? Factor(string from, string to) => MeasurementUnits.Factor(from, to);
 
     public static bool Binary(BlockKind kind) => kind is BlockKind.Add or BlockKind.Subtract or
         BlockKind.Multiply or BlockKind.Divide or BlockKind.Ratio or BlockKind.Lesser or BlockKind.Greater;
@@ -62,15 +44,14 @@ public static class ScalarMath
         BlockKind.Multiply => (a, b) switch
         {
             ("1", _) => b, (_, "1") => a,
-            ("V","A") or ("A","V") => "W", ("kV","A") or ("A","kV") => "kW",
-            ("W","h") or ("h","W") => "Wh", ("kW","h") or ("h","kW") => "kWh",
+            ("V","A") or ("A","V") or ("kV","A") or ("A","kV") or
+            ("W","h") or ("h","W") or ("kW","h") or ("h","kW") => MeasurementUnits.Derived(a, b, false),
             _ => $"{a}·{b}"
         },
         BlockKind.Divide => (a, b) switch
         {
             _ when a == b => "1", (_, "1") => a,
-            ("V","A") => "Ω", ("W","V") => "A", ("W","A") => "V",
-            ("Wh","h") => "W", ("kWh","h") => "kW",
+            ("V","A") or ("W","V") or ("W","A") or ("Wh","h") or ("kWh","h") => MeasurementUnits.Derived(a, b, true),
             _ => $"{a}/({b})"
         },
         _ when a != b => throw new InvalidDataException($"输入单位不一致，A 为 {a}，B 为 {b}"),

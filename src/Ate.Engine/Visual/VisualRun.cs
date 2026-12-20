@@ -281,6 +281,8 @@ public static partial class VisualRun
         }
         List<TestParameter> parameters = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
+        if (program.Any(op => Signals.Statistical(op.Node.Kind)))
+            parameters.Add(new("statisticsMethod", TestValueKind.Text, Default: TestValue.String(Signals.StatisticsVersion)));
         if (positions != null)
             parameters.Add(new("positionHash", TestValueKind.Text, Default: TestValue.String(
                 DataFiles.DataExport.PlanHash(positions))));

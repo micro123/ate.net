@@ -17,6 +17,7 @@
     <InternalsVisibleTo Include="Ate.GuiAutomation.Studio" />
     <PackageReference Include="Jint" Version="4.10.1" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine/SimpleSharp.TestEngine.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Values/SimpleSharp.Values.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Data.Analysis/SimpleSharp.Data.Analysis.csproj" />
   </ItemGroup>
 </Project>

@@ -49,16 +49,7 @@ internal sealed record SignalReading(Trace Source, double[] Values, int Warmup, 
         // Coherent samples only. Ratios avoid overflowing when values are large.
         if (peak > 0 && taper == SpectrumWindow.Rectangular && peak * 2 < rms.Length)
         {
-            double harmonic = 0, residual = 0;
-            for (int i = 1; i < rms.Length; i++)
-            {
-                if (i == peak) continue;
-                double ratio = rms[i] / rms[peak];
-                if (i % peak == 0 && i / peak <= 5) harmonic += ratio * ratio;
-                else residual += ratio * ratio;
-            }
-            thd = 100 * Math.Sqrt(harmonic);
-            if (residual > 1e-24) snr = -10 * Math.Log10(residual);
+            (thd, snr) = HarmonicSpectrum.Ratios(rms, peak, highestOrder: 5);
         }
         return new(source, values, warmup, stats, spectrum, peak, thd, snr);
     }

@@ -39,6 +39,9 @@ internal static partial class VisualChecks
             var record = archive.ReadAsync(key).Result;
             Check(r.Verdict == TestVerdict.Pass && record.IntegrityVerified && record.Traces.Length == 2 &&
                 record.ReportVerified,"recorded wave " + r.StationId + " " + string.Join(",",r.Errors)+" "+record.Evidence);
+            Check(r.Inputs["statisticsMethod"].Text == Signals.StatisticsVersion &&
+                offline.Stations.Single(s => s.Summary.Key.Run == r.StationRunId).Calculation == Signals.StatisticsVersion,
+                "statistics method preserved in runtime and portable data");
             var frame = VisualOutputs.History(record);
             foreach (var source in new[] { wave,second })
             {
