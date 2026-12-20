@@ -74,6 +74,10 @@ internal static class DebuggerChecks
         Check(list.Select(p => $"{p.File}:{p.Line}").SequenceEqual(["flow.js:3", "driver.js:7",
             "lib/scale.js:2", "driver.js:8", "driver.js:9", "items.js:2"]), "locations");
         Check(list[2].Stack.Contains("double") && list[2].Depth > list[3].Depth, "step out");
+        Check(list[2].Frames is [{ Function: "double", File: "lib/scale.js", Line: 2 },
+            { Function: "exchange", File: "driver.js", Line: 7 }] &&
+            list[1].WatchTypes.SequenceEqual(["number", "number", "错误", "错误", "object", "错误", "错误"]),
+            "worker frame and watch types");
         var watches = list[1].Watches;
         Check(watches[0] == "2" && watches[1] == "2" && watches[2].StartsWith("⚠") &&
               watches[3].StartsWith("⚠") && watches[4].Contains("[访问器]") &&
@@ -128,17 +132,52 @@ internal static class DebuggerChecks
             }
             ui.Session.PressKey(Key.F5);
             Paused("driver.js", 7);
-            Check(model.ScriptOutput.Contains("input.nested.v.1 = 2"), "watch result");
+            var inspector = ui.Page("Inspection");
+            var frames = inspector.Find<ListView<int>>("Frames");
+            var values = inspector.Find<DataGrid<int>>("Values");
+            var detail = inspector.Find<TextBox>("DetailText");
+            Check(frames.IsEffectivelyVisible && values.IsEffectivelyVisible && frames.SelectedIndex == 0 &&
+                model.StackRows is [{ Function: "exchange", Location: "driver.js:7", Current:true }] &&
+                values.Bounds.Height >= values.HeaderHeight + values.ItemHeight * 4, "pause viewport");
+            Check(model.InspectionRows[0] is { Name: "input.nested.v.1", Type: "number", Value: "2" } &&
+                model.InspectionRows.Any(row => row is { Name:"input", Type:"object", Source:"局部" }) &&
+                !model.ScriptOutput.Contains("input.nested.v.1"), "structured pause and separate log");
             ui.Capture("studio-watches");
+            Check(values.Context!.TryFocus(values), "focus variables");
+            values.SelectedKey = model.InspectionRows.Single(v => v.Name == "input").Id;
+            ui.Session.PressKey(Key.Enter);
+            ui.Session.WaitForIdle();
+            Check(detail.IsEffectivelyVisible && detail.IsReadOnly && detail.IsFocused &&
+                detail.Text.Contains("trap: [访问器]"), "read-only object preview");
+            ui.Session.PressKey(Key.Escape);
+            ui.Session.WaitForIdle();
+            Check(!detail.IsEffectivelyVisible && detail.Text == "" && values.IsFocused, "return to variables");
             ui.Session.PressKey(Key.F11);
             Paused("lib/scale.js", 2);
+            Check(model.StackRows.Length == 2 && model.PausedFunction == "double" &&
+                frames.Context!.TryFocus(frames), "function scope");
+            ui.Session.PressKey(Key.Down);
+            ui.Session.PressKey(Key.Enter);
+            ui.Session.WaitForIdle();
+            Check(model.SelectedFrame == 2 && model.DocumentName == "driver.js" && editor.ActiveLine == 7 &&
+                model.LastPause is { File:"lib/scale.js", Line:2 } && model.PausedFunction == "double" &&
+                model.InspectionRows.All(v => v.Name != "touched"), "caller navigation changed the current frame");
+            ui.Capture("studio-caller");
+            Check(frames.Context!.TryFocus(frames), "refocus stack");
+            ui.Session.PressKey(Key.Home);
+            ui.Session.WaitForIdle();
+            Check(model.SelectedFrame == 1, "select current stack frame");
+            ui.Click("LocateFrameKey", inspector);
+            Check(model.DocumentName == "lib/scale.js", $"touch return to current frame {model.DocumentName} {model.ScriptStatus}");
             ui.Session.PressKey(Key.F11, KeyModifiers.Shift);
             Paused("driver.js", 8);
             ui.Session.PressKey(Key.F10);
             Paused("driver.js", 9);
             ui.Session.PressKey(Key.F5);
             ui.Wait();
-            Check(model.ScriptStatus.Contains("Pass"), model.ScriptStatus);
+            Check(model.ScriptStatus.Contains("Pass") && model.StackRows.Length == 0 && model.InspectionRows.Length == 0 &&
+                model.LastPause == null && !values.IsEffectivelyVisible && ui.Shell.Find<Button>("LocateKey").IsEffectivelyVisible,
+                "completion returns to output " + model.ScriptStatus);
         }
         using (var ui = new StudioFixture(studio, output, args, false, 1280, 720))
         {
@@ -156,6 +195,27 @@ internal static class DebuggerChecks
             ui.Wait();
             Check(model.ScriptStatus.Contains("Pass") && VirtualLease.InUse == 0 && BenchReservation.InUse == 0, "reuse");
         }
-        Console.WriteLine("Multiple breakpoints, conditions, watches, stepping, restart, cancel and resource reuse verified.");
+        using (var ui = new StudioFixture(studio, output, args, false, 900, 600))
+        {
+            var panel = ui.Page("Inspection");
+            var frames = panel.Find<ListView<int>>("Frames");
+            var values = panel.Find<DataGrid<int>>("Values");
+            Check(ui.Workspace.HideAsync("inspection").Result.Succeeded, "hide inspection");
+            ui.Session.PressKey(Key.F5);
+            ui.Wait(() => ui.Model.Busy && !ui.Model.ScriptPaused);
+            Check(ui.Model.ScriptPaused && values.IsEffectivelyVisible && !frames.IsEffectivelyVisible &&
+                values.Bounds.Height >= values.HeaderHeight + values.ItemHeight, "narrow variables");
+            ui.Capture("studio-watches-compact");
+            ui.Click("SwitchPane", panel);
+            Check(frames.IsEffectivelyVisible && !values.IsEffectivelyVisible, "narrow call stack");
+            ui.Click("LocateFrameKey", panel);
+            Check(ui.Model.DocumentName == "driver.js" && ui.Model.LastPause?.Line == 7, "narrow location");
+            ui.Click("SwitchPane", panel);
+            ui.Session.PressKey(Key.F5, KeyModifiers.Shift);
+            ui.Wait();
+            Check(!ui.Model.ScriptPaused && ui.Model.InspectionRows.Length == 0 && ui.Model.StackRows.Length == 0 &&
+                VirtualLease.InUse == 0, "stop clears inspection");
+        }
+        Console.WriteLine("Multiple breakpoints, typed watches, caller navigation, compact layout, stepping, restart, cancel and resource reuse verified.");
     }
 }

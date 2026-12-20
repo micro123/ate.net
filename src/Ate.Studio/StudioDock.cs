@@ -33,7 +33,7 @@ internal sealed partial class StudioDock : IDisposable
 
     public StudioDock(StudioShell shell, GuiWindow window)
     {
-        shell.Find<Border>("Brand").Child = DesktopIcons.Create("studio", 26);
+        StudioUi.BindTitleBar(shell);
         DesktopIcons.Command(shell, "NewTool", "new", true);
         DesktopIcons.Command(shell, "SaveKey", "save", true);
         DesktopIcons.Command(shell, "UndoKey", "undo", true);
@@ -77,11 +77,14 @@ internal sealed partial class StudioDock : IDisposable
         {
             if (e.NewValue.Width <= 0 || e.NewValue.Width == e.OldValue.Width) return;
             bool compact = e.NewValue.Width < 970;
+            shell.Find<TextBlock>("FileStatus").Visible = !compact;
+            shell.Find<Grid>("StatusLayout").ColumnSpec = compact ? "*,0" : "*,280";
             foreach (var name in new[]{"NewTool","SaveKey","UndoKey"}) shell.Find<Button>(name).Width=compact?34:44;
             foreach (var name in new[]{"DiffKey","CheckKey","StepKey","OverKey","OutKey","GoKey","StopKey","PublishKey"})
                 shell.Find<Button>(name).Width=compact?54:62;
         }));
         _model = shell.ViewModel;
+        BindInspection(shell.Find<ComponentHost>("Inspection").MountedComponent!);
         var recipe = shell.Find<ComponentHost>("RecipeView").MountedComponent!;
         recipe.Find<Border>("HeadingIcon").Child = DesktopIcons.Create("sequence",22);
         foreach(var (name,icon) in new[]{("RunRecipe","play"),("StopRecipe","stop"),("SaveRecipe","save"),("UndoKey","undo"),
@@ -534,7 +537,7 @@ internal sealed partial class StudioDock : IDisposable
             }
             string group = id switch
             {
-                "output" or "toolbox" or "points" => "diagnostics", "properties" or "lab" => "bench",
+                "output" or "toolbox" or "points" or "inspection" => "diagnostics", "properties" or "lab" => "bench",
                 "modules" => "bench", "versions" or "debug" => "debugger", "explorer" => "project", _ => "documents"
             };
             var show = _workspace.Snapshot.ClosedItemIds.Contains(id) ? _workspace.Show(id, new("main", group)) : _workspace.Show(id);

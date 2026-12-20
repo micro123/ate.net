@@ -4,6 +4,8 @@ using SimpleSharp.Gui.Mvvm;
 namespace Ate;
 
 public sealed record DebugRow(int Id, string Kind, string Expression, string Value);
+public sealed record StackRow(int Id, string Function, string Location, bool Current);
+public sealed record InspectionRow(int Id, string Source, string Name, string Value, string Type);
 
 public sealed partial class ConsoleViewModel
 {
@@ -13,17 +15,51 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _pointCondition = "";
     [Observable] private string _watchExpression = "";
     [Observable] private string _debugSummary = "";
+    [Observable] private int _selectedFrame;
+    [Observable] private string _pausedFunction = "";
+    [Observable] private string _stackTitle = "";
     public DebugRow[] DebugRows { get; private set; } = [];
+    public StackRow[] StackRows { get; private set; } = [];
+    public InspectionRow[] InspectionRows { get; private set; } = [];
     internal ScriptPause? LastPause { get; private set; }
 
     internal int[] Markers(int index) => _breakpoints.Count == 0
         ? [BreakpointAt(index)] : _breakpoints.Where(p => p.File == FileName(index)).Select(p => p.Line).ToArray();
 
     [Command] private void ShowBreakpoints() => DockRequested?.Invoke("points");
+    [Command] private void ShowInspection() => DockRequested?.Invoke("inspection");
+
+    [Command] internal void LocateFrame()
+    {
+        if (!ScriptPaused || LastPause is not { } pause || SelectedFrame < 1 || SelectedFrame > pause.Frames.Length) return;
+        var frame = pause.Frames[SelectedFrame - 1];
+        int index = FileIndex(frame.File);
+        if (index < 0 || frame.Line < 1 || frame.Line > DocumentSource(index).Count(c => c == '\n') + 1)
+        {
+            ScriptStatus = "当前工程中找不到该调用位置。";
+            return;
+        }
+        EditScript(index);
+        LocateSource?.Invoke(frame.Line);
+        ScriptStatus = $"已暂停    {pause.File}  L{pause.Line}    {pause.Reason}";
+        if (SelectedFrame > 1) ScriptStatus += $"    查看调用者    {frame.File}  L{frame.Line}";
+    }
 
     private void RefreshDebugger(ScriptPause? pause = null)
     {
         LastPause = pause;
+        StackRows = pause == null ? [] : pause.Frames.Select((frame, i) =>
+            new StackRow(i + 1, string.IsNullOrEmpty(frame.Function) ? "匿名函数" : frame.Function,
+                $"{frame.File}:{frame.Line}", i == 0)).ToArray();
+        StackTitle = pause is { Depth: > 12 } ? $"调用栈  12/{pause.Depth}" : $"调用栈  {StackRows.Length}";
+        PausedFunction = StackRows.FirstOrDefault()?.Function ?? pause?.File ?? "";
+        InspectionRows = pause == null ? [] : [
+            .. _watches.Zip(pause.Watches).Select((entry, i) => new InspectionRow(i + 1, "监视", entry.First,
+                entry.Second, pause.WatchTypes.ElementAtOrDefault(i) ?? "")),
+            .. pause.Locals.Select((local, i) => new InspectionRow(i + 17, "局部", local.Name, local.Value, local.Type))];
+        OnPropertyChanged(nameof(StackRows));
+        OnPropertyChanged(nameof(InspectionRows));
+        SelectedFrame = StackRows.Length == 0 ? 0 : 1;
         DebugRows = [.. _breakpoints.Select((p, i) => new DebugRow(i + 1,
                 $"{p.File}:{p.Line}", p.Condition.Length == 0 ? "始终中断" : p.Condition,
                 pause?.File == p.File && pause.Line == p.Line ? pause.Reason : "")),
@@ -147,6 +183,7 @@ public sealed partial class ConsoleViewModel
     {
         if (!ScriptPaused) return;
         ScriptPaused = false;
+        RefreshDebugger();
         ScriptStatus = "调试中…";
         _pauseCommand?.TrySetResult(step);
     }
@@ -162,11 +199,20 @@ public sealed partial class ConsoleViewModel
             EditScript(FileIndex(pause.File));
             RefreshDebugger(pause);
             ScriptStatus = $"已暂停    {pause.File}  L{pause.Line}    {pause.Reason}";
-            string watches = string.Join("\n", _watches.Zip(pause.Watches, (w, v) => $"{w} = {v}"));
-            ScriptOutput = $"调用栈    {pause.Stack}\n" + (watches.Length == 0 ? "" : $"\n监视\n{watches}\n") +
-                $"\n局部变量与对象\n{pause.Variables}";
-            ScriptHelp = $"第 {pause.Line} 行    ▶    " + ScriptSource.Split('\n')[pause.Line - 1].Trim();
-            DockRequested?.Invoke("output");
+            string statement = ScriptSource.Split('\n')[pause.Line - 1].Trim();
+            ScriptHelp = $"第 {pause.Line} 行    ▶    " + statement;
+            if (DockRequested == null)
+            {
+                // The embedded compatibility console has no dock or inspection view.
+                string watches = string.Join("\n", _watches.Zip(pause.Watches, (w, v) => $"{w} = {v}"));
+                ScriptOutput = $"调用栈    {pause.Stack}\n" + (watches.Length == 0 ? "" : $"\n监视\n{watches}\n") +
+                    $"\n局部变量与对象\n{pause.Variables}";
+            }
+            else
+            {
+                ScriptOutput = $"{pause.File}:{pause.Line}    {pause.Reason}    {statement}";
+                ShowInspection();
+            }
             LocateSource?.Invoke(pause.Line);
         });
         return gate.Task;

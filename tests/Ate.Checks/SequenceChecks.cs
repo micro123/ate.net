@@ -64,6 +64,9 @@ internal static class SequenceChecks
             void Click(string button) => f.Click(button, page);
             var grid = page.Find<TreeDataGrid<int>>("RecipeGrid");
             Check(model.SequenceOpen && grid.ItemCount == 9, $"outline {grid.ItemCount} {model.ScriptStatus}");
+            var menus = f.Shell.Find<MenuBar>("Menus");
+            var menuStatus = f.Shell.Find<Border>("MenuStatus").Child!;
+            Check(!menus.IsEffectivelyEnabled && menuStatus.IsEffectivelyVisible, "sequence locks script menus");
             grid.SelectedKey = -2;
             Check(model.StepTitle.Contains("2 步"), model.StepTitle);
             model.StepArg = "6";
@@ -97,6 +100,7 @@ internal static class SequenceChecks
             Check(model.DocumentSource(3) == expected.Text(), "context move up " + model.ScriptStatus);
             Click("SaveRecipe");
             Click("CloseKey");
+            Check(menus.IsEffectivelyEnabled && !menuStatus.IsEffectivelyVisible, "closing sequence restores script menus");
             f.Click("OpenKey");
             f.Click("TreeKey");
             Check(!model.ScriptDirty && model.DocumentSource(3) == expected.Text(), "save and reopen");

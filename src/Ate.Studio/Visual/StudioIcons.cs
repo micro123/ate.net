@@ -22,7 +22,7 @@ public sealed partial class VisualDesk
 
     private Image ToolbarIcons()
     {
-        Shell.Find<Border>("Brand").Child = DesktopIcons.Create("studio", 26);
+        StudioUi.BindTitleBar(Shell);
         DesktopIcons.Command(Shell, "New", "new");
         DesktopIcons.Command(Shell, "Open", "open");
         DesktopIcons.Command(Shell, "Save", "save");

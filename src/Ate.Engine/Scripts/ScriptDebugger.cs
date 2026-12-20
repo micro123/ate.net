@@ -10,8 +10,17 @@ namespace Ate.Scripts;
 public enum DebugAction { Resume, Into, Over, Out }
 public sealed record SourceBreakpoint(string File, int Line, string Condition = "");
 public sealed record DebugPlan(SourceBreakpoint[] Points, string[] Watches);
+public sealed record ScriptFrame(string Function, string File, int Line);
+public sealed record ScriptVariable(string Name, string Value, string Type);
 public sealed record ScriptPause(string File, int Line, string Variables, string Stack,
-    string[] Watches, string Reason, int Depth);
+    string[] Watches, string Reason, int Depth)
+{
+    // Keep the text projections for the embedded console and driver probe. Studio navigates
+    // the original frames and displays types without parsing formatted user strings.
+    public ScriptFrame[] Frames { get; init; } = [];
+    public ScriptVariable[] Locals { get; init; } = [];
+    public string[] WatchTypes { get; init; } = [];
+}
 
 public sealed record DebugPoint(DebugPlan Plan, Func<ScriptPause, CancellationToken, Task<DebugAction>> OnPause)
 {
@@ -137,12 +146,20 @@ internal sealed class ScriptDebugger
         }
         if (reason != null)
         {
-            string stack = string.Join(" → ", frames.Take(12).Select(frame =>
-                $"{Clip(frame.FunctionName)} ({frame.Location.SourceFile}:{frame.Location.Start.Line})"));
+            var trace = frames.Take(12).Select(frame => new ScriptFrame(Clip(frame.FunctionName),
+                frame.Location.SourceFile!, frame.Location.Start.Line)).ToArray();
+            var locals = inspector.Variables();
+            var watches = _watches.Select(inspector.Watch).ToArray();
+            var pause = new ScriptPause(file, line,
+                string.Join("\n", locals.Select(v => $"{v.Name} = {v.Value}")),
+                string.Join(" → ", trace.Select(f => $"{f.Function} ({f.File}:{f.Line})")),
+                watches.Select(v => v.Value).ToArray(), reason, depth)
+            {
+                Frames = trace, Locals = locals, WatchTypes = watches.Select(v => v.Type).ToArray()
+            };
             _origin = owner;
             _depth = depth;
-            _action = ScriptWorker.Pause(new(file, line, inspector.Variables(), stack,
-                _watches.Select(inspector.Watch).ToArray(), reason, depth), Operation);
+            _action = ScriptWorker.Pause(pause, Operation);
         }
         return StepMode.Into;
     }
@@ -192,15 +209,23 @@ internal sealed class ScriptDebugger
         internal object Evaluate(string expression, string? expected = null) =>
             new Formula(expression, Primitive, propertyPaths: true).Evaluate(expected);
 
-        internal string Watch(string expression)
+        private static ScriptVariable Inspect(string name, JsValue value)
+        {
+            string type = value is JsArray ? "array" : value.Type.ToString().ToLowerInvariant();
+            return new(name, Describe(value, 2), type);
+        }
+
+        internal ScriptVariable Watch(string expression)
         {
             try
             {
                 if (expression.All(c => char.IsLetterOrDigit(c) || c is '_' or '.') &&
-                    Formula.Identifier(expression.Split('.')[0])) return Describe(Resolve(expression), 2);
-                return Clip(Convert.ToString(Evaluate(expression), CultureInfo.InvariantCulture)!);
+                    Formula.Identifier(expression.Split('.')[0])) return Inspect(expression, Resolve(expression));
+                object result = Evaluate(expression);
+                return new(expression, Clip(Convert.ToString(result, CultureInfo.InvariantCulture)!),
+                    result is string ? "string" : Formula.TypeName(result));
             }
-            catch (InvalidDataException e) { return "⚠ " + e.Message; }
+            catch (InvalidDataException e) { return new(expression, "⚠ " + e.Message, "错误"); }
         }
 
         private static string Describe(JsValue value, int depth)
@@ -221,20 +246,20 @@ internal sealed class ScriptDebugger
             return value is JsArray ? "[" + text + "]" : "{" + text + "}";
         }
 
-        internal string Variables()
+        internal ScriptVariable[] Variables()
         {
-            var rows = new List<string>();
+            var rows = new List<ScriptVariable>();
             foreach (var name in Scopes.SelectMany(s => s.BindingNames).Distinct()
                          .Where(name => Formula.Identifier(name) && !name.StartsWith("__ate", StringComparison.Ordinal)).Take(32))
             {
                 try
                 {
                     var value = Resolve(name);
-                    if (!value.IsObject() || Plain(value)) rows.Add($"{name} = {Describe(value, 2)}");
+                    if (!value.IsObject() || Plain(value)) rows.Add(Inspect(name, value));
                 }
                 catch (InvalidDataException) { /* Uninitialized lexical binding. */ }
             }
-            return string.Join("\n", rows);
+            return rows.ToArray();
         }
     }
 }

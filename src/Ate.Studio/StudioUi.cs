@@ -1,6 +1,7 @@
 using Ate.Controls;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Dsl;
 using SimpleSharp.Gui.Rendering;
 
 namespace Ate;
@@ -15,6 +16,33 @@ internal static class StudioUi
         Danger=Color.FromRgb(0xA52D40), Rose=Color.FromRgb(0xFDECEF);
     internal static Color Accent => Application.Current?.Theme.Accent ?? Color.FromRgb(0x075FAB);
     internal static Color Tint => Accent.Equals(Color.FromRgb(0x006859)) ? Mint : Color.FromRgb(0xE7F2FF);
+
+    internal static void BindTitleBar(DslComponent shell)
+    {
+        shell.Find<Border>("Brand").Child = DesktopIcons.Create("studio", 26);
+        var menus = shell.Find<MenuBar>("Menus");
+        var indicator = new MenuLock(menus) { Visible = !menus.IsEnabled, AccessibleName = "菜单暂不可用",
+            ToolTipText = "返回工作区后可使用菜单" };
+        // Reserve the slot in both states so the document title stays put.
+        shell.Find<Border>("MenuStatus").Child = indicator;
+        menus.Observe(Control.IsEnabledProperty, e => indicator.Visible = !e.NewValue);
+    }
+
+    private sealed class MenuLock(MenuBar menus) : Control
+    {
+        protected override void OnRender(RenderContext draw)
+        {
+            float w = Bounds.Width, h = Bounds.Height;
+            if (w < 14 || h < 16) return;
+            var background = menus.BackgroundColor ?? Canvas;
+            draw.FillRect(new(0, 0, w, h - 1), background);
+            draw.FillRect(new(0, h - 1, w, 1), menus.BorderColor ?? Line);
+            float x = w / 2 - 2, y = h / 2;
+            draw.StrokeRoundedRect(new(x - 3, y - 7, 6, 9), 3, 1.6f, Muted);
+            draw.FillRoundedRect(new(x - 5, y - 2, 10, 8), 1.5f, Muted);
+            draw.FillRoundedRect(new(x - 1, y, 2, 4), 1, background);
+        }
+    }
 
     internal static TextBlock Text(string text,float size=14,Color? ink=null,bool wrap=true) =>
         new() {Text=text,FontSize=size,Foreground=ink??Body,Wrap=wrap,VerticalContentAlignment=Alignment.Center};

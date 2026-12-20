@@ -237,7 +237,12 @@ public sealed partial class ConsoleViewModel : ObservableObject
     {
         if (!CanStop) return;
         CanStop = false;
-        if (StudioOpen) { ScriptPaused = false; ScriptStatus = "等待脚本停止…"; }
+        if (StudioOpen)
+        {
+            ScriptPaused = false;
+            if (LastPause != null) RefreshDebugger();
+            ScriptStatus = "等待脚本停止…";
+        }
         else if (DebugOpen) { DebugStatus = "等待调试退出并清理…"; Paused = false; }
         else Message = "已请求取消，等待所有工位退出并完成清理…";
         _cancel?.Cancel();

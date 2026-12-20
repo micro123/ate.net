@@ -196,7 +196,8 @@ internal static class ProductChecks
             Check(!project.ScriptDirty && project.LabInfo.Contains("measure / OUT"), "undo route");
             Click(session, shell, "DebugKey");
             Wait(session, () => project.Busy && !project.ScriptPaused);
-            Check(project.ScriptPaused && project.ScriptOutput.Contains("amps"), project.ScriptOutput);
+            Check(project.ScriptPaused && project.InspectionRows.Any(v => v.Name == "amps" && v.Type == "number"),
+                project.ScriptOutput);
             Capture(session, "studio-ide");
             Click(session, shell, "StopKey");
             Wait(session, () => project.Busy);

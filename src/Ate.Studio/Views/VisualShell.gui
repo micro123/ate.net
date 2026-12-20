@@ -71,11 +71,12 @@ component VisualShell {
                     MenuItem PublishMenu { Text: "生成独立运行包"; Shortcut: "Ctrl+Shift+B" }
                 }
             }
+            [left] Border MenuStatus { Width: 20; WindowTitleBar.HitMode: TitleBarHitMode.Drag }
             [center] Grid {
                 WindowTitleBar.HitMode: TitleBarHitMode.Drag
                 ColumnSpec: "*,auto"
                 ColumnSpacing: 8
-                Margin: "10,0"
+                Margin: "0,0,10,0"
                 TextBlock HeaderProject { Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center }
                 TextBlock Header { Grid.Column: 1; ScrollOnOverflow: true; Wrap: false; Foreground: theme.MutedForeground; VerticalAlignment: Center }
             }

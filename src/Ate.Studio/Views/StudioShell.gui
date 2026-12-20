@@ -77,6 +77,7 @@ component StudioShell {
                     Text: "调试"
                     MenuItem { Text: "运行仿真"; Shortcut: "Ctrl+F5"; IsEnabled: CanRunScript; on Click: bind(RunScriptsCommand) }
                     MenuItem { Text: "断点与监视"; Shortcut: "Ctrl+Alt+B"; on Click: bind(ShowBreakpointsCommand) }
+                    MenuItem { Text: "调用栈与变量"; IsEnabled: ScriptPaused; on Click: bind(ShowInspectionCommand) }
                     MenuItem { Text: "启动或继续调试"; Shortcut: "F5"; IsEnabled: CanDebugScript || ScriptPaused; on Click: bind(DebugScriptCommand) }
                     MenuItem { Text: "步过"; Shortcut: "F10"; IsEnabled: ScriptPaused; on Click: bind(StepOverCommand) }
                     MenuItem { Text: "跳出"; Shortcut: "Shift+F11"; IsEnabled: ScriptPaused; on Click: bind(StepOutCommand) }
@@ -90,6 +91,7 @@ component StudioShell {
                     MenuItem { Text: "导出运行包…"; IsEnabled: CanExportScript; on Click: bind(ExportPackageCommand) }
                 }
             }
+            [left] Border MenuStatus { Width: 20; WindowTitleBar.HitMode: TitleBarHitMode.Drag }
             [center] TextBlock ScriptCaption {
                 WindowTitleBar.HitMode: TitleBarHitMode.Drag
                 Text: ScriptTitle; Wrap: false; ScrollOnOverflow: true
@@ -163,7 +165,7 @@ component StudioShell {
                             Items: ["driver.js", "items.js", "flow.js", "lab.json", "@setup", "@variables", "@instruments", "@network", "@specifications", "@review", "@operator", "@plugins"]
                             ActiveItemId: "driver.js"
                         }
-                        [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "toolbox", "points"] }
+                        [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "inspection", "points", "toolbox"] }
                     }
                     [second] DockSplitLayout {
                         SplitId: "tools-height"
@@ -471,11 +473,12 @@ component StudioShell {
                         use Inset
                         Padding: "10,3"
                         Grid {
-                            ColumnSpec: "20,*,98"
+                            ColumnSpec: "20,*,auto,98"
                             ColumnSpacing: 6
                             Border OutputIcon {}
-                            TextBlock { Grid.Column: 1; use Meta; Text: DocumentInfo }
-                            Button LocateKey { Grid.Column: 2; Text: "定位源码"; on Click: bind(LocateErrorCommand) }
+                            TextBlock { Grid.Column: 1; use Meta; Text: ProjectInfo }
+                            TextBlock { Grid.Column: 2; use Meta; Text: ScriptTarget; Margin: "0,0,8,0" }
+                            Button LocateKey { Grid.Column: 3; Text: "定位源码"; on Click: bind(LocateErrorCommand) }
                         }
                     }
                     ScrollViewer {
@@ -484,6 +487,12 @@ component StudioShell {
                         TextBlock { Text: ScriptOutput; Wrap: true; VerticalContentAlignment: Start; VerticalAlignment: Start }
                     }
                 }
+            }
+            DockItem {
+                ItemId: "inspection"
+                Title: "调用栈与变量"
+                IsEnabled: !SequenceOpen
+                view ScriptInspection Inspection {}
             }
             DockItem {
                 ItemId: "points"
@@ -566,11 +575,19 @@ component StudioShell {
             Grid.Row: 4
             BackgroundColor: theme.Accent
             Padding: "12,0"
-            StatusBar StudioStatus {
-                Padding: "0,3"
-                TextBlock { Text: "仅仿真    /    JavaScript"; Foreground: theme.OnAccent; VerticalAlignment: Center }
-                Separator { Orientation: Vertical }
-                TextBlock { Text: ScriptStatus; Foreground: theme.OnAccent; VerticalAlignment: Center; Wrap: false }
+            Grid StatusLayout {
+                ColumnSpec: "*,280"
+                ColumnSpacing: 10
+                StatusBar StudioStatus {
+                    Padding: "0,3"
+                    TextBlock { Text: "仅仿真    /    JavaScript"; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                    Separator { Orientation: Vertical }
+                    TextBlock { Text: ScriptStatus; Foreground: theme.OnAccent; VerticalAlignment: Center; Wrap: false }
+                }
+                TextBlock FileStatus {
+                    Grid.Column: 1; Text: DocumentInfo; Foreground: theme.OnAccent; VerticalAlignment: Center
+                    FontSize: 13; Wrap: false; ScrollOnOverflow: true; HorizontalAlignment: End
+                }
             }
         }
     }

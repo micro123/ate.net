@@ -18,6 +18,90 @@ internal static partial class VisualChecks
         PngImage.Write(file,(int)ui.Window.PixelSize.Width,(int)ui.Window.PixelSize.Height,ui.Screenshot());
     }
 
+    internal static void StudioMenu(string root,string[] args)
+    {
+        using var app=new PcsWorkspace(root,backend:args.Contains("--win32") ? BackendKind.Win32 : BackendKind.Offscreen);
+        var ui=app.Ui;
+        var desk=app.Desk;
+        desk.AttachWindow(ui.Window);
+        var bar=desk.Shell.Find<MenuBar>("Menus");
+        var file=bar.Children.OfType<MenuButton>().Single(m=>m.Text=="文件");
+        var trigger=file.Children.OfType<Button>().Single();
+        ui.WaitForIdle();
+        var bounds=file.WindowBounds;
+        var slot=desk.Shell.Find<Border>("MenuStatus");
+        var title=desk.Shell.Find<TextBlock>("HeaderProject");
+        float titleLeft=title.WindowBounds.X;
+        void Shot(string name) => ViewShot(ui,"menu-"+name,args.Contains("--capture"));
+        void Hover() => ui.Move(bounds.X+bounds.Width/2,bounds.Y+bounds.Height/2);
+        void Appearance(bool locked)
+        {
+            ui.WaitForIdle();
+            Check(slot.Child!.IsEffectivelyVisible==locked && file.WindowBounds==bounds &&
+                bar.WindowBounds.Right<=slot.WindowBounds.X && slot.WindowBounds.Right<=title.WindowBounds.X &&
+                title.WindowBounds.X==titleLeft,"menu status and stable title position");
+            // Check the rendered label, not just the theme. A nested trigger may override the menu foreground.
+            var image=ui.Screenshot();
+            int width=(int)ui.Window.PixelSize.Width;
+            float scale=ui.Window.Scale;
+            (int Ink, int Paper) Range(Rect r)
+            {
+                int ink=255, paper=0;
+                for (int y=(int)((r.Y+4)*scale);y<(int)((r.Bottom-4)*scale);++y)
+                for (int x=(int)((r.X+3)*scale);x<(int)((r.Right-3)*scale);++x)
+                {
+                    int i=4*(width*y+x);
+                    int value=(image[i]+image[i+1]+image[i+2])/3;
+                    ink=Math.Min(ink,value);
+                    paper=Math.Max(paper,value);
+                }
+                return (ink,paper);
+            }
+            var label=Range(bounds);
+            var mark=Range(slot.WindowBounds);
+            Check(locked ? label.Ink is >=95 and <=135 && label.Paper is >=235 and <250 && mark.Ink<150 :
+                label.Ink<75 && label.Paper>=250 && mark.Ink>=250,$"menu locked={locked} ink/paper {label} mark {mark}");
+        }
+        Shot("enabled");
+        Appearance(false);
+        Hover();
+        Shot("hover");
+        app.Click(file);
+        Shot("open");
+        Check(ui.Context.FloatingWindows.Windows.Any(w=>w.IsOpen && w.Content is MenuView),"enabled menu opens");
+        ui.PressKey(Key.Escape);
+        ui.WaitForIdle();
+        app.Page("操作台");
+        app.Choose("Tools","工位与仪器");
+        Hover();
+        Shot("disabled");
+        Appearance(true);
+        Check(!trigger.IsEffectivelyEnabled && !ui.Context.TryFocus(trigger),"disabled menu cannot take focus");
+        app.Click(file);
+        Check(!ui.Context.FloatingWindows.Windows.Any(w=>w.IsOpen && w.Content is MenuView),"disabled menu cannot open");
+        Application.Current!.Theme=ConsoleBindings.StudioTheme(teal:true);
+        ui.Window.RequestResize(800,480);
+        Shot("compact");
+        Appearance(true);
+        ui.Window.RequestResize(1440,900);
+        ui.WaitForIdle();
+        var settings=(StationEditor)desk.Shell.Find<Border>("StationSettings").Child!;
+        app.Click(settings.CancelKey);
+        ui.Move(800,600);
+        Shot("restored");
+        Appearance(false);
+        Check(file.WindowBounds==bounds && trigger.IsEffectivelyEnabled && ui.Context.TryFocus(trigger),
+            "restored menu keeps its position and focus");
+        ui.PressKey(Key.Down);
+        ui.WaitForIdle();
+        Check(ui.Context.FloatingWindows.Windows.Any(w=>w.IsOpen && w.Content is MenuView),"keyboard menu after return");
+        ui.PressKey(Key.Escape);
+        ui.WaitForIdle();
+        Check(trigger.IsFocused,"Escape restores menu focus");
+        Shot("keyboard");
+        Console.WriteLine("Studio menu activation, disabled input and restored keyboard focus passed");
+    }
+
     internal static void StudioViews(string root,bool capture)
     {
         using (var app=new PcsWorkspace(root))

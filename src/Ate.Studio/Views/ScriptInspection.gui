@@ -1,0 +1,105 @@
+namespace Ate.Views
+using Ate
+
+style InspectionCell for TextBlock {
+    Wrap: false
+    ScrollOnOverflow: true
+    VerticalAlignment: Center
+    FontSize: 14
+}
+
+component ScriptInspection {
+    viewmodel ConsoleViewModel
+    Grid {
+        TextBlock {
+            Visible: !ScriptPaused
+            Text: "调试暂停后，在这里查看调用栈、监视和局部变量。"
+            Foreground: theme.StudioHint; Wrap: true; Margin: 12; VerticalAlignment: Start
+        }
+        Grid InspectionBody {
+            Visible: ScriptPaused
+            RowSpec: "auto,*"
+            Grid CompactBar {
+                Height: 30
+                ColumnSpec: "*,100"
+                Border { Grid.ColumnSpan: 2; BackgroundColor: theme.StudioCanvas }
+                TextBlock { Text: PausedFunction; Margin: "8,0"; use InspectionCell; Foreground: theme.Accent }
+                Button SwitchPane { Grid.Column: 1; Text: "查看调用栈"; use SubtleKey }
+            }
+            Grid Columns {
+                Grid.Row: 1
+                ColumnSpec: "190,*"
+                Grid StackPane {
+                    RowSpec: "30,*,auto"
+                    Border { Grid.RowSpan: 3; BackgroundColor: theme.Surface }
+                    Grid {
+                        ColumnSpec: "*,82"
+                        Border { Grid.ColumnSpan: 2; BackgroundColor: theme.StudioCanvas }
+                        TextBlock { Text: StackTitle; use InspectionCell; Margin: "8,0" }
+                        Button LocateFrameKey {
+                            Grid.Column: 1; Text: "定位源码"; use SubtleKey; FontSize: 13
+                            ToolTipText: "定位所选栈帧的源码，也可双击或按 Enter"
+                            on Click: bind(LocateFrameCommand)
+                        }
+                    }
+                    ListView<int> Frames {
+                        Grid.Row: 1
+                        AccessibleName: "调用栈"
+                        ItemHeight: 44
+                        SelectedKey: bind(SelectedFrame, mode: TwoWay)
+                        repeat frame: StackRow in StackRows key frame.Id {
+                            Grid {
+                                Margin: "6,1"
+                                ColumnSpec: "18,*"
+                                RowSpec: "*,*"
+                                TextBlock { Text: "▶"; Visible: Current; Foreground: theme.Accent; VerticalAlignment: Center; FontSize: 12 }
+                                TextBlock { Grid.Column: 1; Text: Function; use InspectionCell }
+                                TextBlock { Grid.Column: 1; Grid.Row: 1; Text: Location; use Meta }
+                            }
+                        }
+                    }
+                    Grid Scope {
+                        Grid.Row: 2
+                        Height: 24
+                        ColumnSpec: "auto,*"
+                        Border { Grid.ColumnSpan: 2; BackgroundColor: theme.StudioCanvas }
+                        TextBlock { Text: "变量范围"; use Meta; Margin: "8,0" }
+                        TextBlock { Grid.Column: 1; Text: PausedFunction; use Meta; Foreground: theme.Accent }
+                    }
+                }
+                Grid ValuePane {
+                    Grid.Column: 1
+                    RowSpec: "*,auto"
+                    Border { BackgroundColor: theme.Surface }
+                    DataGrid<int> Values {
+                        AccessibleName: "当前帧的监视和局部变量"
+                        ItemHeight: 27
+                        HeaderHeight: 30
+                        HeaderBackground: theme.StudioCanvas
+                        AlternatingRowBackground: theme.StudioCanvas
+                        ColumnDefinitions: [
+                            new DataGridColumn("source", "来源", 56),
+                            new DataGridColumn("name", "名称或表达式", 150),
+                            new DataGridColumn("value", "值", 160),
+                            new DataGridColumn("type", "类型", 90),
+                        ]
+                        repeat entry: InspectionRow in InspectionRows key entry.Id {
+                            DataGridRow {
+                                TextBlock { Text: Source; use InspectionCell; Foreground: theme.MutedForeground }
+                                TextBlock { Text: Name; use InspectionCell }
+                                TextBlock { Text: Value; use InspectionCell; Foreground: theme.Accent }
+                                TextBlock { Text: Type; use InspectionCell; Foreground: theme.MutedForeground }
+                            }
+                        }
+                    }
+                    Grid Detail {
+                        Grid.Row: 1; Height: 52; Visible: false
+                        ColumnSpec: "*,60"; ColumnSpacing: 4
+                        TextBox DetailText { AccessibleName: "变量详情"; IsReadOnly: true; AcceptsReturn: true; FontSize: 14 }
+                        Button CloseDetail { Grid.Column: 1; Text: "收起"; ToolTipText: "收起详情  Esc" }
+                    }
+                }
+            }
+        }
+    }
+}

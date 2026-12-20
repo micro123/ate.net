@@ -347,7 +347,11 @@ public sealed partial class ConsoleViewModel
                 ScriptStatus = status;
                 ScriptOutput = output;
                 Busy = CanStop = false;
-                if (debug) EditScript(_scriptIndex);
+                if (debug)
+                {
+                    EditScript(_scriptIndex);
+                    ShowOutput();
+                }
                 _cancel?.Dispose();
                 _cancel = null;
             });

@@ -30,6 +30,12 @@ theme ConsoleTheme : Default {
     Color StudioGood: Color.FromRgb(0x086553)
     Color StudioMint: Color.FromRgb(0xDFF4EC)
 
+    style "MenuBar:disabled" {
+        BackgroundColor: Color.FromRgb(0xF1F3F5)
+        BorderColor: Color.FromRgb(0xDFE4EA)
+    }
+    style "MenuBar:disabled TextBlock" { Foreground: Color.FromRgb(0x656F7B) }
+
     default style for Border {
         Padding: 0
         CornerRadius: 0
