@@ -36,7 +36,7 @@
 - 复核时，同名测项和循环调用不能仅由名称或毫秒时间定位。使用引擎的调用标识把归档读数与步骤关联，波形追溯到采集调用，复算前已有的工况则以记录来源和通道追溯。无可靠对应关系时不提供跳转。
 - 组合界面使用 GUI DSL。读数、趋势工具栏和通道表共用布局，Studio 的来源、详情和过程表、Runner 的监视面板分开定义。C# 保留绘制、数据投影、命令和窗口尺寸适配。
 
-布局入口为 [MonitorView.gui](../src/Ate.Controls/MonitorView.gui) 和 [NumericReadout.gui](../src/Ate.Controls/NumericReadout.gui)。Studio 通过 [MonitorSources.gui](../src/Ate.Studio/Views/MonitorSources.gui)、[MonitorInspector.gui](../src/Ate.Studio/Views/MonitorInspector.gui) 和 [RunJournal.gui](../src/Ate.Studio/Views/RunJournal.gui) 提供复核操作。[RunnerWindow.gui](../src/Ate.Runner/Views/RunnerWindow.gui) 复用同一个监视控件。应用控件留在 ate.net，执行内核无需依赖 GUI。
+布局入口为 [MonitorView.gui](../src/Ate.Controls/MonitorView.gui) 和 [NumericReadout.cs](../src/Ate.Controls/NumericReadout.cs)。Studio 通过 [MonitorSources.gui](../src/Ate.Studio/Views/MonitorSources.gui)、[MonitorInspector.gui](../src/Ate.Studio/Views/MonitorInspector.gui) 和 [RunJournal.gui](../src/Ate.Studio/Views/RunJournal.gui) 提供复核操作。[RunnerWindow.gui](../src/Ate.Runner/Views/RunnerWindow.gui) 复用同一个监视控件。读数、限值带和趋势图复用 `SimpleSharp.Gui.Measurement`，监视页及判定文案由 ATE 维护，执行内核无需依赖 GUI。
 
 ## 验收计划
 

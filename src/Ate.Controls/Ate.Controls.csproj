@@ -8,6 +8,7 @@
     <EmbeddedResource Include="Assets/Icons/*.png" LogicalName="Ate.Icons.%(Filename)%(Extension)" />
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui/SimpleSharp.Gui.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Measurement/SimpleSharp.Gui.Measurement.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.RuntimeDsl/SimpleSharp.Gui.RuntimeDsl.csproj" />
   </ItemGroup>
   <Import Project="$(SimpleSharpRoot)/tools/SimpleSharp.Gui.DslCompiler/SimpleSharp.Gui.Dsl.targets" />

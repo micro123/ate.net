@@ -1,4 +1,6 @@
 using SimpleSharp.TestEngine;
+using SimpleSharp.SignalProcessing;
+using SimpleSharp.Data;
 
 namespace Ate;
 
@@ -20,8 +22,7 @@ public sealed class MeasurementSeries
     private readonly TestVerdict[]? _verdicts;
     private readonly TestStepResult?[]? _steps;
     private readonly double[]? _times;
-    private const int BlockSize = 64;
-    private readonly (int Min, int Max, int Alert)[] _blocks;
+    public MeasurementTrace Trace { get; }
     public string Key { get; }
     public string Title { get; }
     public string Unit { get; }
@@ -38,7 +39,6 @@ public sealed class MeasurementSeries
     public double Mean { get; }
     public int Failures { get; }
     public int Reviews { get; }
-    private readonly int _firstAlert = -1;
     public bool HasAlert => Failures + Reviews > 0;
 
     public static MeasurementSeries FromSamples(string key, string title, string unit,
@@ -65,21 +65,8 @@ public sealed class MeasurementSeries
     public (int First, int Last) Range(double from, double to)
     {
         if (!double.IsFinite(from) || !double.IsFinite(to) || from > to) throw new InvalidDataException("显示范围无效");
-        int start = Bound(from, false);
-        int end = Bound(to, true) - 1;
-        return end < start ? (-1, -1) : (start, end);
-        int Bound(double x, bool after)
-        {
-            int a = 0, b = Count;
-            while (a < b)
-            {
-                int mid = a + (b - a) / 2;
-                var value = Position(mid);
-                if (value < x || after && value == x) a = mid + 1;
-                else b = mid;
-            }
-            return a;
-        }
+        var range = Trace.Range(from, to);
+        return range.IsEmpty ? (-1, -1) : ((int)range.Start, (int)range.End - 1);
     }
 
     internal MeasurementSeries(string key, string title, string unit, double[] values, string node = "",
@@ -98,35 +85,22 @@ public sealed class MeasurementSeries
         _verdicts = verdicts;
         _steps = steps;
         _times = times;
-        _blocks = Count > 1600 ? new (int, int, int)[(Count + BlockSize - 1) / BlockSize] : [];
-        double low = double.PositiveInfinity, high = double.NegativeInfinity, mean = 0;
-        int n = 0;
-        for (int i = 0; i < Count; i++)
+        int failures = 0, reviews = 0;
+        var accumulator = new SampleStatisticsAccumulator();
+        Trace = new(values, start, periodMs ?? 1, times, i =>
         {
-            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
             var state = State(i);
-            if (_firstAlert < 0 && state is not (ReadingState.Pass or ReadingState.Unrated)) _firstAlert = i;
-            if (state is ReadingState.Low or ReadingState.High or ReadingState.Fail) Failures++;
-            if (state is ReadingState.Missing or ReadingState.Review) Reviews++;
-            double v = values[i];
-            if (_blocks.Length > 0)
-            {
-                ref var block = ref _blocks[i / BlockSize];
-                if (i % BlockSize == 0) block = (i, i, -1);
-                if (v < values[block.Min]) block.Min = i;
-                if (v > values[block.Max]) block.Max = i;
-                if (block.Alert < 0 && state is not (ReadingState.Pass or ReadingState.Unrated)) block.Alert = i;
-            }
-            if (!double.IsFinite(v)) continue;
-            low = Math.Min(v, low);
-            high = Math.Max(v, high);
-            n++;
-            double delta = v - mean;
-            mean = double.IsFinite(delta) ? mean + delta / n : mean * ((n - 1d) / n) + v / n;
-        }
-        Min = n == 0 ? double.NaN : low;
-        Max = n == 0 ? double.NaN : high;
-        Mean = n == 0 ? double.NaN : mean;
+            if (state is ReadingState.Low or ReadingState.High or ReadingState.Fail) ++failures;
+            if (state is ReadingState.Missing or ReadingState.Review) ++reviews;
+            accumulator.Add(values[i]);
+            return state is not (ReadingState.Pass or ReadingState.Unrated);
+        }, token);
+        Failures = failures;
+        Reviews = reviews;
+        var stats = accumulator.Snapshot;
+        Min = stats.Minimum ?? double.NaN;
+        Max = stats.Maximum ?? double.NaN;
+        Mean = stats.Mean ?? double.NaN;
     }
 
     public ReadingState State(int index)
@@ -178,47 +152,10 @@ public sealed class MeasurementSeries
         finally { File.Delete(temp); }
     }
 
-    public double Position(int index) => _times?[index] ?? Start + index * (PeriodMs ?? 1);
+    public double Position(int index) => Trace.Position(index);
     public string Axis(int index) => PeriodMs == null && !HasOriginalTimes ? $"#{Position(index):G}" : $"{Position(index):G8} ms";
-    public int NextAlert(int after)
-    {
-        if (!HasAlert) return -1;
-        int i = after + 1;
-        while (i < Count)
-        {
-            if (_blocks.Length > 0 && i % BlockSize == 0)
-            {
-                int found = _blocks[i / BlockSize].Alert;
-                if (found >= 0) return found;
-                i += BlockSize;
-            }
-            else
-            {
-                if (State(i) is not (ReadingState.Pass or ReadingState.Unrated)) return i;
-                i++;
-            }
-        }
-        return _firstAlert;
-    }
-
-    // Long captures are indexed once on the reader thread. Only the two partial blocks need a raw scan.
-    public (int Min, int Max) Extrema(int start, int endExclusive)
-    {
-        int min = start, max = start;
-        for (int i = start; i < endExclusive;)
-        {
-            int a = i, b = i;
-            if (_blocks.Length > 0 && i % BlockSize == 0 && i + BlockSize <= endExclusive)
-            {
-                (a, b, _) = _blocks[i / BlockSize];
-                i += BlockSize;
-            }
-            else i++;
-            if (_values[a] < _values[min]) min = a;
-            if (_values[b] > _values[max]) max = b;
-        }
-        return (min, max);
-    }
+    public int NextAlert(int after) => Trace.NextMarked(after);
+    public (int Min, int Max) Extrema(int start, int endExclusive) => Trace.Extrema(start, endExclusive);
 
     // A local review band is valid only for measurements without a test decision.
     public bool CanSetBand => Limits == null && Rule.Length == 0 &&

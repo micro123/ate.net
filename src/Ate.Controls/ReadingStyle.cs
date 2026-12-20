@@ -20,12 +20,4 @@ internal static class ReadingStyle
     };
 
     internal static string N(double value) => double.IsFinite(value) ? value.ToString("G7") : "—";
-    // The half-scale form also works when high - low overflows.
-    internal static double Fraction(double value, double low, double high)
-    {
-        if (low == high) return value < low ? 0 : value > high ? 1 : .5;
-        double width = high - low;
-        return double.IsFinite(width) ? (value - low) / width :
-            (value / 2 - low / 2) / (high / 2 - low / 2);
-    }
 }
