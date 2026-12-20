@@ -169,14 +169,22 @@ public static class ScriptBench
     internal static IEnumerable<Reading> Readings(TestRunResult run) =>
         run.Steps.Select(step => ReadStep(run.PlanId,step)).OfType<Reading>();
 
-    public static VerdictRow[] Rows(TestRunResult run) => Readings(run)
-        .Select(r => new VerdictRow(r.Verdict, r.Label, $"{r.Value:G7} {r.Unit}",
-            r.High == null ? "仅记录" : $"[{r.Low:G}, {r.High:G}]"))
-        .Concat(run.Steps.SelectMany(s => Components.ComponentLine.Read(s.Outputs))
-            .Select(f => new VerdictRow(f.Verdict, f.Name, f.Reading, f.Rule)))
-        .Concat(run.Steps.SelectMany(s => Visual.PcsFinding.Read(s.Outputs))
-            .Select(f => new VerdictRow(f.Verdict, f.Name, f.Reading, f.Rule)))
+    public static VerdictRow[] Rows(TestRunResult run) => ResultRows(run).Select(entry => entry.Row)
         .OrderByDescending(r => r.Verdict == TestVerdict.Fail).ToArray();
+
+    // Keep each scalar attached to its original scan point until the caller
+    // finishes its projection. Repeated labels are not unique identifiers.
+    internal static IEnumerable<(VerdictRow Row, TestStepResult? Scalar)> ResultRows(TestRunResult run)
+    {
+        foreach (var step in run.Steps)
+            if (ReadStep(run.PlanId, step) is { } r)
+                yield return (new(r.Verdict, r.Label, $"{r.Value:G7} {r.Unit}",
+                    r.High == null ? "仅记录" : $"[{r.Low:G}, {r.High:G}]"), step);
+        foreach (var f in run.Steps.SelectMany(s => Components.ComponentLine.Read(s.Outputs)))
+            yield return (new(f.Verdict, f.Name, f.Reading, f.Rule), null);
+        foreach (var f in run.Steps.SelectMany(s => Visual.PcsFinding.Read(s.Outputs)))
+            yield return (new(f.Verdict, f.Name, f.Reading, f.Rule), null);
+    }
 
     public static IEnumerable<string> Describe(TestRunResult run)
     {

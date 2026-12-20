@@ -2,11 +2,30 @@ namespace Ate.Runner
 
 layout for RunnerCard {
     Grid Slot {
-        ColumnSpacing: 8
-        TextBlock NameLabel { Wrap: false; ScrollOnOverflow: true; Foreground: theme.Accent; VerticalAlignment: Center }
-        Button Pick { Visible: false; Padding: "4,0"; on Click { SelectStation() } }
-        TextBox SerialEditor { Grid.Column: 1 }
-        TextBlock Result { Grid.Column: 2; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
-        TextBlock Note { Grid.Row: 2; Grid.ColumnSpan: 2; Wrap: false; ScrollOnOverflow: true; FontSize: 15; VerticalAlignment: Center; Foreground: theme.MutedForeground; Visible: false }
+        Button Pick {
+            Padding: 0; BorderColor: theme.Hairline; CornerRadius: 5
+            HorizontalContentAlignment: Stretch; VerticalContentAlignment: Stretch
+            on Click { SelectStation() }
+            Grid Face {
+                ColumnSpec: "48,*,auto"; ColumnSpacing: 10; Margin: "10,0"
+                Border Tag {
+                    VerticalAlignment: Center; CornerRadius: 5; Height: 36
+                    TextBlock NameLabel {
+                        Wrap: false; ScrollOnOverflow: true; FontSize: 19
+                        VerticalAlignment: Center; HorizontalAlignment: Center
+                    }
+                }
+                Grid Description {
+                    Grid.Column: 1; RowSpec: "auto,auto"; VerticalAlignment: Center
+                    TextBlock SerialText { use ShelfTitle }
+                    TextBlock Note { Grid.Row: 1; use ShelfNote; Margin: "0,4,0,0" }
+                }
+                Border StatusTag {
+                    Grid.Column: 2; Padding: "10,4"; CornerRadius: 4; VerticalAlignment: Center; HorizontalAlignment: End
+                    TextBlock Result { Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+                }
+            }
+        }
+        TextBox SerialEditor { Height: 44; VerticalAlignment: Center; CornerRadius: 4 }
     }
 }

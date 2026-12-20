@@ -135,9 +135,13 @@ internal static class OperatorChecks
         }
         Check(!model.Running && model.Confirmed == 0 && model["D"].Serial == "SN-GUID", "scanner must not launch");
         model["C"].Serial = model["B"].Serial.ToLowerInvariant();
+        Check(bindings.Cards["B"].Result.Text == "重号" && bindings.Cards["C"].Result.Text == "重号" &&
+            bindings.Cards["A"].Result.Text != "重号", "mark both colliding serial numbers");
         Button("ConfirmKey");
         Check(model.Confirmed == 0 && !Directory.Exists(storage), "same-batch duplicate");
         model["C"].Serial = "SN-GUIC";
+        Check(bindings.Cards["B"].Result.Text != "重号" && bindings.Cards["C"].Result.Text != "重号",
+            "clear both duplicate indicators when corrected");
         Button("ConfirmKey");
         Check(model.Confirmed == 1 && model.Prompt.Contains("核对工位"), "first step");
         model["B"].Serial = "SN-GUIB2";

@@ -74,6 +74,8 @@
 
 将独立发布的 Runner 和示例压缩包分别解压，在 Runner 打开示例包内 packages 目录的 .atepkg。选择 Converter、Temperature、DigitalIO 或 Amplifier，按[模拟件编号表](docs/virtual-products.md#用-runner-运行一批)录入合格、超限或异常件并逐项确认。项目源码与四种模型参数放在示例包的 projects 目录，Studio 可直接打开。示例包与两个应用均可按下文重新生成。
 
+Runner 测试结束后，顶部按工件统计，右侧优先显示异常原因和超限读数。点「只看问题」筛选，点左侧工位或在表格中按 Enter 查看该件全部读数。查看单个工位不会改变整批签收的范围。参见[操作台复核示例](docs/virtual-products.md#在操作台复核这一批)。
+
 ## VirtualLab 快速体验
 
 1. 启动 `Ate.Studio.exe --lab`，首次会创建 VirtualLab。切换到 driver.js，选择右侧断点行 5，点“调试”。点“继续”可以在卸载时再次暂停。在“台架与测试项”点“编辑设备接线”修改设备角色对应的驱动、通道与资源，点“应用接线”写入草稿。退出前请保存。
@@ -227,6 +229,7 @@ dotnet build tests/Ate.Checks/Ate.Checks.csproj -c Release
 dotnet run --project tests/Ate.Checks -c Release --no-build
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --products
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --managed --capture
+dotnet run --project tests/Ate.Checks -c Release --no-build -- --runner-review --capture --sample
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --studio-menu --win32
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --platform
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --modules --published

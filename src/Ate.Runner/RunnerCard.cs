@@ -7,60 +7,98 @@ public sealed partial class RunnerCard : ContainerControl
 {
     private readonly RunnerModel _model;
     private readonly RunnerStation _station;
+    private bool _showNote;
+    private bool _tiles;
+    private bool _duplicate;
     internal TextBox Input => SerialEditor;
+    internal event Action<string>? Picked;
 
     internal RunnerCard(RunnerModel model, RunnerStation station)
     {
         InitializeLayout();
         _model = model;
         _station = station;
-        NameLabel.Text = Pick.Text = station.Id;
-        NameLabel.ToolTipText = Pick.ToolTipText = "工位 " + station.Id;
-        NameLabel.Visible = !model.Independent;
-        Pick.Visible = model.Independent;
-        Pick.Content = new TextBlock { Text = station.Id, ScrollOnOverflow = true, Wrap = false,
-            FontSize = 16, VerticalAlignment = Alignment.Center };
+        NameLabel.Text = station.Id;
         SerialEditor.AccessibleName = $"工位 {station.Id} 产品编号";
-        SerialEditor.GotFocus += (_, _) => SelectStation();
+        SerialEditor.GotFocus += (_, _) => _model.Select(_station.Id);
         SerialEditor.Observe(TextBox.TextProperty, e => station.Serial = e.NewValue);
         Refresh();
     }
 
-    private void SelectStation() => _model.Select(_station.Id);
-
-    internal void Layout(bool tiles, bool compact, int width)
+    private void SelectStation()
     {
-        Note.Visible = tiles && !compact;
-        Slot.RowSpec = tiles ? compact ? "44,*" : "*,58,*" : "*";
-        Result.FontSize = _model.Single ? 14 : tiles && !compact ? 20 : 16;
-        NameLabel.FontSize = width <= 44 ? 22 : 16;
-        Slot.ColumnSpec = tiles ? $"{width},*" : _model.Single ? "28,*,112" : $"{width},*,120";
-        Grid.SetColumn(Result, tiles ? 1 : 2);
-        Grid.SetRow(SerialEditor, tiles ? 1 : 0);
-        Grid.SetColumn(SerialEditor, tiles ? 0 : 1);
-        Grid.SetColumnSpan(SerialEditor, tiles ? 2 : 1);
+        if (_model.Select(_station.Id)) Picked?.Invoke(_station.Id);
     }
 
-    internal void Refresh()
+    internal void ShowDuplicate(bool duplicate, bool selected)
+    {
+        if (_duplicate == duplicate) return;
+        _duplicate = duplicate;
+        Refresh(selected);
+    }
+
+    internal void Layout(bool tiles, bool compact, int width, float height)
+    {
+        _showNote = height >= (tiles ? 110 : 64);
+        _tiles = tiles;
+        int edge = compact ? 6 : 12;
+        bool tall = height >= (tiles ? 156 : 110);
+        NameLabel.FontSize = _station.Id.Length == 1 ? tall ? 25 : 20 : compact ? 14 : 16;
+        Tag.Height = tall ? 48 : compact ? 30 : 36;
+        SerialText.FontSize = tall ? 22 : compact ? 16 : 19;
+        Note.FontSize = tall ? 16 : 14;
+        Result.FontSize = compact ? 14 : 16;
+        StatusTag.Padding = new(compact ? 6 : 10, compact ? 3 : 5);
+        Pick.Padding = new(edge, 0);
+        Face.RowSpec = tiles ? compact ? "40,*" : "*,*" : "*";
+        Face.ColumnSpec = tiles ? $"{width},*" : $"{width},*,auto";
+        Face.ColumnSpacing = compact ? 6 : 10;
+        Grid.SetColumn(StatusTag, tiles ? 1 : 2);
+        Grid.SetRow(Description, tiles ? 1 : 0);
+        Grid.SetColumn(Description, tiles ? 0 : 1);
+        Grid.SetColumnSpan(Description, tiles ? 2 : 1);
+        SerialEditor.VerticalAlignment = tiles ? Alignment.End : Alignment.Center;
+        SerialEditor.Margin = tiles ? new(edge, 0, edge, Math.Max(2, (height - 88) * .25f))
+            : new(edge + width + Face.ColumnSpacing, 0, compact ? 78 : 96, 0);
+        Refresh();
+    }
+
+    internal void Refresh(bool? scoped = null)
     {
         if (SerialEditor.Text != _station.Serial) SerialEditor.Text = _station.Serial;
-        SerialEditor.IsEnabled = _station.Job.CanEdit;
-        if (_model.Independent)
+        var job = _station.Job;
+        bool locked = job.Running || job.Finished;
+        bool idleRecovery = _model.Bench.Recovering && !locked;
+        SerialEditor.IsEnabled = job.CanEdit;
+        SerialEditor.Visible = !locked && !idleRecovery;
+        Description.Visible = locked || idleRecovery;
+        bool selected = scoped ?? (_model.Independent && _model.Selected == _station.Id);
+        Pick.NormalColor = selected ? RunnerTone.Active.Fill : Color.White;
+        Pick.BorderColor = selected ? RunnerTone.Active.Ink : Color.FromRgb(0xD8E1EA);
+        Tag.BackgroundColor = selected ? RunnerTone.Active.Ink : RunnerTone.Neutral.Fill;
+        NameLabel.Foreground = selected ? Color.White : RunnerTone.Neutral.Ink;
+        SerialText.Text = idleRecovery ? "无待交接记录" : _station.Serial;
+        var result = _station.Result;
+        string state = idleRecovery ? "空闲" : result?.Status ?? (locked || _station.State == "未接纳" ? _station.State :
+            string.IsNullOrWhiteSpace(_station.Serial) ? "待录入" : job.NeedsCheck ? "待确认" : "已录入");
+        if (_duplicate && job.CanEdit) state = "重号";
+        var tone = RunnerTone.For(state);
+        Result.Text = job.ReceiptPending && _model.Independent ? state + " · 待签收" : state;
+        Result.Foreground = tone.Ink;
+        SerialEditor.ToolTipText = state == "重号" ? "该编号也在其他工位，请核对后重新录入。" : null;
+        StatusTag.BackgroundColor = tone.Fill;
+        string description = result switch
         {
-            bool active = _model.Active == _station.Job;
-            Pick.NormalColor = active ? Color.FromRgb(0x075FAB) : Color.White;
-            Pick.HoverColor = active ? Color.FromRgb(0x075599) : Color.FromRgb(0xEAF3FA);
-            Pick.PressedColor = active ? Color.FromRgb(0x06477F) : Color.FromRgb(0xD6E1E9);
-            ((TextBlock)Pick.Content!).Foreground = active ? Color.White : Color.FromRgb(0x075FAB);
-        }
-        Result.Text = !_model.Independent || _station.Job.Running || _station.Job.Finished || _station.Serial == ""
-            ? _station.State : _station.Job.NeedsCheck ? "待确认" : "就绪";
-        if (_station.Job.ReceiptPending && _model.Independent) Result.Text = _station.State.Split(' ')[0] + " · 待签收";
-        Note.ToolTipText = Note.Text = Result.ToolTipText = _station.Summary;
-        Result.Foreground = Color.FromRgb(_station.State.Split(' ')[0] switch
-        {
-            "合格" => 0x116737u, "超限" or "异常" or "待复核" => 0xB12230u, "运行中" => 0x075FABu, _ => 0x364D64u
-        });
+            null => _station.Summary,
+            { Status: "合格" } => $"{result.Rows.Length} 项读数    ·    {result.Elapsed.TotalSeconds:F2} s",
+            { Status: "超限", Rows: [var first, ..] } when first.Row.Status == "超限" =>
+                _tiles ? $"{first.Row.Label}   {first.Row.Reading}" :
+                    $"{first.Row.Label}   {first.Row.Reading}   {first.Deviation}".TrimEnd(),
+            _ => ReviewLine.Reason(result)
+        };
+        Note.Text = description;
+        Note.Visible = _showNote && description.Length > 0;
+        Pick.ToolTipText = Pick.AccessibleName = $"工位 {_station.Id}  {_station.Serial}  {Result.Text}  {description}".TrimEnd();
     }
 
     protected override Size OnMeasure(Size available) => LayoutRoot.Measure(available);

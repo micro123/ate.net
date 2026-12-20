@@ -32,7 +32,8 @@ internal sealed record ExecutionIdentity(Guid Batch, string PackageId, string Pr
             throw new InvalidDataException($"必需报告或过程证据未通过核验。{run.StationId} {run.State} 报告 {record.ReportVerified} {record.Evidence}");
     }
 
-    internal async Task<TestRunResult[]> VerifyLocked(string storage, Guid[]? expectedRuns)
+    internal async Task<TestRunResult[]> VerifyLocked(string storage, Guid[]? expectedRuns,
+        Action<ArchivedRun>? onVerified = null)
     {
         var archive = new RunArchive(storage);
         var results = new Dictionary<string, TestRunResult>();
@@ -40,6 +41,7 @@ internal sealed record ExecutionIdentity(Guid Batch, string PackageId, string Pr
         {
             Check(record);
             results.Add(record.Run.StationId, record.Run);
+            onVerified?.Invoke(record);
         }
         return Stations.Select(s => results[s.Id]).ToArray();
     }

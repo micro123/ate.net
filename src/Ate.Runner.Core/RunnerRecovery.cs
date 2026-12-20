@@ -1,15 +1,41 @@
 using System.Security.Cryptography;
+using Ate.Outputs;
 using SimpleSharp.TestEngine;
 
 namespace Ate.Runner;
 
-internal sealed record RecoveredRun(RunTicket Ticket, TestRunResult[] Results, bool Reviewed);
+internal sealed record RecoveredRun(RunTicket Ticket, TestRunResult[] Results, bool Reviewed, RecoveredViews? Views);
+
+// Project each station while its verified archive is open. Only publish the
+// projected data after the whole ticket has passed the recovery checks.
+internal sealed class RecoveredViews
+{
+    internal Dictionary<string, MeasurementSeries[]> Readings { get; } = [];
+    private readonly List<VisualOutputs> _pages = [];
+    internal OutputFrame? Frame => _pages.Count == 0 ? null : VisualOutputs.Frame(_pages);
+    internal string Error { get; private set; } = "";
+
+    internal void Read(ArchivedRun record)
+    {
+        try
+        {
+            Readings.Add(record.Run.StationId, MeasurementBook.Read(record));
+            if (record.Snapshot is { Display.Pages.Length: > 0 } or { Schema: 2 })
+                _pages.Add(VisualOutputs.Read(record));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // A partial run can be signed off, but cannot be replayed as complete.
+            Error += $"{record.Run.StationId} 归档无法完整回放，请复核运行记录。 ";
+        }
+    }
+}
 
 internal sealed partial class RunnerLedger
 {
     internal bool HasPending => Directory.Exists(Pending) && Directory.EnumerateFiles(Pending, "*.json").Any();
 
-    internal async Task Recover(RunnerBench bench)
+    internal async Task Recover(RunnerBench bench, bool restoreViews = false)
     {
         await RecoverDebug().ConfigureAwait(false);
         if (!HasPending) return;
@@ -44,7 +70,8 @@ internal sealed partial class RunnerLedger
                     ticket.Wiring == null && identity.StationProfileHash != null)
                     throw new InvalidDataException("准入工位配置丢失或已更改。");
                 ticket.Check(original);
-                var results = await Verify(ticket, ticket.Runs).ConfigureAwait(false);
+                var views = restoreViews ? new RecoveredViews() : null;
+                var results = await Verify(ticket, ticket.Runs, views == null ? null : views.Read).ConfigureAwait(false);
                 bool reviewed = Reviewed(ticket);
                 if (identity.Stations.Any(s => !occupied.Add(s.Id)))
                     throw new InvalidDataException("同一工位存在多条未交接批次。");
@@ -55,7 +82,7 @@ internal sealed partial class RunnerLedger
                 }
                 File.Delete(RunnerPaths.Writing(instance.State, id));
                 package = original;
-                records.Add(new(ticket, results, reviewed));
+                records.Add(new(ticket, results, reviewed, views));
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {

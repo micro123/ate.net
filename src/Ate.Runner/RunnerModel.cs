@@ -25,10 +25,12 @@ public sealed partial class RunnerModel : ObservableObject
     {
         CanChange = Bench.CanChange;
         LocalAllowed = Bench.LocalAllowed;
+        CanPrepare = Bench.CanStart;
         foreach (var job in Bench.Jobs) JobChanged?.Invoke(job);
     }
 
     [Observable] private bool _localAllowed = true;
+    [Observable] private bool _canPrepare;
     internal RunPackage? Package => Bench.Package;
     public OperatorPlan Operation => Bench.Operation;
     internal bool Single => Package?.Visual?.HasInspectionPlan == true && Operation.Order.Length == 1;
@@ -109,6 +111,7 @@ public sealed partial class RunnerModel : ObservableObject
     public void Configure(StationProfile? profile) => Bench.Configure(profile);
 
     private string _overview = "";
+    internal string Overview => _overview;
     private void Refresh()
     {
         EditingDone?.Invoke();
@@ -119,7 +122,7 @@ public sealed partial class RunnerModel : ObservableObject
         if (Package is not { } release)
         {
             Loaded = HasPages = false;
-            Workflow = Info = Details = "";
+            _overview = Workflow = Info = Details = "";
             SerialHint = "产品序列号";
             Title = "尚未装载运行包";
             Caption = StandbyCaption;
@@ -157,7 +160,10 @@ public sealed partial class RunnerModel : ObservableObject
         var plan = release.Stations;
         foreach (var job in Bench.Jobs)
             if (!job.Finished) job.Details = details;
-        Selected = plan.ScanOrder[0];
+        Selected = Bench.Recovering
+            ? plan.ScanOrder.FirstOrDefault(id => Bench[id].Job.ReceiptPending) ??
+                plan.ScanOrder.FirstOrDefault(id => Bench[id].Job.Finished) ?? plan.ScanOrder[0]
+            : plan.ScanOrder[0];
         _active = Bench[Selected].Job;
         Loaded = true;
         HasPages = DisplayPages.Length > 0;
@@ -200,6 +206,7 @@ public sealed partial class RunnerModel : ObservableObject
     private void Publish()
     {
         var job = _active;
+        CanPrepare = Bench.CanStart;
         Preparing = job is { Preparing:true, Running:false, Finished:false };
         StopText = Preparing ? "放弃准备" : Independent ? "取消本站" : "取消运行";
         NeedsCheck = job?.NeedsCheck == true;
@@ -207,10 +214,10 @@ public sealed partial class RunnerModel : ObservableObject
         Prompt = job?.Prompt ?? "";
         CanReport = job?.CanReport == true;
         Details = job?.Details ?? "";
-        DetailHeading = Independent ? $"工位 {Selected}  ·  测量明细" : "流程与测量明细";
         StartText = Independent ? $"启动 {Selected}" : !Single && Operation.StartLabel == OperatorPlan.Default.StartLabel && Package?.Stations.Digest != null
             ? $"启动整批 · {Ids.Length} 件" : Operation.StartLabel;
-        if (job != null) Status = (Independent ? $"工位 {Selected}    " : "") + job.Status;
+        if (job != null) Status = (Independent ? $"工位 {Selected}    " : "") +
+            (Bench.Recovering && !job.Finished ? "请选择尚未交接的工位，完成复核与换件。" : job.Status);
         Finished = job?.Finished == true;
         Running = job?.Running == true;
         if (!Running && !Finished) ClearMonitor();

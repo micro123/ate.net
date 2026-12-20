@@ -154,7 +154,7 @@ public sealed partial class RemotePanel : ContainerControl
         bool open = Access.Endpoint != null;
         var debug = Access.ActiveDebug;
         _entry.Text = debug != null ? "调试 · " + debug.StationId : !open ? "远程调试" : "远程已开 · " + Access.Connections;
-        _entry.Foreground = Color.FromRgb(open ? 0x075FABu : 0x152B3Eu);
+        _entry.Foreground = open ? Color.FromRgb(0x74E4DD) : Color.White;
         _entry.ToolTipText = open ? $"远程调试已开启   {Access.Endpoint}   控制方 {Access.Controller ?? "无"}" : "开启远程调试或管理常规版本";
         _stop.Visible = debug != null;
         _view.Find<Button>("StopKey").Visible = debug == null;

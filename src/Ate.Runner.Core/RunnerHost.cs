@@ -22,7 +22,7 @@ internal sealed partial class RunnerHost : IDisposable
         Ledger = new(instance);
         Library = new(instance.State);
         Bench = new(post, instance.Storage, Ledger);
-        Ledger.Recover(Bench).GetAwaiter().GetResult();
+        Ledger.Recover(Bench, restoreViews: mode == "desktop").GetAwaiter().GetResult();
         if (!Bench.Recovering && !Ledger.Blocked)
         {
             if (profile != null) Bench.Configure(profile);

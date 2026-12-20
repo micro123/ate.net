@@ -140,6 +140,7 @@ return DesktopThread.Run(() =>
         if (args.Contains("--signals")) { SignalChecks.Run(root, output, args); return 0; }
         if (args.Contains("--specifications")) { SpecificationChecks.Run(root, output, args); return 0; }
         if (args.Contains("--debugger")) { DebuggerChecks.Run(root, output, args); return 0; }
+        if (args.Contains("--runner-review")) { ManagedChecks.Review(root, output, args); return 0; }
         if (args.Contains("--managed")) { ManagedChecks.Run(root, output, args); return 0; }
         if (args.Contains("--network")) { NetworkChecks.Run(root, output, args); return 0; }
         if (args.Contains("--instruments")) { InstrumentChecks.Run(root, output, args); return 0; }

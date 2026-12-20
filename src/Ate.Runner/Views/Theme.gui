@@ -2,7 +2,7 @@ namespace Ate.Runner
 
 theme RunnerTheme : Default {
     FontSize: 17
-    WindowBackground: Color.FromRgb(0xE8EDF1)
+    WindowBackground: Color.FromRgb(0xEEF2F7)
     Surface: Color.FromRgb(0xFFFFFF)
     InputBackground: Color.FromRgb(0xFFFFFF)
     PopupBackground: Color.FromRgb(0xBCCBD7)
@@ -20,7 +20,11 @@ theme RunnerTheme : Default {
     SelectionBackground: Color.FromRgb(0xBDDEFB)
     SelectionForeground: Color.FromRgb(0x0D263C)
     ErrorForeground: Color.FromRgb(0xB42339)
-    Color ConsoleBar: Color.FromRgb(0x132D42)
+    Color ConsoleBar: Color.FromRgb(0x112C43)
+    Color ConsoleKey: Color.FromRgb(0x204661)
+    Color ConsoleText: Color.FromRgb(0xD3E1EF)
+    Color Hairline: Color.FromRgb(0xD8E1EA)
+    Color ColumnBar: Color.FromRgb(0xF2F6FA)
     Color Strip: Color.FromRgb(0xD6E1E9)
     Color Cyan: Color.FromRgb(0x74E4DD)
     Color SoftKey: Color.FromRgb(0xEAF3FA)
@@ -46,6 +50,38 @@ theme RunnerTheme : Default {
         Wrap: false
         ScrollOnOverflow: true
         VerticalAlignment: Alignment.Center
+    }
+
+    style ShelfTitle for TextBlock {
+        FontSize: 19
+        Wrap: false
+        ScrollOnOverflow: true
+        VerticalAlignment: Alignment.Center
+    }
+
+    style ShelfNote for TextBlock {
+        Foreground: theme.MutedForeground
+        FontSize: 14
+        Wrap: false
+        ScrollOnOverflow: true
+        VerticalAlignment: Alignment.Center
+    }
+
+    style Sheet for Border {
+        BackgroundColor: theme.Surface
+        BorderColor: theme.Hairline
+        BorderThickness: 1
+        CornerRadius: 6
+    }
+
+    style ToolKey for Button {
+        Height: 44
+        VerticalAlignment: Alignment.Center
+        FontSize: 15
+        CornerRadius: 5
+        BorderColor: theme.Hairline
+        Foreground: theme.Accent
+        Padding: "6,0"
     }
 
     style PrimaryKey for Button {

@@ -204,6 +204,9 @@ internal static partial class StationChecks
             Until(runner, () => !model.AnyRunning, () => model.Status);
             Check(model.Finished && model.ReceiptPending && model["S01"].State.StartsWith("已取消") &&
                 model["S02"].Job.Confirmed == 1 && model["S02"].Serial == "SN-C", "only active cancelled " + model.Status);
+            Check(bindings.VisibleLines.Count > 0 && bindings.VisibleLines[0] is
+                { Station: "S01", Status: "已取消", IsDiagnostic: true } &&
+                bindings.VisibleLines.All(r => r.Station == "S01"), "independent cancellation belongs to S01 only");
             Button("Receipt");
             Button("Next");
         }

@@ -80,20 +80,35 @@ internal static class ProductDesktop
             string[] states = [model["A"].State, model["B"].State, model["C"].State, model["D"].State];
             string folder = model.LastDirectory!;
             ui.CheckBatch(plan, folder, ids, states);
+            var rows = bindings.VisibleLines;
+            Ensure(rows.Count == 3 * p.Measures + p.CompletedBeforeError + 1 &&
+                rows[0] is { IsDiagnostic: true, Station: "C", Status: "异常", Reading: "", Rule: "" } &&
+                rows[0].Item == p.Fault && rows[0].Serial == ids[2] &&
+                bindings.Cards["C"].Note.Text == p.Fault && model.Details.Contains("driver.js:") &&
+                rows[1] is { IsDiagnostic: false, Station: "B", Status: "超限" } &&
+                rows.Count(r => r.Station == "C" && !r.IsDiagnostic) == p.CompletedBeforeError &&
+                rows.All(r => r.Serial == ids[r.Station[0] - 'A']) &&
+                view.Find<TextBlock>("Explanation").Text.Contains(p.Fault),
+                $"{p.Name} review: {rows.Count} rows, first: {rows.FirstOrDefault()}");
             if (args.Contains("--capture"))
             {
                 var size = window.PixelSize;
                 using var file = File.Create(Path.Combine(output, $"line-{p.Name}.png"));
                 PngImage.Write(file, (int)size.Width, (int)size.Height, session.Screenshot());
             }
+            Tap("IssueKey");
+            Ensure(bindings.VisibleLines.SequenceEqual(rows.Where(row => row.Attention)) &&
+                bindings.VisibleLines.All(row => row.Station is "B" or "C"), p.Name + " station issue filter");
             Tap("ReceiptKey");
+            Ensure(bindings.VisibleLines.SequenceEqual(rows.Where(row => row.Attention)), p.Name + " receipt moved selection");
             ProductRun.CheckReceipt(folder, plan);
             Tap("NextKey");
             Ensure(!model.Finished && !model.Running && !model.CanReport && !model.ReceiptPending &&
                 model.NeedsCheck && model.Confirmed == 0 && model.LastDirectory == null && model.Details == overview &&
                 model.Readings.Count == 0 && model.CompletedOutputs == null && model.OutputError == "" &&
+                bindings.VisibleLines.Count == 0 && !view.Find<DataGrid<int>>("ReviewGrid").IsEffectivelyVisible &&
                 model.Active is { DataFile: null, BatchId: null, JobId: null } &&
-                model.Ids.All(id => model[id] is { Serial: "", State: "等待", RunId: null, Verdict: null, Summary: "", Waiting: false }),
+                model.Ids.All(id => model[id] is { Serial: "", State: "等待", RunId: null, Verdict: null, Result: null, Summary: "", Waiting: false }),
                 p.Name + " did not return to its pre-scan overview and four empty stations");
         }
         ui.Reopen();

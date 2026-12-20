@@ -4,47 +4,64 @@ using Ate.Controls
 component RunnerWindow {
     viewmodel RunnerModel
     Grid {
-        RowSpec: "58,88,*,56,86"
+        RowSpec: "50,78,*,44,76"
         WindowTitleBar Chrome {
-            BarHeight: 58
-            BackgroundColor: theme.Surface
-            Foreground: theme.Foreground
+            BarHeight: 50
+            BackgroundColor: theme.ConsoleBar
+            Foreground: theme.OnAccent
             [left] Border {
                 WindowTitleBar.HitMode: TitleBarHitMode.Drag
                 BackgroundColor: theme.ConsoleBar
-                Padding: "14,0,18,0"
+                Padding: "14,0,0,0"
                 Panel {
                     Orientation: Horizontal; Spacing: 10
                     Border Logo { VerticalAlignment: Center }
                     TextBlock Brand { Text: "ATE.NET Runner"; Wrap: false; FontSize: 19; Foreground: theme.OnAccent; VerticalAlignment: Center }
+                    Border { Width: 1; Height: 20; BackgroundColor: theme.MutedForeground; Margin: "8,0,0,0"; VerticalAlignment: Center }
                 }
             }
             [center] TextBlock PackageCaption {
                 WindowTitleBar.HitMode: TitleBarHitMode.Drag
-                Text: Caption; Wrap: false; ScrollOnOverflow: true; Foreground: theme.Foreground; VerticalAlignment: Center
+                Text: Caption; Wrap: false; ScrollOnOverflow: true; Foreground: theme.ConsoleText; VerticalAlignment: Center
             }
             [right] Panel {
                 WindowTitleBar.HitMode: TitleBarHitMode.Client
                 Orientation: Horizontal; Spacing: 10; VerticalAlignment: Center; Margin: "0,0,12,0"
                 Border {
                     WindowTitleBar.HitMode: TitleBarHitMode.Drag
-                    BackgroundColor: theme.SoftKey; CornerRadius: 4; Padding: "10,4"; VerticalAlignment: Center
-                    TextBlock SourceMode { Text: "仅仿真"; Wrap: false; Foreground: theme.Accent; VerticalAlignment: Center }
+                    BackgroundColor: theme.ConsoleKey; CornerRadius: 4; Padding: "11,4"; VerticalAlignment: Center
+                    TextBlock SourceMode { Text: "仅仿真"; Wrap: false; FontSize: 15; Foreground: theme.Cyan; VerticalAlignment: Center }
                 }
-                Button RemoteKey { Text: "远程调试"; Width: 132; Height: 36; Visible: false; FontSize: 15 }
+                Button RemoteKey {
+                    Text: "远程调试"; Width: 138; Height: 44; Visible: false; FontSize: 15
+                    NormalColor: theme.ConsoleBar; HoverColor: theme.ConsoleKey; PressedColor: theme.Accent
+                    BorderThickness: 0; Foreground: theme.OnAccent
+                }
             }
         }
         Grid PackageBar {
             Grid.Row: 1
             Visible: !Monitoring && !Viewing
-            Margin: "16,8"
-            ColumnSpec: "*,150,156"
+            ColumnSpec: "*,auto,140,156"
             ColumnSpacing: 10
-            RowSpec: "*,*"
-            TextBlock { Text: Title; Wrap: false; ScrollOnOverflow: true; FontSize: 20; VerticalAlignment: Center }
-            TextBlock { Grid.Row: 1; Text: Info; Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center; FontSize: 15 }
-            Button SettingsKey { Grid.Column: 1; Grid.RowSpan: 2; Text: "工位与仪器"; IsEnabled: CanChange }
-            Button BrowseKey { Grid.Column: 2; Grid.RowSpan: 2; Text: "打开运行包"; IsEnabled: CanChange; on Click: bind(BrowseCommand) }
+            Border { Grid.ColumnSpan: 4; BackgroundColor: theme.Surface }
+            Grid PackageIdentity {
+                RowSpec: "32,22"
+                VerticalAlignment: Center; Margin: "18,0,0,0"
+                TextBlock PackageName { Text: Title; use ShelfTitle; FontSize: 21 }
+                TextBlock PackageInfo { Grid.Row: 1; Text: Info; use ShelfNote }
+            }
+            Grid Summary {
+                Grid.Column: 1; Visible: Loaded
+                ColumnSpec: "auto,auto,auto,auto"
+                VerticalAlignment: Center; Margin: "0,0,10,0"
+                Border Count0 { Padding: "14,0" }
+                Border Count1 { Grid.Column: 1; Padding: "14,0" }
+                Border Count2 { Grid.Column: 2; Padding: "14,0" }
+                Border Count3 { Grid.Column: 3; Padding: "14,0" }
+            }
+            Button SettingsKey { Grid.Column: 2; Text: "工位与仪器"; FontSize: 16; Height: 44; VerticalAlignment: Center; IsEnabled: CanChange }
+            Button BrowseKey { Grid.Column: 3; Text: "打开运行包"; FontSize: 16; Height: 44; VerticalAlignment: Center; Margin: "0,0,16,0"; IsEnabled: CanChange; on Click: bind(BrowseCommand) }
         }
         ViewDeck Deck {
             Grid.Row: 1
@@ -72,65 +89,127 @@ component RunnerWindow {
         Grid Body {
             Grid.Row: 2
             Visible: !Monitoring && !Viewing
-            Margin: "16,0"
+            Margin: "16,14,16,0"
             ColumnSpacing: 14
-            ColumnSpec: "3*,2*"
-            Grid {
-                RowSpec: "26,*"
-                Grid {
-                    ColumnSpec: "2*,3*"
-                    TextBlock SerialLabel { Text: SerialHint; Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; FontSize: 15 }
-                    TextBlock { Grid.Column: 1; Text: Workflow; Wrap: false; ScrollOnOverflow: true; Foreground: theme.Accent; FontSize: 15 }
-                }
-                Grid StationArea {
-                    Grid.Row: 1
-                    RowSpec: "*,0,0"
-                    ScrollViewer StationScroll { AccessibleName: "工位操作列表" }
-                    TextBlock PcsProfile { Grid.Row: 1; Text: PcsSummary; FontSize: 14; Wrap: true; Visible: false; Foreground: theme.MutedForeground }
-                    ScrollViewer PcsTiles { Grid.Row: 2; Visible: false }
+            ColumnSpec: "5*,7*"
+            Border StationSheet {
+                use Sheet; Visible: Loaded
+                Grid StationPanel {
+                    RowSpec: "54,1,*"
+                    Grid StationHeader {
+                        Margin: "14,0"
+                        ColumnSpec: "auto,*"
+                        ColumnSpacing: 12
+                        TextBlock SerialLabel { Text: SerialHint; use ShelfTitle }
+                        TextBlock WorkflowText { Grid.Column: 1; Text: Workflow; use ShelfNote; HorizontalAlignment: End }
+                    }
+                    Border { Grid.Row: 1; BackgroundColor: theme.Hairline }
+                    Grid StationArea {
+                        Grid.Row: 2
+                        Margin: "10,8"
+                        RowSpec: "*,0,0"
+                        ScrollViewer StationScroll { AccessibleName: "工位操作列表" }
+                        TextBlock PcsProfile { Grid.Row: 1; Text: PcsSummary; FontSize: 14; Wrap: true; Visible: false; Foreground: theme.MutedForeground }
+                        ScrollViewer PcsTiles { Grid.Row: 2; Visible: false }
+                    }
                 }
             }
-            Border {
+            Border DetailSheet {
                 Grid.Column: 1
-                BackgroundColor: theme.Surface
-                Padding: 12
-                Grid {
-                    RowSpec: "30,auto,*"
-                    TextBlock { Text: DetailHeading; FontSize: 16; Wrap: false; ScrollOnOverflow: true; Foreground: theme.Accent }
-                    Border {
-                        Grid.Row: 1
-                        BackgroundColor: theme.SoftKey
-                        Padding: 8
-                        Margin: "0,0,0,8"
-                        Visible: NeedsCheck
-                        TextBlock { Text: Prompt; Wrap: true; FontSize: 16 }
+                use Sheet; Visible: Loaded
+                Grid DetailPanel {
+                    RowSpec: "54,1,auto,auto,*"
+                    Grid DetailHeader {
+                        Margin: "14,0,10,0"; ColumnSpec: "*,auto,auto,auto"; ColumnSpacing: 8
+                        TextBlock Heading { Text: DetailHeading; use ShelfTitle }
+                        Button AllKey { Grid.Column: 1; use ToolKey; Text: "全部工位"; Visible: false }
+                        Button IssueKey { Grid.Column: 2; use ToolKey; Text: "只看问题"; Visible: false }
+                        Button RecordKey { Grid.Column: 3; use ToolKey; Text: "运行记录"; Visible: false }
+                        Button PlanKey { Grid.Column: 3; use ToolKey; Text: "配置详情"; Visible: false }
                     }
-                    Border ResultTable { Grid.Row: 2; Visible: false }
-                    ScrollViewer LegacyDetails {
+                    Border { Grid.Row: 1; BackgroundColor: theme.Hairline }
+                    Border {
                         Grid.Row: 2
+                        BackgroundColor: theme.SoftKey
+                        Padding: "12,10"
+                        Visible: NeedsCheck
+                        TextBlock { Text: Prompt; Wrap: true; FontSize: 16; Foreground: theme.Accent }
+                    }
+                    ScrollViewer DashboardScroll { Grid.Row: 3; Visible: false; Margin: "8,4"
+                        Border Dashboard { Visible: false }
+                    }
+                    Border ResultTable { Grid.Row: 4; Visible: false; Margin: "10,4" }
+                    ScrollViewer LegacyDetails {
+                        Grid.Row: 4; Margin: "14,10"
                         Panel {
-                            Border Dashboard { Visible: false }
-                            TextBlock { Text: Details; Wrap: true; FontSize: 15 }
+                            Border PlanPreview { Visible: false }
+                            TextBlock FlowText { Wrap: true; FontSize: 15 }
                         }
                     }
+                    Grid ReviewPanel {
+                        Grid.Row: 4; Visible: false
+                        RowSpec: "*,auto"
+                        ThemeScope ReviewSurface {
+                            DataGrid<int> ReviewGrid {
+                                AccessibleName: "运行明细，按上下键选择，按 Enter 查看该工位"
+                                ItemHeight: 40; HeaderHeight: 34
+                                HeaderBackground: theme.ColumnBar
+                                AlternatingRowBackground: theme.ColumnBar
+                            }
+                        }
+                        Border SelectionBand {
+                            Grid.Row: 1; BackgroundColor: theme.SoftKey
+                            Padding: "12,7"
+                            Grid {
+                                ColumnSpec: "4,*"; ColumnSpacing: 10
+                                Border SelectionMark { BackgroundColor: theme.Accent }
+                                Grid SelectionCopy {
+                                    Grid.Column: 1; RowSpec: "24,22"
+                                    TextBlock Identity { use RemoteText }
+                                    TextBlock Explanation { Grid.Row: 1; use ShelfNote }
+                                }
+                            }
+                        }
+                    }
+                    TextBox Transcript {
+                        Grid.Row: 4; Visible: false; AccessibleName: "运行记录，按 Esc 返回测量明细"
+                        AcceptsReturn: true; IsReadOnly: true; FontSize: 14
+                        Padding: "12,8"; CornerRadius: 0
+                    }
+                }
+            }
+            Border Welcome {
+                Grid.ColumnSpan: 2; use Sheet; Visible: !Loaded
+                Grid {
+                    Width: 422; HorizontalAlignment: Center; VerticalAlignment: Center
+                    RowSpec: "auto,auto,auto,auto"; RowSpacing: 14
+                    TextBlock { Text: "开始一次仿真测试"; FontSize: 24; Foreground: theme.Foreground }
+                    TextBlock { Grid.Row: 1; Text: "01    打开由 Studio 发布的可信 .atepkg 运行包"; Foreground: theme.MutedForeground }
+                    TextBlock { Grid.Row: 2; Text: "02    按工位录入序列号，完成准备检查"; Foreground: theme.MutedForeground }
+                    TextBlock { Grid.Row: 3; Text: "03    手动启动测试，查看各工位结果和报告"; Foreground: theme.MutedForeground }
                 }
             }
         }
-        TextBlock { Grid.Row: 3; Margin: "16,0"; Text: Status; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+        Grid Feedback {
+            Grid.Row: 3; Margin: "16,0"; ColumnSpec: "auto,*"; ColumnSpacing: 10
+            TextBlock PhaseLabel { use RemoteText; Foreground: theme.Accent }
+            TextBlock FeedbackText { Grid.Column: 1; Text: Status; use RemoteText; Foreground: theme.MutedForeground }
+        }
+        Border { Grid.Row: 4; BackgroundColor: theme.Surface }
         Grid Actions {
             Grid.Row: 4
-            Margin: "16,0,16,12"
-            ColumnSpec: "156,*,auto,156,240"
-            ColumnSpacing: 12
+            Margin: "16,10"
+            ColumnSpec: "142,150,auto,*,144,220"
+            ColumnSpacing: 10
             Button ReportKey { Text: "报告目录"; IsEnabled: CanReport && !Running; on Click: bind(ReportsCommand) }
             Button MonitorKey { Grid.Column: 1; Text: MonitorLabel; IsEnabled: Running || Finished; on Click: bind(ToggleMonitorCommand) }
             Button PageKey { Grid.Column: 2; Width: 126; Text: PageLabel; Visible: HasPages; IsEnabled: Running || Finished; on Click: bind(TogglePagesCommand) }
-            Button StopKey { Grid.Column: 3; Text: StopText; IsEnabled: Running || (Preparing && LocalAllowed); on Click: bind(CancelActionCommand) }
-            Button DebugStop { Grid.Column: 3; Text: "停止调试"; Visible: false; Foreground: theme.ErrorForeground }
-            Button ReceiptKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认已复核"; Visible: ReceiptPending; IsEnabled: !Running; on Click: bind(AcceptResultsCommand) }
-            Button NextKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: NextText; Visible: Finished && !ReceiptPending; IsEnabled: !Running; on Click: bind(NextBatchCommand) }
-            Button ConfirmKey { Grid.Column: 4; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认此步骤"; Visible: NeedsCheck && !Finished; IsEnabled: LocalAllowed && !Running; on Click: bind(ConfirmStepCommand) }
-            Button StartKey { Grid.Column: 4; Visible: !Finished && !NeedsCheck; use PrimaryKey; Foreground: theme.OnAccent; Text: StartText; IsEnabled: LocalAllowed && Loaded && !Running && !Finished; on Click: bind(StartCommand) }
+            Button StopKey { Grid.Column: 4; Text: StopText; IsEnabled: Running || (Preparing && LocalAllowed); on Click: bind(CancelActionCommand) }
+            Button DebugStop { Grid.Column: 4; Text: "停止调试"; Visible: false; Foreground: theme.ErrorForeground }
+            Button ReceiptKey { Grid.Column: 5; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认已复核"; Visible: ReceiptPending; IsEnabled: !Running; on Click: bind(AcceptResultsCommand) }
+            Button NextKey { Grid.Column: 5; use PrimaryKey; Foreground: theme.OnAccent; Text: NextText; Visible: Finished && !ReceiptPending; IsEnabled: !Running; on Click: bind(NextBatchCommand) }
+            Button ConfirmKey { Grid.Column: 5; use PrimaryKey; Foreground: theme.OnAccent; Text: "确认此步骤"; Visible: NeedsCheck && !Finished; IsEnabled: CanPrepare && !Running; on Click: bind(ConfirmStepCommand) }
+            Button StartKey { Grid.Column: 5; Visible: !Finished && !NeedsCheck; use PrimaryKey; Foreground: theme.OnAccent; Text: StartText; IsEnabled: CanPrepare && Loaded && !Running && !Finished; on Click: bind(StartCommand) }
         }
         Border RemoteHost {
             Grid.Row: 1; Grid.RowSpan: 4

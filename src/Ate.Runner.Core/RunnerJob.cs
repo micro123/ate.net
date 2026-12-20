@@ -6,6 +6,30 @@ using SimpleSharp.TestEngine;
 
 namespace Ate.Runner;
 
+// Retain only the display fields for the current workpiece. The archive owns the
+// step outputs, waveforms and device evidence. Recovery uses the same projection.
+internal sealed record StationResult(string Status, int Steps, TimeSpan Elapsed, StationValue[] Rows, string Diagnostic);
+
+internal readonly record struct StationValue(VerdictRow Row, string Load, string Deviation)
+{
+    internal static StationValue From(VerdictRow row, TestStepResult? step, bool managed)
+    {
+        if (step == null) return new(row, "", "");
+        var values = step.Outputs;
+        string load = managed && values.TryGetValue("argument", out var amps) ? $"{amps.Number:G7} A" : "";
+        string difference = "";
+        if (row.Verdict == TestVerdict.Fail && values.TryGetValue("low", out var low) &&
+            values.TryGetValue("high", out var high))
+        {
+            var value = values["value"].Number;
+            var unit = values["unit"].Text;
+            if (value < low.Number) difference = $"低于下限 {low.Number - value:G6} {unit}";
+            else if (value > high.Number) difference = $"高于上限 {value - high.Number:G6} {unit}";
+        }
+        return new(row, load, difference);
+    }
+}
+
 internal sealed class RunnerStation(string id, RunnerJob job)
 {
     public string Id { get; } = id;
@@ -28,6 +52,7 @@ internal sealed class RunnerStation(string id, RunnerJob job)
         _waiting.Clear();
         RunId = null;
         Verdict = null;
+        Result = null;
         State = "等待";
         Summary = "";
     }
@@ -46,6 +71,7 @@ internal sealed class RunnerStation(string id, RunnerJob job)
     public string Summary { get; set; } = "";
     internal Guid? RunId { get; set; }
     internal string? Verdict { get; set; }
+    internal StationResult? Result { get; set; }
 }
 
 // One admission, one report directory and one confirmation sequence. A batch owns
@@ -152,11 +178,19 @@ internal sealed class RunnerJob
         foreach (var s in Stations)
             s.Recover(record.Ticket.Identity.Stations.Single(i => i.Id == s.Id).Serial);
         foreach (var result in record.Results) Display(result);
+        if (record.Views is { } views)
+        {
+            Readings = views.Readings;
+            CompletedOutputs = views.Frame;
+            OutputError = views.Error;
+        }
+        if (Replay && record.Results is [{ State: TestRunState.Completed } completed]) LoadPcsRows(completed);
         Finished = true;
         Confirmed = Operation.Checks.Length;
         ReceiptPending = record.Ticket.Review && !record.Reviewed;
         Phase = ReceiptPending ? "review" : "next";
         Status = ReceiptPending ? "已恢复原批次，请复核签收。" : "已恢复原批次，请换件。";
+        if (OutputError != "") Status += "  " + OutputError;
         Details = string.Join("\n\n", record.Results.Select(r => string.Join("\n", ScriptBench.Describe(r))));
     }
 
@@ -266,10 +300,7 @@ internal sealed class RunnerJob
                     CanReport = Directory.Exists(Path.Combine(batch.Directory, "reports"));
                     Details = text;
                     if (Replay && batch.Results.Single().State == TestRunState.Completed)
-                        PcsRows = ScriptBench.Rows(batch.Results.Single()).OrderBy(r => r.Verdict switch
-                        {
-                            TestVerdict.Fail => 0, TestVerdict.Indeterminate => 1, TestVerdict.Pass => 2, _ => 3
-                        }).ToArray();
+                        LoadPcsRows(batch.Results.Single());
                     bool review = batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
                         r.Verdict is not (TestVerdict.Pass or TestVerdict.Fail));
                     Status = batch.Results.Any(r => r.State == TestRunState.Cancelled) ? "取消完成，请复核已记录的结果。" :
@@ -340,17 +371,31 @@ internal sealed class RunnerJob
     {
         string state = r.State == TestRunState.Cancelled ? "已取消" : r.State != TestRunState.Completed ? "异常" : !r.EvidenceComplete ? "待复核" :
             r.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限", _ => "待复核" };
-        state += $"   {r.Steps.Count} 步";
         var clauses = Components.ClauseSummary.Read(r);
-        var main = ScriptBench.Rows(r).FirstOrDefault();
+        bool managed = r.Inputs.ContainsKey("managedImageHash");
+        var rows = ScriptBench.ResultRows(r).Select(entry => StationValue.From(entry.Row, entry.Scalar, managed))
+            .OrderByDescending(value => value.Row.Verdict == TestVerdict.Fail).ToArray();
+        var main = rows.FirstOrDefault().Row;
+        string diagnostic = r.State == TestRunState.Completed && r.EvidenceComplete ? "" :
+            r.DiagnosticDetails?.FirstOrDefault(d => !d.Handled && !string.IsNullOrWhiteSpace(d.Message))?.Message ??
+            r.Errors.Concat(r.Steps.SelectMany(s => s.Diagnostics)).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) ?? "";
         var summary = r.State != TestRunState.Completed ? "请查看运行明细" : main == null ? "" : $"{main.Label}    {main.Reading}";
         if (clauses.Length > 0 && r.State == TestRunState.Completed) summary = Components.ClauseSummary.Summary(clauses);
         var row = Stations.Single(s => s.Id == r.StationId);
         row.RunId = r.StationRunId;
         row.Verdict = r.Verdict.ToString();
-        row.State = state;
+        row.Result = new(state, r.Steps.Count, r.FinishedAt - r.StartedAt, rows, diagnostic);
+        row.State = $"{state}   {r.Steps.Count} 步";
         row.Summary = summary;
         _changed(this);
+    }
+
+    private void LoadPcsRows(TestRunResult run)
+    {
+        PcsRows = ScriptBench.Rows(run).OrderBy(r => r.Verdict switch
+        {
+            TestVerdict.Fail => 0, TestVerdict.Indeterminate => 1, TestVerdict.Pass => 2, _ => 3
+        }).ToArray();
     }
 
     public void Stop()

@@ -127,14 +127,14 @@ internal sealed partial class RunnerLedger(RunnerInstance instance)
         }
     }
 
-    private async Task<TestRunResult[]> Verify(RunTicket ticket, Guid[]? runs)
+    private async Task<TestRunResult[]> Verify(RunTicket ticket, Guid[]? runs, Action<ArchivedRun>? onVerified = null)
     {
         if (ticket.SubmissionError() is { } error) throw new InvalidDataException(error);
         var batch = ticket.Identity.Batch;
         byte[] operation = File.ReadAllBytes(Path.Combine(DirectoryFor(batch), "operation.json"));
         if (!operation.AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(ticket.Operation)))
             throw new InvalidDataException("操作记录与准入信息不符。");
-        var records = await ticket.Identity.VerifyLocked(instance.Storage, runs).ConfigureAwait(false);
+        var records = await ticket.Identity.VerifyLocked(instance.Storage, runs, onVerified).ConfigureAwait(false);
         if (ticket.Submitted != null && records.Any(r => ticket.Submitted[r.StationId] != r.StationRunId))
             throw new InvalidDataException("归档运行号与接纳时登记的工位不符。");
         return records;

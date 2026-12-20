@@ -33,8 +33,12 @@ internal static partial class VisualChecks
             Check(app.RunFrames(window, 3) == 3, "present desktop");
             var bar = view.Find<WindowTitleBar>("Chrome");
             var close = bar.Children.OfType<Button>().Single(b => b.Name == "WindowClose");
+            bool palette = view is RunnerWindow
+                ? bar.BackgroundColor == Color.FromRgb(0x112C43) && bar.Foreground == Color.White &&
+                    bar.Children.OfType<Button>().All(button => button.Foreground == bar.Foreground)
+                : bar.BackgroundColor == app.Theme.Surface && bar.Foreground == app.Theme.Foreground;
             Check(window.TitleBarStatus is { CandidateCount: 1, Admission: TitleBarAdmission.Unsupported or TitleBarAdmission.Active } &&
-                bar.BackgroundColor == app.Theme.Surface && bar.Foreground == app.Theme.Foreground &&
+                palette &&
                 bar.WindowBounds.Width == width && close.WindowBounds.Right == width && close.WindowBounds.Width >= 32,
                 $"single title bar {width}: {window.TitleBarStatus} {close.WindowBounds}");
             foreach (var child in bar.Children.Where(c => c.Visible && c != close))

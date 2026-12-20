@@ -53,7 +53,9 @@ public sealed partial class RunnerBindings
             _initializing = true;
             _monitorIds = VisibleStations;
             Stations.Items = _monitorIds.Select(id => $"工位 {id}").ToArray();
-            Stations.SelectedIndex = 0;
+            var row = ReviewGrid.SelectedIndex;
+            string? focus = (uint)row < _visible.Length ? _visible[row].Station : _scope;
+            Stations.SelectedIndex = Math.Max(0, Array.IndexOf(_monitorIds, focus));
             Stations.IsEnabled = _monitorIds.Length > 1;
             _conditions = _model.Package?.Visual?.InspectionPlan()?.Cases.Where(c => c.Capture != null).ToArray() ?? [];
             Source.Visible = _conditions.Length > 0;

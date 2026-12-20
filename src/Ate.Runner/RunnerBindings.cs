@@ -27,6 +27,8 @@ public sealed partial class RunnerBindings : IDisposable
         _window = window;
         _view = view;
         _model = view.ViewModel;
+        var bar = view.Find<WindowTitleBar>("Chrome");
+        foreach (var button in bar.Children.OfType<Button>()) button.Foreground = bar.Foreground;
         view.Find<Border>("Logo").Child = DesktopIcons.Create("runner", 32);
         Image Command(string key, string icon) => DesktopIcons.Command(view, key, icon, size: 22, spacing: 6);
         Command("BrowseKey", "open");
@@ -46,6 +48,7 @@ public sealed partial class RunnerBindings : IDisposable
         _model.LayoutChanged += Apply;
         _model.PropertyChanged += UpdateVerdict;
         _model.EditingDone += Dismiss;
+        SetupReview();
         SetupMonitor();
         _model.Reading += ObservePage;
         _model.JobChanged += UpdateStations;
@@ -92,7 +95,9 @@ public sealed partial class RunnerBindings : IDisposable
             _lastSelected = _model.Selected;
             if (_lastSelected != null) _slotsById[_lastSelected].Refresh();
         }
-        foreach (var station in job.Stations) _slotsById[station.Id].Refresh();
+        foreach (var station in job.Stations) RefreshCard(station.Id);
+        UpdateSummary();
+        if (job == _model.Active) UpdateReview();
         UpdateCards();
     }
     private string? _lastSelected;
@@ -146,12 +151,29 @@ public sealed partial class RunnerBindings : IDisposable
         if (_compact == compact) return;
         _compact = compact;
         SizeRows();
-        _view.Find<Grid>("Actions").ColumnSpec = compact ? "118,*,auto,114,174" : "156,*,auto,156,240";
+        _view.Find<Grid>("Actions").ColumnSpec = compact ? "114,136,auto,*,114,176" : "142,150,auto,*,144,220";
+        _view.Find<Grid>("Actions").Margin = compact ? new(10, 8) : new(16, 10);
+        _view.Find<Grid>("Actions").ColumnSpacing = compact ? 8 : 10;
+        _view.Find<Grid>("PackageBar").ColumnSpec = compact ? "*,auto,124,136" : "*,auto,140,156";
+        _view.Find<Grid>("PackageIdentity").Margin = new(compact ? 10 : 18, 0, 0, 0);
+        _view.Find<Grid>("Body").Margin = compact ? new(8, 8, 8, 0) : new(16, 14, 16, 0);
+        _view.Find<Grid>("Body").ColumnSpacing = compact ? 8 : 14;
+        _view.Find<Grid>("DetailHeader").Margin = compact ? new(8, 0, 4, 0) : new(14, 0, 10, 0);
+        _view.Find<Grid>("DetailHeader").ColumnSpacing = compact ? 4 : 8;
+        _view.Find<TextBlock>("Heading").FontSize = compact ? 16 : 19;
+        _view.Find<TextBlock>("PackageName").FontSize = compact ? 18 : 21;
+        _view.Find<Grid>("DetailPanel").RowSpec = compact ? "48,1,auto,auto,*" : "54,1,auto,auto,*";
+        _view.Find<Border>("SelectionBand").Padding = compact ? new(8, 3) : new(12, 7);
+        UpdateSummary();
+        FitReview();
+        SizeDashboard();
+        if (HasReview) ReviewHeader();
         LayoutStations();
     }
 
     private void SizeRows() => ((Grid)_view.Root).RowSpec = _model.Viewing
-        ? "46,64,*,34,60" : _compact == true ? "46,64,*,46,68" : "58,88,*,56,86";
+        ? "46,64,*,34,60" : _compact == true ? "46,60,*,36,62" :
+            Cards.Count > 4 ? "50,66,*,36,64" : "50,78,*,44,76";
 
     private readonly List<(Tile Tile, TextBlock View)> _cards = [];
     private IDisposable? _tableBinding;
@@ -244,6 +266,7 @@ public sealed partial class RunnerBindings : IDisposable
         single.Content = null;
         bool visible = _model.Package?.Visual?.Dashboard.Length > 0;
         host.Visible = visible && !_model.Single;
+        _view.Find<ScrollViewer>("DashboardScroll").Visible = host.Visible;
         single.Visible = visible && _model.Single;
         if (!visible) return;
         var tiles = _model.Package!.Visual!.Dashboard;
@@ -267,13 +290,22 @@ public sealed partial class RunnerBindings : IDisposable
         }
         if (_model.Single) single.Content = grid;
         else host.Child = grid;
+        SizeDashboard();
         UpdateCards();
+    }
+
+    private void SizeDashboard()
+    {
+        var dashboard = _view.Find<ScrollViewer>("DashboardScroll");
+        if (dashboard.Visible && _view.Find<Border>("Dashboard").Child is Grid { Height: { } height })
+            dashboard.Height = Math.Min(height, _compact == true ? 36 : 108);
     }
 
     private void Apply()
     {
         _books.Clear();
         _pageObservers.Clear();
+        foreach (var slot in Cards.Values) Detach(slot);
         _slotsById.Clear();
         _lastSelected = _model.Selected;
         _slots = new() { RowSpacing = 8, ColumnSpacing = 8 };
@@ -281,56 +313,87 @@ public sealed partial class RunnerBindings : IDisposable
         {
             var slot = new RunnerCard(_model, _model[id]);
             slot.Input.KeyDown += Next;
+            slot.Picked += PickStation;
             _slotsById.Add(id, slot);
             _slots.Add(slot);
         }
+        SizeRows();
         LayoutStations();
         StationScroll.Content = _slots;
         _view.Find<TextBlock>("SourceMode").Text = _model.Single ? "仅复算" : "仅仿真";
         _view.Find<TextBlock>("PcsProfile").Visible = _model.Single;
         BindCards();
+        BindPlan();
         BindResults();
+        UpdateSummary();
+        UpdateReview(reset: true);
     }
 
     private void LayoutStations()
     {
-        _view.Find<Grid>("Body").ColumnSpec = _model.Single ? _compact == true ? "304,*" : "2*,3*" :
-            _compact == true ? "*,268" : "3*,2*";
+        bool compact = _compact == true;
+        _view.Find<Grid>("Body").ColumnSpec = _model.Single ? compact ? "304,*" : "2*,3*" :
+            compact ? "4*,5*" : "5*,7*";
+        var dense = compact || Cards.Count > 4;
+        _view.Find<Grid>("StationPanel").RowSpec = dense ? "40,1,*" : "54,1,*";
+        _view.Find<Grid>("StationHeader").Margin = dense ? new(8, 0) : new(14, 0);
+        _view.Find<TextBlock>("SerialLabel").FontSize = dense ? 16 : 19;
         var area = _view.Find<Grid>("StationArea");
+        area.Margin = dense ? new(6, 5) : new(10, 8);
         area.RowSpec = _model.Single ? "56,auto,*" : "*,0,0";
         area.RowSpacing = _model.Single ? 8 : 0;
+        _rowCount = 0;
         if (Cards.Count == 0) return;
         bool tiles = _model.Operation.Layout == "tiles" && Cards.Count > 1;
         int columns = tiles ? 2 : 1;
         int rows = (Cards.Count + columns - 1) / columns;
-        int width = Math.Clamp(Cards.Keys.Max(id => id.Length) * 11 + 20, _model.Independent ? 72 : 44, tiles ? 100 : 136);
+        _tagWidth = Math.Clamp(Cards.Keys.Max(id => id.Length) * 11 + 14, compact ? 42 : 48, tiles ? 84 : compact ? 92 : 136);
         _slots.ColumnSpec = tiles ? "*,*" : "*";
         _slots.RowSpec = string.Join(",", Enumerable.Repeat("*", rows));
         _rowCount = rows;
-        _rowHeight = tiles ? _compact == true ? 88 : 134 : 44;
-        FitStations();
+        _tiles = tiles;
+        _lastRowHeight = 0;
         int i = 0;
         foreach (var id in _model.ScanOrder)
         {
             var slot = _slotsById[id];
             Grid.SetRow(slot, i / columns);
             Grid.SetColumn(slot, i % columns);
-            slot.Layout(tiles, _compact == true, width);
             i++;
         }
+        FitStations();
     }
 
-    private int _rowCount, _rowHeight;
+    private int _rowCount, _tagWidth;
+    private float _lastRowHeight;
+    private bool _tiles;
+
     private void FitStations()
     {
         var area = StationScroll;
-        if (_rowCount == 0 || area.Bounds.Height <= 0) return;
-        float room = area.Bounds.Height - _rowCount * _rowHeight;
+        if (_rowCount == 0) return;
+        bool compact = _compact == true;
+        float min = _tiles ? 88 : 44;
+        float max = _tiles ? 380 : _model.Single ? 56 : 190;
+        float room = area.Bounds.Height - _rowCount * min;
         float gap = _rowCount > 1 ? MathF.Floor(room / (_rowCount - 1)) : 0;
-        _slots.RowSpacing = gap >= 2 ? Math.Min(gap, 8) : 6;
-        float height = _rowHeight * _rowCount + (_rowCount - 1) * _slots.RowSpacing;
+        _slots.RowSpacing = gap >= 2 ? Math.Min(gap, compact ? 6 : 8) : 4;
+        float gaps = (_rowCount - 1) * _slots.RowSpacing;
+        float row = Math.Clamp(MathF.Floor((area.Bounds.Height - gaps) / _rowCount), min, max);
+        float height = row * _rowCount + gaps;
         _slots.Height = height;
+        _slots.VerticalAlignment = Alignment.Start;
         area.VerticalScrollBarVisibility = height > area.Bounds.Height ? ScrollBarVisibility.Visible : ScrollBarVisibility.Auto;
+        if (row == _lastRowHeight) return;
+        _lastRowHeight = row;
+        foreach (var slot in Cards.Values) slot.Layout(_tiles, compact, _tagWidth, row);
+        HighlightScope();
+    }
+
+    private void Detach(RunnerCard slot)
+    {
+        slot.Input.KeyDown -= Next;
+        slot.Picked -= PickStation;
     }
 
     private void Next(object? sender, KeyEventArgs key)
@@ -361,6 +424,7 @@ public sealed partial class RunnerBindings : IDisposable
         _resize.Dispose();
         _viewport.Dispose();
         _tableBinding?.Dispose();
+        DisposeReview();
         _model.ConfirmReplacement = null;
         _model.LayoutChanged -= Apply;
         _model.PropertyChanged -= UpdateVerdict;
@@ -369,7 +433,7 @@ public sealed partial class RunnerBindings : IDisposable
         _model.JobChanged -= UpdateStations;
         _model.Starting -= StartObservation;
         _model.Cleared -= ClearObservation;
-        foreach (var slot in Cards.Values) slot.Input.KeyDown -= Next;
+        foreach (var slot in Cards.Values) Detach(slot);
         if (!_window.IsClosed) _window.VirtualKeyboard.ConfigureOnEdit(_window, false);
     }
 }
