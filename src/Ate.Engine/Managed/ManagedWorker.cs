@@ -1,4 +1,5 @@
-using System.Buffers.Binary;
+using SimpleSharp.Core.IO;
+using SimpleSharp.Core.Processes;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -16,42 +17,36 @@ internal sealed record ManagedReply(double Value = 0, DebugAction Step = DebugAc
 // over anonymous pipes. Project paths and compilation services are not part of the protocol.
 internal sealed class ManagedWorker : IAsyncDisposable
 {
-    private readonly Process _process;
+    private readonly InteractiveProcess _process;
     private readonly Stream _input, _output;
     private readonly DebugPoint? _debug;
-    private readonly object _gate = new();
-    private Task? _shutdown;
 
     internal ManagedWorker(DebugPoint? debug)
     {
         _debug = debug;
-        _process = Process.Start(new ProcessStartInfo(ScriptWorker.Executable())
+        _process = InteractiveProcess.Start(new ProcessStartInfo(ScriptWorker.Executable())
         {
-            ArgumentList = { "--managed-worker" }, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true
-        }) ?? throw new IOException("无法启动 C# 仿真进程。");
+            ArgumentList = { "--managed-worker" }
+        }, maximumErrorChars: 0);
         _input = _process.StandardInput.BaseStream;
         _output = _process.StandardOutput.BaseStream;
     }
 
-    private static async Task Write<T>(Stream stream, T item, CancellationToken token)
-    {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(item);
-        byte[] length = new byte[4];
-        BinaryPrimitives.WriteInt32LittleEndian(length, bytes.Length);
-        await stream.WriteAsync(length, token).ConfigureAwait(false);
-        await stream.WriteAsync(bytes, token).ConfigureAwait(false);
-        await stream.FlushAsync(token).ConfigureAwait(false);
-    }
+    private static readonly LengthPrefixedFrames StartFrames = new(ManagedImage.MaxBytes);
+    private static readonly LengthPrefixedFrames ReplyFrames = new(4096);
+    private static readonly LengthPrefixedFrames CallFrames = new(128 * 1024);
+    private static LengthPrefixedFrames Frames<T>() => typeof(T) == typeof(ManagedStart) ? StartFrames :
+        typeof(T) == typeof(ManagedReply) ? ReplyFrames : typeof(T) == typeof(ManagedCall) ? CallFrames :
+        throw new ArgumentException("未知的工作进程消息类型。");
 
-    private static async Task<T> Read<T>(Stream stream, int maximum, CancellationToken token)
+    private static ValueTask Write<T>(Stream stream, T item, CancellationToken token) =>
+        Frames<T>().WriteAsync(stream, JsonSerializer.SerializeToUtf8Bytes(item), token, flush: true);
+
+    private static async Task<T> Read<T>(Stream stream, CancellationToken token)
     {
-        byte[] length = new byte[4];
-        await stream.ReadExactlyAsync(length, token).ConfigureAwait(false);
-        int n = BinaryPrimitives.ReadInt32LittleEndian(length);
-        if (n < 1 || n > maximum) throw new InvalidDataException("C# 工作进程消息大小无效。");
-        var bytes = new byte[n];
-        await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        byte[] bytes;
+        try { bytes = await Frames<T>().ReadAsync(stream, token).ConfigureAwait(false); }
+        catch (InvalidDataException error) { throw new InvalidDataException("C# 工作进程消息大小无效。", error); }
         return JsonSerializer.Deserialize<T>(bytes, RunPackage.Strict) ?? throw new InvalidDataException("C# 工作进程消息为空。");
     }
 
@@ -68,7 +63,7 @@ internal sealed class ManagedWorker : IAsyncDisposable
             else await Write(_input, new ManagedReply(reply), deadline.Token);
             while (true)
             {
-                var request = await Read<ManagedCall>(_output, 128 * 1024, deadline.Token);
+                var request = await Read<ManagedCall>(_output, deadline.Token);
                 deadline.Token.ThrowIfCancellationRequested();
                 if (request.Kind == "error") throw new InvalidDataException(request.Error ?? "C# 执行失败。");
                 if (request.Kind != "pause") return request;
@@ -93,26 +88,16 @@ internal sealed class ManagedWorker : IAsyncDisposable
 
     // The input pipe is also the lifetime signal. Give ordinary awaits a chance to
     // observe cancellation, then retire even a procedure that ignores its token.
-    private Task Shutdown()
+    private async Task Shutdown()
     {
-        lock (_gate) return _shutdown ??= Task.Run(async () =>
-        {
-            try { _input.Close(); } catch (IOException) { }
-            var exit = _process.WaitForExitAsync();
-            try { await exit.WaitAsync(TimeSpan.FromMilliseconds(250)); }
-            catch (TimeoutException)
-            {
-                try { _process.Kill(); }
-                catch (InvalidOperationException) { }
-                await exit;
-            }
-        });
+        var result = await _process.StopAsync(TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        result.RequireExit();
     }
 
     public async ValueTask DisposeAsync()
     {
         try { await Shutdown().ConfigureAwait(false); }
-        finally { _process.Dispose(); }
+        finally { await _process.DisposeAsync().ConfigureAwait(false); }
     }
 
     internal static async Task<int> Serve()
@@ -123,7 +108,7 @@ internal sealed class ManagedWorker : IAsyncDisposable
         Console.SetIn(TextReader.Null);
         try
         {
-            var run = await Read<ManagedStart>(input, ManagedImage.MaxBytes, default);
+            var run = await Read<ManagedStart>(input, default);
             var stop = new CancellationTokenSource();
             var replies = Channel.CreateBounded<ManagedReply>(1);
             _ = Task.Run(async () =>
@@ -131,7 +116,7 @@ internal sealed class ManagedWorker : IAsyncDisposable
                 try
                 {
                     while (true)
-                        await replies.Writer.WriteAsync(await Read<ManagedReply>(input, 4096, default));
+                        await replies.Writer.WriteAsync(await Read<ManagedReply>(input, default));
                 }
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {

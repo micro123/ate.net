@@ -28,8 +28,7 @@
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui/SimpleSharp.Gui.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Analysis/SimpleSharp.TestEngine.Analysis.csproj" />
-    <!-- Simulation fixture only. Do not link the sample entry point or GUI. -->
-    <Compile Include="$(SimpleSharpRoot)/samples/SimpleSharp.TestEngine.ScpiHost/ScpiLoopbackRack.cs;$(SimpleSharpRoot)/samples/SimpleSharp.TestEngine.ScpiHost/ScpiSimulationWorkspace.cs" Link="Simulation/%(Filename)%(Extension)" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Simulation/SimpleSharp.TestEngine.Simulation.csproj" />
   </ItemGroup>
   <!-- Compile against the same four reference assemblies on a machine without a development SDK. -->
   <Target Name="EmbedManagedScriptReferences" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveFrameworkReferences">

@@ -4,6 +4,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Core/SimpleSharp.Core.csproj" />
     <EmbeddedResource Include="Scripts/Sdk/*.js" LogicalName="Ate.Sdk.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Ate.Checks" />
     <InternalsVisibleTo Include="Ate.Controls" />

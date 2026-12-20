@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using SimpleSharp.Core.Processes;
 using System.Text.Json;
 using Ate.Scripts;
 using Ate.Simulation;
@@ -91,22 +92,20 @@ internal static class SimulationWorker
             using var slot = new FileStream(Path.Combine(root,"worker.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
             if (Directory.EnumerateDirectories(root).Any()) return new("CLEANUP_REQUIRED");
             Directory.CreateDirectory(directory);
-            using var process = new Process { StartInfo = new ProcessStartInfo(ScriptWorker.Executable())
+            var start = new ProcessStartInfo(ScriptWorker.Executable())
             {
-                ArgumentList = { "--studio-simulation" }, WorkingDirectory = directory,
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
-                RedirectStandardOutput = true, RedirectStandardError = true
-            }};
-            process.StartInfo.Environment.Clear();
+                ArgumentList = { "--studio-simulation" }, WorkingDirectory = directory
+            };
+            start.Environment.Clear();
             foreach (var key in new[] { "SystemRoot","TEMP","TMP","DOTNET_ROOT","HOME","LOCALAPPDATA" })
-                if (Environment.GetEnvironmentVariable(key) is string value) process.StartInfo.Environment[key] = value;
+                if (Environment.GetEnvironmentVariable(key) is string value) start.Environment[key] = value;
             token.ThrowIfCancellationRequested();
-            process.Start();
+            await using var process = InteractiveProcess.Start(start, maximumErrorChars: 0, cancellationToken: token);
             exited = false;
             try
             {
                 using var reads = new CancellationTokenSource(TimeSpan.FromSeconds(48));
-                var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null,reads.Token);
+                var errors = process.StandardError;
                 var output = process.StandardOutput.BaseStream;
                 var details = snapshot.Evidence ? TrialEvidence.Read(output,reads.Token) : null;
                 var drain = details ?? (Task)output.CopyToAsync(Stream.Null,reads.Token);
@@ -120,26 +119,21 @@ internal static class SimulationWorker
                 limit.Token.ThrowIfCancellationRequested();
                 process.StandardInput.BaseStream.WriteByte(1);
                 await process.StandardInput.BaseStream.FlushAsync(startup.Token);
-                await process.WaitForExitAsync(limit.Token);
+                int exit = await process.WaitForExitAsync(limit.Token);
                 await streams.WaitAsync(limit.Token);
                 if (details != null) evidence = await details;
-                result = process.ExitCode switch { 0 => "PASS", 1 => "FAIL", 4 => "SIMULATED_FAULT", _ => "EVIDENCE_INCOMPLETE" };
+                result = exit switch { 0 => "PASS", 1 => "FAIL", 4 => "SIMULATED_FAULT", _ => "EVIDENCE_INCOMPLETE" };
             }
             catch (OperationCanceledException)
             {
-                process.StandardInput.Close();
-                try
-                {
-                    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-                    result = process.ExitCode == 5 ? token.IsCancellationRequested ? "CANCELLED" : "TIMEOUT" : "OUTCOME_UNKNOWN";
-                }
-                catch (TimeoutException) { result = "OUTCOME_UNKNOWN"; }
+                var stopped = await process.StopAsync(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+                result = !stopped.KillRequested && stopped.ExitCode == 5
+                    ? token.IsCancellationRequested ? "CANCELLED" : "TIMEOUT" : "OUTCOME_UNKNOWN";
             }
             finally
             {
-                if (!process.HasExited) process.Kill(entireProcessTree:true);
-                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-                exited = true;
+                var stopped = await process.StopAsync(TimeSpan.Zero, TimeSpan.FromSeconds(5));
+                exited = stopped.Exited;
             }
         }
         catch (OperationCanceledException) { result = token.IsCancellationRequested ? "CANCELLED" : "TIMEOUT"; }

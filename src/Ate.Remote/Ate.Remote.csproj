@@ -4,6 +4,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Core/SimpleSharp.Core.csproj" />
     <InternalsVisibleTo Include="Ate.Runner.Core" />
     <InternalsVisibleTo Include="Ate.Runner" />
     <InternalsVisibleTo Include="Ate.Studio" />

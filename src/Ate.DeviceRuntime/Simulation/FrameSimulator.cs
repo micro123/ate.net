@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 using System.Net;
-using System.Net.Sockets;
+using SimpleSharp.Communication.Simulation;
 using Ate.Devices;
 using SimpleSharp.TestEngine.Communication;
 
@@ -14,54 +14,30 @@ internal sealed class FrameSimulator : IAsyncDisposable
     private readonly DeviceDomain _domain;
     private readonly DriverMonitor? _monitor;
     private readonly string _fault;
-    private readonly CancellationTokenSource _stop = new();
-    private readonly TcpListener? _listener;
-    private readonly Task? _server;
+    private readonly LoopbackServer? _server;
 
     internal FrameSimulator(DeviceDomain domain, SimulationLink link, DriverMonitor? monitor)
     {
         _domain = domain;
         _monitor = monitor;
         _fault = link.Fault;
-        if (domain == FrameDomains.Tcp)
+        bool tcp = domain == FrameDomains.Tcp;
+        var protocol = new ByteSimulator(tcp ? SimulatedRequests.Fixed(12) : SimulatedRequests.EachWrite(),
+            async (request, token) => new(await Exchange(request, token), PrefixBytes: tcp ? 3 : 0,
+                Disconnect: tcp && _fault == "short"));
+        if (tcp)
         {
-            _listener = new(IPAddress.Loopback, 0);
+            _server = protocol.Listen();
             try
             {
-                _listener.Start();
-                Profile = CommunicationServiceProfile.Tcp("frame.tcp", IPAddress.Loopback,
-                    ((IPEndPoint)_listener.LocalEndpoint).Port, false, link.TimeoutMs);
-                _server = Serve(_listener, _stop.Token);
+                Profile = CommunicationServiceProfile.Tcp("frame.tcp", IPAddress.Loopback, _server.Port, false, link.TimeoutMs);
             }
-            catch { _listener.Stop(); _stop.Dispose(); throw; }
+            catch { _server.DisposeAsync().AsTask().GetAwaiter().GetResult(); throw; }
         }
         else Profile = domain == FrameDomains.Can
-            ? CommunicationServiceProfile.InMemory("frame.memory", Id, () => new VirtualWire(Exchange), link.TimeoutMs)
-            : CommunicationServiceProfile.VirtualUart("frame.uart", Id, () => new VirtualWire(Exchange),
+            ? CommunicationServiceProfile.InMemory("frame.memory", Id, () => protocol.CreateStream(), link.TimeoutMs)
+            : CommunicationServiceProfile.VirtualUart("frame.uart", Id, () => protocol.CreateStream(),
                 false, link.TimeoutMs, baudRate:link.Baud);
-    }
-
-    private async Task Serve(TcpListener listener, CancellationToken token)
-    {
-        try
-        {
-            using var client = await listener.AcceptTcpClientAsync(token);
-            client.NoDelay = true;
-            var stream = client.GetStream();
-            var request = new byte[12];
-            while (!token.IsCancellationRequested)
-            {
-                await stream.ReadExactlyAsync(request, token);
-                var reply = await Exchange(request, token);
-                await stream.WriteAsync(reply.AsMemory(0, 3), token);
-                await Task.Yield();
-                await stream.WriteAsync(reply.AsMemory(3), token);
-                if (_fault == "short") return;
-            }
-        }
-        catch (IOException) { } // A closed or malformed connection retires this fixture.
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (SocketException) when (token.IsCancellationRequested) { }
     }
 
     private Task<byte[]> Exchange(byte[] request, CancellationToken token)
@@ -136,10 +112,5 @@ internal sealed class FrameSimulator : IAsyncDisposable
         return check;
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        _stop.Cancel();
-        try { if (_server != null) await _server; }
-        finally { _listener?.Stop(); _stop.Dispose(); }
-    }
+    public ValueTask DisposeAsync() => _server?.DisposeAsync() ?? ValueTask.CompletedTask;
 }

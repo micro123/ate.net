@@ -95,7 +95,7 @@ public sealed partial class ConsoleViewModel
             {
                 string directory = Path.Combine(_storage, Guid.NewGuid().ToString("N"));
                 await using var ws = new ScpiSimulationWorkspace(directory, fault);
-                ws.Rack.RequireThreeMeters = false;
+                ws.Rack.RequireAllMeters = false;
                 ws.Registry.Register(ScpiTestSteps.Operation("bench.selftest", 1, "meter", ScpiSimulationWorkspace.SelfTest));
                 var plan = ProgramCatalog.Prepare(ws, program);
                 await SimulatedLoad.ConnectAsync(ws, program, token, debugStation: station, debugMeter: meter);

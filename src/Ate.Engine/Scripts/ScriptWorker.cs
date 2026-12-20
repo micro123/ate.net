@@ -1,4 +1,5 @@
 using Jint;
+using SimpleSharp.Core.Processes;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -17,7 +18,7 @@ internal sealed record WorkerReply(string? Next = null, double Value = 0, double
 // One child process owns all JS state for one simulated station run. Only the parent owns TestEngine.
 internal sealed class ScriptWorker : IDisposable
 {
-    private readonly Process _process;
+    private readonly InteractiveProcess _process;
     private readonly DebugPoint? _debug;
     private readonly CancellationToken _token;
     public bool Debugging => _debug != null;
@@ -57,12 +58,10 @@ internal sealed class ScriptWorker : IDisposable
         _debug = debug;
         // The connect token belongs to the handshake only. Each later device call has its own deadline.
         _token = init.Action == "device" ? default : token;
-        _process = Process.Start(new ProcessStartInfo(Executable())
+        _process = InteractiveProcess.Start(new ProcessStartInfo(Executable())
         {
-            ArgumentList = { "--script-worker" }, UseShellExecute = false, CreateNoWindow = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
-            RedirectStandardInput = true, RedirectStandardOutput = true
-        }) ?? throw new IOException("无法启动脚本进程。");
+            ArgumentList = { "--script-worker" }, StandardOutputEncoding = Encoding.UTF8
+        }, maximumErrorChars: 0, cancellationToken: token);
         try { First = Ask(init, token); }
         catch { Dispose(); throw; }
     }
@@ -139,21 +138,9 @@ internal sealed class ScriptWorker : IDisposable
         }
     }
 
-    private void Terminate()
-    {
-        try { if (!_process.HasExited) _process.Kill(); }
-        catch (InvalidOperationException) { }
-    }
-    public void Dispose()
-    {
-        try
-        {
-            try { _process.StandardInput.Close(); }
-            catch (IOException) { Terminate(); }
-            if (!_process.WaitForExit(500)) { Terminate(); _process.WaitForExit(); }
-        }
-        finally { _process.Dispose(); }
-    }
+    private void Terminate() => _ = _process.StopAsync(TimeSpan.Zero, TimeSpan.FromSeconds(5));
+
+    public void Dispose() => _process.DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     public static int Serve()
     {

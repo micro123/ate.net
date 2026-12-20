@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ate.Scripts;
+using SimpleSharp.Communication.Simulation;
 using SimpleSharp.TestEngine;
 using SimpleSharp.TestEngine.Communication;
 
@@ -86,8 +87,9 @@ internal sealed class TemperatureProbe : ITestEngineExtension
             if (corrupt) frame[4] ^= 1;
             return Task.FromResult(truncate ? frame[..4] : frame);
         }
-        return CommunicationServiceProfile.VirtualUart("probe", id, () => new VirtualWire(monitor == null ? Respond :
-            (bytes, token) => monitor.Exchange(bytes, () => Respond(bytes, token))), false, timeoutMs, baudRate:baud);
+        var protocol = new ByteSimulator(SimulatedRequests.EachWrite(), async (bytes, token) =>
+            new(await (monitor == null ? Respond(bytes, token) : monitor.Exchange(bytes, () => Respond(bytes, token)))));
+        return CommunicationServiceProfile.VirtualUart("probe", id, () => protocol.CreateStream(), false, timeoutMs, baudRate:baud);
     }
 
     internal static async Task<(TestRunResult Result, bool Quarantined)> MeasureAsync(string root, short raw,

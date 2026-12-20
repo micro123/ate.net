@@ -4,6 +4,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Core/SimpleSharp.Core.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="[2.5.0]" />
     <Compile Include="../Ate.Studio.Mcp/StudioLink.cs;../Ate.Studio.Mcp/StudioTools.cs;../Ate.Studio.Mcp/WorkflowSchema.cs" Link="Shared/%(Filename)%(Extension)" />

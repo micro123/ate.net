@@ -1,9 +1,7 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
-using System.Threading.Channels;
-using SimpleSharp.Communication;
+using SimpleSharp.Communication.Simulation;
 using SimpleSharp.TestEngine.Communication;
 
 namespace Ate.Simulation;
@@ -13,9 +11,7 @@ internal enum SourceFault { None, Disconnect, Late, Malformed, StuckOn, LostEnab
 /// <summary>Independent instrument state. Both transports parse the same SCPI lines.</summary>
 internal sealed partial class SimulatedSource : IAsyncDisposable
 {
-    private readonly CancellationTokenSource _stop = new();
-    private readonly TcpListener? _listener;
-    private readonly Task? _server;
+    private readonly LoopbackServer? _server;
     private readonly string _end;
     private double _setting;
     private readonly string _model;
@@ -35,53 +31,20 @@ internal sealed partial class SimulatedSource : IAsyncDisposable
     {
         _model = model;
         _end = terminator == "lf" ? "\n" : "\r\n";
+        var protocol = new ByteSimulator(SimulatedRequests.Terminated(),
+            async (request, token) => new(await Handle(request, token), PrefixBytes: 1));
         if (tcp)
         {
-            _listener = new(IPAddress.Loopback, port);
-            _listener.Start();
+            _server = protocol.Listen(port);
             try
             {
                 Profile = CommunicationServiceProfile.Tcp("sim.tcp", IPAddress.Loopback,
-                    ((IPEndPoint)_listener.LocalEndpoint).Port, timeoutMs: timeoutMs, terminator: terminator);
-                _server = Serve(_listener, _stop.Token);
+                    _server.Port, timeoutMs: timeoutMs, terminator: terminator);
             }
-            catch { _listener.Stop(); throw; }
+            catch { _server.DisposeAsync().AsTask().GetAwaiter().GetResult(); throw; }
         }
         else Profile = CommunicationServiceProfile.VirtualUart("sim.uart", Id,
-            () => new VirtualWire(Handle), timeoutMs: timeoutMs, terminator: terminator, baudRate: baud);
-    }
-
-    private async Task Serve(TcpListener listener, CancellationToken token)
-    {
-        while (!token.IsCancellationRequested)
-        {
-            try
-            {
-                using var client = await listener.AcceptTcpClientAsync(token);
-                client.NoDelay = true;
-                var stream = client.GetStream();
-                var frame = new byte[4098];
-                int used = 0;
-                while (await stream.ReadAsync(frame.AsMemory(used, 1), token) != 0)
-                {
-                    used++;
-                    if (frame[used - 1] != '\n')
-                    {
-                        if (used == frame.Length) throw new IOException("Command too long");
-                        continue;
-                    }
-                    var data = await Handle(frame[..used], token);
-                    used = 0;
-                    if (data.Length == 0) continue;
-                    await stream.WriteAsync(data.AsMemory(0, 1), token);
-                    await Task.Yield();
-                    await stream.WriteAsync(data.AsMemory(1), token);
-                }
-            }
-            catch (IOException) { }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-            catch (SocketException) when (token.IsCancellationRequested) { return; }
-        }
+            () => protocol.CreateStream(), timeoutMs: timeoutMs, terminator: terminator, baudRate: baud);
     }
 
     private async Task<byte[]> Handle(byte[] data, CancellationToken token)
@@ -138,34 +101,5 @@ internal sealed partial class SimulatedSource : IAsyncDisposable
         return reply == null ? [] : Encoding.ASCII.GetBytes(reply + _end);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        _stop.Cancel();
-        try { if (_server != null) await _server; }
-        finally { _listener?.Stop(); _stop.Dispose(); }
-    }
-}
-
-/// <summary>In-memory UART for bounded request/reply fixtures. Fragment reads into at most two bytes.</summary>
-internal sealed class VirtualWire(Func<byte[], CancellationToken, Task<byte[]>> respond) : ICommunicationObject, IByteStream
-{
-    private readonly Channel<byte> _input = Channel.CreateBounded<byte>(8192);
-    public ByteStreamStatus Status => new(true, true, null, null);
-    public object GetCapability(string id) => this;
-    public ValueTask OpenAsync(CommunicationObjectContext context, CancellationToken token) => ValueTask.CompletedTask;
-    public void RequestStop() => _input.Writer.TryComplete();
-    public ValueTask CloseAsync() { RequestStop(); return ValueTask.CompletedTask; }
-    public void DisposeCreated() => RequestStop();
-    public async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-    {
-        var response = await respond(buffer.ToArray(), cancellationToken);
-        foreach (byte value in response) await _input.Writer.WriteAsync(value, cancellationToken);
-    }
-    public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-    {
-        if (buffer.IsEmpty || !await _input.Reader.WaitToReadAsync(cancellationToken)) return 0;
-        int count = 0;
-        while (count < Math.Min(2, buffer.Length) && _input.Reader.TryRead(out byte value)) buffer.Span[count++] = value;
-        return count;
-    }
+    public ValueTask DisposeAsync() => _server?.DisposeAsync() ?? ValueTask.CompletedTask;
 }

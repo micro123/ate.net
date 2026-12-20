@@ -4,6 +4,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Core/SimpleSharp.Core.csproj" />
     <PackageReference Include="ModelContextProtocol.Core" Version="[2.5.0]" />
   </ItemGroup>
 </Project>

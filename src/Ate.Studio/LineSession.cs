@@ -37,7 +37,7 @@ public sealed class LineSession : ILineSession
         var workspace = new ScpiSimulationWorkspace(directory);
         try
         {
-            workspace.Rack.RequireThreeMeters = false;
+            workspace.Rack.RequireAllMeters = false;
             var session = new LineSession(workspace, directory, release, engineer);
             await SimulatedLoad.ConnectAsync(workspace, release);
             session.Log("Open");
@@ -134,7 +134,7 @@ public sealed class LineSession : ILineSession
             _directory = Path.Combine(root, Guid.NewGuid().ToString("N"));
             _workspace = new ScpiSimulationWorkspace(_directory);
             _closed = false;
-            _workspace.Rack.RequireThreeMeters = false;
+            _workspace.Rack.RequireAllMeters = false;
             _plan = ProgramCatalog.Prepare(_workspace, _release);
             await SimulatedLoad.ConnectAsync(_workspace, _release).ConfigureAwait(false);
             Log("Resume");

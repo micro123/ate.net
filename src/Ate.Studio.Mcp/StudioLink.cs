@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using SimpleSharp.Core.IO;
 using System.Text.Json;
 
 namespace Ate.Collaboration;
@@ -19,26 +19,18 @@ internal static class StudioLink
     internal static string HttpOrigin(int port) => $"http://127.0.0.1:{port}";
     internal sealed class MessageTooLargeException : IOException;
     private const int Limit = 256 << 10;
+    private static readonly LengthPrefixedFrames Frames = new(Limit);
     internal static string PipeName(Guid instance) => "ate-studio-" + instance.ToString("N");
     internal static async Task Send<T>(Stream stream, T message, CancellationToken token)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(message);
         if (bytes.Length > Limit) throw new MessageTooLargeException();
-        byte[] prefix = new byte[4];
-        BinaryPrimitives.WriteInt32LittleEndian(prefix, bytes.Length);
-        await stream.WriteAsync(prefix,token);
-        await stream.WriteAsync(bytes,token);
-        await stream.FlushAsync(token);
+        await Frames.WriteAsync(stream, bytes, token, flush: true);
     }
 
     internal static async Task<T> Receive<T>(Stream stream, CancellationToken token)
     {
-        var prefix = new byte[4];
-        await stream.ReadExactlyAsync(prefix,token);
-        int size = BinaryPrimitives.ReadInt32LittleEndian(prefix);
-        if (size is < 1 or > Limit) throw new InvalidDataException();
-        var data = new byte[size];
-        await stream.ReadExactlyAsync(data,token);
+        var data = await Frames.ReadAsync(stream, token);
         return JsonSerializer.Deserialize<T>(data,new JsonSerializerOptions
         {
             AllowDuplicateProperties=false, MaxDepth=16, RespectNullableAnnotations=true,
