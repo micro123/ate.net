@@ -85,12 +85,7 @@ public sealed partial class VisualDesk
         {
             ((StepRow)row).EndRename();
             ((StepRow)row).Id = b.Id;
-            void Cell(int i, string value)
-            {
-                var cell = (TextBlock)row.Children[i];
-                cell.Text = value;
-                cell.ToolTipText = value;
-            }
+            void Cell(int i, string value) => ((TextBlock)row.Children[i]).Text = value;
             Cell(0, numbers[b.Id] + "   " + (disabled.Contains(b.Id) ? "[停用] " : "") + b.Title);
             string source = nodes.GetValueOrDefault(b.Input)?.Title ?? "—";
             if (b.Component != null)

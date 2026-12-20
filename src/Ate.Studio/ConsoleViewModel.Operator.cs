@@ -18,7 +18,8 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _consoleUnique = "";
     [Observable] private string _consoleReview = "";
     [Observable] private string _consoleHint = "";
-    [Observable] private string _consoleSequence = "";
+    public string[] ConsoleStages { get; private set; } = [];
+    internal int SelectedSlot => _swapSlot;
     [Observable] private string _previewFirst = "";
     [Observable] private string _previewSecond = "";
     [Observable] private string _previewThird = "";
@@ -63,6 +64,7 @@ public sealed partial class ConsoleViewModel
     {
         if (_loadingOperator) return;
         _swapSlot = -1;
+        OnPropertyChanged(nameof(SelectedSlot));
         ConsoleLayout = ConsoleTiles ? "双列卡片" : "单列列表";
         ConsoleUnique = _unique ? "跨批排重" : "同批排重";
         ConsoleReview = _signOff ? "结果签收" : "直接换件";
@@ -74,16 +76,23 @@ public sealed partial class ConsoleViewModel
         try
         {
             var plan = DraftOperator();
-            ConsoleSequence = "录入编号 → " + string.Join(" → ", plan.Checks.Append(plan.StartLabel).Append(ConsoleReview));
-            ConsoleHint = "点两个工位交换显示和扫码次序。修改后点应用，再保存工程。";
+            ConsoleStages = ["录入编号", .. plan.Checks, plan.StartLabel, ConsoleReview];
+            ConsoleHint = "点选两个工位可交换扫码顺序。";
         }
-        catch (InvalidDataException e) { ConsoleSequence = ""; ConsoleHint = e.Message; }
+        catch (InvalidDataException e) { ConsoleStages = []; ConsoleHint = e.Message; }
+        OnPropertyChanged(nameof(ConsoleStages));
     }
 
     private void SwapSlot(int slot)
     {
         if (ConsoleOrder.Length != 4) { ConsoleHint = "请先填写四个工位。"; return; }
-        if (_swapSlot < 0) { _swapSlot = slot; ConsoleHint = $"已选择第 {slot + 1} 格，点另一格交换。"; return; }
+        if (_swapSlot < 0)
+        {
+            _swapSlot = slot;
+            OnPropertyChanged(nameof(SelectedSlot));
+            ConsoleHint = $"已选择第 {slot + 1} 格，点另一格交换。";
+            return;
+        }
         var order = ConsoleOrder.ToCharArray();
         (order[slot], order[_swapSlot]) = (order[_swapSlot], order[slot]);
         ConsoleOrder = new string(order);

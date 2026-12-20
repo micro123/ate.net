@@ -69,8 +69,11 @@ public sealed partial class VisualDesk
                 ReportRow("序", "测试项", "测量值", "单位", "限值", "判定"),
                 Section(!Project.HasInspectionPlan ? "应用模板后运行仿真，即可逐页预览核验后的结果。" : "应用模板后点击复算，查看条款总览和记录曲线。"));
             if (Project.HasInspectionPlan)
-                list.Add(Hint("条款总览　→　" + string.Join("　→　", (template.PcsSections ?? PcsReport.DefaultSections())
-                    .Where(f => f.Visible).Select(f => PcsReport.Sections[f.Key])) + "　→　复算明细"));
+            {
+                var sections = (template.PcsSections ?? PcsReport.DefaultSections())
+                    .Where(f => f.Visible).Select(f => new TimelineEntry(PcsReport.Sections[f.Key]));
+                list.Add(new StudioTimeline { Entries = [new("条款总览"), ..sections, new("复算明细")] });
+            }
             if (template.Footer != null) list.Add(Section(template.Footer));
             return;
         }
@@ -131,7 +134,7 @@ public sealed partial class VisualDesk
         var row = new Grid { ColumnSpec = "38,1.3*,*,60,1.35*,62", Height = 32 };
         for (int i = 0; i < values.Length; i++)
         {
-            var cell = new TextBlock { Text = values[i], ToolTipText = values[i], Wrap = false, ScrollOnOverflow = true,
+            var cell = new TextBlock { Text = values[i], Wrap = false, ScrollOnOverflow = true,
                 VerticalAlignment = Alignment.Center, Margin = new(6, 0),
                 Foreground = Color.FromRgb(values[^1] == "超限" ? 0xB3271Cu : 0x253950u) };
             Grid.SetColumn(cell, i);

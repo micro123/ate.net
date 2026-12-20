@@ -7,6 +7,7 @@ public static partial class VisualRun
     private sealed record Instruction(Block Node, double Argument, int Index)
     {
         public int Exit { get; set; }
+        internal DataFiles.AxisPoint[] Axes { get; init; } = [];
     }
 
     private sealed class LoopJumps
@@ -64,6 +65,7 @@ public static partial class VisualRun
         var groups = active.Select(project.Resolve).ToLookup(b => b.Parent);
         CheckPhases(project, active, groups);
         var program = new List<Instruction>();
+        var axes = new List<DataFiles.AxisPoint>();
         void Emit(string parent, LoopJumps? loop)
         {
             foreach (var b in groups[parent])
@@ -88,10 +90,12 @@ public static partial class VisualRun
                 if (b.Loop)
                 {
                     var jumps = new LoopJumps();
-                    foreach (double point in values)
+                    for (int point = 0; point < values.Length; point++)
                     {
-                        Add(b, point);
+                        axes.Add(new(b.Id, point, values[point], b.Unit));
+                        Add(b, values[point]);
                         Emit(b.Id, jumps);
+                        axes.RemoveAt(axes.Count - 1);
                         foreach (var next in jumps.Continues) next.Exit = program.Count;
                         jumps.Continues.Clear();
                     }
@@ -111,7 +115,7 @@ public static partial class VisualRun
         Instruction Add(Block b, double value)
         {
             if (program.Count >= 1000) throw new InvalidDataException("展开后超过 1000 个节点");
-            var instruction = new Instruction(b, value, program.Count);
+            var instruction = new Instruction(b, value, program.Count) { Axes = [..axes] };
             program.Add(instruction);
             return instruction;
         }

@@ -18,7 +18,7 @@ component FlowPanel {
             Grid.Row: 1
             Padding: 12
             BackgroundColor: theme.Surface
-            ScrollViewer { TextBlock { Text: Flow; Wrap: true } }
+            ScrollViewer { StudioTimeline { Entries: DraftFlow } }
         }
         TextBlock { Grid.Row: 2; Text: Selection; VerticalAlignment: Center }
         Grid {

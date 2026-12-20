@@ -33,6 +33,7 @@ public sealed partial class VisualDesk
         DesktopIcons.Command(Shell, "Step", "step");
         DesktopIcons.Command(Shell, "Stop", "stop");
         DesktopIcons.Command(Shell, "Check", "check");
+        DesktopIcons.Command(Shell, "WorkflowMcp", "flow");
         DesktopIcons.Command(Shell, "Publish", "publish");
         DesktopIcons.Command(Shell, "Example", "example");
         DesktopIcons.Command(Shell, "Scripts", "scripts");

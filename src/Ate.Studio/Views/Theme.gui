@@ -24,6 +24,11 @@ theme ConsoleTheme : Default {
     Color Strip: Color.FromRgb(0xD6E1E9)
     Color Cyan: Color.FromRgb(0x74E4DD)
     Color SoftKey: Color.FromRgb(0xEAF3FA)
+    Color StudioCanvas: Color.FromRgb(0xF3F6FA)
+    Color StudioRule: Color.FromRgb(0xD8E2EB)
+    Color StudioHint: Color.FromRgb(0x52697D)
+    Color StudioGood: Color.FromRgb(0x086553)
+    Color StudioMint: Color.FromRgb(0xDFF4EC)
 
     default style for Border {
         Padding: 0
@@ -54,5 +59,53 @@ theme ConsoleTheme : Default {
         HoverColor: theme.AccentHover
         PressedColor: theme.AccentPressed
         BorderColor: theme.Accent
+    }
+
+    style Sheet for Border {
+        BackgroundColor: theme.Surface
+        BorderColor: theme.StudioRule
+        BorderThickness: 1
+        CornerRadius: 6
+        Padding: 10
+    }
+
+    style Inset for Border {
+        BackgroundColor: theme.StudioCanvas
+        CornerRadius: 5
+        Padding: "10,6"
+    }
+
+    style SectionTitle for TextBlock {
+        FontSize: 17
+        Foreground: theme.ConsoleBar
+        VerticalAlignment: Center
+        ScrollOnOverflow: true
+        Wrap: false
+    }
+
+    style Meta for TextBlock {
+        Foreground: theme.StudioHint
+        FontSize: 13
+        VerticalAlignment: Center
+        ScrollOnOverflow: true
+        Wrap: false
+    }
+
+    style SubtleKey for Button {
+        NormalColor: theme.StudioCanvas
+        HoverColor: theme.SoftKey
+        BorderColor: theme.StudioRule
+        PressedColor: theme.Strip
+        Foreground: theme.Accent
+        Padding: "5,2"
+    }
+
+    style RemoveKeyStyle for Button {
+        NormalColor: theme.Surface
+        HoverColor: Color.FromRgb(0xFDECEF)
+        PressedColor: Color.FromRgb(0xFBD9DE)
+        Foreground: theme.ErrorForeground
+        BorderColor: Color.FromRgb(0xE4BDC4)
+        Padding: "5,2"
     }
 }

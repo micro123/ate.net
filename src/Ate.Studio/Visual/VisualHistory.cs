@@ -35,7 +35,7 @@ public sealed partial class VisualDesk
         var cells = new Grid { ColumnSpec = "145,56,72,*,*" };
         for (int i = 0; i < values.Length; ++i)
         {
-            var cell = new TextBlock { Text = values[i], ToolTipText = values[i], Wrap = false,
+            var cell = new TextBlock { Text = values[i], Wrap = false,
                 ScrollOnOverflow = true, VerticalAlignment = Alignment.Center };
             Grid.SetColumn(cell, i);
             cells.Add(cell);
@@ -201,6 +201,16 @@ public sealed partial class VisualDesk
                         (record.ReportVerified ? "    报告校验通过" : "    报告未核验")));
                 if (record.IntegrityVerified)
                     lines.Add(Row("回放测量数据", () => Guard(() => OpenMonitor(record))));
+                if (record.IntegrityVerified && record.ReportVerified)
+                    lines.Add(Row("另存为测试数据文件…", () =>
+                    {
+                        if (SaveData?.Invoke("results.atedata","atedata") is not { } path) return;
+                        Read(async () =>
+                        {
+                            await DataFiles.DataExport.SaveAs(storage, row.Key.Batch, path, default);
+                            return Path.GetFileName(path);
+                        }, name => Status = "已另存 " + name);
+                    }));
                 if (record.IntegrityVerified && record.PanelImages.Length > 0)
                 {
                     var images = record.PanelImages;

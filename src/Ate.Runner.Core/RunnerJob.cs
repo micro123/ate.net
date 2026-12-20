@@ -79,6 +79,7 @@ internal sealed class RunnerJob
     public string? LastDirectory { get; private set; }
     public Task Pending { get; private set; } = Task.CompletedTask;
     public VerdictRow[] PcsRows { get; private set; } = [];
+    public DataFiles.SaveStatus? DataFile { get; private set; }
     public Dictionary<string, MeasurementSeries[]> Readings { get; private set; } = [];
     public OutputFrame? CompletedOutputs { get; private set; }
     public string OutputError { get; private set; } = "";
@@ -169,6 +170,7 @@ internal sealed class RunnerJob
         Preparing = false;
         Finished = CanReport = false;
         LastDirectory = null;
+        DataFile = null;
         Readings = [];
         CompletedOutputs = null;
         OutputError = "";
@@ -257,6 +259,7 @@ internal sealed class RunnerJob
                 {
                     BatchId = batch.Id;
                     LastDirectory = batch.Directory;
+                    DataFile = batch.DataFile;
                     Readings = measurements;
                     CompletedOutputs = frame;
                     OutputError = outputError;
@@ -272,6 +275,7 @@ internal sealed class RunnerJob
                     Status = batch.Results.Any(r => r.State == TestRunState.Cancelled) ? "取消完成，请复核已记录的结果。" :
                         summary != null ? summary : review ? "存在未判定、异常或未完成的记录，请复核。" :
                         $"测试结束    合格 {batch.Results.Count(r => r.Verdict == TestVerdict.Pass)}    超限 {batch.Results.Count(r => r.Verdict == TestVerdict.Fail)}";
+                    if (DataFile != null) Status += "  " + DataFile.Message;
                     if (batch.TemplateFailed) Status += "  模板报告失败。";
                     Finished = true;
                     ReceiptPending = package.Operation.Review;

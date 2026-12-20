@@ -6,7 +6,10 @@ using SimpleSharp.TestEngine;
 
 namespace Ate.Components;
 
-public sealed record GuiRunRequest(ReadOnlyMemory<byte> Package, string TargetId, string Serial);
+public sealed record GuiRunRequest(ReadOnlyMemory<byte> Package, string TargetId, string Serial)
+{
+    public bool PreviewFirst { get; init; }
+}
 
 public sealed record GuiRunDelivery(Guid BatchId, TestRunState State, TestVerdict Verdict, bool EvidenceComplete)
 {
@@ -21,6 +24,7 @@ public sealed record GuiRunDelivery(Guid BatchId, TestRunState State, TestVerdic
 public interface IGuiAutomationRuntime
 {
     Task<GuiRunDelivery> RunAsync(GuiRunRequest request, CancellationToken cancellationToken);
+    Task<int> PreviewAsync(string targetId, CancellationToken cancellationToken);
     Task<string> InspectRecoveryAsync(string targetId, CancellationToken cancellationToken);
     Task<string> InitializeTargetAsync(string targetId, CancellationToken cancellationToken);
     string Pack(ReadOnlyMemory<byte> plan, string projectId, string targetId, string destination);

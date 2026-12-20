@@ -53,7 +53,13 @@ component ScriptStudio {
                 Width: 216
                 BackgroundColor: theme.Surface
                 Padding: 10
-                ScrollViewer { TextBlock { Text: ProjectTree; Wrap: true; FontSize: 16 } }
+                TreeView<int> Files {
+                    ItemHeight: 34
+                    IsEnabled: !Busy
+                    repeat entry: ProjectEntry in Entries key entry.Id children entry.Children {
+                        TextBlock { Text: Title; VerticalAlignment: Center }
+                    }
+                }
             }
             TextBlock { Grid.Column: 1; Text: ScriptTitle; Foreground: theme.Accent; VerticalAlignment: Center }
             TextBlock { Grid.Column: 2; Text: "执行输出    /    JavaScript"; VerticalAlignment: Center }

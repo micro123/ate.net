@@ -14,24 +14,26 @@ public sealed partial class ConsoleViewModel
     public string ProgramTitle => _batchScript is { } script ? $"{script.Name}  /  v{script.Version}    脚本" : CatalogAvailable ? _catalogState.Active.Program.Label : "发布目录异常 · 只读历史";
     public string Limit => _batchScript is { } script ? script.Digest[..12] : CatalogAvailable ? _catalogState.Active.Program.LimitText : "禁止运行";
 
-    public string ActiveFlow
+    public TimelineEntry[] ActiveFlow
     {
         get
         {
-            if (ScriptMode) return "01    创建设备会话    driver.js\n\n02    逐项执行    flow.js\n\n03    测试项计算    items.js\n\n04    保存记录及报告";
-            if (!CatalogAvailable) return "发布目录异常，请检查程序版本。";
+            if (ScriptMode) return [new("创建设备会话","driver.js"), new("逐项执行","flow.js"),
+                new("测试项计算","items.js"), new("保存记录及报告")];
+            if (!CatalogAvailable) return [new("发布目录异常","请检查程序版本")];
             var p = _catalogState.Active.Program;
-            var steps = new List<string> { "模拟上电与回读确认" };
-            if (p.Readback) steps.Add("电压读回");
-            steps.AddRange((p.Items ?? []).Select(AdditionalSteps.Label));
-            steps.Add("波形采集      256 点    /    100 μs");
-            steps.Add("统计分析      " + AdditionalSteps.WindowLabel(p.Window));
-            if (p.UsesLoad) steps.Add($"模拟阻性负载      {p.Resistance} Ω");
-            steps.Add("判定与报告");
-            return string.Join("\n\n", steps.Select((s, i) => $"{i+1:00}      {s}"));
+            var steps = new List<TimelineEntry> { new("模拟上电与回读确认") };
+            if (p.Readback) steps.Add(new("电压读回"));
+            steps.AddRange((p.Items ?? []).Select(item => new TimelineEntry(AdditionalSteps.Label(item))));
+            steps.Add(new("波形采集", "256 点    100 μs"));
+            steps.Add(new("统计分析", AdditionalSteps.WindowLabel(p.Window)));
+            if (p.UsesLoad) steps.Add(new("模拟阻性负载", $"{p.Resistance} Ω"));
+            steps.Add(new("判定与报告"));
+            return steps.ToArray();
         }
     }
 
+    public TimelineEntry[] DraftFlow { get; private set; } = [];
     public string ActiveRules
     {
         get
@@ -121,12 +123,17 @@ public sealed partial class ConsoleViewModel
         Selection = _items.Count == 0 ? "选择测试项插入采集前，固定步骤不可删除。" :
             $"选择  {_selectedItem + 1} / {_items.Count}     {AdditionalSteps.Label(_items[_selectedItem])}    v1";
         ChangeSummary += $"\n附加项 {current.Items?.Length ?? 0} → {_items.Count}    {AdditionalSteps.WindowLabel(current.Window)} → {AdditionalSteps.WindowLabel(_sampleWindow)}";
-        Flow = "主流程\n  ├  采集资源组\n  │    ├  模拟上电与清理登记\n" +
-            (Readback ? "  │    ├  电压读回\n" : "") +
-            string.Concat(_items.Select((item, i) => $"  │    ├  {(i == _selectedItem ? "▶" : " ")} {i+1}   {AdditionalSteps.Label(item)}\n")) +
-            "  │    └  波形采集 → raw / count\n  └  统计分析 ← raw / count / 上限\n        输出 RMS 与分析附件    " + WindowLabel;
-        if (_limits.Any(l => l.Id is "current" or "power")) Flow += $"\n模拟阻性负载    {_resistance} Ω";
-        Flow += FormatLimits(_limits);
+        var capture = new List<TimelineEntry> {new("模拟上电与清理登记")};
+        if (Readback) capture.Add(new("电压读回"));
+        capture.AddRange(_items.Select((item, i) => new TimelineEntry(AdditionalSteps.Label(item),
+            Selected:i == _selectedItem, Open:() => { _selectedItem = i; DescribeChange(); })));
+        capture.Add(new("波形采集","raw    count"));
+        string load = _limits.Any(l => l.Id is "current" or "power") ? $"模拟阻性负载    {_resistance} Ω" : "";
+        var analysis = new TimelineEntry("统计分析", WindowLabel + "\n输出 RMS 与分析附件" +
+            (load == "" ? "" : "\n" + load) + FormatLimits(_limits));
+        DraftFlow = [new("采集资源组", $"{capture.Count} 步", Children: capture.ToArray()),analysis];
+        OnPropertyChanged(nameof(DraftFlow));
+        Flow = string.Join("\n", capture.Append(analysis).Select(s => s.Title + "    " + s.Detail));
         Comparison = CompareLimits(current, _limits, _resistance.ToString(CultureInfo.InvariantCulture));
         ChangeSummary += $"\n附加判定  {current.Limits?.Length ?? 0} → {_limits.Length} 项";
     }

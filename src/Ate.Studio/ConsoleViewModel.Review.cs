@@ -3,7 +3,15 @@ using SimpleSharp.Gui.Mvvm;
 namespace Ate;
 
 public sealed record ReviewRow(int Id, string Serial, string Station, string Time, string State, string Verdict,
-    string Purpose, RunSummary Summary);
+    string Purpose, RunSummary Summary)
+{
+    public SimpleSharp.Gui.Color VerdictInk => Verdict switch
+    {
+        "Pass" => StudioUi.Good,
+        "Fail" or "Error" => StudioUi.Danger,
+        _ => StudioUi.Muted
+    };
+}
 
 public sealed partial class ConsoleViewModel
 {
@@ -15,6 +23,8 @@ public sealed partial class ConsoleViewModel
     internal string RunnerStorage { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Ate.Net", "Runner", "Simulation");
     public ReviewRow[] ReviewRows { get; private set; } = [];
+    public bool HasReviewRows => ReviewRows.Length != 0;
+    public bool ReviewLoaded => _reviewRun != null;
     [Observable] private int _reviewId;
     [Observable] private string _reviewSource = "Studio";
     [Observable] private string _reviewFilter = "";
@@ -67,6 +77,7 @@ public sealed partial class ConsoleViewModel
         _reviewIndex = new([], 0);
         ReviewRows = [];
         OnPropertyChanged(nameof(ReviewRows));
+        OnPropertyChanged(nameof(HasReviewRows));
         ReviewId = 0;
         ResetReview();
         ReviewOperation(() => new RunArchive(storage).SearchAsync(filter), index =>
@@ -77,6 +88,7 @@ public sealed partial class ConsoleViewModel
                 new ReviewRow(i + 1, r.Serial, r.Station, r.Start.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
                     r.State.ToString(), r.Verdict.ToString(), r.Purpose.ToString(), r)).ToArray();
             OnPropertyChanged(nameof(ReviewRows));
+            OnPropertyChanged(nameof(HasReviewRows));
             ReviewId = Math.Min(1, ReviewRows.Length);
             ReviewSummary = $"{ReviewSource}    显示 {ReviewRows.Length} / {index.Rows.Length} 条    ·    处理中 {index.Processing}    不可用批次 {index.Unavailable}";
         });
@@ -85,6 +97,7 @@ public sealed partial class ConsoleViewModel
     private void ResetReview()
     {
         _reviewRun = null;
+        OnPropertyChanged(nameof(ReviewLoaded));
         _reviewKey = null;
         BuildPreview();
         ResetQuality();
@@ -102,6 +115,7 @@ public sealed partial class ConsoleViewModel
         ReviewOperation(() => new RunArchive(storage).ReadAsync(row.Summary.Key), record =>
         {
             _reviewRun = record;
+            OnPropertyChanged(nameof(ReviewLoaded));
             _reviewKey = row.Summary.Key;
             BuildPreview();
             var run = record.Run;

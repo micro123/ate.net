@@ -225,9 +225,11 @@ public static partial class VisualRun
 
     private static (TestRegistry Registry, CompiledTestPlan Plan) Build(VisualProject project, int version,
         Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading = null, StationPlan? stationsPlan = null,
-        PublishedDebug? debug = null, DeviceExecution? devices = null, string? packageId = null)
+        PublishedDebug? debug = null, DeviceExecution? devices = null, string? packageId = null,
+        List<DataFiles.PlannedStep>? positions = null)
     {
         var program = Compile(project);
+        positions?.AddRange(program.Select(p => new DataFiles.PlannedStep(p.Index, p.Node.Id, p.Axes)));
         var registry = DeviceExecution.Registry(project, devices?.Providers ?? []);
         var timeout = TimeSpan.FromMinutes(project.TimeoutMinutes ?? 10);
         var flows = new ComponentFlows(project,program,registry);
@@ -279,6 +281,9 @@ public static partial class VisualRun
         }
         List<TestParameter> parameters = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
+        if (positions != null)
+            parameters.Add(new("positionHash", TestValueKind.Text, Default: TestValue.String(
+                DataFiles.DataExport.PlanHash(positions))));
         if (packageId != null)
             parameters.Add(new("packageId", TestValueKind.Text, Default: TestValue.String(packageId)));
         if (project.HasPanel && frames.Values.SingleOrDefault()?.Panel is { } simulation)
@@ -326,6 +331,8 @@ public static partial class VisualRun
     {
         if (admission == null && debug == null) token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
+        using var capacity = admission == null && debug == null && version == 0
+            ? DataFiles.StorageBudget.Original(storage,stations.Length,token) : null;
         if (project.DeviceRoles != null)
         {
             project = System.Text.Json.JsonSerializer.Deserialize<VisualProject>(project.Bytes(), VisualProject.Json)!;
@@ -350,7 +357,9 @@ public static partial class VisualRun
         if (equipment != null) await equipment.OpenAsync(token);
         var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions)
             { Plan = stationsPlan, Devices = equipment, Panel = panel });
-        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan, debug, equipment, packageId);
+        var positions = new List<DataFiles.PlannedStep>();
+        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan, debug, equipment, packageId, positions);
+        DataFiles.DataExport.PreservePlan(folder,positions);
         TestRunResult[] runs;
         await using (var data = new TestDataStore(Path.Combine(folder, "data")) { UseWindowsWriteThrough = true })
         {
@@ -392,7 +401,7 @@ public static partial class VisualRun
                 }
             }
         }
-        return new(id, folder, runs, new Dictionary<string, Trace>()) { TemplateFailed = failed };
+        return new(id, folder, runs, new Dictionary<string, Trace>()) { TemplateFailed = failed, Positions = [..positions] };
     }
 
     private static readonly TestParameter[] PanelEvidence =

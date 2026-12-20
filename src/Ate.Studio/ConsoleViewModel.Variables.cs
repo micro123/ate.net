@@ -21,6 +21,7 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _bindEnabled = "";
     [Observable] private string _bindingTitle = "请选择步骤";
     public VariableRow[] VariableRows { get; private set; } = [];
+    public bool HasVariables => VariableRows.Length>0;
     public BindingRow[] BindingRows { get; private set; } = [];
     private (string? Lab, string Station, string Serial)? _variableSource;
 
@@ -80,6 +81,7 @@ public sealed partial class ConsoleViewModel
             BindingRows = [];
         }
         OnPropertyChanged(nameof(VariableRows));
+        OnPropertyChanged(nameof(HasVariables));
         OnPropertyChanged(nameof(BindingRows));
         VariableId = Math.Min(VariableId, VariableRows.Length);
         BindingId = Math.Clamp(BindingId, BindingRows.Length == 0 ? 0 : 1, BindingRows.Length);

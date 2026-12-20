@@ -21,7 +21,8 @@ internal sealed partial class StudioDock : IDisposable
     private readonly RecipeTable _recipe;
     private readonly NodeGraph _diagram;
     private readonly WaveformView _reviewPlot;
-    private readonly IDisposable _portSelection, _reviewSize, _operatorSize, _pluginSize;
+    private readonly IDisposable _portSelection;
+    private readonly List<IDisposable> _viewSizes = [];
     private DockItem[] _documents;
     private string? _lastLayout, _designerTab;
     private bool _confirming;
@@ -47,15 +48,94 @@ internal sealed partial class StudioDock : IDisposable
         DesktopIcons.Command(shell, "StopKey", "stop");
         DesktopIcons.Command(shell, "PublishKey", "publish");
         DesktopIcons.Command(shell, "ExportKey", "export");
+        foreach (var (name,icon) in new[]{("ProjectIcon","files"),("PropertiesIcon","scripts"),
+            ("ToolsIcon","blocks"),("OutputIcon","note"),("VersionIcon","history")})
+            shell.Find<Border>(name).Child = DesktopIcons.Create(icon,18);
+        DesktopIcons.Command(shell,"FolderKey","open",true,16);
+        DesktopIcons.Command(shell,"ExpandKey","gui-tree",true,16);
+        DesktopIcons.Command(shell,"FocusKey","gui-find",true,16);
+        DesktopIcons.Command(shell,"TreeKey","sequence",size:16);
+        DesktopIcons.Command(shell,"DebugTableKey","inspection",size:16);
+        DesktopIcons.Command(shell,"LocateKey","gui-find",size:15);
+        DesktopIcons.Command(shell,"PrimaryToolKey","new",size:16);
+        DesktopIcons.Command(shell,"SecondaryToolKey","blocks",size:16);
+        var explorer = shell.Find<Grid>("ExplorerBody");
+        _viewSizes.Add(explorer.Observe(Control.BoundsProperty,e =>
+        {
+            if (e.NewValue.Height <= 0) return;
+            if (e.NewValue.Width != e.OldValue.Width && e.NewValue.Width > 0)
+                shell.Find<DockItem>("ExplorerPane").Title = e.NewValue.Width < 206 ? "解决方案" : "解决方案资源管理器";
+            if (e.NewValue.Height == e.OldValue.Height) return;
+            var compact = e.NewValue.Height < 430;
+            shell.Find<Button>("LabNewKey").Visible = !compact;
+            shell.Find<Grid>("ExplorerHeading").Visible = e.NewValue.Height >= 350;
+            shell.Find<TreeView<int>>("Explorer").ItemHeight = compact ? 27 : 32;
+            explorer.Padding = new(compact ? 5 : 8);
+            explorer.RowSpacing = compact ? 3 : 5;
+        }));
+        _viewSizes.Add(shell.Root.Observe(Control.BoundsProperty,e =>
+        {
+            if (e.NewValue.Width <= 0 || e.NewValue.Width == e.OldValue.Width) return;
+            bool compact = e.NewValue.Width < 970;
+            foreach (var name in new[]{"NewTool","SaveKey","UndoKey"}) shell.Find<Button>(name).Width=compact?34:44;
+            foreach (var name in new[]{"DiffKey","CheckKey","StepKey","OverKey","OutKey","GoKey","StopKey","PublishKey"})
+                shell.Find<Button>(name).Width=compact?54:62;
+        }));
         _model = shell.ViewModel;
-        _recipe = new(_model, shell.Find<ComponentHost>("RecipeView").MountedComponent!.Find<TreeDataGrid<int>>("RecipeGrid"));
+        var recipe = shell.Find<ComponentHost>("RecipeView").MountedComponent!;
+        recipe.Find<Border>("HeadingIcon").Child = DesktopIcons.Create("sequence",22);
+        foreach(var (name,icon) in new[]{("RunRecipe","play"),("StopRecipe","stop"),("SaveRecipe","save"),("UndoKey","undo"),
+            ("ProductKey","templates"),("InstallKey","library")})
+            DesktopIcons.Command(recipe,name,icon,size:16);
+        var recipeBody = recipe.Find<Grid>("RecipeBody");
+        _viewSizes.Add(recipeBody.Observe(Control.BoundsProperty, e =>
+        {
+            if (e.NewValue.Width > 0 && e.NewValue.Width != e.OldValue.Width)
+                recipeBody.ColumnSpec = e.NewValue.Width < 935 ? "*,264" : "*,308";
+        }));
+        _recipe = new(_model,recipe.Find<TreeDataGrid<int>>("RecipeGrid"));
         _window = window;
-        _reviewPlot = shell.Find<ComponentHost>("ReviewView").MountedComponent!.Find<WaveformView>("Plot");
+        var review = shell.Find<ComponentHost>("ReviewView").MountedComponent!;
+        review.Find<Border>("HistoryIcon").Child = DesktopIcons.Create("history",28);
+        DesktopIcons.Command(review,"QueryKey","gui-find",size:16);
+        DesktopIcons.Command(review,"ReadKey","open",size:16);
+        DesktopIcons.Command(review,"SignalsKey","scope",size:16);
+        _reviewPlot = review.Find<WaveformView>("Plot");
         _model.FitSignal += FitReview;
-        _pluginSize = FitDesigner(shell.Find<ScrollViewer>("PluginViewport"), shell.Find<Grid>("PluginArea"), 690, 340);
-        _operatorSize = FitDesigner(shell.Find<ScrollViewer>("OperatorViewport"), shell.Find<Grid>("OperatorArea"), 692, 346);
-        _reviewSize = FitDesigner(shell.Find<ScrollViewer>("ReviewViewport"), shell.Find<Grid>("ReviewArea"), 712, 358);
-        _diagram = shell.Find<ComponentHost>("NetworkView").MountedComponent!.Find<NodeGraph>("Diagram");
+        void SizeView(string name, float width, float height)
+        {
+            var area = shell.Find<Grid>(name+"Area");
+            area.Padding = new(9,8);
+            _viewSizes.Add(FitDesigner(shell.Find<ScrollViewer>(name+"Viewport"),area,width,height));
+        }
+        SizeView("Plugin",690,340);
+        SizeView("Operator",666,350);
+        SizeView("Review",708,358);
+        SizeView("Setup",626,366);
+        SizeView("Network",610,338);
+        SizeView("Instruments",602,344);
+        SizeView("Specifications",660,394);
+        SizeView("Variables",610,340);
+        var setup = shell.Find<ComponentHost>("SetupView").MountedComponent!;
+        var designer = shell.Find<ComponentHost>("OperatorView").MountedComponent!;
+        designer.Find<Border>("DesignIcon").Child = DesktopIcons.Create("designer",20);
+        foreach (var prefix in new[]{"Row","Tile"})
+            foreach (var name in new[]{"First","Second","Third","Fourth"})
+                DesktopIcons.Command(designer,prefix+name,"station");
+        _operator = designer;
+        _model.PropertyChanged += MarkSlot;
+        setup.Find<Border>("Logo").Child = DesktopIcons.Create("bench",22);
+        var network = shell.Find<ComponentHost>("NetworkView").MountedComponent!;
+        var instruments = shell.Find<ComponentHost>("InstrumentsView").MountedComponent!;
+        shell.Find<ComponentHost>("VariablesView").MountedComponent!.Find<Border>("EmptyIcon").Child = DesktopIcons.Create("blocks",26);
+        instruments.Find<Border>("DevicesIcon").Child = DesktopIcons.Create("instrument",22);
+        DesktopIcons.Command(instruments,"PanelKey","monitor",size:16);
+        DesktopIcons.Command(instruments,"SetupKey","bench",size:16);
+        network.Find<Border>("NetworkIcon").Child = DesktopIcons.Create("bench",20);
+        network.Find<Border>("Link").Child = new StudioUi.Wire();
+        DesktopIcons.Command(network,"FitKey","gui-find",size:16);
+        DesktopIcons.Command(network,"DevicesKey","instrument",size:16);
+        _diagram = network.Find<NodeGraph>("Diagram");
         _diagram.ValidateConnection = _model.ValidateWire;
         _diagram.ConnectionRequested += (_, connection) => _model.ConnectPort(connection);
         _diagram.ConnectionRejected += (_, reason) => _model.ScriptStatus = reason;
@@ -64,6 +144,10 @@ internal sealed partial class StudioDock : IDisposable
         _diagram.MoveBatchRequested += (_, move) => _model.MoveNodes(move.Data, move.Positions);
         _model.FitNetwork += _diagram.FitOnNextLayout;
         _diagram.FitOnNextLayout();
+        _viewSizes.Add(_diagram.Observe(Control.BoundsProperty, e =>
+        {
+            if (e.OldValue.Size != e.NewValue.Size && e.NewValue.Width > 0) _diagram.FitOnNextLayout();
+        }));
         _portSelection = _diagram.Observe(NodeGraph.SelectedPortProperty, change => _model.SelectTerminal(change.NewValue));
         _layout = shell.Find<DockLayout>("Workspace");
         _workspace = _layout.Workspace;
@@ -124,6 +208,24 @@ internal sealed partial class StudioDock : IDisposable
     });
 
     private void Message(string text) => _model.ScriptStatus = text;
+
+    private readonly DslComponent _operator;
+    private void MarkSlot(object? sender,PropertyChangedEventArgs change)
+    {
+        if (change.PropertyName != nameof(ConsoleViewModel.SelectedSlot)) return;
+        string[] names = ["First","Second","Third","Fourth"];
+        for (int index=0; index<names.Length; index++)
+        {
+            bool selected = index == _model.SelectedSlot;
+            foreach (var prefix in new[]{"Row","Tile"})
+            {
+                var key = _operator.Find<Button>(prefix+names[index]);
+                key.NormalColor = selected ? StudioUi.Tint : StudioUi.Soft;
+                key.BorderColor = selected ? StudioUi.Accent : StudioUi.Line;
+                key.BorderThickness = selected ? 2 : 1;
+            }
+        }
+    }
 
     private void BindDocument(int index)
     {
@@ -349,18 +451,14 @@ internal sealed partial class StudioDock : IDisposable
             {
                 string names = string.Join("、", _documents.Where((_, i) => _model.DocumentDirty(i)).Select(d => d.ItemId));
                 if (_model.PluginsDirty) names += (names == "" ? "" : "、") + PluginLock.FileName;
-                ClosePrompt = new ContentDialog
-                {
-                    Title = document == null ? "退出 Studio 前保存工程？" : $"关闭 {document} 前保存工程？",
-                    Content = new TextBlock { Text = $"{names} 有未保存的修改。保存全部后继续，或取消并返回编辑器。要放弃修改，可在编辑菜单还原文件。", Wrap = true },
-                    PrimaryButtonText = "保存全部并关闭", SecondaryButtonText = "取消", PreferredSize = new(460, 208)
-                };
-                var task = ClosePrompt.ShowOverlayAsync(_window);
+                var prompt=new SavePrompt(document==null?"退出前保存工程更改？":$"关闭 {document} 前保存更改？",names,"保存全部并关闭");
+                ClosePrompt=prompt.Dialog;
+                var task=prompt.Show(_window);
                 _ = task.ContinueWith(done => _window.Application.Dispatcher.TryPost(() =>
                 {
                     ClosePrompt = null;
                     _confirming = false;
-                    if (_disposed || _window.IsClosed || !done.IsCompletedSuccessfully || done.Result != ContentDialogResult.Primary) return;
+                    if (_disposed || _window.IsClosed || !done.IsCompletedSuccessfully || done.Result != SaveDecision.Save) return;
                     if (!Equals(plugins, _model.CurrentPlugins) || snapshot.Where((text, i) => text != _model.DocumentSource(i)).Any())
                     {
                         _model.ScriptStatus = "确认期间内容有变化，请重新检查并保存。";
@@ -427,7 +525,7 @@ internal sealed partial class StudioDock : IDisposable
                 }
                 if (!result.Succeeded) throw new InvalidDataException(result.Outcome.ToString());
                 if (_disposed || _workspace.IsDisposed) return;
-                if (id == "reset") Save(false);
+                if (id == "reset") { _model.ScriptStatus = "已恢复脚本工作区的默认布局。"; Save(false); }
                 var active = _model.FileNames[_model.ActiveFile];
                 if (!_visible.Contains(active) && _visible.FirstOrDefault() is { } selected)
                     _model.SelectDocument(_model.FileIndex(selected));
@@ -456,9 +554,7 @@ internal sealed partial class StudioDock : IDisposable
         _disposed = true;
         _recipe.Dispose();
         _model.FitSignal -= FitReview;
-        _reviewSize.Dispose();
-        _pluginSize.Dispose();
-        _operatorSize.Dispose();
+        foreach (var size in _viewSizes) size.Dispose();
         _model.FitNetwork -= _diagram.FitOnNextLayout;
         _portSelection.Dispose();
         _window.Closing -= Closing;
@@ -479,6 +575,7 @@ internal sealed partial class StudioDock : IDisposable
         _finder.KeyDown -= SearchKey;
         _replacement.KeyDown -= SearchKey;
         _model.PropertyChanged -= UpdateBreakpoint;
+        _model.PropertyChanged -= MarkSlot;
         _model.EditorRequested -= HandleEditor;
         _model.SelectRange -= SelectRange;
         for (int i = 0; i < _editors.Length; i++) UnbindDocument(i);

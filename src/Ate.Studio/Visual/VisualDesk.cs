@@ -98,7 +98,11 @@ public sealed partial class VisualDesk
             Shell.Find<MenuItem>(key + "Menu").Click += (_, _) => Guard(action);
         }
         Shell.Find<MenuItem>("StationMenu").Click += (_, _) => Guard(ConfigureStations);
-        Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) => await Shell.Find<DockLayout>("Workspace").Workspace.ResetAsync();
+        Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) =>
+        {
+            var reset=await Shell.Find<DockLayout>("Workspace").Workspace.ResetAsync();
+            if (!ViewClosed) Status=reset.Succeeded ? "已恢复默认停靠布局。" : "无法恢复停靠布局，请先结束当前操作。";
+        };
         Shell.Find<Button>("Target").Click += (_, _) => Guard(() =>
         {
             if (RemoteSelected) { ToggleTargets(); return; }
@@ -106,13 +110,24 @@ public sealed partial class VisualDesk
             SelectTarget(ids[(Array.IndexOf(ids, Station) + 1) % ids.Length]);
             Refresh();
         });
-        bool teal = false;
-        Shell.Find<MenuItem>("ThemeMenu").Click += (_, _) => Application.Current!.Theme = ConsoleBindings.StudioTheme(teal = !teal);
+        var themeMenu=Shell.Find<MenuItem>("ThemeMenu");
+        themeMenu.Click += (_, _) =>
+        {
+            bool teal=!StudioUi.Accent.Equals(Color.FromRgb(0x006859));
+            Application.Current!.Theme=ConsoleBindings.StudioTheme(teal);
+            themeMenu.Text=teal?"切换为蓝色主题":"切换为青绿主题";
+            if (!Busy && (Page is "使用引导" or "设备扩展" || Page=="测试序列" && BlankProject)) Refresh();
+        };
         Shell.Find<MenuItem>("GuideMenu").Click += (_, _) => Guard(() => { Page = "使用引导"; Refresh(); });
         Bind("Check", () => CheckPlan(publish: false));
         Bind("New", () => Replace(new("Untitled", []), null));
         Shell.Find<MenuItem>("FromBenchMenu").Click += (_, _) => Guard(ImportBench);
         Shell.Find<MenuItem>("DeviceExtensionsMenu").Click += (_, _) => Guard(() => { Page = "设备扩展"; Refresh(); });
+        Shell.Find<MenuItem>("AgentMenu").Click += (_, _) => ShowCollaboration();
+        Shell.Find<MenuItem>("WorkflowMenu").Click += (_, _) => ShowWorkflows();
+        Shell.Find<MenuItem>("WorkflowMcpMenu").Click += (_, _) => ShowWorkflows(startMcp:true);
+        Shell.Find<Button>("WorkflowMcp").Click += (_, _) => ShowWorkflows(startMcp:true);
+        Shell.Find<MenuItem>("DataMenu").Click += (_, _) => OpenData();
         Bind("Open", () => { if (Choose?.Invoke() is { } path) OpenProject(path); });
         Bind("Example", () => Replace(VisualExamples.LoadSweep(), null));
         Bind("Scripts", () => Scripts?.Invoke());
@@ -159,6 +174,8 @@ public sealed partial class VisualDesk
             }
             navigation.Observe(Control.BoundsProperty, e =>
             {
+                if (e.NewValue.Width != e.OldValue.Width && e.NewValue.Width > 0)
+                    Shell.Find<DockItem>("ProjectPane").Title = e.NewValue.Width < 172 ? "工程" : "工程资源管理器";
                 if (e.NewValue.Width != e.OldValue.Width || e.NewValue.Height != e.OldValue.Height)
                     _dispatcher.TryPost(BringActiveTab);
             });
@@ -201,6 +218,8 @@ public sealed partial class VisualDesk
     {
         try
         {
+            if (Shell.Find<Border>("DataWorkspace").Visible || Shell.Find<Border>("Collaboration").Visible ||
+                Shell.Find<Border>("WorkflowArea").Visible) return;
             if (Shell.Find<Border>("StationSettings").Visible || Shell.Find<Border>("RemotePage").Visible) return;
             if (Busy) { Status = "请先停止当前任务"; return; }
             CommitDraft();
@@ -212,6 +231,7 @@ public sealed partial class VisualDesk
     private void Replace(VisualProject project, string? path, bool saveCurrent = true)
     {
         if (saveCurrent && _saved != null && Dirty) Save();
+        StopSharing();
         RememberDocument();
         Project = project;
         Stations = null;
@@ -275,6 +295,7 @@ public sealed partial class VisualDesk
             throw new InvalidDataException($"工程超过 {next.MaximumBytes / 1_000_000} MB，修改未写入，请减少附件或按项目拆分");
         _upgrade = null;
         PreservePreview(next);
+        StopSharing();
         _undo.Push(Project); _redo.Clear();
         Project = next;
         Selected = selected ?? Selected;
@@ -285,6 +306,7 @@ public sealed partial class VisualDesk
     private void Restore(Stack<VisualProject> source, Stack<VisualProject> target)
     {
         if (!source.TryPop(out var snapshot)) return;
+        StopSharing();
         target.Push(Project);
         _upgrade = null;
         PreservePreview(snapshot);
@@ -376,7 +398,7 @@ public sealed partial class VisualDesk
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-        if (Page == "使用引导") { Guide(board); return; }
+        if (Page == "使用引导") { Guide(tools,board,props); return; }
         if (Page == "工程引用") { LibrariesPage(tools,board,props); return; }
         if (Page == "设备扩展") { DeviceExtensionsPage(tools, board, props); return; }
         if (Page == "设备角色") { DeviceRolesPage(tools, board, props); return; }
@@ -447,9 +469,14 @@ public sealed partial class VisualDesk
             })));
         }
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        bool welcome = Page=="测试序列" && BlankProject;
+        board.VerticalScrollBarVisibility = welcome ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         var fields = Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node ? Properties(props, node) : null;
-        board.Content = Page switch { "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board, fields), _ => SequenceTable() };
+        board.Content = Page switch
+        {
+            "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board, fields),
+            _ when welcome => StartSequence(props), _ => SequenceTable()
+        };
         if (overview != null) overview.Child = new GraphOverview((SimpleSharp.Gui.Charts.NodeGraph)board.Content);
         if (Page != "积木") EnableToolDrops(palette, board.Content);
     }
@@ -663,7 +690,7 @@ public sealed partial class VisualDesk
         Shell.Find<Button>("Pause").IsEnabled = Shell.Find<MenuItem>("PauseMenu").IsEnabled = _running;
         bool overlay = Shell.Find<Border>("RemotePage").Visible;
         bool edit = !Busy && !overlay;
-        foreach (string id in new[] { "New","Open","Save","Example","Scripts","Publish","Check" })
+        foreach (string id in new[] { "New","Open","Save","Example","Scripts","Publish","Check","WorkflowMcp" })
             Shell.Find<Button>(id).IsEnabled = Shell.Find<MenuItem>(id + "Menu").IsEnabled = edit;
         foreach (string id in new[] { "SaveAsMenu","StationMenu","GuideMenu","ResetMenu","FromBenchMenu","DeviceExtensionsMenu" })
             Shell.Find<MenuItem>(id).IsEnabled = edit;
@@ -736,8 +763,8 @@ public sealed partial class VisualDesk
                 var plan = StationPlan.For(source, profile);
                 StationInput[] inputs = [new(station, serial)];
                 var session = source.HasPanel ? PanelHost.PreparePanel(source, plan, inputs) : null;
-                var batch = await VisualRun.Execute(_storage, source, inputs, token, observe: Observe,
-                    stationsPlan: plan, preparedPanel: session);
+                var batch = await DataFiles.DataExport.Finish(VisualRun.Execute(_storage, source, inputs, token, observe: Observe,
+                    stationsPlan: plan, preparedPanel: session));
                 result = batch.Results.Single();
                 ArchivedRun? record = null;
                 if (source.Display != null || source.Template != null || source.Inspections != null || result.Steps.Any(s => s.Outputs.ContainsKey("wave")))
@@ -757,7 +784,7 @@ public sealed partial class VisualDesk
                     TestRunState.Completed => "待复核",
                     _ => "错误"
                 };
-                message = $"{source.Name}    {operation}结束    耗时 {(result.FinishedAt - result.StartedAt).TotalMilliseconds:F0} ms";
+                message = $"{source.Name}    {operation}结束    耗时 {(result.FinishedAt - result.StartedAt).TotalMilliseconds:F0} ms    {batch.DataFile?.Message}";
             }
             catch (OperationCanceledException) { level = "停止"; message = "已取消" + operation; }
             catch (Exception e) { level = "错误"; message = e.Message; }

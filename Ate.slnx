@@ -1,5 +1,7 @@
 <Solution>
   <Project Path="src/Ate.Controls/Ate.Controls.csproj" />
+  <Project Path="src/Ate.Studio.Mcp/Ate.Studio.Mcp.csproj" />
+  <Project Path="src/Ate.Studio.Mcp.Http/Ate.Studio.Mcp.Http.csproj" />
   <Project Path="src/Ate.Studio/Ate.Studio.csproj" />
   <Project Path="tests/Ate.Checks/Ate.Checks.csproj" />
   <Project Path="src/Ate.Engine/Ate.Engine.csproj" />

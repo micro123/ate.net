@@ -28,8 +28,12 @@ public sealed partial class ConsoleViewModel
     [Observable] private bool _sequenceOpen;
     [Observable] private bool _scriptPaused;
     [Observable] private string _breakLine = "3";
-    [Observable] private string _projectTree = "";
-    [Observable] private string _sequenceTree = "";
+    // Plain exports for non-visual consumers. The UI binds to the plan itself.
+    public string ProjectTree => string.Join("\n", FileNames.Append(LabInfo));
+    public string SequenceTree => _outline.Plan.Tree(_stepIndex);
+    public string LabInfo => Bench?.Plan?.Tree() ?? Bench?.Note ?? "";
+    public BenchSnapshot? Bench { get; private set; }
+    public TimelineEntry[] SequenceEntries { get; private set; } = [];
     [Observable] private string _stepTitle = "";
     [Observable] private string _stepArg = "";
     [Observable] private string _stepLow = "";
@@ -42,7 +46,6 @@ public sealed partial class ConsoleViewModel
     [Observable] private int _activeFile;
     [Observable] private string _projectInfo = "";
     [Observable] private string _documentInfo = "";
-    [Observable] private string _labInfo = "";
     internal event Action<string>? DockRequested;
     internal event Action? DocumentsChanged;
     internal string LayoutPath => Path.Combine(_storage, "studio-dock.json");
@@ -203,11 +206,15 @@ public sealed partial class ConsoleViewModel
         catch (Exception e) { ScriptStatus = e.Message; }
     }
 
-    [Command] private void OpenSequence() => StudioAction(() =>
+    [Command] private void OpenSequence() => OpenSequenceAt(0);
+
+    internal void OpenSequenceAt(int index) => StudioAction(() =>
     {
         if (ManualConnected) throw new InvalidOperationException("请先断开手动仪器连接。");
-        _stepIndex = _libraryIndex = 0;
+        if (SequenceOpen) return;
         var plan = CurrentLab();
+        _stepIndex = index;
+        _libraryIndex = 0;
         _sequenceEdits = 0;
         SequenceOpen = true;
         RefreshSequence(plan);
@@ -224,7 +231,14 @@ public sealed partial class ConsoleViewModel
     {
         ProductAction = NextSpec(lab) is { } spec ? "套用 " + spec.Product : "无规格预设";
         _stepIndex = Math.Clamp(_stepIndex, 0, Math.Max(0, lab.Sequence.Length - 1));
-        SequenceTree = lab.Tree(_stepIndex);
+        SequenceEntries = TimelineEntry.Recipe(lab, _stepIndex, i => StudioAction(() =>
+        {
+            if (!SequenceOpen) return;
+            _stepIndex = i;
+            RefreshSequence(CurrentLab());
+        }));
+        OnPropertyChanged(nameof(SequenceEntries));
+        OnPropertyChanged(nameof(SequenceTree));
         var step = lab.Sequence.ElementAtOrDefault(_stepIndex);
         if (step != null) _libraryIndex = Array.FindIndex(lab.Library, i => i.Name == step.Item);
         StepTitle = step == null ? "空序列" : $"步骤 {_stepIndex+1} / {lab.Sequence.Length}    {(step.Enabled ? "启用" : "禁用")}";

@@ -40,7 +40,7 @@ public sealed partial class VisualDesk
         var row = new Grid { ColumnSpec = columns, Height = 34 };
         foreach (string value in values)
         {
-            var cell = new TextBlock { Text = value, Wrap = false, ScrollOnOverflow = true, ToolTipText = value,
+            var cell = new TextBlock { Text = value, Wrap = false, ScrollOnOverflow = true,
                 VerticalAlignment = Alignment.Center, Margin = new(5, 0) };
             Grid.SetColumn(cell, row.Children.Count);
             row.Add(cell);

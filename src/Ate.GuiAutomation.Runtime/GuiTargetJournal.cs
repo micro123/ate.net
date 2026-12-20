@@ -7,15 +7,27 @@ namespace Ate.GuiAutomation.Runtime;
 
 internal sealed record GuiAdmission(Guid Batch, string Serial, GuiTarget Target, byte[] Package, GuiApproval Approval);
 internal sealed record GuiAttachment(string Application, uint ProcessId, uint Backend, ulong Generation, ulong WindowId);
-internal sealed record GuiCompletion(TestRunState State, TestVerdict Verdict, bool EvidenceComplete);
+internal sealed record GuiCompletion(TestRunState State, TestVerdict Verdict, bool EvidenceComplete)
+{
+    public bool CompleteCalls { get; init; }
+    public bool DeliveredComplete { get; init; }
+    public int ExitCode { get; init; }
+    public string[] IncompleteCalls { get; init; } = [];
+}
+internal sealed record GuiPreview(Guid Id, string TargetDigest, DateTimeOffset Expires, string Purpose,
+    GuiAttachment? Session = null, bool Retired = false);
 internal sealed record GuiTargetRecord(long Sequence, string Previous, Guid EnrollmentId, string StoreId, string Stage,
-    Guid Batch, Guid? Run, GuiAdmission? Admission, GuiAttachment? Attachment, GuiCompletion? Completion);
+    Guid Batch, Guid? Run, GuiAdmission? Admission, GuiAttachment? Attachment, GuiCompletion? Completion)
+{
+    public GuiPreview? Preview { get; init; }
+}
 
 // The exclusive handle covers the entire operation. Append and flush a complete record before releasing any action.
 internal sealed class GuiTargetJournal : IDisposable
 {
     private const int RecordLimit = 4 * 1024 * 1024;
     private readonly FileStream _file;
+    private readonly GuiCommitStore _commits;
     private string _digest = "";
     private bool _writeFailed;
     private GuiTargetRecord? _record;
@@ -25,7 +37,7 @@ internal sealed class GuiTargetJournal : IDisposable
     internal string Root { get; }
     internal string Store => Path.Combine(Root, "store");
 
-    internal GuiTargetJournal(string root, GuiTarget target, bool initialize = false)
+    internal GuiTargetJournal(string root, GuiTarget target, bool initialize = false, bool isolated = false)
     {
         var state = Path.Combine(root, "state");
         GuiConfiguration.VerifyDirectory(state);
@@ -38,12 +50,14 @@ internal sealed class GuiTargetJournal : IDisposable
         _file = new(path, initialize ? FileMode.CreateNew : FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         try
         {
+            _commits = new(root, target, initialize, isolated);
             if (initialize) return;
             ReadAll(target.EnrollmentId);
             if (target.StoreId != Current.StoreId) throw new InvalidDataException("GUI 目标数据身份与台账不符，保持隔离。");
+            _commits.Verify(Current,_digest);
             VerifyStore();
         }
-        catch { _file.Dispose(); throw; }
+        catch { _commits?.Dispose(); _file.Dispose(); throw; }
     }
 
     internal void Initialize(Guid enrollment)
@@ -96,6 +110,15 @@ internal sealed class GuiTargetJournal : IDisposable
         Advance("Pending", admission.Batch, null, admission, null, null);
     }
 
+    // A preview has its own identity and never replaces the last execution receipt.
+    internal void BeginPreview(GuiPreview preview) => PreviewStep("PreviewPending",preview);
+    internal void AttachPreview(GuiAttachment attachment) =>
+        PreviewStep("PreviewAttached",Current.Preview! with { Session = attachment });
+    internal void EndPreview() => PreviewStep("Clean",Current.Preview! with { Retired = true });
+    internal void HoldPreview() => PreviewStep("PreviewHold",Current.Preview!);
+    private void PreviewStep(string stage,GuiPreview preview) =>
+        Append(Current with { Sequence=checked(Current.Sequence+1), Previous=_digest, Stage=stage, Admission=null, Preview=preview });
+
     internal void Associate(Guid run) => Advance("Ticket", Current.Batch, run, null, null, null);
     internal void Connecting() => Advance("Connecting", Current.Batch, Current.Run, null, null, null);
     internal void Attached(GuiAttachment identity) => Advance("Attached", Current.Batch, Current.Run, null, identity, null);
@@ -116,10 +139,13 @@ internal sealed class GuiTargetJournal : IDisposable
         BinaryPrimitives.WriteInt32LittleEndian(length, bytes.Length);
         try
         {
+            string hash = Convert.ToHexString(digest);
+            _commits.Write(record, hash, false);
             _file.Write(length);
             _file.Write(bytes);
             _file.Write(digest);
             _file.Flush(flushToDisk: true);
+            _commits.Write(record, hash, true);
         }
         catch { _writeFailed = true; throw; }
         Apply(record, digest);
@@ -156,7 +182,23 @@ internal sealed class GuiTargetJournal : IDisposable
         var prior = _record;
         var valid = next.Sequence == (prior?.Sequence ?? 0) + 1 && next.Previous == _digest && next.EnrollmentId == enrollment &&
             (prior == null || prior.StoreId == next.StoreId);
-        valid &= (prior?.Stage, next.Stage) switch
+        if (next.Preview is { } preview)
+        {
+            valid &= prior != null && next.Admission == null && prior.Batch == next.Batch && prior.Run == next.Run &&
+                prior.Attachment == next.Attachment && JsonSerializer.Serialize(prior.Completion,GuiConfiguration.Json) ==
+                    JsonSerializer.Serialize(next.Completion,GuiConfiguration.Json) &&
+                (prior.Stage,next.Stage) switch
+                {
+                    ("Clean","PreviewPending") => preview.Id != Guid.Empty && preview.TargetDigest.Length == 64 &&
+                        preview.Purpose == "Inspect" && preview.Session == null && !preview.Retired,
+                    ("PreviewPending","PreviewAttached") => preview.Session is { Generation:>0, WindowId:>0 } &&
+                        preview with { Session=null } == prior.Preview,
+                    ("PreviewAttached","Clean") => preview.Retired && preview with { Retired=false } == prior.Preview,
+                    ("PreviewPending" or "PreviewAttached","PreviewHold") => preview == prior.Preview,
+                    _ => false
+                };
+        }
+        else valid &= (prior?.Stage, next.Stage) switch
         {
             (null, "Clean") => next.Batch == Guid.Empty && next.Run == null && next.Admission == null && next.Completion == null,
             ("Clean", "Pending") => next.Batch != Guid.Empty && next.Admission is { } admission && admission.Batch == next.Batch &&
@@ -173,5 +215,9 @@ internal sealed class GuiTargetJournal : IDisposable
         bool StableOperation() => next.Batch == prior!.Batch && next.Admission == null;
     }
 
-    public void Dispose() => _file.Dispose();
+    public void Dispose()
+    {
+        try { _commits.Dispose(); }
+        finally { _file.Dispose(); }
+    }
 }

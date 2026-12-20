@@ -16,6 +16,7 @@ internal sealed partial class RunnerLedger
     internal DebugTicket AcceptDebug(Guid requestId, RunPackage package, string station)
     {
         if (Blocked || HasPending) throw new InvalidOperationException("存在未决批次。");
+        using var capacity = DataFiles.StorageBudget.Original(instance.Storage, 1, default);
         var debugId = Guid.NewGuid();
         string serial = package.Operation.Prefix + "DEBUG-" + debugId.ToString("N")[..16];
         var identity = ExecutionIdentity.For(Guid.NewGuid(), package, TestRunPurpose.LiveDebug, [new(station, serial)]);
@@ -31,6 +32,7 @@ internal sealed partial class RunnerLedger
         var id = identity.Batch;
         try
         {
+            using var capacity = DataFiles.StorageBudget.Original(instance.Storage, 1, token);
             using var gate = RunnerPaths.BatchLock(instance.State, id);
             Durable.Write(RunnerPaths.Writing(instance.State, id), ticket.DebugId);
             package.Stations.Submitted = (_, run) =>
@@ -45,7 +47,7 @@ internal sealed partial class RunnerLedger
             ticket = ticket with { Phase = "archiving", TemplateFailed = result.TemplateFailed };
             Durable.Write(DebugFile(id), ticket, replace:true);
             await FinishDebug(ticket).ConfigureAwait(false);
-            return result;
+            return await DataFiles.DataExport.Finish(Task.FromResult(result), locked:true).ConfigureAwait(false);
         }
         catch (Exception e)
         {

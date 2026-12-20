@@ -17,6 +17,8 @@ public sealed record BatchResult(Guid Id, string Directory, IReadOnlyList<TestRu
     IReadOnlyDictionary<string, Trace> Traces)
 {
     public bool TemplateFailed { get; init; }
+    internal DataFiles.PlannedStep[] Positions { get; init; } = [];
+    public DataFiles.SaveStatus? DataFile { get; init; }
 }
 
 internal static class RunData

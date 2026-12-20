@@ -26,6 +26,7 @@ public sealed partial class StationEditor : ContainerControl
         Action<StationProfile> validate, Action<StationProfile?> apply, Action close)
     {
         InitializeLayout();
+        StationIcon.Child=DesktopIcons.Create("station",20);
         (_program, _choose, _validate, _apply, _close) = (program, choose, validate, apply, close);
         Mode.Items = Modes;
         Access.Items = Sharing;
@@ -101,6 +102,7 @@ public sealed partial class StationEditor : ContainerControl
         _editing = _roles.ElementAtOrDefault(Role.SelectedIndex);
         Table.Visible = Role.IsEnabled = ClearWiring.IsEnabled = _editing != null;
         NoRoles.Visible = !Table.Visible;
+        Assignment.Visible=Distribution.Visible=Table.Visible;
         if (_editing is not { } role)
         {
             RoleHint.Text = "可先设置工位数和启动方式。";
@@ -120,8 +122,7 @@ public sealed partial class StationEditor : ContainerControl
         Sequential.ToolTipText = simulated ? "按工位名称生成不同的模拟资源" : "按扫码顺序从 CH1 开始分配";
         Same.Text = simulated ? "整机共用" : "共用 CH1";
         string hint = role.Resource == "" ? "程序默认模拟值" : $"默认  {role.Resource}  {role.Channel}";
-        int count = _draft.Keys.Count(k => k.Role == role.Id);
-        RoleHint.ToolTipText = RoleHint.Text = $"{hint}\n已分配 {count} / {_ids.Length} 个工位\n多台仪器可逐行设置。";
+        RoleHint.ToolTipText = RoleHint.Text = $"{hint}\n可按工位指定仪器和通道。";
         var first = _draft.GetValueOrDefault((role.Id, _ids[0]));
         Device.Text = simulated ? role.Id : first?.Name ?? (role.Resource.Length > 0 && !role.Resource.Contains("{station}") ? role.Resource : "DAQ1");
         Access.SelectedIndex = first?.Access ?? 0;
@@ -129,15 +130,26 @@ public sealed partial class StationEditor : ContainerControl
         Capacity.Text = simulated ? "1" : first?.Capacity ?? _ids.Length.ToString();
         if (simulated) RoleHint.ToolTipText = RoleHint.Text = $"仿真 · 整机独占\n同名资源在各工位间分时使用。\n导出配置可切换传输和注入故障。";
 
-        var table = new Grid { RowSpec = string.Join(",", _ids.Select(_ => "38")), RowSpacing = 4 };
+        var table = new Grid { RowSpec = string.Join(",", _ids.Select(_ => "38")), RowSpacing = 6 };
+        var resources=new List<TextBox>();
+        void UpdateAssignment()
+        {
+            int count=resources.Count(box=>!string.IsNullOrWhiteSpace(box.Text));
+            Assignment.Text=$"已指定资源   {count} / {resources.Count}";
+            var bar=new Grid {ColumnSpec=count==0 || count==resources.Count?"*":$"{count}*,{resources.Count-count}*"};
+            if (count>0) bar.Add(new Border {BackgroundColor=Color.FromRgb(0x087A68),CornerRadius=3});
+            Distribution.Child=bar;
+        }
         foreach (var id in _ids)
         {
             var item = _draft.GetValueOrDefault((role.Id, id));
             TextBox Box(string title, string value) => new() { Text = value, AccessibleName = id + " " + title };
-            var name = new TextBlock { Text = id, ToolTipText = id, FontSize = 14, VerticalAlignment = Alignment.Center,
+            var name = new TextBlock { Text = id, ToolTipText = id, FontSize = 15, Foreground=Color.FromRgb(0x075FAB),VerticalAlignment = Alignment.Center,
                 Margin = new(6, 0), ScrollOnOverflow = true, Wrap = false };
             var line = new Grid { ColumnSpec = WiringHeader.ColumnSpec, ColumnSpacing = 6 };
             var resource = Box("仪器", item?.Name ?? (simulated ? role.Resource.Replace("{station}", id) : ""));
+            resources.Add(resource);
+            resource.Observe(TextBox.TextProperty,_=>UpdateAssignment());
             void Cells(Control second, Control third, Control fourth)
             {
                 Grid.SetColumn(resource, 1);
@@ -176,6 +188,7 @@ public sealed partial class StationEditor : ContainerControl
             table.Add(line);
         }
         Rows.Content = table;
+        UpdateAssignment();
     }
 
     private static string FaultLabel(string fault) => fault switch

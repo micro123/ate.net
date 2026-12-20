@@ -30,6 +30,8 @@ internal static partial class VisualChecks
         var frozen = RunPackage.Open(RunPackage.Publish(root,p.WithDisplay(new([page],[]))));
         var batch = frozen.RunAsync(root,"ABCD".Select(c => new StationInput(c.ToString(),"WAVE-"+c)).ToArray(),default)
             .GetAwaiter().GetResult();
+        Check(batch.DataFile?.Saved == true, "save waves " + batch.DataFile?.Message);
+        using var offline = new Ate.DataFiles.PortableData(batch.DataFile!.File!);
         var archive = new RunArchive(root);
         foreach (var r in batch.Results)
         {
@@ -42,6 +44,9 @@ internal static partial class VisualChecks
             {
                 var expected = Signals.Wave(p,source);
                 var capture = record.Traces.Single(t => t.Channel == source.Id);
+                var station = offline.Stations.Single(s => s.Summary.Key.Run == r.StationRunId);
+                var copy = offline.Load(station.Series.Single(s => s.Key == "wave/" + capture.Source));
+                Check(Enumerable.Range(0,copy.Count).Select(i => copy[i]).SequenceEqual(expected.Values), "portable waveform");
                 Check(capture.Samples.SequenceEqual(expected.Values) && capture.Period == expected.PeriodMs / 1000,
                     "bitwise sample equality " + capture.Samples.Length);
                 var snap = frame.Find(ports.Single(pt => pt.Instance == source.Id).Address(),r.StationId)!;

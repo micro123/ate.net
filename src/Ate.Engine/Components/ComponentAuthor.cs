@@ -10,6 +10,8 @@ public sealed record Extraction(ComponentLibrary Library, Connection[] Bindings,
     {
         var group = project.Blocks.Where(b => Selection.Contains(b.Id)).ToArray();
         if (group.Length != Selection.Length) throw new InvalidDataException("待提取的节点已改变");
+        if (group.Any(b => b.Spec.Length != 0))
+            throw new InvalidDataException("组件无法保留型号联动的规格，请在规格编辑器中处理。");
         var last = group[^1];
         var copy = project.Reference(Library);
         var replacement = ComponentAuthor.Instance(copy,Library.Id,Library.Nodes.Single().Key,last.Id,last.Parent,Bindings,Primary)
@@ -45,11 +47,15 @@ public static class ComponentAuthor
         project.Validate();
         var ids = selection.ToHashSet();
         var group = project.Blocks.Where(b => ids.Contains(b.Id)).ToArray();
+        if (group.Any(b => b.Spec.Length != 0))
+            throw new InvalidDataException("组件无法保留型号联动的规格，请在规格编辑器中处理。");
         var disabled = project.DisabledSteps();
         if (group.Length == 0 || ids.Count != group.Length || group.Any(b => b.Parent != group[0].Parent ||
             disabled.Contains(b.Id) || !ComponentRules.Supported(b.Kind)) ||
             !project.Blocks.SkipWhile(b => b.Id != group[0].Id).Take(group.Length).SequenceEqual(group))
             throw new InvalidDataException("请在同层连续选择已启用的算术、常量、判定或报告步骤");
+        if (group.Any(b => b.Spec.Length != 0))
+            throw new InvalidDataException("组件无法保留型号联动的规格，请在规格编辑器中处理。");
         var last = group[^1];
         bool Removed(string? id) => id != null && ids.Contains(id) && id != last.Id;
         var dependent = project.Blocks.FirstOrDefault(b => !ids.Contains(b.Id) && (Removed(b.Input) || Removed(b.InputB) ||

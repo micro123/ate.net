@@ -4,7 +4,11 @@ using SimpleSharp.Gui.Mvvm;
 namespace Ate;
 
 public sealed record SpecItemRow(int Id, string Origin, string Category, string Name, string Action,
-    string Unit, string ArgumentRange, string ResultRange, LibraryItem Item);
+    string Unit, string ArgumentRange, string ResultRange, LibraryItem Item)
+{
+    public string DeviceCommand => Item.Role + "." + Item.Command;
+    public string Method => Item.Method;
+}
 public sealed record MatrixRow(int Id, string Name, string Unit, string Active, string Second, string Third);
 
 public sealed partial class ConsoleViewModel
@@ -42,6 +46,12 @@ public sealed partial class ConsoleViewModel
         ReloadShared();
         DockRequested?.Invoke("@specifications");
     }
+
+    internal void InspectItemAt(int index) => StudioAction(() =>
+    {
+        ShowSpecifications();
+        if (index >= 0) SpecItemId = index + 1;
+    });
 
     [Command] private void ReloadShared()
     {

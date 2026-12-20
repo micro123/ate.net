@@ -96,21 +96,31 @@ internal static partial class GuiHostChecks
             endpoint, 1, false, false, true, 0, null);
         string targetFile = Path.Combine(guiRoot, "targets.json");
         var identity = FixtureIdentity();
-        var runtime = new EntryPoint(identity, guiRoot);
+        var runtime = new EntryPoint(identity, guiRoot, isolated:true);
         target = await InitializeFixture(runtime, guiRoot, target);
+        var grant = new GuiPreview(Guid.NewGuid(),GuiConfiguration.TargetDigest(target),DateTimeOffset.UtcNow.AddMinutes(5),"Inspect");
+        File.WriteAllBytes(Path.Combine(approvals,"zoom.preview.json"),JsonSerializer.SerializeToUtf8Bytes(grant,GuiConfiguration.Json));
+        if (await runtime.PreviewAsync("zoom",default) < 1) throw new InvalidOperationException("Empty GUI preview");
+        using (var preview = new GuiTargetJournal(guiRoot,target,isolated:true))
+            if (preview.Current is not { Stage:"Clean",Run:null,Preview.Retired:true })
+                throw new InvalidOperationException("Preview must retire without an engine ticket.");
 
         await Execute("pass", ZoomPlan(expected: true, includeEvidence: true), 0, TestRunState.Completed, TestVerdict.Pass);
         await Execute("fail", ZoomPlan(expected: true), 1, TestRunState.Completed, TestVerdict.Fail);
         await Execute("missing", ZoomPlan(expected: false, clickTarget: "absent"), 3, TestRunState.Error, TestVerdict.Indeterminate);
+        await runtime.PreviewAsync("zoom",default);
+        using (var preview = new GuiTargetJournal(guiRoot,target,isolated:true))
+            if (preview.Current is not { Stage:"Clean",Run:not null,Preview.Retired:true,Completion.ExitCode:3,
+                Completion.IncompleteCalls.Length:>0 }) throw new InvalidOperationException("Lost incomplete execution receipt.");
 
         var request = new GuiRunRequest(File.ReadAllBytes(Path.Combine(guiRoot, "pass.atepkg")), "zoom", "GUI-identity");
         File.WriteAllBytes(targetFile, JsonSerializer.SerializeToUtf8Bytes(new[] { target with { Application = "validation.mismatch" } }, GuiConfiguration.Json));
-        await Expect<InvalidOperationException>(runtime.RunAsync(request, default), "退场未能确认");
+        await Expect<InvalidDataException>(runtime.RunAsync(request, default), "审批");
         File.WriteAllBytes(targetFile, JsonSerializer.SerializeToUtf8Bytes(new[] { target }, GuiConfiguration.Json));
-        var restarted = new EntryPoint(identity, guiRoot);
+        var restarted = new EntryPoint(identity, guiRoot, isolated:true);
         var recovery = await restarted.InspectRecoveryAsync("zoom", default);
-        if (!recovery.StartsWith("zoom Hold ", StringComparison.Ordinal)) throw new InvalidOperationException("The target identity mismatch did not persist Hold.");
-        await Expect<InvalidOperationException>(restarted.RunAsync(request, default), "未决运行");
+        if (!recovery.StartsWith("zoom Clean ", StringComparison.Ordinal))
+            throw new InvalidOperationException("Changed target reached admission.");
 
         async Task Execute(string variant, TestPlanDefinition plan, int exitCode, TestRunState state, TestVerdict verdict)
         {
@@ -121,10 +131,10 @@ internal static partial class GuiHostChecks
             if (variant == "pass")
                 await Expect<InvalidOperationException>(runtime.RunAsync(request, default), "无法核验");
             File.WriteAllText(Path.Combine(approvals, approval.PackageId + ".json"), draft);
-            var result = await runtime.RunAsync(request, CancellationToken.None);
+            var result = await runtime.RunAsync(request with { PreviewFirst = variant == "fail" }, CancellationToken.None);
             if (result.ExitCode != exitCode || result.State != state || result.Verdict != verdict || result.EvidenceComplete != (exitCode != 3))
                 throw new InvalidOperationException($"ZoomButton {variant}: {result.State}/{result.Verdict}/{result.EvidenceComplete}/{result.ExitCode}");
-            using var journal = new GuiTargetJournal(guiRoot, target);
+            using var journal = new GuiTargetJournal(guiRoot, target, isolated:true);
             if (journal.Current.Stage != "Clean" || journal.Current.Batch != result.BatchId || journal.Current.Run is not { } runId)
                 throw new InvalidOperationException("ZoomButton GUI run did not close cleanly with its original ticket.");
             await using var data = new TestDataStore(journal.Store);
@@ -215,7 +225,7 @@ internal static partial class GuiHostChecks
         Directory.CreateDirectory(Path.Combine(root, "state"));
         var target = new GuiTarget("target", Guid.NewGuid(), null, Environment.MachineName, "alias", "app", "tcp://127.0.0.1:1", 1, true, true, false, 0, null);
         string storeId;
-        using (var journal = new GuiTargetJournal(root, target, initialize: true))
+        using (var journal = new GuiTargetJournal(root, target, initialize: true, isolated:true))
         {
             journal.Initialize(target.EnrollmentId);
             storeId = journal.Current.StoreId;
@@ -232,14 +242,19 @@ internal static partial class GuiHostChecks
             journal.Complete(new(TestRunState.Completed, TestVerdict.Pass, true));
         }
         var boundTarget = target with { StoreId = storeId };
-        using (var reopened = new GuiTargetJournal(root, boundTarget))
+        using (var reopened = new GuiTargetJournal(root, boundTarget, isolated:true))
         {
             if (reopened.Current.Stage != "Clean" || reopened.Current.Run == null || reopened.Current.Completion?.Verdict != TestVerdict.Pass)
                 throw new InvalidOperationException("GUI target journal did not recover its clean receipt.");
         }
         var log = Path.Combine(root, "state", "target", "target.log");
+        long priorLength = new FileInfo(log).Length;
+        using (var journal = new GuiTargetJournal(root,boundTarget,isolated:true))
+            journal.Begin(new(Guid.NewGuid(), "NEXT", boundTarget, [1], new("p","p","p",1,"",1,1,new())));
+        using (var rollback = File.OpenWrite(log)) rollback.SetLength(priorLength);
+        Expect<InvalidDataException>(() => { using var rejected = new GuiTargetJournal(root,boundTarget,isolated:true); });
         using (var file = new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) file.WriteByte(0x7f);
-        try { using var rejected = new GuiTargetJournal(root, boundTarget); }
+        try { using var rejected = new GuiTargetJournal(root, boundTarget, isolated:true); }
         catch (Exception error) when (error is InvalidDataException or EndOfStreamException) { return; }
         throw new InvalidOperationException("GUI target journal accepted a truncated tail.");
     }

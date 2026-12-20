@@ -1,3 +1,4 @@
+using Ate.Controls;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 
@@ -117,6 +118,11 @@ internal sealed class RecipeTable : IDisposable
     private sealed class RecipeRow : DataGridRow
     {
         private readonly RecipeTable _table;
+        private readonly TextBlock _label = StudioUi.Text("",14,StudioUi.Ink,false);
+        private readonly Border _marker = new() {VerticalAlignment=Alignment.Center};
+        private readonly TextBlock _ordinal = StudioUi.Text("",13,StudioUi.Paper,false);
+        private readonly Image _folder = DesktopIcons.Create("files",17);
+        private readonly Image _current = DesktopIcons.Create("play",17);
         private RecipeNode _node;
         private Point? _start;
         private bool _dragging;
@@ -125,24 +131,44 @@ internal sealed class RecipeTable : IDisposable
         {
             _table = table;
             _node = node;
-            for (int i = 0; i < 7; i++) Add(new TextBlock { Wrap = false, VerticalAlignment = Alignment.Center });
+            _ordinal.HorizontalAlignment = Alignment.Center;
+            _marker.CornerRadius = 5;
+            _marker.Height = 24;
+            _label.ScrollOnOverflow = true;
+            var title = StudioUi.Columns("30,*",_marker,_label);
+            title.IsHitTestVisible=false;
+            Add(title);
+            for (int i = 1; i < 7; i++) Add(new TextBlock { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center });
             Display(node);
         }
 
         private void Cell(int index, string text) => ((TextBlock)Children[index]).Text = text;
         internal void Mark()
         {
-            if (_node.Group) { Cell(0, _node.Title); return; }
+            if (_node.Group)
+            {
+                _marker.Child = _folder;
+                _marker.BackgroundColor = Color.Transparent;
+                _label.Foreground = StudioUi.Accent;
+                _label.Text = _node.Title;
+                AccessibleName = $"分组 {_node.Title}，{_node.End-_node.Start} 步";
+                return;
+            }
             var step = _table._outline.Plan.Sequence[_node.Start];
             bool current = _table._executing == _node.Key;
-            Cell(0, $"{(current ? "▶ " : "")}{_node.Key:00}   {step.Item}");
-            ((TextBlock)Children[0]).Foreground = Color.FromRgb(current ? 0x087342u : 0x22364Au);
+            _ordinal.Text = _node.Key.ToString("00");
+            _marker.BackgroundColor = current ? StudioUi.Mint : step.Enabled ? StudioUi.Accent : StudioUi.Muted;
+            _marker.Child = current ? _current : _ordinal;
+            _label.Text = step.Item;
+            _label.Foreground = current ? StudioUi.Good : step.Enabled ? StudioUi.Ink : StudioUi.Muted;
+            AccessibleName = $"步骤 {_node.Key}，{step.Item}，{(current ? "执行中" : step.Enabled ? "启用" : "禁用")}";
         }
 
         internal void Display(RecipeNode node)
         {
             _node = node;
             Mark();
+            ((TextBlock)Children[1]).Foreground = StudioUi.Muted;
             if (node.Group)
             {
                 Cell(1, $"{node.End - node.Start} 步");
@@ -153,6 +179,7 @@ internal sealed class RecipeTable : IDisposable
             var item = _table._outline.Plan.Library.Single(i => i.Name == step.Item);
             static string Field(string? expression, double value) => string.IsNullOrEmpty(expression) ? $"{value:G}" : "=" + expression;
             Cell(1, !step.Enabled ? "禁用" : string.IsNullOrEmpty(step.Bindings?.Enabled) ? "启用" : "按条件");
+            if (step.Enabled) ((TextBlock)Children[1]).Foreground = StudioUi.Good;
             Cell(2, Field(step.Bindings?.Argument, step.Argument));
             Cell(3, Field(step.Bindings?.Low, step.Low));
             Cell(4, Field(step.Bindings?.High, step.High));

@@ -76,6 +76,14 @@ internal static partial class VisualChecks
             var batch = package.RunAsync(root, stations, default, reading: events.Enqueue).GetAwaiter().GetResult();
             File.Delete(Path.Combine(store, pin.Digest + ".dll"));
             File.Delete(Path.Combine(store, pin.Digest + ".ateext"));
+            Check(batch.DataFile?.Saved == true, "private portable projection " + batch.DataFile?.Message);
+            using var offline = new Ate.DataFiles.PortableData(batch.DataFile!.File!);
+            foreach (var station in offline.Stations)
+            {
+                var cells = offline.Values(station,0);
+                Check(cells.Any(c => c.Value == "2.5") && cells.All(c => !c.Path.Contains("trim") &&
+                    !c.Path.Contains("debug") && c.Value != "SIM-HIDDEN-CHANNEL"),"portable visible subset");
+            }
             foreach (var run in batch.Results)
             {
                 var record = new RunArchive(root).ReadAsync(new(batch.Id, run.StationRunId)).GetAwaiter().GetResult();

@@ -1,4 +1,5 @@
 using Ate.Devices;
+using Ate.Controls;
 using Ate.Extensions;
 using Ate.Simulation;
 using Ate.Views;
@@ -16,8 +17,10 @@ public sealed partial class VisualDesk
     private void DeviceExtensionsPage(Panel tools, ScrollViewer board, Panel props)
     {
         var store = DeviceExtensionStore.Local;
-        var body = new Panel { Padding = new(18, 12), Spacing = 8 };
+        var body = new Panel { Padding = new(16, 14), Spacing = 10 };
         board.Content = body;
+        Button Command(string title,Action action,bool primary=false) => StudioUi.Command(title,()=>Guard(action),primary);
+        void Group(Panel host,string icon,string title) => StudioUi.Section(host,icon,title);
         void SelectEntry(string? key)
         {
             _catalogSelection = key;
@@ -29,12 +32,13 @@ public sealed partial class VisualDesk
             SelectEntry(select);
             Status = message + "。已接纳的运行继续使用原版本。";
         }
-        tools.Add(Section("本机扩展"), Key("安装驱动包…", () => Guard(() =>
+        Group(tools,"library","本机扩展");
+        tools.Add(Command("安装驱动包…", () =>
         {
             if (ChooseDeviceExtension?.Invoke() is not { } path) return;
             var package = DriverPackage.Read(path);
             Update(c => c.Install(package), package.Driver.Digest, "已核对驱动包。新安装的版本需要另行授权");
-        })), Row("刷新目录", () => Guard(Refresh)));
+        },true), Command("刷新目录",Refresh));
         DeviceCatalog catalog;
         try { catalog = store.Read(); }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -50,30 +54,56 @@ public sealed partial class VisualDesk
         static string Version(SimpleSharp.TestEngine.TestExtensionId id) => id.Id + "  v" + id.Version;
         var selected = catalog.Installed.FirstOrDefault(e => e.Driver.Digest == _catalogSelection);
         var module = DeviceModules.All.FirstOrDefault(m => m.Identity.Id == _catalogSelection) ?? DeviceModules.All[0];
-        tools.Add(Section($"驱动版本 · {catalog.Installed.Length}"));
-        if (catalog.Installed.Length == 0) tools.Add(Hint("安装 .ateext 后，核对源码和权限再启用。"));
+        Group(tools,"scripts",$"驱动版本    {catalog.Installed.Length}");
+        if (catalog.Installed.Length == 0) tools.Add(StudioUi.Text("尚未安装驱动包。安装后可核对源码和权限。",13,StudioUi.Muted));
+        Button Entry(string label,string icon,string id,bool active)
+        {
+            var row=StudioUi.Columns("18,*",DesktopIcons.Create(icon,16),StudioUi.Text(label,14,
+                active?StudioUi.Accent:StudioUi.Body));
+            row.RowSpec="auto";
+            row.Padding=new(8,7);
+            var entry=StudioUi.Link(label,()=>Guard(()=>SelectEntry(id)),row);
+            if (active) entry.NormalColor=StudioUi.Tint;
+            return entry;
+        }
         foreach (var entry in catalog.Installed.OrderBy(i => i.Driver.Id).ThenByDescending(i => i.Driver.Version))
         {
             var driver = entry.Driver;
-            var button = Row(driver.Id + "   " + driver.Version, () => Guard(() => SelectEntry(driver.Digest)), entry == selected);
+            var button = Entry(driver.Id+"   "+driver.Version,"scripts",driver.Digest,entry==selected);
             button.ToolTipText = driver.Id + "@" + driver.Version + "  " + Grant(entry.Grant);
             tools.Add(button);
         }
-        tools.Add(Section("内置能力"));
+        Group(tools,"blocks","内置能力");
         foreach (var item in DeviceModules.All)
         {
             var inactive = DeviceModules.Resolve([item.Identity], DeviceModules.All).Any(catalog.Disabled.Contains);
-            var button = Row(item.Title + (inactive ? " · 停用" : ""), () => Guard(() => SelectEntry(item.Identity.Id)),
-                selected == null && module == item);
+            var button = Entry(item.Title+(inactive?" · 停用":""),inactive?"pause":item.Fixed?"bench":"blocks",
+                item.Identity.Id,selected==null && module==item);
             button.ToolTipText = Version(item.Identity);
             tools.Add(button);
         }
-        void Heading(string text, string label)
+        void Heading(string text,string label,string state,bool ready)
         {
-            body.Add(new TextBlock { Text = text, FontSize = 23, Wrap = true, Margin = new(0, 4) },
-                new TextBlock { Text = label, Wrap = true, Foreground = Color.FromRgb(0x075FAB) });
+            var caption=StudioUi.Stack(5,StudioUi.Text(text,20,StudioUi.Ink),StudioUi.Text(label,13,StudioUi.Muted));
+            var status=ready?StudioUi.Tag(state,StudioUi.Good,StudioUi.Mint):StudioUi.Tag(state,StudioUi.Danger,StudioUi.Rose);
+            var head=StudioUi.Columns("28,*,auto",DesktopIcons.Create("library",24),caption,status);
+            head.RowSpec="auto";
+            body.Add(StudioUi.Surface(head,14,StudioUi.Soft));
         }
-        props.Add(Section("工程依赖"), Key("检查当前工程", () => Guard(() =>
+        void Dependency(SimpleSharp.TestEngine.TestExtensionId id)
+        {
+            bool disabled=catalog.Disabled.Contains(id);
+            var label=Version(id);
+            var row=StudioUi.Columns("30,*,auto",new StudioUi.Wire(),StudioUi.Text(label,14,StudioUi.Ink),
+                disabled?StudioUi.Tag("已停用",StudioUi.Danger,StudioUi.Rose):StudioUi.Tag("查看依赖"));
+            row.RowSpec="auto";
+            row.Padding=new(5,7);
+            body.Add(StudioUi.Link(label,()=>Guard(()=>SelectEntry(id.Id)),row));
+        }
+        Group(props,"inspection","工程依赖");
+        var results=StudioUi.Text("",13,StudioUi.Body);
+        results.Visible=false;
+        props.Add(Command("检查当前工程",() =>
         {
             var drivers = Project.DeviceRoles?.Select(r => r.Driver).Distinct().ToArray() ?? [];
             var fresh = store.Read();
@@ -82,49 +112,58 @@ public sealed partial class VisualDesk
             var message = drivers.Length == 0 ? "当前工程尚未引用设备驱动。" :
                 problems.Count == 0 ? $"本机 Studio 与 Runner 均可执行 {drivers.Length} 个驱动。" : string.Join("\n", problems.Distinct());
             Status = message.Split('\n')[0];
-            props.Add(Hint(message));
-        })));
+            results.Text=message;
+            results.Visible=true;
+            results.Foreground=problems.Count==0 ? StudioUi.Good : StudioUi.Danger;
+        }),results);
         if (selected == null)
         {
             bool enabled = !catalog.Disabled.Contains(module.Identity);
             var dependencies = DeviceModules.Resolve(module.Requires, DeviceModules.All);
             bool ready = enabled && !dependencies.Any(catalog.Disabled.Contains);
-            Heading(module.Title, Version(module.Identity) + (ready ? "    已启用" : enabled ? "    依赖已停用" : "    已停用"));
-            body.Add(Section("已登记能力"));
-            foreach (var capability in module.Capabilities) body.Add(Hint(capability));
+            Heading(module.Title,Version(module.Identity),ready?"已启用":enabled?"依赖已停用":"已停用",ready);
+            Group(body,"blocks","已登记能力");
+            foreach (var capability in module.Capabilities)
+            {
+                var line=StudioUi.Columns("20,*",DesktopIcons.Create("check",16),StudioUi.Text(capability,15));
+                line.RowSpec="auto";
+                line.Padding=new(8,6);
+                body.Add(line);
+            }
             if (dependencies.Length != 0)
             {
-                body.Add(Section("所需扩展"));
-                foreach (var dependency in dependencies)
-                    body.Add(Row(Version(dependency) + (catalog.Disabled.Contains(dependency) ? "  ·  已停用" : ""),
-                        () => Guard(() => SelectEntry(dependency.Id))));
+                Group(body,"branch","所需扩展");
+                foreach (var dependency in dependencies) Dependency(dependency);
             }
             foreach (var d in SimulationRuntime.Domains.Where(d => d.Extension.Identity == module.Identity))
             {
-                body.Add(Section("标准设备接口"), Hint($"{d.Contract.Identity.Id}   v{d.Contract.Identity.Version}"));
+                Group(body,"instrument","标准设备接口");
+                body.Add(StudioUi.Text($"{d.Contract.Identity.Id}  v{d.Contract.Identity.Version}",14,StudioUi.Accent));
                 foreach (var method in d.Contract.Methods)
-                    body.Add(Hint(DriverDraft.Signature(method)));
+                    body.Add(StudioUi.Surface(StudioUi.Text(DriverDraft.Signature(method),14),9,StudioUi.Soft,false));
             }
-            props.Add(Section("本机状态"));
-            if (module.Fixed) props.Add(Hint("宿主组件随应用发布。"));
-            else props.Add(Key(enabled ? "停用此扩展" : "启用此扩展", () => Guard(() =>
-                Update(c => c.Toggle(module.Identity.Id, !enabled), module.Identity.Id, enabled ? "已停用" : "已启用"))));
-            props.Add(Hint("停用会影响依赖该能力的工程。打开和检查历史记录仍然可用。"));
+            Group(props,"station","本机状态");
+            if (module.Fixed) props.Add(StudioUi.Tag("应用内置"),StudioUi.Text("宿主组件随应用发布。",13,StudioUi.Muted));
+            else props.Add(Command(enabled?"停用此扩展":"启用此扩展",() =>
+                Update(c=>c.Toggle(module.Identity.Id,!enabled),module.Identity.Id,enabled?"已停用":"已启用")),
+                StudioUi.Text("停用会影响依赖该能力的工程。仍可查看历史记录。",13,StudioUi.Muted));
             return;
         }
 
         var current = selected.Driver;
         var selection = catalog.Selection(current.Id);
         bool active = catalog.Active(current);
-        Heading(current.Id + "   " + current.Version, (active ? "当前版本" : "已安装") + "   ·   " + Grant(selected.Grant));
+        Heading(current.Id+"   "+current.Version,Grant(selected.Grant),active?"当前版本":"已安装",active);
         var domain = DeviceHost.Current.Describe(current.Interface);
         if (catalog.Available(DeviceAudience.Studio).Contains(current))
             props.Add(Key("在工程中添加角色", () => Guard(() => ManageRoles(driver:current))));
-        body.Add(Hint($"{domain.Title}  /  {current.Interface.Id} v{current.Interface.Version}  /  {current.Language}"),
-            Section("驱动内容摘要"), Hint(current.Digest), Section("依赖与授权"));
-        foreach (var id in selected.Package.Requires)
-            body.Add(Row(Version(id) + (catalog.Disabled.Contains(id) ? "   ·   已停用" : ""), () => Guard(() => SelectEntry(id.Id))));
-        body.Add(Section("驱动源码 · 只读"), new ScrollViewer
+        body.Add(StudioUi.Text($"{domain.Title}     {current.Interface.Id} v{current.Interface.Version}     {current.Language}",15));
+        Group(body,"inspection","驱动内容摘要");
+        body.Add(StudioUi.Text(current.Digest,13,StudioUi.Muted));
+        Group(body,"branch","依赖与授权");
+        foreach (var id in selected.Package.Requires) Dependency(id);
+        Group(body,"scripts","驱动源码 · 只读");
+        body.Add(new ScrollViewer
         {
             Height = 320, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = new ScriptEditor { Text = current.Source, IsReadOnly = true, AccessibleName = "待核准的驱动源码" }
@@ -133,8 +172,8 @@ public sealed partial class VisualDesk
         var grant = Options(props, "本机权限", scopes.Select(Grant).ToArray(), Grant(selected.Grant));
         grant.AccessibleName = "本机权限";
         props.Add(Hint("仅在核对驱动来源和内容后授权。新版启用后，引用旧版的工程需要切换或回滚。"),
-            Key("授权并启用此版本", () => Guard(() => Update(c => c.Enable(current.Digest, scopes[grant.SelectedIndex]),
-                current.Digest, "已更新本机驱动授权"))));
+            Command("授权并启用此版本", () => Update(c => c.Enable(current.Digest, scopes[grant.SelectedIndex]),
+                current.Digest, "已更新本机驱动授权"),true));
         if (active && selection?.Previous is { } previous)
         {
             var prior = catalog.Find(previous);

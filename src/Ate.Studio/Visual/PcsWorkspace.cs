@@ -59,7 +59,7 @@ public sealed partial class VisualDesk
     private static TextBlock PcsTitle(string text) => new()
     {
         Text = text, FontSize = 19, Foreground = Color.FromRgb(0x123B62),
-        Margin = new(5, 2, 5, 4), Wrap = false, ScrollOnOverflow = true, ToolTipText = text
+        Margin = new(5, 2, 5, 4), Wrap = false, ScrollOnOverflow = true
     };
 
     private static TextBlock Hint(string text) => new() { Text = text, Wrap = true, Margin = new(5, 3), Foreground = Color.FromRgb(0x45627B) };
@@ -77,7 +77,7 @@ public sealed partial class VisualDesk
 
     private static TextBlock PcsCell(string label, uint color = 0x293F56) => new()
     {
-        Text = label, Wrap = false, ScrollOnOverflow = true, ToolTipText = label,
+        Text = label, Wrap = false, ScrollOnOverflow = true,
         VerticalAlignment = Alignment.Center, Margin = new(5, 0), Foreground = Color.FromRgb(color)
     };
 
@@ -220,7 +220,7 @@ public sealed partial class VisualDesk
             select.ToolTipText = active ? "从序列移除" : "加入测试序列";
             var status = PcsCell(!listed ? "自选" : item.Qualification(plan) != null ? "需核对" : "表内",
                 !listed ? 0x5C7188u : item.Qualification(plan) != null ? 0x995100u : 0x006D51u);
-            status.ToolTipText = item.Qualification(plan) ?? status.Text;
+            status.ToolTipText = item.Qualification(plan);
             var title = Row(item.Title, () => Guard(() =>
             {
                 var node = current.FirstOrDefault(n => PcsCatalog.Resolve(n).Number == item.Number);

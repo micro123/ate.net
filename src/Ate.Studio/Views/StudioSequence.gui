@@ -4,86 +4,90 @@ using Ate
 component StudioSequence {
     viewmodel ConsoleViewModel
     Grid {
-        RowSpec: "48,*,46,46"
-        RowSpacing: 6
+        RowSpec: "42,*,40"
+        RowSpacing: 8
         Grid {
-            ColumnSpec: "*,104,76,76,76"
-            ColumnSpacing: 6
-            TextBlock { Text: "测试序列    /    拖动行排序，拖入分组中央可更换层级"; VerticalAlignment: Center }
-            Button RunRecipe { Grid.Column: 1; Text: "▶  仿真"; use PrimaryKey; IsEnabled: !Busy; on Click: bind(RunScriptsCommand) }
-            Button StopRecipe { Grid.Column: 2; Text: "停止"; IsEnabled: CanStop; on Click: bind(StopCommand) }
-            Button SaveRecipe { Grid.Column: 3; Text: "保存"; IsEnabled: ScriptDirty && !Busy; on Click: bind(SaveScriptsCommand) }
-            Button CloseKey { Grid.Column: 4; Text: "返回"; IsEnabled: !Busy; on Click: bind(CloseSequenceCommand) }
+            ColumnSpec: "26,auto,*,98,74,74,84"
+            ColumnSpacing: 8
+            Border HeadingIcon {}
+            TextBlock { Grid.Column: 1; use SectionTitle; Text: "测试序列与规格"; FontSize: 19 }
+            TextBlock { Grid.Column: 2; use Meta; Text: ProjectInfo; Margin: "8,0" }
+            Button RunRecipe { Grid.Column: 3; Text: "仿真"; use PrimaryKey; Foreground: theme.OnAccent; IsEnabled: !Busy; on Click: bind(RunScriptsCommand) }
+            Button StopRecipe { Grid.Column: 4; Text: "停止"; IsEnabled: CanStop; on Click: bind(StopCommand) }
+            Button SaveRecipe { Grid.Column: 5; Text: "保存"; IsEnabled: ScriptDirty && !Busy; on Click: bind(SaveScriptsCommand) }
+            Button CloseKey { Grid.Column: 6; Text: "返回"; IsEnabled: !Busy; on Click: bind(CloseSequenceCommand) }
         }
-        Grid {
+        Grid RecipeBody {
             Grid.Row: 1
-            ColumnSpec: "*,300"
+            ColumnSpec: "*,308"
             ColumnSpacing: 10
-            TreeDataGrid<int> RecipeGrid {
-                ItemHeight: 36
-                SelectionMode: Multiple
-                FrozenColumnCount: 1
-                AlternatingRowBackground: theme.Surface
-                ColumnDefinitions: [
-                    new DataGridColumn("step", "分组与测试项", 240),
-                    new DataGridColumn("enabled", "状态", 92),
-                    new DataGridColumn("argument", "参数", 90),
-                    new DataGridColumn("low", "下限", 90),
-                    new DataGridColumn("high", "上限", 90),
-                    new DataGridColumn("unit", "单位", 72),
-                    new DataGridColumn("source", "设备命令", 162),
-                ]
+            Border {
+                use Sheet
+                Padding: 0
+                TreeDataGrid<int> RecipeGrid {
+                    ItemHeight: 36
+                    SelectionMode: Multiple
+                    FrozenColumnCount: 1
+                    AlternatingRowBackground: theme.Surface
+                    ColumnDefinitions: [
+                        new DataGridColumn("step", "分组与测试项", 240),
+                        new DataGridColumn("enabled", "状态", 92),
+                        new DataGridColumn("argument", "参数", 90),
+                        new DataGridColumn("low", "下限", 90),
+                        new DataGridColumn("high", "上限", 90),
+                        new DataGridColumn("unit", "单位", 72),
+                        new DataGridColumn("source", "设备命令", 162),
+                    ]
+                }
             }
-            ScrollViewer {
+            Border {
                 Grid.Column: 1
-                Grid {
-                    IsEnabled: !Busy
-                    RowSpec: "40,40,40,40,40,40,42,42"
-                    RowSpacing: 6
-                    TextBlock { Text: StepTitle; VerticalAlignment: Center }
-                    Button LibraryKey { IsEnabled: SingleRecipe; Grid.Row: 1; Text: LibraryLabel; on Click: bind(NextLibraryCommand) }
+                use Sheet
+                ScrollViewer {
                     Grid {
-                        Grid.Row: 2
-                        ColumnSpec: "60,*"
-                        TextBlock { Text: "分组"; VerticalAlignment: Center }
-                        TextBox Group { Grid.Column: 1; Text: bind(StepGroup, mode: TwoWay); ToolTipText: "使用 / 分隔，最多四层" }
+                        IsEnabled: !Busy
+                        RowSpec: "26,34,34,34,34,36,auto"
+                        RowSpacing: 7
+                        ColumnSpec: "46,*,42,*"
+                        ColumnSpacing: 6
+                        TextBlock { Grid.ColumnSpan: 4; use SectionTitle; Text: StepTitle; FontSize: 16 }
+                        Button LibraryKey { Grid.ColumnSpan: 4; IsEnabled: SingleRecipe; Grid.Row: 1; use SubtleKey; Text: LibraryLabel; ToolTipText: "切换测试项"; on Click: bind(NextLibraryCommand) }
+                        TextBlock { Grid.Row: 2; Text: "分组"; VerticalAlignment: Center }
+                        TextBox Group { Grid.Row: 2; Grid.Column: 1; Grid.ColumnSpan: 3; Text: bind(StepGroup, mode: TwoWay); ToolTipText: "使用 / 分隔，最多四层" }
+                        TextBlock { Grid.Row: 3; Text: "参数"; VerticalAlignment: Center }
+                        TextBox Argument { Grid.Row: 3; Grid.Column: 1; Grid.ColumnSpan: 3; Text: bind(StepArg, mode: TwoWay) }
+                        TextBlock { Grid.Row: 4; Text: "下限"; VerticalAlignment: Center }
+                        TextBox Low { Grid.Row: 4; Grid.Column: 1; Text: bind(StepLow, mode: TwoWay) }
+                        TextBlock { Grid.Row: 4; Grid.Column: 2; Text: "上限"; VerticalAlignment: Center }
+                        TextBox High { Grid.Row: 4; Grid.Column: 3; Text: bind(StepHigh, mode: TwoWay) }
+                        Button ApplyKey { Grid.Row: 5; Grid.ColumnSpan: 2; Text: "应用到选中"; use PrimaryKey; on Click: bind(RecipeApplyCommand) }
+                        Button AddKey { Grid.Row: 5; Grid.Column: 2; Grid.ColumnSpan: 2; IsEnabled: SingleRecipe; Text: "追加新步骤"; on Click: bind(AddStepCommand) }
+                        Border {
+                            Grid.Row: 6
+                            Grid.ColumnSpan: 4
+                            use Inset
+                            TextBlock { Text: "拖动排序或分组，Ctrl 或 Shift 多选。"; FontSize: 13; Wrap: true; Foreground: theme.StudioHint }
+                        }
                     }
-                    Grid {
-                        Grid.Row: 3
-                        ColumnSpec: "60,*"
-                        TextBlock { Text: "参数"; VerticalAlignment: Center }
-                        TextBox Argument { Grid.Column: 1; Text: bind(StepArg, mode: TwoWay) }
-                    }
-                    Grid {
-                        Grid.Row: 4
-                        ColumnSpec: "60,*"
-                        TextBlock { Text: "下限"; VerticalAlignment: Center }
-                        TextBox Low { Grid.Column: 1; Text: bind(StepLow, mode: TwoWay) }
-                    }
-                    Grid {
-                        Grid.Row: 5
-                        ColumnSpec: "60,*"
-                        TextBlock { Text: "上限"; VerticalAlignment: Center }
-                        TextBox High { Grid.Column: 1; Text: bind(StepHigh, mode: TwoWay) }
-                    }
-                    Button ApplyKey { Grid.Row: 6; Text: "应用到选中步骤"; use PrimaryKey; on Click: bind(RecipeApplyCommand) }
-                    Button AddKey { IsEnabled: SingleRecipe; Grid.Row: 7; Text: "追加为新步骤"; on Click: bind(AddStepCommand) }
                 }
             }
         }
         Toolbar RecipeTools {
             Grid.Row: 2
-            Spacing: 6
+            Spacing: 5
+            BackgroundColor: theme.Surface
+            BorderColor: theme.StudioRule
             IsEnabled: !Busy
-            Button UpKey { Width: 68; Text: "上移"; on Click: bind(RecipeUpCommand) }
-            Button DownKey { Width: 68; Text: "下移"; on Click: bind(RecipeDownCommand) }
-            Button EnableKey { Width: 68; Text: "启用"; on Click: bind(RecipeEnableCommand) }
-            Button DisableKey { Width: 68; Text: "禁用"; on Click: bind(RecipeDisableCommand) }
-            Button DeleteKey { Width: 68; Text: "删除"; on Click: bind(RecipeRemoveCommand) }
-            Button UndoKey { Width: 68; Text: "撤销"; on Click: bind(RecipeUndoCommand) }
-            Button ProductKey { Width: 140; Text: ProductAction; on Click: bind(NextProductCommand) }
-            Button InstallKey { Width: 140; Text: "安装示例库"; on Click: bind(InstallLabCommand) }
+            Button UpKey { Width: 62; Text: "上移"; on Click: bind(RecipeUpCommand) }
+            Button DownKey { Width: 62; Text: "下移"; on Click: bind(RecipeDownCommand) }
+            Separator { Orientation: Vertical; Margin: "3,6" }
+            Button EnableKey { Width: 62; Text: "启用"; on Click: bind(RecipeEnableCommand) }
+            Button DisableKey { Width: 62; Text: "禁用"; on Click: bind(RecipeDisableCommand) }
+            Button DeleteKey { Width: 62; use RemoveKeyStyle; Text: "删除"; on Click: bind(RecipeRemoveCommand) }
+            Button UndoKey { Width: 64; Text: "撤销"; on Click: bind(RecipeUndoCommand) }
+            Separator { Orientation: Vertical; Margin: "3,6" }
+            Button ProductKey { Width: 144; use SubtleKey; Text: ProductAction; on Click: bind(NextProductCommand) }
+            Button InstallKey { Width: 124; use SubtleKey; Text: "安装示例库"; on Click: bind(InstallLabCommand) }
         }
-        TextBlock { Grid.Row: 3; Text: "Ctrl / Shift 多选    ·    选择分组可批量修改全部子项    ·    双击展开与折叠    ·    右键查看更多命令"; VerticalAlignment: Center }
     }
 }

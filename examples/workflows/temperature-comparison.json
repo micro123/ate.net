@@ -1,0 +1,60 @@
+{
+  "id": "temperature",
+  "version": 1,
+  "title": "温度计 · 示值误差比对",
+  "extract": "分别记录检定点、参考读数、示值误差上下限和温标。区分标称温度与参考温度，保留原文引用。",
+  "design": "每个温度点生成独立流程。用被检示值减参考读数，保留符号。配方读数只供仿真，请在审核时核对。",
+  "includeBuiltins": false,
+  "requireCoverage": true,
+  "layout": "ByGroup",
+  "requirementFields": [
+    { "key": "sensor", "title": "传感器类型", "required": true, "choices": ["铂电阻", "热电偶"] }
+  ],
+  "flowFields": [
+    { "key": "point", "title": "温度点", "required": true, "choices": ["0 °C", "100 °C"] }
+  ],
+  "actions": [
+    { "key": "Reference", "title": "仿真参考读数", "kind": "Constant", "unit": "°C", "role": "标准温度计" },
+    { "key": "Reading", "title": "仿真被检示值", "kind": "Constant", "unit": "°C", "role": "被检温度计" },
+    { "key": "Difference", "title": "计算带符号误差", "kind": "Subtract" },
+    { "key": "Tolerance", "title": "判定示值误差", "kind": "Check", "unit": "°C" }
+  ],
+  "recipes": [
+    {
+      "title": "零度点仿真",
+      "steps": [
+        { "id": "ref", "action": "Reference", "title": "参考温度", "value": 0, "note": "仿真假设" },
+        { "id": "dut", "action": "Reading", "title": "被检示值", "value": 0.2, "note": "仿真假设" },
+        { "id": "err", "action": "Difference", "title": "示值误差", "input": "dut", "inputB": "ref" },
+        { "id": "result", "action": "Tolerance", "title": "核对误差限", "input": "err", "rule": "$" }
+      ]
+    },
+    {
+      "title": "百度点仿真",
+      "steps": [
+        { "id": "ref", "action": "Reference", "title": "参考温度", "value": 100, "note": "仿真假设" },
+        { "id": "dut", "action": "Reading", "title": "被检示值", "value": 99.3, "note": "仿真假设，演示超限" },
+        { "id": "err", "action": "Difference", "title": "示值误差", "input": "dut", "inputB": "ref" },
+        { "id": "result", "action": "Tolerance", "title": "核对误差限", "input": "err", "rule": "$" }
+      ]
+    }
+  ],
+  "gates": [
+    { "id": "direction", "title": "误差方向复核", "instruction": "核对每个温度点的被检示值减参考值、单位与适用误差范围。", "before": "generate" }
+  ],
+  "routes": [
+    {
+      "id": "comparison",
+      "title": "已审条款的双温度点比对",
+      "steps": [
+        { "stage": "inspect", "next": "design" },
+        { "stage": "design", "next": "reviewFlows", "instruction": "对已确认要求调用 ate_flow_from_recipe，使用配方 1 和 2，设置各自的 point 和工程分组。" },
+        { "stage": "reviewFlows", "next": "coverage", "onReject": "revise" },
+        { "stage": "revise", "next": "reviewFlows", "instruction": "仅按工程师明确意见修订被退回的流程。不得放宽误差限。" },
+        { "stage": "coverage", "next": "generate" },
+        { "stage": "generate", "next": "preview" },
+        { "stage": "preview", "next": "done", "onReject": "stop" }
+      ]
+    }
+  ]
+}

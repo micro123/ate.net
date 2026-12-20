@@ -4,7 +4,7 @@ using Ate
 component StudioShell {
     viewmodel ConsoleViewModel
     Grid {
-        RowSpec: "36,50,auto,*,28"
+        RowSpec: "36,auto,auto,*,28"
         WindowTitleBar Chrome {
             BarHeight: 36
             ButtonWidth: 42
@@ -56,10 +56,11 @@ component StudioShell {
                     MenuItem { Text: "操作台设计器"; Shortcut: "Ctrl+Alt+O"; IsEnabled: !Busy; on Click: bind(ShowOperatorCommand) }
                     MenuItem { Text: "历史、分析与报告"; Shortcut: "Ctrl+Alt+R"; on Click: bind(ShowReviewCommand) }
                     MenuItem { Text: "测试项与产品矩阵"; Shortcut: "Ctrl+Alt+P"; IsEnabled: !Busy; on Click: bind(ShowSpecificationsCommand) }
+                    MenuItem { IsSeparator: true }
                     MenuItem { Text: "虚拟实验室"; Shortcut: "Ctrl+Alt+L"; on Click: bind(ShowNetworkCommand) }
                     MenuItem { Text: "虚拟仪器管理"; Shortcut: "Ctrl+Alt+I"; on Click: bind(ShowInstrumentsCommand) }
                     MenuItem { Text: "变量与表达式"; Shortcut: "Ctrl+Alt+V"; IsEnabled: !Busy; on Click: bind(ShowVariablesCommand) }
-                    MenuItem { Text: "台架配置"; IsEnabled: !Busy; on Click: bind(LabTabCommand) }
+                    MenuItem SetupMenu { Text: "台架配置"; IsEnabled: !Busy; on Click: bind(ShowBenchSetupCommand) }
                     MenuItem { IsSeparator: true }
                     MenuItem { Text: "解决方案资源管理器"; on Click: bind(ShowExplorerCommand) }
                     MenuItem { Text: "调试"; on Click: bind(ShowDebugCommand) }
@@ -97,8 +98,10 @@ component StudioShell {
         }
         Toolbar MainTools {
             Grid.Row: 1
+            Height: 44
+            Visible: !SequenceOpen
             IsEnabled: !SequenceOpen
-            Spacing: 4
+            Spacing: 2
             BackgroundColor: theme.WindowBackground
             BorderColor: theme.Strip
             Button NewTool { use WorkKey; Width: 44; Text: "新建空白工程"; ToolTipText: "使用左侧工程名新建空白工程"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
@@ -157,7 +160,7 @@ component StudioShell {
                         Ratio: 0.67
                         [first] DockGroupLayout {
                             GroupId: "documents"
-                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@variables", "@instruments", "@network", "@specifications", "@review", "@operator", "@plugins"]
+                            Items: ["driver.js", "items.js", "flow.js", "lab.json", "@setup", "@variables", "@instruments", "@network", "@specifications", "@review", "@operator", "@plugins"]
                             ActiveItemId: "driver.js"
                         }
                         [second] DockGroupLayout { GroupId: "diagnostics"; Items: ["output", "toolbox", "points"] }
@@ -171,44 +174,48 @@ component StudioShell {
                     }
                 }
             }
-            DockItem {
+            DockItem ExplorerPane {
                 ItemId: "explorer"
                 Title: "解决方案资源管理器"
                 IsEnabled: !SequenceOpen
-                Border {
-                    BackgroundColor: theme.Surface
+                Grid ExplorerBody {
                     Padding: 8
-                    Grid {
-                        RowSpec: "26,32,32,32,32,*,34,32"
-                        RowSpacing: 4
-                        TextBlock { Text: "工程名"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
-                        TextBox Project { Grid.Row: 1; Text: bind(ProjectName, mode: TwoWay); IsEnabled: !Busy }
-                        Grid {
-                            Grid.Row: 2
-                            ColumnSpec: "*,*"
-                            ColumnSpacing: 4
-                            Button OpenKey { Text: "打开"; IsEnabled: !Busy; on Click: bind(OpenScriptsCommand) }
-                            Button NewKey { Grid.Column: 1; Text: "新建空白"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
-                        }
-                        Button LabNewKey { Grid.Row: 3; Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
-                        Grid {
-                            Grid.Row: 4
-                            ColumnSpec: "*,50,50"
-                            TextBlock { Text: ProjectInfo; Foreground: theme.Accent; VerticalAlignment: Center }
-                            Button ExpandKey { Grid.Column: 1; use WorkKey; Text: "收展"; ToolTipText: "折叠或展开工程树"; on Click: bind(ExpandProjectCommand) }
-                            Button FocusKey { Grid.Column: 2; use WorkKey; Text: "定位"; ToolTipText: "重新打开并定位当前文件"; IsEnabled: !Busy; on Click: bind(OpenActiveFileCommand) }
-                        }
-                        TreeView<int> Explorer {
-                            Grid.Row: 5
-                            ItemHeight: 32
-                            IsEnabled: !Busy
-                            repeat entry: ProjectEntry in Entries key entry.Id children entry.Children {
-                                TextBlock { Text: Title; VerticalAlignment: Center }
-                            }
-                        }
-                        Button TreeKey { Grid.Row: 6; Text: "序列与产品规格"; IsEnabled: !Busy; on Click: bind(OpenSequenceCommand) }
-                        Button FolderKey { Grid.Row: 7; use WorkKey; Text: "打开工程目录"; IsEnabled: !Busy; on Click: bind(ProjectFolderCommand) }
+                    RowSpec: "auto,32,32,auto,30,*,34"
+                    RowSpacing: 5
+                    Grid ExplorerHeading {
+                        Height: 28
+                        ColumnSpec: "22,*,34"
+                        ColumnSpacing: 6
+                        Border ProjectIcon {}
+                        TextBlock { Grid.Column: 1; use SectionTitle; Text: "工程"; FontSize: 16 }
+                        Button FolderKey { Grid.Column: 2; use SubtleKey; Text: "打开工程目录"; ToolTipText: "打开工程目录"; IsEnabled: !Busy; on Click: bind(ProjectFolderCommand) }
                     }
+                    TextBox Project { Grid.Row: 1; Text: bind(ProjectName, mode: TwoWay); ToolTipText: "工程名"; IsEnabled: !Busy }
+                    Grid {
+                        Grid.Row: 2
+                        ColumnSpec: "*,*"
+                        ColumnSpacing: 4
+                        Button OpenKey { use PrimaryKey; Text: "打开"; IsEnabled: !Busy; on Click: bind(OpenScriptsCommand) }
+                        Button NewKey { Grid.Column: 1; Text: "新建空白"; IsEnabled: !Busy; on Click: bind(EmptyProjectCommand) }
+                    }
+                    Button LabNewKey { Grid.Row: 3; use SubtleKey; Height: 32; Text: "新建多仪器工程"; IsEnabled: !Busy; on Click: bind(NewLabCommand) }
+                    Grid {
+                        Grid.Row: 4
+                        ColumnSpec: "*,29,29"
+                        ColumnSpacing: 3
+                        TextBlock { use Meta; Text: ProjectInfo; Foreground: theme.Accent }
+                        Button ExpandKey { Grid.Column: 1; use SubtleKey; Text: "收展"; ToolTipText: "折叠或展开工程树"; on Click: bind(ExpandProjectCommand) }
+                        Button FocusKey { Grid.Column: 2; use SubtleKey; Text: "定位"; ToolTipText: "重新打开并定位当前文件"; IsEnabled: !Busy; on Click: bind(OpenActiveFileCommand) }
+                    }
+                    TreeView<int> Explorer {
+                        Grid.Row: 5
+                        ItemHeight: 32
+                        IsEnabled: !Busy
+                        repeat entry: ProjectEntry in Entries key entry.Id children entry.Children {
+                            TextBlock { Text: Title; VerticalAlignment: Center; ScrollOnOverflow: true; Wrap: false }
+                        }
+                    }
+                    Button TreeKey { Grid.Row: 6; use SubtleKey; Text: "序列与产品规格"; IsEnabled: !Busy; on Click: bind(OpenSequenceCommand) }
                 }
             }
             DockItem {
@@ -250,9 +257,34 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                ScrollViewer CodeScroll3 {
+                Grid {
+                    RowSpec: "42,*"
+                    Border {
+                        use Inset
+                        Grid {
+                            ColumnSpec: "*,94,94"
+                            ColumnSpacing: 6
+                            TextBlock { use Meta; Text: BenchNotice }
+                            Button OpenSetup { Grid.Column: 1; Text: "台架配置"; on Click: bind(ShowBenchSetupCommand) }
+                            Button OpenMap { Grid.Column: 2; Text: "接线图"; on Click: bind(ShowNetworkCommand) }
+                        }
+                    }
+                    ScrollViewer CodeScroll3 {
+                        Grid.Row: 1
+                        HorizontalScrollBarVisibility: Auto
+                        ScriptEditor Source3 { IsReadOnly: Busy }
+                    }
+                }
+            }
+            DockItem {
+                ItemId: "@setup"
+                Title: "台架配置"
+                Kind: Document
+                CanAutoHide: false
+                IsEnabled: !SequenceOpen
+                ScrollViewer SetupViewport {
                     HorizontalScrollBarVisibility: Auto
-                    ScriptEditor Source3 { IsReadOnly: Busy }
+                    Grid SetupArea { view BenchSetup SetupView {} }
                 }
             }
             DockItem {
@@ -261,7 +293,10 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                view NetworkDesigner NetworkView {}
+                ScrollViewer NetworkViewport {
+                    HorizontalScrollBarVisibility: Auto
+                    Grid NetworkArea { view NetworkDesigner NetworkView {} }
+                }
             }
             DockItem {
                 ItemId: "@operator"
@@ -308,7 +343,10 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                view SpecificationsPanel SpecificationsView {}
+                ScrollViewer SpecificationsViewport {
+                    HorizontalScrollBarVisibility: Auto
+                    Grid SpecificationsArea { view SpecificationsPanel SpecificationsView {} }
+                }
             }
             DockItem {
                 ItemId: "@instruments"
@@ -316,7 +354,10 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                view InstrumentManager InstrumentsView {}
+                ScrollViewer InstrumentsViewport {
+                    HorizontalScrollBarVisibility: Auto
+                    Grid InstrumentsArea { view InstrumentManager InstrumentsView {} }
+                }
             }
             DockItem {
                 ItemId: "@variables"
@@ -324,7 +365,10 @@ component StudioShell {
                 Kind: Document
                 CanAutoHide: false
                 IsEnabled: !SequenceOpen
-                view VariablePanel VariablesView { Margin: 8 }
+                ScrollViewer VariablesViewport {
+                    HorizontalScrollBarVisibility: Auto
+                    Grid VariablesArea { view VariablePanel VariablesView {} }
+                }
             }
             DockItem {
                 ItemId: "modules"
@@ -333,20 +377,21 @@ component StudioShell {
                 Border {
                     BackgroundColor: theme.Surface
                     Padding: 8
-                    ScrollViewer {
+                    ScrollViewer ModuleScroll {
                         Panel {
                             Spacing: 7
-                            TextBlock { Text: "工程相对路径"; Foreground: theme.MutedForeground }
+                            TextBlock { use SectionTitle; Text: "模块与资源"; FontSize: 16 }
+                            TextBlock { use Meta; Text: "工程相对路径" }
                             TextBox ModulePath { Text: bind(NewFilePath, mode: TwoWay); Height: 32 }
                             Grid {
                                 ColumnSpec: "*,*"
                                 ColumnSpacing: 6
-                                Button AddFileKey { Height: 32; Text: "添加文件"; on Click: bind(CreateModuleCommand) }
-                                Button DependenciesKey { Grid.Column: 1; Text: "检查依赖"; on Click: bind(ShowDependenciesCommand) }
+                                Button AddFileKey { use PrimaryKey; Height: 32; Text: "添加文件"; on Click: bind(CreateModuleCommand) }
+                                Button DependenciesKey { Grid.Column: 1; use SubtleKey; Text: "检查依赖"; on Click: bind(ShowDependenciesCommand) }
                             }
                             Button ImportFileKey { Text: "从磁盘导入副本…"; Height: 32; on Click: bind(ImportModuleCommand) }
-                            TextBlock { Text: "支持 js、json、txt 与 csv。导入时可填以 / 结尾的目录，保留原文件名。"; Wrap: true; Foreground: theme.MutedForeground }
-                            TextBlock { Text: DependencyInfo; Wrap: true }
+                            TextBlock { Text: "支持 js、json、txt 与 csv。目录以 / 结尾时保留原文件名。"; Wrap: true; FontSize: 13; Foreground: theme.StudioHint }
+                            ModuleNavigator ModuleLinks { Source: Dependencies }
                         }
                     }
                 }
@@ -356,14 +401,32 @@ component StudioShell {
                 Title: "属性"
                 IsEnabled: !SequenceOpen
                 Border {
-                    Padding: 8
+                    Padding: 9
                     BackgroundColor: theme.Surface
                     ScrollViewer {
                         Panel {
-                            Spacing: 6
-                            TextBlock { Text: DocumentName; Foreground: theme.Accent }
+                            Spacing: 10
+                            Grid {
+                                RowSpec: "32"
+                                ColumnSpec: "22,*,auto"
+                                ColumnSpacing: 6
+                                Border PropertiesIcon {}
+                                TextBlock { Grid.Column: 1; use SectionTitle; Text: DocumentName; FontSize: 16 }
+                                Border {
+                                    Grid.Column: 2
+                                    use Inset
+                                    TextBlock { use Meta; Text: DocumentState; Foreground: theme.Accent }
+                                }
+                            }
                             PropertyGrid FileGrid { Source: FileProperties; IsReadOnly: !CanDebugScript }
-                            TextBlock { Text: ScriptHelp; Wrap: true; Foreground: theme.MutedForeground }
+                            Border {
+                                use Inset
+                                Panel {
+                                    Spacing: 5
+                                    TextBlock { Text: DocumentKind; Foreground: theme.Accent; FontSize: 14 }
+                                    TextBlock { Text: ScriptHelp; Wrap: true; Foreground: theme.StudioHint; FontSize: 13 }
+                                }
+                            }
                         }
                     }
                 }
@@ -377,15 +440,23 @@ component StudioShell {
                     BackgroundColor: theme.Surface
                     ScrollViewer {
                         Panel {
-                            Spacing: 6
-                            TextBlock { Text: DocumentKind; Foreground: theme.Accent }
+                            Spacing: 7
                             Grid {
+                                RowSpec: "24"
+                                ColumnSpec: "20,auto,*"
+                                ColumnSpacing: 7
+                                Border ToolsIcon {}
+                                TextBlock { Grid.Column: 1; use SectionTitle; Text: DocumentKind; FontSize: 16 }
+                                TextBlock { Grid.Column: 2; use Meta; Text: DocumentName }
+                            }
+                            Grid {
+                                RowSpec: "34"
                                 ColumnSpec: "*,*"
                                 ColumnSpacing: 8
-                                Button PrimaryToolKey { Text: PrimaryTool; Height: 34; IsEnabled: !Busy; on Click: bind(UsePrimaryToolCommand) }
-                                Button SecondaryToolKey { Grid.Column: 1; Text: SecondaryTool; Height: 34; IsEnabled: !Busy; on Click: bind(UseSecondaryToolCommand) }
+                                Button PrimaryToolKey { use SubtleKey; Text: PrimaryTool; IsEnabled: !Busy; on Click: bind(UsePrimaryToolCommand) }
+                                Button SecondaryToolKey { use SubtleKey; Grid.Column: 1; Text: SecondaryTool; IsEnabled: !Busy; on Click: bind(UseSecondaryToolCommand) }
                             }
-                            TextBlock { Text: ToolHint; Wrap: true; Foreground: theme.MutedForeground }
+                            TextBlock { Text: ToolHint; Wrap: true; FontSize: 13; Foreground: theme.StudioHint }
                         }
                     }
                 }
@@ -394,15 +465,23 @@ component StudioShell {
                 ItemId: "output"
                 Title: "输出"
                 IsEnabled: !SequenceOpen
-                Border {
-                    BackgroundColor: theme.Surface
-                    Padding: "12,4"
-                    Grid {
-                        RowSpec: "28,*"
-                        ColumnSpec: "*,92"
-                        TextBlock { Text: DocumentInfo; Foreground: theme.MutedForeground; VerticalAlignment: Center }
-                        Button LocateKey { Grid.Column: 1; use WorkKey; Text: "定位源码"; on Click: bind(LocateErrorCommand) }
-                        ScrollViewer { Grid.Row: 1; Grid.ColumnSpan: 2; TextBlock { Text: ScriptOutput; Wrap: true; VerticalAlignment: Start } }
+                Grid {
+                    RowSpec: "36,*"
+                    Border {
+                        use Inset
+                        Padding: "10,3"
+                        Grid {
+                            ColumnSpec: "20,*,98"
+                            ColumnSpacing: 6
+                            Border OutputIcon {}
+                            TextBlock { Grid.Column: 1; use Meta; Text: DocumentInfo }
+                            Button LocateKey { Grid.Column: 2; Text: "定位源码"; on Click: bind(LocateErrorCommand) }
+                        }
+                    }
+                    ScrollViewer {
+                        Grid.Row: 1
+                        Margin: "12,8"
+                        TextBlock { Text: ScriptOutput; Wrap: true; VerticalContentAlignment: Start; VerticalAlignment: Start }
                     }
                 }
             }
@@ -416,26 +495,24 @@ component StudioShell {
                 ItemId: "debug"
                 Title: "调试"
                 IsEnabled: !SequenceOpen
-                Border {
-                    BackgroundColor: theme.Surface
+                Grid {
                     Padding: 8
+                    RowSpec: "32,*"
+                    RowSpacing: 5
                     Grid {
-                        RowSpec: "34,*"
-                        RowSpacing: 8
-                        Grid {
-                            ColumnSpec: "54,*,90"
-                            ColumnSpacing: 4
-                            TextBlock { Text: "断点行"; VerticalAlignment: Center }
-                            TextBox BreakAt { Grid.Column: 1; Text: bind(BreakLine, mode: TwoWay); IsEnabled: !Busy }
-                            Button DebugKey { Grid.Column: 2; Text: "调试  F5"; IsEnabled: CanDebugScript; on Click: bind(DebugScriptCommand) }
-                        }
-                        ScrollViewer {
-                            Grid.Row: 1
-                            Panel {
-                                Spacing: 5
-                                Button DebugTableKey { Text: DebugSummary; Height: 32; ToolTipText: "管理断点与监视  Ctrl+Alt+B"; on Click: bind(ShowBreakpointsCommand) }
-                                TextBlock { Text: ScriptHelp; Wrap: true; VerticalAlignment: Start }
-                            }
+                        ColumnSpec: "50,*,74"
+                        ColumnSpacing: 5
+                        TextBlock { Text: "断点行"; VerticalAlignment: Center }
+                        TextBox BreakAt { Grid.Column: 1; Text: bind(BreakLine, mode: TwoWay); IsEnabled: !Busy }
+                        Button DebugKey { Grid.Column: 2; use PrimaryKey; Text: "调试  F5"; IsEnabled: CanDebugScript; on Click: bind(DebugScriptCommand) }
+                    }
+                    ScrollViewer {
+                        Grid.Row: 1
+                        Panel {
+                            Spacing: 7
+                            Button DebugTableKey { use SubtleKey; Text: "断点与监视"; Height: 31; ToolTipText: "管理断点与监视  Ctrl+Alt+B"; on Click: bind(ShowBreakpointsCommand) }
+                            TextBlock { Text: DebugSummary; FontSize: 13; Wrap: true; Foreground: theme.Accent }
+                            TextBlock { Text: ScriptHelp; FontSize: 13; Wrap: true; Foreground: theme.StudioHint }
                         }
                     }
                 }
@@ -444,22 +521,32 @@ component StudioShell {
                 ItemId: "versions"
                 Title: "历史版本"
                 IsEnabled: !SequenceOpen
-                Border {
-                    BackgroundColor: theme.Surface
-                    Padding: 8
-                    Grid {
-                        RowSpec: "34,*"
-                        ColumnSpec: "*,*"
-                        ColumnSpacing: 5
-                        Button Versions { Text: VersionLabel; IsEnabled: HasScriptVersion && !Busy; on Click: bind(PreviousReleaseCommand) }
-                        Button Restore { Grid.Column: 1; Text: "载入草稿"; IsEnabled: HasScriptVersion && !Busy; on Click: bind(RestoreReleaseCommand) }
-                        TextBlock { Grid.Row: 1; Grid.ColumnSpan: 2; Wrap: true; Text: "轮换选择已发布版本。载入后可对照差异，保存并重新发布。"; Foreground: theme.MutedForeground }
+                ScrollViewer {
+                    Margin: 9
+                    Panel {
+                        Spacing: 7
+                        Grid {
+                            ColumnSpec: "20,*"
+                            ColumnSpacing: 7
+                            RowSpec: "26"
+                            Border VersionIcon {}
+                            TextBlock { Grid.Column: 1; use SectionTitle; Text: ProjectInfo; FontSize: 16 }
+                        }
+                        Grid {
+                            RowSpec: "34"
+                            ColumnSpec: "*,*"
+                            ColumnSpacing: 6
+                            Button Versions { use SubtleKey; Text: VersionLabel; ToolTipText: "查看上一发布版本"; IsEnabled: HasScriptVersion && !Busy; on Click: bind(PreviousReleaseCommand) }
+                            Button Restore { Grid.Column: 1; Text: "载入草稿"; IsEnabled: HasScriptVersion && !Busy; on Click: bind(RestoreReleaseCommand) }
+                        }
+                        TextBlock { Visible: HasScriptVersion; Text: "选择版本查看源码，载入后可对照差异。"; Wrap: true; FontSize: 13; Foreground: theme.StudioHint }
+                        TextBlock { Visible: !HasScriptVersion; Text: "首次发布后，可在这里找回历史版本。"; Wrap: true; FontSize: 13; Foreground: theme.StudioHint }
                     }
                 }
             }
             DockItem {
                 ItemId: "lab"
-                Title: "台架与测试项"
+                Title: "台架"
                 IsEnabled: !SequenceOpen
                 Border {
                     BackgroundColor: theme.Surface
@@ -468,7 +555,7 @@ component StudioShell {
                         RowSpec: "30,*"
                         RowSpacing: 5
                         Button RouteKey { Text: "编辑设备接线"; IsEnabled: !Busy && !Routing; on Click: bind(InspectRouteCommand) }
-                        ScrollViewer { Grid.Row: 1; Visible: !Routing; TextBlock { Text: LabInfo; Wrap: true; VerticalAlignment: Start } }
+                        BenchNavigator BenchMap { Grid.Row: 1; Visible: !Routing; Source: Bench; IsEnabled: !Busy }
                         view RouteInspector Inspector { Grid.Row: 1; Visible: Routing }
                     }
                 }

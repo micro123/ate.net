@@ -23,7 +23,7 @@ internal sealed class DeviceWorkspace
     internal string? LastReport { get; private set; }
     private readonly Button _template = Command("恢复模板", "ResetDriver");
     private readonly ScrollViewer _code;
-    private readonly Panel _settings = new() { Spacing = 9, Margin = new(0, 0, 20, 0) };
+    private readonly Panel _settings = new() { Spacing = 9 };
     private readonly List<Button> _commands = [];
     private readonly IUiDispatcher _dispatcher;
     private readonly string _storage;
@@ -35,21 +35,12 @@ internal sealed class DeviceWorkspace
     private static TextBox Field(string label) => new() { AccessibleName = label, Height = 32 };
     private static ComboBox Select(string label, params string[] items) =>
         new() { AccessibleName = label, Items = items, SelectedIndex = 0, Height = 32 };
-    private static Button Command(string text, string id) => new() { Name = id, Text = text, Padding = new(14, 7) };
-    private static T At<T>(T control, int row, int column = 0) where T : Control
-    {
-        Grid.SetRow(control, row);
-        Grid.SetColumn(control, column);
-        return control;
-    }
-
+    private static Button Command(string text,string id) => StudioUi.Tool(id,text,id=="RunBench");
     internal DeviceWorkspace(string storage, IUiDispatcher dispatcher, Func<bool, string?> choose)
     {
         _storage = storage;
         _dispatcher = dispatcher;
-        var body = new Grid { RowSpec = "auto,auto,*,auto", Margin = new(20, 14) };
-        var header = new Grid { ColumnSpec = "*,auto" };
-        var top = new Panel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var top=StudioUi.Bar(7);
         var open = Command("打开配置…", "OpenBench");
         var save = Command("另存配置…", "SaveBench");
         var connect = Command("验证连接", "ConnectBench");
@@ -57,56 +48,34 @@ internal sealed class DeviceWorkspace
         _cancel.IsEnabled = false;
         _commands.AddRange([open, save, connect, run]);
         top.Add(open, save, connect, run, _cancel);
-        header.Add(new TextBlock { Text = "设备与通信", FontSize = 24 }, At(top, 0, 1));
-        body.Add(header);
-        _route.Margin = new(0, 10, 0, 16);
-        _route.Foreground = Color.FromRgb(0x165B87);
-        body.Add(At(_route, 1));
-        var main = new Grid { ColumnSpec = "312,*" };
-        body.Add(At(main, 2));
-        main.Add(new ScrollViewer { Content = _settings });
-        void Row(string label, Control control)
-        {
-            var row = new Grid { ColumnSpec = "106,*" };
-            row.Add(new TextBlock { Text = label, Margin = new(0, 6) }, At(control, 0, 1));
-            _settings.Add(row);
-        }
-        void Section(string text) => _settings.Add(new TextBlock { Text = text, FontSize = 17, Margin = new(0, 5, 0, 1) });
-        Section("直流电源");
+        var header=StudioUi.Header("instrument","设备与通信",top);
+        void Row(string title,Control field) => StudioUi.Field(_settings,title,field);
+        StudioUi.Section(_settings,"supply","直流电源");
         Row("设备名", _name);
         Row("绑定工位", _station);
         Row("驱动", _driver);
-        Section("SCPI 通信");
+        StudioUi.Section(_settings,"remote","SCPI 通信");
         Row("传输", _transport);
         Row("回环端口", _port);
         Row("波特率", _baud);
         Row("结束符", _end);
         Row("超时 (ms)", _timeout);
-        Section("电压精度测试");
+        StudioUi.Section(_settings,"limits","电压精度测试");
         Row("设定值 (V)", _voltage);
         Row("容差 (V)", _tolerance);
-        _settings.Add(new TextBlock { Text = "仅使用本机模拟仪器。端口 0 自动分配，虚拟串口不模拟物理时序。", Wrap = true, Margin = new(0, 6) });
-        var right = new Grid { RowSpec = "auto,*,auto,124", Margin = new(8, 0, 0, 0) };
-        var editorTitle = new Grid { ColumnSpec = "*,auto", Margin = new(0, 0, 0, 6) };
-        editorTitle.Add(new TextBlock { Text = "电压源驱动", FontSize = 17, Margin = new(0, 5) }, At(_template, 0, 1));
-        _code = new ScrollViewer { Content = _editor, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-        right.Add(editorTitle, At(_code, 1), At(_managed, 1),
-            At(new TextBlock { Text = "通信记录", FontSize = 17, Margin = new(0, 10, 0, 5) }, 2),
-            At(new Border { BackgroundColor = Color.FromRgb(0xEAF1F7), Child = new ScrollViewer { Content = _log } }, 3));
-        main.Add(At(right, 0, 1));
-        _status.Margin = new(0, 12, 0, 0);
-        var footer = new Grid { ColumnSpec = "*,auto" };
-        _report.Margin = new(8, 6, 0, 0);
+        _settings.Add(StudioUi.Surface(StudioUi.Text("回环端口填 0 自动分配。虚拟串口不模拟物理时序。",13,StudioUi.Muted),10,StudioUi.Soft,false));
+        _code=new ScrollViewer {Content=_editor,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var editor=new Grid().Add(_code,_managed);
+        _route.FontSize=13;
+        _route.Foreground=StudioUi.Muted;
+        var file=StudioUi.Stack(2,StudioUi.Text("电压源驱动",16,StudioUi.Ink),_route);
+        Content=StudioUi.Workbench(header,_settings,file,_template,editor,
+            StudioUi.Heading("signal","通信记录",16),null,_log,_status,_report);
         _report.Click += (_, _) => Guard(() =>
         {
             if (LastReport != null)
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(LastReport) { UseShellExecute = true })?.Dispose();
         });
-        footer.Add(_status, At(_report, 0, 1));
-        body.Add(At(footer, 3));
-        var frame = new Grid();
-        frame.Add(body);
-        Content = frame;
         _driver.SelectionChanged += (_, _) => Refresh();
         _transport.SelectionChanged += (_, _) => Refresh();
         _station.SelectionChanged += (_, _) => Refresh();
@@ -152,7 +121,7 @@ internal sealed class DeviceWorkspace
         _code.Visible = _template.Visible = js;
         _managed.Visible = !js;
         _template.Text = _draftBeforeReset == null ? "恢复模板" : "撤销恢复";
-        _route.Text = $"工位 {(_station.SelectedIndex == 0 ? "A" : "B")}   /   source   /   VoltageSource v1   /   {(js ? "JavaScript" : "C#")}   /   SCPI   /   {(tcp ? "TCP 回环" : "虚拟 UART")}";
+        _route.Text = $"工位 {(_station.SelectedIndex==0?"A":"B")}   /   VoltageSource v1   /   {(js?"JavaScript":"C#")}   /   {(tcp?"TCP 回环":"虚拟 UART")}";
         _settings.IsEnabled = _template.IsEnabled = !Busy;
         _editor.IsReadOnly = Busy;
         _cancel.IsEnabled = Busy;

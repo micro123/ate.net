@@ -16,14 +16,16 @@ public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Ate.Net", "gui-automation")
         : "/var/lib/ate.net/gui-automation";
     private readonly string _root;
+    private readonly bool _isolated;
     private readonly GuiComponentIdentity _identity;
 
-    public EntryPoint(GuiComponentIdentity identity) : this(identity, DefaultConfigurationRoot) { }
+    public EntryPoint(GuiComponentIdentity identity) : this(identity, DefaultConfigurationRoot, isolated:false) { }
 
-    internal EntryPoint(GuiComponentIdentity identity, string root)
+    internal EntryPoint(GuiComponentIdentity identity, string root, bool isolated = false)
     {
         _identity = identity;
         _root = root;
+        _isolated = isolated;
     }
 
     public string Pack(ReadOnlyMemory<byte> source, string projectId, string targetId, string destination)
@@ -42,7 +44,8 @@ public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
             var image = JsonSerializer.SerializeToUtf8Bytes(package, GuiConfiguration.Json);
             if (image.Length > GuiConfiguration.PackageLimit) throw new InvalidDataException();
             var draft = new GuiApproval(GuiConfiguration.Digest(image), projectId, package.Id, package.Version, package.ContentId,
-                target.PolicyVersion, package.StepsVersion, new(_identity.ImplementationDigests, StringComparer.Ordinal));
+                target.PolicyVersion, package.StepsVersion, new(_identity.ImplementationDigests, StringComparer.Ordinal))
+                { Targets = [GuiConfiguration.TargetDigest(target)] };
 
             var path = Path.GetFullPath(destination);
             var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -70,7 +73,7 @@ public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
             var target = GuiConfiguration.Target(_root, targetId);
             if (target.StoreId != null || target.DurableStorageVerified || target.ExclusiveControlVerified)
                 throw new InvalidOperationException("已登记的 GUI 目标不能重新初始化。");
-            using var journal = new GuiTargetJournal(_root, target, initialize: true);
+            using var journal = new GuiTargetJournal(_root, target, initialize: true, isolated:_isolated);
             journal.Initialize(target.EnrollmentId);
             GuiConfiguration.SetStorageIdentity(_root, targetId, journal.Current.StoreId);
             return Task.FromResult(journal.Current.StoreId);
@@ -85,12 +88,66 @@ public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
         try
         {
             var target = GuiConfiguration.Target(_root, targetId);
-            using var journal = new GuiTargetJournal(_root, target);
+            using var journal = new GuiTargetJournal(_root, target, isolated:_isolated);
             var current = journal.Current;
             return Task.FromResult($"{targetId} {current.Stage} {current.Batch:D} {current.Run:D}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { throw new InvalidOperationException("无法核验 GUI 目标原始台账，保持隔离。"); }
+    }
+
+    public async Task<int> PreviewAsync(string targetId,CancellationToken cancellationToken)
+    {
+        var target = GuiConfiguration.Target(_root,targetId);
+        using var journal = new GuiTargetJournal(_root,target,isolated:_isolated);
+        return await Preview(journal,target,cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<int> Preview(GuiTargetJournal journal,GuiTarget target,CancellationToken token)
+    {
+        if (journal.Current.Stage != "Clean" || !target.ExclusiveControlVerified || !target.DurableStorageVerified)
+            throw new InvalidOperationException("GUI 目标未完成核验或仍在隔离。");
+        await using (var data = new TestDataStore(journal.Store))
+        {
+            if (data.Hardware.UnknownScope || data.Hardware.Pending().Count != 0)
+                throw new InvalidOperationException("GUI 目标存在未决记录。");
+            VerifyPrevious(journal,data);
+        }
+        var approvals = Path.Combine(_root,"approvals");
+        GuiConfiguration.VerifyDirectory(approvals);
+        var grant = GuiConfiguration.Read<GuiPreview>(Path.Combine(approvals,target.Id+".preview.json"),4096);
+        if (grant.Id == Guid.Empty || grant.TargetDigest != GuiConfiguration.TargetDigest(target) ||
+            grant.Purpose != "Inspect" || grant.Session != null || grant.Retired ||
+            grant.Expires <= DateTimeOffset.UtcNow || target != GuiConfiguration.Target(_root,target.Id))
+            throw new InvalidDataException("预览授权或目标已变化。");
+        token.ThrowIfCancellationRequested();
+        journal.BeginPreview(grant with { Id=Guid.NewGuid() });
+        try
+        {
+            var endpoint = GuiConfiguration.CanonicalEndpoint(target.Endpoint);
+            await using var client = endpoint.StartsWith("pipe:",StringComparison.Ordinal)
+                ? await AutomationClient.ConnectNamedPipeAsync(endpoint[5..],token).ConfigureAwait(false)
+                : await AutomationClient.ConnectAsync(IPEndPoint.Parse(endpoint[6..]),token).ConfigureAwait(false);
+            if (client.Application.Id != target.Application || client.Session == null ||
+                !client.Capabilities.Operations.ContainsKey("RetireSession"))
+                throw new InvalidOperationException("预览目标无法确认会话退场。");
+            var windows = await client.ListWindowsAsync(token).ConfigureAwait(false);
+            var candidates = windows.Where(w => w.OwnerId == 0 && w.Kind == target.WindowKind &&
+                (target.Title == null || w.Title == target.Title)).Take(2).ToArray();
+            if (candidates is not [{ InputBlocked:false } window]) throw new InvalidOperationException("预览窗口无法唯一绑定。");
+            journal.AttachPreview(new(client.Application.Id,client.Application.ProcessId,client.Application.Backend,
+                client.Session.Generation,window.Id));
+            if (grant.Expires <= DateTimeOffset.UtcNow) throw new InvalidOperationException("预览授权已过期。");
+            int count = (await client.InspectAsync(window.Id,token).ConfigureAwait(false)).Count;
+            await client.RetireSessionAsync(CancellationToken.None).ConfigureAwait(false);
+            journal.EndPreview();
+            return count;
+        }
+        catch
+        {
+            if (journal.Current.Stage is "PreviewPending" or "PreviewAttached") journal.HoldPreview();
+            throw;
+        }
     }
 
     public async Task<GuiRunDelivery> RunAsync(GuiRunRequest request, CancellationToken cancellationToken)
@@ -106,7 +163,12 @@ public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
             var package = GuiConfiguration.Decode<GuiPackage>(image);
             var approval = GuiConfiguration.VerifyPackage(_root, image, package, target, _identity);
             var admission = new GuiAdmission(Guid.NewGuid(), request.Serial, target, image, approval);
-            using var journal = new GuiTargetJournal(_root, target);
+            using var journal = new GuiTargetJournal(_root, target, isolated:_isolated);
+            if (request.PreviewFirst) await Preview(journal,target,cancellationToken).ConfigureAwait(false);
+            if (GuiConfiguration.Target(_root, request.TargetId) != target ||
+                !JsonSerializer.SerializeToUtf8Bytes(approval,GuiConfiguration.Json).AsSpan().SequenceEqual(
+                    JsonSerializer.SerializeToUtf8Bytes(GuiConfiguration.VerifyPackage(_root, image, package, target, _identity),GuiConfiguration.Json)))
+                throw new InvalidOperationException("目标登记或审批已更新，请重新核对。");
             return await Execute(journal, admission, package, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw new OperationCanceledException("GUI 运行已取消。", cancellationToken); }
@@ -150,9 +212,12 @@ public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
             if (saved.StationRunId != result.StationRunId || saved.State != result.State || saved.Verdict != result.Verdict ||
                 saved.EvidenceComplete != result.EvidenceComplete || saved.Callbacks?.Any(callback => callback.Safety != TestCallbackSafety.SafeRetired) == true)
                 throw new InvalidDataException("GUI 运行核验或清理记录异常。");
-            var complete = saved.EvidenceComplete && GuiPlan.HasCompleteCalls(plan, saved);
-            journal.Complete(new(saved.State, saved.Verdict, saved.EvidenceComplete));
-            return new(admission.Batch, saved.State, saved.Verdict, complete);
+            var missing = GuiPlan.IncompleteCalls(plan,saved);
+            var complete = saved.EvidenceComplete && missing.Count == 0;
+            var delivery = new GuiRunDelivery(admission.Batch,saved.State,saved.Verdict,complete);
+            journal.Complete(new(saved.State, saved.Verdict, saved.EvidenceComplete)
+            { CompleteCalls = missing.Count == 0, DeliveredComplete = complete, ExitCode=delivery.ExitCode, IncompleteCalls=[..missing] });
+            return delivery;
         }
         catch
         {
@@ -192,7 +257,7 @@ public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
         out IReadOnlySet<string> required)
     {
         var plan = GuiPlan.Compile(registry, definition);
-        required = GuiPlan.RequiredOperations(plan.Definition);
+        required = new HashSet<string>(GuiPlan.RequiredOperations(plan.Definition),StringComparer.Ordinal) { "RetireSession" };
         if (required.Contains("Capture") && !target.AllowCapture)
             throw new InvalidDataException("GUI 运行包能力声明与执行策略不一致。");
         if (definition.Inputs.Any(p => p.Sensitive)) throw new InvalidOperationException("当前 GUI 运行组件未配置敏感端口来源。");
@@ -203,7 +268,17 @@ public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
     {
         if (journal.Current.Run == null) return;
         var saved = VerifyRun(journal, data);
-        if (journal.Current.Completion != new GuiCompletion(saved.State, saved.Verdict, saved.EvidenceComplete))
+        var admission = journal.Admission!;
+        var package = GuiConfiguration.Decode<GuiPackage>(admission.Package);
+        var plan = CompilePlan(TestPlanJson.Open(package.Plan),
+            TestRegistry.Create(new GuiSteps(_ => throw new InvalidOperationException(),admission.Target.AllowCapture)),admission.Target,out _);
+        var missing = GuiPlan.IncompleteCalls(plan,saved);
+        if (journal.Current.Completion is not { } receipt || receipt.State != saved.State || receipt.Verdict != saved.Verdict ||
+            plan.ContentId != saved.PlanHash || receipt.CompleteCalls != (missing.Count == 0) ||
+            !receipt.IncompleteCalls.SequenceEqual(missing) ||
+            receipt.ExitCode != new GuiRunDelivery(admission.Batch,saved.State,saved.Verdict,receipt.DeliveredComplete).ExitCode ||
+            receipt.DeliveredComplete != (receipt.EvidenceComplete && receipt.CompleteCalls) ||
+            receipt.EvidenceComplete && !saved.EvidenceComplete)
             throw new InvalidDataException("GUI 原回执和历史不一致，保持隔离。");
     }
 
@@ -214,6 +289,8 @@ public sealed class EntryPoint : IGuiAutomationRuntime, IPanelRuntime
             throw new InvalidDataException("GUI 原包快照或运行关联失效。");
         var run = TestHistory.Open(data, id);
         var approved = admission.Approval;
+        if (!approved.Targets.Contains(GuiConfiguration.TargetDigest(admission.Target), StringComparer.Ordinal))
+            throw new InvalidDataException("GUI 历史目标与原审批不一致。");
         if (run.Recovery != null || run.State is TestRunState.Corrupt or TestRunState.Interrupted || run.StationRunId != id ||
             run.CampaignId != admission.Batch || run.StationId != Station || run.DutId != admission.Serial || !run.Simulation ||
             run.Purpose != TestRunPurpose.Diagnostic || run.PlanId != approved.PlanId || run.PlanVersion != approved.PlanVersion ||

@@ -94,6 +94,7 @@ internal static partial class VisualChecks
             Blocks = [p.Blocks[0], p.Blocks[1] with { Spec = "output" }] };
         Reject(() => (rated with { Specs = [limits with { Low = 6 }] }).Validate());
         Reject(() => (rated with { Specs = [limits with { Unit = "A" }] }).Validate());
+        Reject(() => Ate.Components.ComponentAuthor.Extract(rated, [rated.Blocks[1].Id], "spec", 1, "check", "检查"));
         var fixedPlan = RunPackage.Open(RunPackage.Publish(root, rated));
         rated.Specs[1] = limits with { High = 6, Model = "DC5" };
         Check(fixedPlan.RunAsync(root, inputs, default).Result.Results.First().Verdict == TestVerdict.Fail &&

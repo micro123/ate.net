@@ -14,8 +14,10 @@ public sealed partial class VisualDesk
         string mode = Project.HasPanel ? "本机联合仿真" : !Project.HasInspectionPlan ? "仅仿真" : Project.Inspections == null && Page == "检测方案" && _pcsPage == "设备采集" ? "只读采集" : "记录复算";
         if (RemoteSelected) mode = _targets!.Stale ? "数据已过期" : "远程仿真";
         var title = Shell.Find<TextBlock>("HeaderProject");
-        title.Text = title.ToolTipText = $"{Name.Text} / {Project.Model}" + (RemoteSelected ? "   ·   " + _targets!.NameOfTarget : "");
-        Shell.Find<TextBlock>("Header").Text = state.Length == 0 ? mode : $"{mode}  ·  {state}";
+        title.Text = title.ToolTipText = BlankProject && Name.Text==Project.Name ? "空白工程" :
+            $"{Name.Text} / {Project.Model}" + (RemoteSelected ? "   ·   " + _targets!.NameOfTarget : "");
+        var status=Shell.Find<TextBlock>("Header");
+        status.Text=status.ToolTipText=state.Length == 0 ? mode : $"{mode}    ·    {state}";
         Shell.Find<Button>("Undo").IsEnabled = Shell.Find<MenuItem>("UndoMenu").IsEnabled =
             !Busy && !Shell.Find<Border>("RemotePage").Visible && (_draft != null || _undo.Count > 0);
     }

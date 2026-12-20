@@ -1,28 +1,119 @@
+using Ate.Collaboration;
+using Ate.Controls;
+using Ate.Visual;
+using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
+using static Ate.StudioUi;
 
 namespace Ate;
 
 public sealed partial class VisualDesk
 {
-    private void Guide(ScrollViewer board)
+    private bool BlankProject => _path==null && !RemoteSelected && Project is {Name:"Untitled",Blocks.Length:0}
+        && _undo.Count==0 && _redo.Count==0;
+
+    private Control StartSequence(Panel props)
     {
-        var panel = new Panel { Padding = new(20), Spacing = 8 };
-        board.Content = panel;
-        panel.Add(new TextBlock { Text = "从空白工程到运行包", FontSize = 20 });
-        void Step(string title, string note, string page)
+        // Starting the service is always a deliberate click. Merely opening a
+        // blank editor or dragging the first step creates no workflow.
+        var start=Command("新建并启动 MCP",()=>ShowWorkflows(startMcp:true),true);
+        start.Name="StartDocumentWorkflow";
+        start.ToolTipText="新建空白工作流，允许本机进程读取和提交草稿。固定端口 7463。";
+        var resume=Command("继续工作流",()=>ShowWorkflows());
+        resume.Name="ContinueWorkflow";
+        resume.ToolTipText="打开最近工作流，也可选择领域模板或手工登记标准。";
+        Grid Stage(string icon,string label,bool first=false,bool last=false)
         {
-            panel.Add(Section(title), new TextBlock { Text = note, Wrap = true },
-                Row("打开" + page, () => Guard(() => { Page = page; Refresh(); })));
+            var mark=Surface(DesktopIcons.Create(icon,21),7,Paper,false);
+            mark.VerticalAlignment=Alignment.Center;
+            Border LineTo(bool show) => new() {Height=2,VerticalAlignment=Alignment.Center,
+                BackgroundColor=show?Edge:Color.Transparent};
+            var track=Columns("*,36,*", LineTo(!first),mark,LineTo(!last));
+            track.ColumnSpacing=0;
+            var caption=StudioUi.Text(label,14,Ink);
+            caption.HorizontalAlignment=Alignment.Center;
+            var stage=new Grid {RowSpec="36,auto",RowSpacing=6};
+            Grid.SetRow(caption,1);
+            stage.Add(track,caption);
+            return stage;
         }
-        Step("01   选产品", "选择空白工程后，在工具箱添加扫描，选好通道或负载，再逐项添加测量。也可载入完整模板练习。", "产品模板");
-        Step("02   配置仪器", "需要模拟设备时，在仪器页添加设备，试读并应用配置。到台架页拖线连接端子。", "仪器");
-        Step("03   搭步骤", "从工具箱拖入步骤，F2 改名，Ctrl+D 禁用。选中容器后添加子步骤。右侧选择输入，设置上下限。", "测试序列");
-        Step("04   检查与仿真", "F6 检查，F5 仿真或继续，F8 暂停，F10 单步，Shift+F5 停止。选中日志后按 Ctrl+F 搜索，双击回到步骤。", "流程图");
-        Step("05   制作与引用组件", "从序列右键提取同层计算，或点“新建工况组件”编辑功率公式、窗口和限值。试算不写入运行档案。导出 .atelib 后，在其他工程点“添加引用”。", "工程引用");
-        Step("06   布置测试页面", "从公开输出选择字段，拖到网格或按回车添加。先放工况表，再放选中行的功率趋势。也可在序列的组件属性里点“插入配套视图”。", "视图设计");
-        Step("07   交付与复核", "先设计操作台和报告。Ctrl+S 保存，Ctrl+Shift+B 发布，再用独立 Runner 打开运行包。到运行历史页选择 Runner 查询。", "运行历史");
-        Step("界面与仪器联合仿真", "选择直流监视器与万用表模板，在界面步骤中拾取控件或查找候选。预览只打开配套测试面板。F5 在本机 A 工位比较显示值和模拟实测值。", "产品模板");
-        Step("储能变流器（PCS）", "从检测方案选择完整工程或小样，核对额定参数后补齐工况。准备清单可定位缺少的记录和证据。F5 只复算已保存记录。旧工程可另存为组件工程，新工程按所选项目检查预编译分析模块。", "检测方案");
+        var path=Columns("*,*,*,*",Stage("files","标准来源",first:true),Stage("limits","测试要求"),
+            Stage("sequence","测试流程"),Stage("publish","工程预览",last:true));
+        path.RowSpec="auto";
+        path.ColumnSpacing=0;
+        var actions=Columns("*,*",start,resume);
+        actions.RowSpec="auto";
+        var page=Stack(12,StudioUi.Text("从标准文档开始",22,Ink),
+            StudioUi.Text("先连接 Agent，再把 PDF 交给它。条款和测试流程由你在 Studio 审核。",14,Muted),
+            Surface(path,14,StudioUi.Canvas,false),actions,
+            StudioUi.Text($"本机开发模式    {StudioLink.DevelopmentUrl}    无需令牌",13,Muted));
+        void Fit(float width)
+        {
+            page.Spacing=width<575?8:14;
+            page.Padding=new(Math.Max(14,(width-660)/2),width<575?10:28);
+        }
+        Fit(660);
+        page.Observe(Control.BoundsProperty,e=>{if(e.NewValue.Width!=e.OldValue.Width) Fit(e.NewValue.Width);});
+        void Open(string page) => Guard(()=>{Page=page;Refresh();});
+        props.Add(StudioUi.Heading("sequence","手工编排",16),
+            StudioUi.Text("从左侧工具箱点击或拖入第一步。选中步骤后，在这里设置输入和判据。",14,Muted),
+            Rule(),Command("选择产品模板",()=>Open("产品模板")),
+            Command("载入负载扫描",()=>Guard(()=>Replace(VisualExamples.LoadSweep(),null))),
+            Command("使用引导  F1",()=>Open("使用引导")));
+        return page;
+    }
+
+    private void Guide(Panel tools,ScrollViewer board,Panel props)
+    {
+        void Open(string page) => Guard(() => { Page=page; Refresh(); });
+        var panel=Stack(0);
+        panel.Padding=new(16,14);
+        board.Content=panel;
+        var heading=StudioUi.Text("从空白工程到运行包",21,Ink);
+        heading.Margin=new(4,0,0,8);
+        panel.Add(heading);
+        (string Title,string Icon,string Page,string Detail)[] route=[
+            ("选择产品","templates","产品模板","从模板或空白工程开始"),
+            ("配置仪器","instrument","仪器","添加设备、试读，再到台架接线"),
+            ("编排步骤","sequence","测试序列","拖入步骤，设置输入和限值"),
+            ("检查与仿真","play","流程图","检查连线，逐步观察结果"),
+            ("复用组件","library","工程引用","提取计算，试算并导出组件"),
+            ("设计测试页面","designer","视图设计","添加工况表与功率趋势"),
+            ("交付与复核","publish","运行历史","发布运行包，复核 Runner 记录")];
+        for (int i=0;i<route.Length;i++)
+        {
+            var (title,icon,page,detail)=route[i];
+            var copy=Stack(3,StudioUi.Text(title,16,Ink),StudioUi.Text(detail,13,Muted));
+            copy.Margin=new(0,10);
+            var target=Tag(page);
+            var row=Columns("40,26,*,auto,22",Marker(i+1,i>0,i<route.Length-1),DesktopIcons.Create(icon,20),
+                copy,target,new Icon {Source=new SymbolIconSource(Symbol.Forward),IconSize=15,Foreground=Accent,
+                    HorizontalAlignment=Alignment.Center,VerticalAlignment=Alignment.Center});
+            var button=Link("打开"+page,()=>Open(page),row);
+            button.AccessibleName=$"第 {i+1} 步，{title}，{detail}，打开{page}";
+            panel.Add(button);
+        }
+        tools.Add(StudioUi.Heading("guide","快速开始",15),
+            Command("标准工作流",()=>ShowWorkflows(),true),
+            Command("手工搭建序列",()=>Open("测试序列")),
+            Rule(),StudioUi.Text("专项示例",14,Muted),
+            Command("界面仪器联调",()=>Open("产品模板")),
+            Command("变流器检测",()=>Open("检测方案")));
+        props.Add(StudioUi.Heading("into","常用快捷键",16));
+        void Shortcut(string label,string key) => props.Add(Columns("*,auto",StudioUi.Text(label),Tag(key,Body,StudioUi.Canvas)));
+        Shortcut("改名","F2");
+        Shortcut("禁用步骤","Ctrl+D");
+        Shortcut("检查","F6");
+        Shortcut("仿真或继续","F5");
+        Shortcut("暂停","F8");
+        Shortcut("单步","F10");
+        Shortcut("停止","Shift+F5");
+        Shortcut("搜索日志","Ctrl+F");
+        Shortcut("保存","Ctrl+S");
+        Shortcut("发布","Ctrl+Shift+B");
+        props.Add(Rule(),StudioUi.Text("相关页面",14,Muted));
+        foreach (var page in new[]{"台架","操作台","报告"})
+            props.Add(Command(page,()=>Open(page)));
         Status = "切换工程时自动保存，退出时确认未保存的修改。Ctrl+Shift+S 可另存为新工程。";
     }
 }

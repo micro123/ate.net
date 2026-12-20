@@ -4,88 +4,97 @@ using Ate
 component InstrumentManager {
     viewmodel ConsoleViewModel
     Grid {
-        RowSpec: "48,*,44,44"
-        RowSpacing: 6
+        RowSpec: "36,*,36,24"
+        RowSpacing: 7
         Grid {
-            ColumnSpec: "*,104,104,104"
+            ColumnSpec: "24,auto,*,100,90,90"
             Visible: !ConfiguringInstrument
-            ColumnSpacing: 6
-            Margin: "8,3"
-            TextBlock { Text: "虚拟仪器管理"; FontSize: 17; VerticalAlignment: Center }
-            Button ConnectKey { Grid.Column: 1; Text: "连接台架"; use PrimaryKey; IsEnabled: !ManualConnected && !Busy; on Click: bind(ConnectInstrumentsCommand) }
-            Button ResetKey { Grid.Column: 2; Text: "全部复位"; IsEnabled: ManualConnected && !Busy; on Click: bind(ResetInstrumentsCommand) }
-            Button CloseKey { Grid.Column: 3; Text: "断开连接"; IsEnabled: ManualConnected && !Busy; on Click: bind(DisconnectInstrumentsCommand) }
+            ColumnSpacing: 7
+            Border DevicesIcon {}
+            TextBlock { Grid.Column: 1; use SectionTitle; Text: "虚拟仪器" }
+            TextBlock { Grid.Column: 2; use Meta; Text: InstrumentSummary; Margin: "8,0" }
+            Button ConnectKey { Grid.Column: 3; Text: "连接台架"; use PrimaryKey; IsEnabled: !ManualConnected && !Busy; on Click: bind(ConnectInstrumentsCommand) }
+            Button ResetKey { Grid.Column: 4; Text: "全部复位"; IsEnabled: ManualConnected && !Busy; on Click: bind(ResetInstrumentsCommand) }
+            Button CloseKey { Grid.Column: 5; Text: "断开连接"; IsEnabled: ManualConnected && !Busy; on Click: bind(DisconnectInstrumentsCommand) }
         }
-        DataGrid<int> Devices {
+        Border {
+            use Sheet
+            Padding: 0
             Grid.Row: 1
             Visible: !ConfiguringInstrument
-            FrozenColumnCount: 1
-            ItemHeight: 36
-            AlternatingRowBackground: theme.Surface
-            ColumnDefinitions: [
-                new DataGridColumn("role", "仪器", 96),
-                new DataGridColumn("state", "状态", 94),
-                new DataGridColumn("reading", "读数", 120),
-                new DataGridColumn("channel", "通道", 84),
-                new DataGridColumn("resource", "资源", 150),
-                new DataGridColumn("driver", "驱动", 103),
-                new DataGridColumn("unit", "单位", 60),
-            ]
-            SelectedKey: bind(InstrumentId, mode: TwoWay)
-            repeat item: InstrumentRow in Instruments key item.Id {
-                DataGridRow {
-                    TextBlock { Text: Role; VerticalAlignment: Center }
-                    TextBlock { Text: State; VerticalAlignment: Center }
-                    TextBlock { Text: Reading; VerticalAlignment: Center }
-                    TextBlock { Text: Channel; VerticalAlignment: Center }
-                    TextBlock { Text: Resource; VerticalAlignment: Center }
-                    TextBlock { Text: Driver; VerticalAlignment: Center }
-                    TextBlock { Text: Unit; VerticalAlignment: Center }
+            DataGrid<int> Devices {
+                FrozenColumnCount: 1
+                ItemHeight: 38
+                AlternatingRowBackground: theme.StudioCanvas
+                ColumnDefinitions: [
+                    new DataGridColumn("role", "仪器", 96),
+                    new DataGridColumn("state", "状态", 94),
+                    new DataGridColumn("reading", "读数", 120),
+                    new DataGridColumn("channel", "通道", 84),
+                    new DataGridColumn("resource", "资源", 150),
+                    new DataGridColumn("driver", "驱动", 103),
+                    new DataGridColumn("unit", "单位", 60),
+                ]
+                SelectedKey: bind(InstrumentId, mode: TwoWay)
+                repeat item: InstrumentRow in Instruments key item.Id {
+                    DataGridRow {
+                        TextBlock { Text: Role; FontSize: 15; VerticalAlignment: Center }
+                        TextBlock { Text: State; Foreground: StatusInk; VerticalAlignment: Center }
+                        TextBlock { Text: Reading; Foreground: theme.Accent; VerticalAlignment: Center }
+                        TextBlock { Text: Channel; VerticalAlignment: Center }
+                        TextBlock { Text: Resource; VerticalAlignment: Center }
+                        TextBlock { Text: Driver; VerticalAlignment: Center }
+                        TextBlock { Text: Unit; VerticalAlignment: Center }
+                    }
                 }
             }
         }
         Grid {
             Grid.Row: 2
-            ColumnSpec: "*,120,156"
+            ColumnSpec: "*,112,146"
             ColumnSpacing: 6
             Visible: !ConfiguringInstrument
-            Margin: "8,0"
-            TextBlock { Text: "使用当前工程的虚拟驱动。手动读数不写入测试记录。"; VerticalAlignment: Center; Foreground: theme.MutedForeground }
-            Button SetupKey { Grid.Column: 1; Text: "配置仪器"; IsEnabled: !ManualConnected && !Busy; on Click: bind(ConfigureInstrumentCommand) }
-            Button PanelKey { Grid.Column: 2; Text: "打开独立面板"; use PrimaryKey; IsEnabled: !Busy; on Click: bind(OpenInstrumentPanelCommand) }
+            TextBlock { use Meta; Text: "仅仿真，手动读数不写入测试记录" }
+            Button SetupKey { Grid.Column: 1; use SubtleKey; Text: "配置仪器"; IsEnabled: !ManualConnected && !Busy; on Click: bind(ConfigureInstrumentCommand) }
+            Button PanelKey { Grid.Column: 2; Text: "打开独立面板"; use PrimaryKey; Foreground: theme.OnAccent; IsEnabled: !Busy; on Click: bind(OpenInstrumentPanelCommand) }
         }
-        ScrollViewer {
+        TextBlock { Grid.Row: 3; Visible: !ConfiguringInstrument; Text: ManualStatus; use Meta; Foreground: theme.Accent }
+        Border {
             Grid.RowSpan: 4
             Visible: ConfiguringInstrument
+            use Sheet
+            Padding: 14
             Grid {
-                Margin: 10
-                RowSpec: "36,38,38,38,38,38,42"
-                ColumnSpec: "92,*"
-                RowSpacing: 6
+                RowSpec: "34,1,36,36,36,*,36"
+                RowSpacing: 9
+                ColumnSpec: "76,*,64,*"
+                ColumnSpacing: 8
                 IsEnabled: !Busy
-                TextBlock { Grid.ColumnSpan: 2; Text: "仪器定义    /    新增或修改模拟设备"; FontSize: 17; VerticalAlignment: Center }
-                TextBlock { Grid.Row: 1; Text: "角色"; VerticalAlignment: Center }
-                TextBox RoleInput { Grid.Row: 1; Grid.Column: 1; Text: bind(InstrumentRole, mode: TwoWay) }
-                TextBlock { Grid.Row: 2; Text: "驱动函数"; VerticalAlignment: Center }
-                TextBox DriverInput { Grid.Row: 2; Grid.Column: 1; Text: bind(InstrumentDriver, mode: TwoWay) }
-                TextBlock { Grid.Row: 3; Text: "通道"; VerticalAlignment: Center }
-                TextBox ChannelInput { Grid.Row: 3; Grid.Column: 1; Text: bind(InstrumentChannel, mode: TwoWay) }
-                TextBlock { Grid.Row: 4; Text: "资源"; VerticalAlignment: Center }
-                TextBox ResourceInput { Grid.Row: 4; Grid.Column: 1; Text: bind(InstrumentResource, mode: TwoWay) }
-                TextBlock { Grid.Row: 5; Text: "原始单位"; VerticalAlignment: Center }
-                TextBox UnitInput { Grid.Row: 5; Grid.Column: 1; Text: bind(InstrumentUnit, mode: TwoWay) }
+                TextBlock { Grid.ColumnSpan: 2; use SectionTitle; Text: "仪器定义" }
+                TextBlock { Grid.Column: 2; Grid.ColumnSpan: 2; use Meta; Text: "修改设备角色或添加新仪器" }
+                Border { Grid.Row: 1; Grid.ColumnSpan: 4; BackgroundColor: theme.StudioRule }
+                TextBlock { Grid.Row: 2; Text: "设备角色"; VerticalAlignment: Center }
+                TextBox RoleInput { Grid.Row: 2; Grid.Column: 1; Text: bind(InstrumentRole, mode: TwoWay) }
+                TextBlock { Grid.Row: 2; Grid.Column: 2; Text: "单位"; VerticalAlignment: Center }
+                TextBox UnitInput { Grid.Row: 2; Grid.Column: 3; Text: bind(InstrumentUnit, mode: TwoWay) }
+                TextBlock { Grid.Row: 3; Text: "驱动函数"; VerticalAlignment: Center }
+                TextBox DriverInput { Grid.Row: 3; Grid.Column: 1; Text: bind(InstrumentDriver, mode: TwoWay) }
+                TextBlock { Grid.Row: 3; Grid.Column: 2; Text: "通道"; VerticalAlignment: Center }
+                TextBox ChannelInput { Grid.Row: 3; Grid.Column: 3; Text: bind(InstrumentChannel, mode: TwoWay) }
+                TextBlock { Grid.Row: 4; Text: "资源名"; VerticalAlignment: Center }
+                TextBox ResourceInput { Grid.Row: 4; Grid.Column: 1; Grid.ColumnSpan: 3; Text: bind(InstrumentResource, mode: TwoWay) }
+                TextBlock { Grid.Row: 5; Grid.Column: 1; Grid.ColumnSpan: 3; Text: "可用 {station} 为每个工位分配独立资源。"; use Meta; VerticalAlignment: Start }
                 Grid {
                     Grid.Row: 6
-                    Grid.ColumnSpan: 2
-                    ColumnSpec: "*,*,*,*"
-                    ColumnSpacing: 6
-                    Button AddKey { Text: "新增"; on Click: bind(AddInstrumentCommand) }
-                    Button UpdateKey { Grid.Column: 1; use PrimaryKey; Text: "更新选中"; on Click: bind(ApplyInstrumentCommand) }
-                    Button RemoveKey { Grid.Column: 2; Text: "删除选中"; on Click: bind(RemoveInstrumentCommand) }
-                    Button BackKey { Grid.Column: 3; Text: "返回"; on Click: bind(CloseInstrumentSetupCommand) }
+                    Grid.ColumnSpan: 4
+                    ColumnSpec: "96,*,86,92,108"
+                    ColumnSpacing: 7
+                    Button RemoveKey { Text: "删除选中"; use RemoveKeyStyle; on Click: bind(RemoveInstrumentCommand) }
+                    Button BackKey { Grid.Column: 2; Text: "返回"; on Click: bind(CloseInstrumentSetupCommand) }
+                    Button AddKey { Grid.Column: 3; Text: "新增"; on Click: bind(AddInstrumentCommand) }
+                    Button UpdateKey { Grid.Column: 4; use PrimaryKey; Text: "更新选中"; on Click: bind(ApplyInstrumentCommand) }
                 }
             }
         }
-        TextBlock { Grid.Row: 3; Visible: !ConfiguringInstrument; Text: ManualStatus; Wrap: true; Margin: "8,0"; VerticalAlignment: Center }
     }
 }

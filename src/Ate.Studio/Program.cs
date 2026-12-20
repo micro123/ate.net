@@ -10,6 +10,7 @@ using SimpleSharp.Gui.Platform;
 using SimpleSharp.Gui.Rendering;
 using SimpleSharp.TestEngine;
 
+if (args is ["--studio-simulation"]) return Ate.Collaboration.SimulationWorker.Serve().GetAwaiter().GetResult();
 if (args is ["--script-worker"]) return Ate.Scripts.ScriptWorker.Serve();
 if (args is ["--domains"]) return Ate.Components.DomainCatalog.ListCommand();
 Ate.Simulation.SimulationRuntime.Install();
@@ -150,6 +151,7 @@ return DesktopThread.Run(() =>
         }
         var drivers = new DriverWorkspace(Path.Combine(storage, "DriverWorkspace"), app.Dispatcher, Choose);
         window.Closing += (_, e) => { if (drivers.Busy) e.Cancel = true; };
+        window.Closed += (_,_) => drivers.StopSharing();
         window.Content = drivers.Content;
         app.Run(window);
         return 0;
@@ -187,12 +189,20 @@ return DesktopThread.Run(() =>
     if (!legacy && !args.Contains("--lab") && !args.Contains("--scripts"))
     {
         var desk = new VisualDesk(storage, app.Dispatcher);
+        desk.ChooseWorkflowTemplate = () => platform.Files.OpenFile(window,new() { Title="打开工作流模板",
+            Filters=[new("工作流模板","*.json")] }).Paths.FirstOrDefault();
+        desk.ChooseWorkflowExport = (template,name) => template
+            ? PickVisualFile("导出工作流模板",name+".json","json","工作流模板")
+            : PickVisualFile("导出独立工程与条款索引",name+".zip","zip","工作流工程集");
         desk.ChooseDeviceExtension = () => platform.Files.OpenFile(window, new() { Title = "安装本机设备驱动",
             Filters = [new("设备驱动扩展", "*.ateext")] }).Paths.FirstOrDefault();
         desk.ChooseBenchFile = () => platform.Files.OpenFile(window, new() { Title = "从调试配置新建设备工程",
             Filters = [new("设备调试配置", "*.atebench")] }).Paths.FirstOrDefault();
         if (runnerData != null) desk.RunnerStorage = runnerData;
         desk.Choose = () => platform.Files.OpenFile(window, new() { Title = "打开可视化工程", Filters = [new("可视化工程", "*.atevis")] }).Paths.FirstOrDefault();
+        desk.ChooseData = () => platform.Files.OpenFile(window, new() { Title = "打开测试数据", AllowMultiple = true,
+            Filters = [new("测试数据和独立报告", "*.atedata;*.json;*.csv")] }).Paths.ToArray();
+        desk.SaveData = (name, ext) => PickVisualFile("另存为", name, ext, "测试数据");
         desk.ChooseProjects = () => platform.Files.OpenFile(window, new() { Title = "添加到工程树", AllowMultiple = true, Filters = [new("可视化工程", "*.atevis")] }).Paths.ToArray();
         desk.ChooseLibraries = () => platform.Files.OpenFile(window,new() { Title="选择组件包及依赖",AllowMultiple=true,
             Filters=[new("组件包","*.atelib")] }).Paths.ToArray();
@@ -327,13 +337,16 @@ public static class ConsoleBindings
     {
         var theme = new ThemeBuilder(ConsoleTheme.Value);
         theme.Define(Theme.Keys.FontSize, _ => 14f);
+        theme.Define(Theme.Keys.PopupBackground, _ => Color.White);
+        theme.Define(Theme.Keys.WindowBackground, _ => teal ? Color.FromRgb(0xEAF3F0) : StudioUi.Canvas);
+        theme.Define(Theme.Keys.Border, _ => Color.FromRgb(0xB0C2D1));
+        theme.Define(Theme.Keys.MutedForeground, _ => StudioUi.Muted);
         if (teal)
         {
             theme.Define(Theme.Keys.Accent, _ => Color.FromRgb(0x006859));
             theme.Define(Theme.Keys.AccentHover, _ => Color.FromRgb(0x005B4E));
             theme.Define(Theme.Keys.AccentPressed, _ => Color.FromRgb(0x004B40));
             theme.Define(Theme.Keys.FocusRing, _ => Color.FromRgb(0x087B62));
-            theme.Define(Theme.Keys.WindowBackground, _ => Color.FromRgb(0xE4F0EB));
             theme.Define(Theme.Keys.SelectionBackground, _ => Color.FromRgb(0xB5E9D7));
         }
         return theme.Build();
@@ -393,7 +406,16 @@ public static class ConsoleBindings
             });
         };
         console.ViewModel.HideKeyboard += () => window.VirtualKeyboard.Hide();
-        var source = console.Find<ComponentHost>("StudioView").MountedComponent!.Find<TextBox>("Source");
+        var scripts = console.Find<ComponentHost>("StudioView").MountedComponent!;
+        var source = scripts.Find<TextBox>("Source");
+        var files = scripts.Find<TreeView<int>>("Files");
+        foreach (var root in console.ViewModel.Entries) files.SetExpanded(root.Id, true);
+        files.SelectionChanged += (_,_) =>
+        {
+            if (files.SelectedKey >= 1 && files.SelectedKey <= console.ViewModel.FileCount &&
+                !console.ViewModel.Busy && console.ViewModel.StudioOpen)
+                console.ViewModel.SelectDocument(files.SelectedKey - 1);
+        };
         AttachSource(window, console.ViewModel, source);
         var scanner = console.Find<ComponentHost>("Continuous").MountedComponent!.Find<TextBox>("Scanner");
         scanner.KeyDown += (_, key) =>

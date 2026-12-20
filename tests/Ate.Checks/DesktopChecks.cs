@@ -51,6 +51,9 @@ internal static partial class VisualChecks
         {
             var desk = new VisualDesk(root, app.Dispatcher);
             studio.Mount(desk.Shell);
+            // An earlier close subscriber can run after Mount has released the view,
+            // before the desk receives its own Closed notification.
+            studio.Closed += (_, _) => desk.CloseData();
             desk.AttachWindow(studio);
             desk.OpenInitialProject(source);
             Present(studio, desk.Shell, 1440, 900, "studio");
@@ -63,6 +66,17 @@ internal static partial class VisualChecks
             CheckIcon(desk.Shell.Find<Button>("New"), "new");
             CheckIcon(desk.Shell.Find<Button>("Scripts"), "scripts");
             Check(desk.Shell.Find<Button>("New").Foreground == app.Theme.Foreground, "light toolbar foreground");
+            var toolbar = desk.Shell.Find<Toolbar>("MainBar");
+            foreach (int width in new[] { 1200, 1199, 1110, 1109, 1024, 1023, 1000, 999, 918, 917, 830, 829, 800, 1024, 1280 })
+            {
+                Present(studio, desk.Shell, width, 600);
+                foreach (var command in toolbar.Commands.OfType<Button>().Where(button => button.Visible))
+                    Check(!command.WindowBounds.IsEmpty && command.WindowBounds.Right <= toolbar.WindowBounds.Right,
+                        $"toolbar command {command.Name} at {width}: {command.WindowBounds}");
+                if (width >= 830) CheckIcon(desk.Shell.Find<Button>("Publish"), "publish");
+                if (width >= 1000) CheckIcon(desk.Shell.Find<Button>("Example"), "example");
+                if (width >= 918) CheckIcon(desk.Shell.Find<Button>("Scripts"), "scripts");
+            }
             Present(studio, desk.Shell, 800, 480);
             var title = desk.Shell.Find<TextBlock>("HeaderProject");
             var status = desk.Shell.Find<TextBlock>("Header");

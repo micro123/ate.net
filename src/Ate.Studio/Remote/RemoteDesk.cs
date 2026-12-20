@@ -24,14 +24,28 @@ public sealed partial class VisualDesk
         DesktopIcons.Command(Shell,"RemoteKey","remote");
         Shell.Find<Button>("RemoteKey").Click += (_,_) => ToggleTargets();
         Shell.Find<MenuItem>("RemoteMenu").Click += (_,_) => ToggleTargets();
+        var toolbar = Shell.Find<Toolbar>("MainBar");
+        var normalPadding = toolbar.Padding;
+        float normalSpacing = toolbar.Spacing;
         Shell.Root.Observe(Control.BoundsProperty,e =>
         {
             float width = e.NewValue.Width;
-            if (width <= 0) return;
-            foreach (var id in new[] { "Undo", "Redo" }) Shell.Find<Button>(id).Visible = width >= 1040;
-            Shell.Find<Button>("Example").Visible = width >= 948;
-            Shell.Find<Button>("Scripts").Visible = width >= 856;
-            Shell.Find<Button>("Publish").Visible = width >= 816;
+            if (width <= 0 || width == e.OldValue.Width) return;
+            // Leave room for both separators and the gaps when commands reappear at 830/918/1000.
+            toolbar.Spacing = width < 1024 ? 1 : normalSpacing;
+            toolbar.Padding = width < 1024 ? new Thickness(6, normalPadding.Top, 6, normalPadding.Bottom) : normalPadding;
+            bool compact=width<1200;
+            foreach (var id in new[] { "Undo", "Redo" }) Shell.Find<Button>(id).Visible = width >= 1110;
+            foreach (var id in new[] {"New","Open","Save","Pause","Step","Stop","Check"})
+                Shell.Find<Button>(id).Width=compact?54:60;
+            Shell.Find<Button>("Target").Width=compact?86:104;
+            Shell.Find<Button>("RemoteKey").Width=Shell.Find<Button>("Run").Width=compact?62:76;
+            Shell.Find<Button>("WorkflowMcp").Width=compact?94:98;
+            Shell.Find<Button>("Publish").Width=compact?98:106;
+            Shell.Find<Button>("Scripts").Width=Shell.Find<Button>("Example").Width=compact?82:86;
+            Shell.Find<Button>("Example").Visible = width >= 1000;
+            Shell.Find<Button>("Scripts").Visible = width >= 918;
+            Shell.Find<Button>("Publish").Visible = width >= 830;
             Shell.Find<Button>("New").Visible = width >= 800;
         });
     }

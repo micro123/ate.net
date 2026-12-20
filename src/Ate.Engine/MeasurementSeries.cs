@@ -144,6 +144,7 @@ public sealed class MeasurementSeries
     }
 
     // For an acquisition all samples belong to one invocation. Scalars can have one invocation per point.
+    internal TestVerdict[] OriginalVerdicts => _verdicts ?? [];
     private TestStepResult? Step(int index) => _steps?[_steps.Length == 1 ? 0 : index];
     public DateTimeOffset? Completed(int index) => PeriodMs == null ? Step(index)?.RetiredAtUtc : null;
     public Guid? Invocation(int index) => Step(index)?.Invocation.InvocationId;
@@ -160,7 +161,7 @@ public sealed class MeasurementSeries
         {
             using (var writer = new StreamWriter(temp))
             {
-                writer.WriteLine($"index,{(PeriodMs == null ? "ordinal" : "time_ms")},completed_utc,value,unit,state,low,high,range_source,run_id,station,serial,source,series,name,invocation_id");
+                writer.WriteLine($"index,{(PeriodMs == null && !HasOriginalTimes ? "ordinal" : "time_ms")},completed_utc,value,unit,state,low,high,range_source,run_id,station,serial,source,series,name,invocation_id");
                 string range = ReviewBand ? "observation" : Limits != null ? "test" : "";
                 string unit = Field(Unit);
                 string identity = $"{run?.StationRunId:N},{Field(run?.StationId ?? "")},{Field(run?.DutId ?? "")},{Field(source)},{Field(Key)},{Field(Title)}";
@@ -178,7 +179,7 @@ public sealed class MeasurementSeries
     }
 
     public double Position(int index) => _times?[index] ?? Start + index * (PeriodMs ?? 1);
-    public string Axis(int index) => PeriodMs == null ? $"#{Position(index):G}" : $"{Position(index):G8} ms";
+    public string Axis(int index) => PeriodMs == null && !HasOriginalTimes ? $"#{Position(index):G}" : $"{Position(index):G8} ms";
     public int NextAlert(int after)
     {
         if (!HasAlert) return -1;

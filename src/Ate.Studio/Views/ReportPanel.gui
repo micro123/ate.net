@@ -16,8 +16,8 @@ component ReportPanel {
             TextBox SizeInput { Grid.Column: 3; Text: bind(ReportSize, mode: TwoWay); ToolTipText: "每页显示 1 至 16 项" }
             TextBlock { Grid.Column: 4; Text: "小数"; VerticalAlignment: Center }
             TextBox DigitsInput { Grid.Column: 5; Text: bind(ReportDigits, mode: TwoWay); ToolTipText: "0 至 9 位，留空显示原值" }
-            Button OpenKey { Grid.Column: 6; Text: "载入模板"; on Click: bind(OpenTemplateCommand) }
-            Button SaveKey { Grid.Column: 7; Text: "另存模板"; on Click: bind(SaveTemplateCommand) }
+            Button OpenKey { use SubtleKey; Grid.Column: 6; Text: "载入模板"; on Click: bind(OpenTemplateCommand) }
+            Button SaveKey { use SubtleKey; Grid.Column: 7; Text: "另存模板"; on Click: bind(SaveTemplateCommand) }
         }
         Grid {
             Grid.Row: 1
@@ -52,13 +52,18 @@ component ReportPanel {
             }
             Grid {
                 Grid.Column: 1
-                RowSpec: "28,54,*,36"
+                RowSpec: "32,48,*,34"
                 RowSpacing: 4
                 Border {
                     BackgroundColor: theme.ConsoleBar
                     TextBlock { Margin: "8,0"; Text: ReportHeading; Foreground: theme.OnAccent; VerticalAlignment: Center }
                 }
-                ScrollViewer { Grid.Row: 1; TextBlock { Text: ReportDetails; Wrap: true } }
+                Border {
+                    Grid.Row: 1
+                    BackgroundColor: theme.Surface
+                    Padding: "8,4"
+                    ScrollViewer { TextBlock { Text: ReportDetails; Wrap: true; FontSize: 13; Foreground: theme.StudioHint } }
+                }
                 DataGrid<int> Results {
                     Grid.Row: 2
                     ItemHeight: 32
@@ -97,7 +102,7 @@ component ReportPanel {
             ColumnSpec: "*,182"
             ColumnSpacing: 8
             ScrollViewer { TextBlock { Text: ReportMessage; Wrap: true; Foreground: theme.Accent } }
-            Button ReferenceKey { Grid.Column: 1; Text: "运行与快照标识"; ToolTipText: "在下方显示运行标识和快照摘要"; on Click: bind(ShowReportReferenceCommand) }
+            Button ReferenceKey { Grid.Column: 1; use SubtleKey; Text: "运行与快照标识"; ToolTipText: "在下方显示运行标识和快照摘要"; on Click: bind(ShowReportReferenceCommand) }
         }
     }
 }

@@ -6,7 +6,8 @@ namespace Ate;
 public sealed partial class ConsoleViewModel
 {
     [Observable] private string _newFilePath = "lib/sample.js";
-    [Observable] private string _dependencyInfo = "";
+    public ModuleMap? Dependencies { get; private set; }
+    public string DependencyInfo => Dependencies?.Describe() ?? "";
     private string[] _fileNames = ScriptProject.Names.ToArray();
     public ProjectEntry[] Entries { get; private set; } = ProjectTreeEntries(ScriptProject.Names);
     internal IReadOnlyList<string> FileNames => _fileNames;
@@ -79,19 +80,27 @@ public sealed partial class ConsoleViewModel
         ScriptStatus = "已加入草稿    " + name + "    保存全部后创建目录和文件。";
     }
 
+    private void SetDependencies(ModuleMap? map)
+    {
+        if (Dependencies == map) return;
+        Dependencies = map;
+        OnPropertyChanged(nameof(Dependencies));
+        OnPropertyChanged(nameof(DependencyInfo));
+    }
+
     [Command] private void ShowDependencies() => StudioAction(() =>
     {
-        DependencyInfo = "";
-        var graph = new ModuleGraph(_scripts!);
-        var lines = new List<string>();
-        foreach (var name in graph.Files.Where(IsScript))
-        {
-            var edges = graph.Dependencies(name);
-            lines.Add(name);
-            foreach (var link in edges.OrderBy(e => e.Line))
-                lines.Add($"    L{link.Line} → {link.Resolved}");
-        }
-        DependencyInfo = string.Join('\n', lines);
-        ScriptStatus = "工程依赖已检查。";
+        SetDependencies(null);
+        SetDependencies(new ModuleMap(_scripts!, this));
+        ScriptStatus = "已检查工程依赖。点击行号定位引用，点击文件名打开文件。";
     });
+
+    internal void OpenModule(ModuleMap map, string path, int line = 0)
+    {
+        int file = FileIndex(path);
+        if (Busy || !ReferenceEquals(Dependencies, map) || file < 0) return;
+        EditScript(file);
+        FocusRequested?.Invoke();
+        if (line > 0) LocateSource?.Invoke(line);
+    }
 }

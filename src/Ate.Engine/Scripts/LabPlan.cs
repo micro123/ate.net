@@ -136,7 +136,7 @@ public sealed record LabPlan(string Product, double Nominal, double Resistance, 
 
     public string Tree(int selected = -1) => $"{Product}    {Nominal:G} V    {Resistance:G} Ω\n" +
         (UnseatedStation == "" ? "" : $"  工装未就位    {UnseatedStation}\n") +
-        string.Join("\n", Routes.Select(r => $"  ├  {r.Role} → {r.Driver} / {r.Channel}    {r.Resource}")) +
-        "\n\n测试项库\n" + string.Join("\n", Library.Select(i => $"  ├  {i.Name}    {i.Role}.{i.Command} → {i.Method}")) +
-        "\n\n执行序列\n" + string.Join("\n", Sequence.Select((s, n) => $"  {(selected == n ? "▶" : s.Enabled ? "├" : "×")}  {n+1}   {s.Group} / {s.Item} ({s.Argument:G})    [{s.Low:G}, {s.High:G}]"));
+        string.Join("\n", Routes.Select(r => $"{r.Role}    {r.Driver} / {r.Channel}    {r.Resource}")) +
+        "\n\n测试项库\n" + string.Join("\n", Library.Select(i => $"{i.Name}    {i.Role}.{i.Command}    {i.Method}")) +
+        "\n\n执行序列\n" + string.Join("\n", Sequence.Select((s, n) => $"{n+1:00}    {s.Group}    {s.Item} ({s.Argument:G})    [{s.Low:G}, {s.High:G}]{(s.Enabled ? "" : "    禁用")}{(n == selected ? "    已选" : "")}"));
 }

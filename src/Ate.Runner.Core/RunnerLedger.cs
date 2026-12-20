@@ -56,12 +56,13 @@ internal sealed partial class RunnerLedger(RunnerInstance instance)
         Action<Guid>? admitted, Action? verifying)
     {
         var storage = instance.Storage;
+        using var capacity = DataFiles.StorageBudget.Original(storage, inputs.Length, token);
         var batch = Guid.NewGuid();
         var identity = ExecutionIdentity.For(batch, package, TestRunPurpose.Simulation, inputs);
         var operation = new OperatorAdmission(batch, DateTimeOffset.UtcNow, package.Name, package.Version, package.Digest, inputs, checks);
         var ticket = new RunTicket(instance.Id, jobId, identity, operation, package.Stations.Profile?.Encode(),
             package.Operation.Unique, package.Operation.Review)
-            { Submitted = package.Visual?.DeviceRoles == null ? null : [] };
+            { Submitted = [], RequiresRegistration = true };
         var marker = RunnerPaths.Writing(instance.State, batch);
         string pending = FileFor(batch);
         using var gate = RunnerPaths.BatchLock(instance.State, batch);
@@ -113,6 +114,7 @@ internal sealed partial class RunnerLedger(RunnerInstance instance)
             var ids = result.Results.Select(r => r.StationRunId).ToArray();
             await Verify(ticket, ids).ConfigureAwait(false);
             Durable.Write(pending, ticket with { Runs = ids, TemplateFailed = result.TemplateFailed }, replace:true);
+            result = await DataFiles.DataExport.Finish(Task.FromResult(result), locked:true).ConfigureAwait(false);
             File.Delete(marker);
             return result;
         }

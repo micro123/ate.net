@@ -98,6 +98,7 @@ public sealed partial class ConsoleViewModel
         var cable = _diagram?.Cables.ElementAtOrDefault(_socketIndex);
         NetTitle = port == null ? "无端口" : $"DUT / {port.Name}";
         Socket = cable == null ? "无仪器" : cable.Role + " → " + cable.Net;
+        SocketRole = cable?.Role ?? "无仪器";
         NetName = port?.Name ?? "";
         NetUnit = port?.Unit ?? "V";
         NetMode = port?.Mode ?? "driver";
@@ -118,6 +119,7 @@ public sealed partial class ConsoleViewModel
         _portIndex = (_portIndex + 1) % Math.Max(1, _diagram?.Nodes.Length ?? 0);
         ReadPort();
     }
+    [Observable] private string _socketRole = "无仪器";
     [Command] private void NextSocket()
     {
         _socketIndex = (_socketIndex + 1) % Math.Max(1, _diagram?.Cables.Length ?? 0);

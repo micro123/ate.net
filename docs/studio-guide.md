@@ -4,12 +4,31 @@
 
 | 手上的文件 | 从哪里打开 |
 | --- | --- |
+| 标准 PDF、规格书 | 在空白页点「新建并启动 MCP」，连接后把原件交给独立 Agent。已有审核记录点「继续工作流」 |
 | 可视化工程 `.atevis` | Studio 的「文件 → 打开工程…」，快捷键 **Ctrl+O** |
 | 独立运行包 `.atepkg` | Runner 的「打开运行包」 |
 | 模拟电源配置 `.atebench` | 「视图 → 设备与通信… → 打开配置…」，参见[电源驱动与通信调试](voltage-source.md#在-studio-中调试) |
 | `music.net` GUI 测试计划 `.testplan.json` | [启动 Studio 的 GUI 测试演示](#musicnet-gui-测试演示) |
 
 脚本工程从主窗口的「脚本工具」进入，详见[脚本教程](scripting.md)。从源码启动前，先按[构建说明](../README.md#构建与部署)准备 .NET SDK 和 SimpleSharp 原生库。在仓库根目录执行 `dotnet run --project src/Ate.Studio -c Release` 可启动主窗口。
+
+## 从标准起草测试流程
+
+无需先创建工程或载入示例。空白页点 **新建并启动 MCP**，待面板就绪后，让本机客户端连接 `http://127.0.0.1:7463/mcp`，再交给它标准文档和要处理的章节。开发模式不要求令牌，启动期间本机其他进程也可访问当前工作流。点「停止 MCP」即可关闭，已保存的审核记录仍可继续。也可以在「文件」菜单打开「测试工作流」，选择模板、手工录入或使用高级连接。
+
+在「测试要求」核对来源、摘录、方法与限值，在「测试流程」逐条编辑、确认或拒绝。循环行标出次数和子步骤范围，沿同一条竖线连接的步骤是同级。点击步骤行可以修改参数。生成申请按工程列出包含的流程。在「覆盖与生成」可从每个工程的映射行返回对应流程。接受预览后仍需单独选择打开或导出。详见[工作流说明](workflow-tools.md)。
+
+## 查找开发工具
+
+| 目标 | 主窗口「视图」菜单中的入口 |
+| --- | --- |
+| 查找下一步操作 | 「使用引导」或 **F1**，点击任意步骤进入对应页面。再次按 **F1** 可返回引导 |
+| 管理本机共享 | 「Agent 协作」中可选当前工程的权限，或启动一个独立的标准工作流 |
+| 配置工位和通道 | 「工位与仪器」中选设备，核对已分配资源的工位数，再应用接线 |
+| 调试连接或驱动 | 「设备与通信」与「驱动开发」分别打开独立窗口，左侧为配置，右侧为脚本和调试记录 |
+| 检查扩展 | 「设备扩展管理」中查看组件、授权和当前工程依赖 |
+
+关闭窗口时，如果工程有未保存修改，可选择保存后退出、放弃修改或取消。按 **Esc** 可保留当前编辑。脚本工作区有独立的[视图和停靠面板](scripting.md#视图与台架导航)。
 
 ## 第一次运行负载扫描
 
@@ -86,6 +105,24 @@ dotnet build src/Ate.Studio/Ate.Studio.csproj -c Release
 1. 打开 [music-search.testplan.json](../tests/Ate.Checks/Fixtures/Gui/MusicSearch/music-search.testplan.json)。在 `Configuration` 里编辑 `query`、`expectedTitle` 和 `expectedSummary`。更换搜索词时，也要按演示曲库的预期结果更新两项断言。
 2. 在 `Main.Children` 中编辑测试步骤。数组顺序决定执行顺序，`TypeId` 指定操作，`Arguments` 保存控件定位、输入和断言参数。`Setup.Children` 连接播放器，`Cleanup.Children` 清理自动化输入。
 3. 保存 JSON，关闭之前的演示窗口，再运行上面的 Studio 启动命令，使窗口读入修改后的计划。点击「运行 GUI 测试」，检查状态和截图。
+
+## 复验两个工作区的界面
+
+按照[构建说明](../README.md#构建与部署)准备匹配的原生库，在仓库根目录运行以下命令。需要查看界面截图时，在检查命令末尾加 `--capture`，输出写入已忽略的 `build/validation/`。
+
+```powershell
+dotnet build Ate.slnx -c Release -m:4
+$checks = "build/managed/bin/Ate.Checks/release/Ate.Checks.dll"
+$adapter = "build/managed/bin/Ate.Studio.Mcp/release/Ate.Studio.Mcp.dll"
+dotnet $checks --studio-views
+dotnet $checks --workflow $adapter
+dotnet $checks --workflow $adapter --software
+dotnet $checks --workflow $adapter --software --win32
+```
+
+工作流检查加 `--software` 会禁用 GPU，核对实际渲染器为 `Software`、图形 API 为 `None`，再从画面像素检查两张要求卡片和测试步骤表的 12 处圆角是否连通。默认使用离屏窗口，Windows 上加 `--win32` 可复验真实窗口。Windows x64 的 CPU 光栅化在离屏 100% 和 Win32 GDI 150% 缩放下均已通过。分别将环境变量 `SIMPLESHARP_SOFTWARE_THREADS` 设为 `1` 和 `8` 后复验，同一后端的两张检查画面在两种线程上限下逐像素一致。
+
+Windows 离屏检查已通过，覆盖 F1 引导、退出前保存、脚本台架接线、阶段折叠和定位、嵌套循环以及从工程预览返回流程。紧凑布局检查包含 800 × 480 和 1024 × 600。检查使用临时仿真数据，未接入真实仪器。原始截图与日志不随仓库保存。[本机 MCP 检查](studio-mcp-http.md#构建与复验)另行验证端口冲突、重试与停止。
 
 ## 深入使用
 

@@ -128,7 +128,7 @@ component OperatorConsole {
                         Grid {
                             RowSpec: "44,*,44,auto,64,auto"
                             TextBlock { Text: "执行顺序"; Foreground: theme.Accent; FontSize: 20 }
-                            ScrollViewer { Grid.Row: 1; TextBlock { Text: ActiveFlow; FontSize: 20 } }
+                            ScrollViewer { Grid.Row: 1; StudioTimeline { Entries: ActiveFlow } }
                             TextBlock { Grid.Row: 2; Text: "规格限值"; Foreground: theme.Accent; FontSize: 20 }
                             TextBlock { Grid.Row: 3; Text: ActiveRules; FontSize: 20 }
                             TextBlock { Grid.Row: 4; Text: "模拟通道"; Foreground: theme.Accent; FontSize: 20; VerticalAlignment: Center }

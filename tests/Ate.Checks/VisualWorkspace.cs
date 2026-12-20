@@ -103,6 +103,8 @@ internal static partial class VisualChecks
         DataGridRow Row(int i) => (DataGridRow)((ContainerControl)Table().GetRealizedItem(i)!).Children[0];
         var table = Table();
         Check(table.ItemCount == 8 && table.IsExpanded("fail"), "expanded tree");
+        Check(Row(0).Children.Count == 4 && Row(0).Children.All(cell => cell is TextBlock { ToolTip: null }),
+            "sequence cells leave overflow hints to the text layout");
         var arrow = Row(1).WindowBounds;
         ui.ClickAt(arrow.X + 10, arrow.Y + 16);
         ui.ClickAt(arrow.X + 10, arrow.Y + 16);
@@ -272,7 +274,7 @@ internal static partial class VisualChecks
         {
             ui.Window.RequestResize(width,height);
             ui.WaitForIdle();
-            foreach (string key in new[] { "New", "Open", "Save", "Target", "Run", "Pause", "Step", "Stop", "Check", "Publish", "Example", "Scripts" })
+            foreach (string key in new[] { "New", "Open", "Save", "Target", "Run", "Pause", "Step", "Stop", "Check", "WorkflowMcp", "Publish", "Example", "Scripts" })
             {
                 var command = desk.Shell.Find<Button>(key);
                 CheckIcon(command);
@@ -837,8 +839,7 @@ internal static partial class VisualChecks
         Check(ui.Window.TitleBarStatus.LastAction == "Close" && !ui.Window.IsClosed && desk.Status.Contains("保存"),
             "confirm dirty close from title bar " + desk.Status);
         ui.WaitForIdle();
-        Button[] PromptButtons() => ((Panel)desk.ClosePrompt!.Content!).Children.OfType<Panel>().Single()
-            .Children.OfType<Button>().ToArray();
+        Button[] PromptButtons() => WorkflowPage.Tree(desk.ClosePrompt!.Content!).OfType<Button>().ToArray();
         Check(PromptButtons().Select(b => b.Text).SequenceEqual(["不保存退出", "取消", "保存并退出"]), "close prompt actions");
         Click(PromptButtons().Single(b => b.Text == "取消"));
         ui.WaitUntil(() => desk.ClosePrompt == null, "close prompt cancel");

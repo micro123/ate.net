@@ -1,0 +1,74 @@
+namespace Ate.Views
+using Ate
+
+component BenchSetup {
+    viewmodel ConsoleViewModel
+    Grid {
+        Margin: 10
+        RowSpec: "34,*,34"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "24,*,110,122"
+            ColumnSpacing: 7
+            Border Logo {}
+            TextBlock { Grid.Column: 1; use SectionTitle; Text: "台架配置" }
+            Button Devices { Grid.Column: 2; use SubtleKey; Text: "仪器管理"; on Click: bind(ShowInstrumentsCommand) }
+            Button Json { Grid.Column: 3; Text: "打开 lab.json"; IsEnabled: !Busy; on Click: bind(LabTabCommand) }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "282,*"
+            ColumnSpacing: 10
+            Border {
+                use Sheet
+                Grid {
+                    IsEnabled: BenchEditable && !Busy && !ManualConnected
+                    RowSpec: "24,32,32,32,28,32,32"
+                    RowSpacing: 5
+                    ColumnSpec: "94,*"
+                    TextBlock { Grid.ColumnSpan: 2; Text: "被测产品"; Foreground: theme.Accent; VerticalAlignment: Center }
+                    TextBlock { Grid.Row: 1; Text: "产品名称"; VerticalAlignment: Center }
+                    TextBox Product { Grid.Row: 1; Grid.Column: 1; Text: bind(BenchProduct, mode: TwoWay) }
+                    TextBlock { Grid.Row: 2; Text: "标称电压  V"; VerticalAlignment: Center }
+                    TextBox Voltage { Grid.Row: 2; Grid.Column: 1; Text: bind(BenchNominal, mode: TwoWay) }
+                    TextBlock { Grid.Row: 3; Text: "内阻  Ω"; VerticalAlignment: Center }
+                    TextBox Resistance { Grid.Row: 3; Grid.Column: 1; Text: bind(BenchResistance, mode: TwoWay) }
+                    Grid {
+                        Grid.Row: 4
+                        Grid.ColumnSpan: 2
+                        ColumnSpec: "*,auto"
+                        TextBlock { Text: "故障模拟"; Foreground: theme.Accent; VerticalAlignment: Center }
+                        TextBlock { Grid.Column: 1; use Meta; Text: "工位留空可关闭" }
+                    }
+                    TextBlock { Grid.Row: 5; Text: "故障工位"; VerticalAlignment: Center }
+                    TextBox Fault { Grid.Row: 5; Grid.Column: 1; Text: bind(BenchFault, mode: TwoWay) }
+                    TextBlock { Grid.Row: 6; Text: "工装未就位"; VerticalAlignment: Center }
+                    TextBox Unseated { Grid.Row: 6; Grid.Column: 1; Text: bind(BenchUnseated, mode: TwoWay) }
+                }
+            }
+            Border {
+                Grid.Column: 1
+                use Sheet
+                Grid {
+                    RowSpec: "32,*,28"
+                    RowSpacing: 5
+                    Grid {
+                        ColumnSpec: "*,112"
+                        TextBlock { Text: "接线预览"; Foreground: theme.Accent; VerticalAlignment: Center }
+                        Button Network { Grid.Column: 1; use SubtleKey; Text: "编辑接线图"; on Click: bind(ShowNetworkCommand) }
+                    }
+                    ScrollViewer { Grid.Row: 1; BenchConnections Preview { Source: Bench } }
+                    TextBlock { Grid.Row: 2; use Meta; Text: SignalInfo }
+                }
+            }
+        }
+        Grid {
+            Grid.Row: 2
+            ColumnSpec: "*,82,108"
+            ColumnSpacing: 7
+            TextBlock { use Meta; Text: BenchNotice }
+            Button Reset { Grid.Column: 1; Text: "重置"; IsEnabled: !Busy; on Click: bind(ResetBenchSetupCommand) }
+            Button Apply { Grid.Column: 2; use PrimaryKey; Text: "应用配置"; IsEnabled: BenchEditable && !Busy && !ManualConnected; on Click: bind(ApplyBenchSetupCommand) }
+        }
+    }
+}

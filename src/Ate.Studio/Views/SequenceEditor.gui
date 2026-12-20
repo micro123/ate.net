@@ -22,7 +22,7 @@ component SequenceEditor {
             Border {
                 BackgroundColor: theme.Surface
                 Padding: 14
-                ScrollViewer { TextBlock { Text: SequenceTree; Wrap: true } }
+                ScrollViewer { StudioTimeline { Entries: SequenceEntries; IsEnabled: !Busy } }
             }
             Grid {
                 Grid.Column: 1

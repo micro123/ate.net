@@ -111,6 +111,7 @@ public sealed partial class ConsoleViewModel
             _scriptFolder = folder;
             _specSource = null;
             _operatorSource = null;
+            Bench = null;
             MatrixDraft = "";
             EditingProduct = false;
             _productIndex = 0;
@@ -172,6 +173,7 @@ public sealed partial class ConsoleViewModel
         HasScriptVersion = _scriptVersion > 0;
         ScriptDirty = _savedScripts != _scripts;
         RefreshFileNames();
+        if (Dependencies != null && !ReferenceEquals(Dependencies.Source, _scripts)) SetDependencies(null);
         UpdateTools();
         RefreshVariables();
         RefreshSpecifications();
@@ -182,13 +184,13 @@ public sealed partial class ConsoleViewModel
         DocumentsChanged?.Invoke();
         ProjectInfo = Path.GetFileName(_scriptFolder);
         DocumentInfo = $"{FileName(_scriptIndex)}    /    {ScriptSource.Count(c => c == '\n') + 1} 行    /    UTF-8";
-        LabInfo = "单仪表模拟台架";
-        ProjectTree = "工程    " + Path.GetFileName(_scriptFolder) + "\n  ├  driver.js\n  ├  items.js\n  ├  flow.js";
-        if (_scripts.Lab != null)
+        if (Bench == null || Bench.Source != _scripts.Lab)
         {
-            ProjectTree += "\n  └  lab.json\n\n";
-            try { LabInfo = CurrentLab().Tree(); ProjectTree += LabInfo; }
-            catch (Exception e) { LabInfo = e.Message; ProjectTree += LabInfo; }
+            Bench = new BenchSnapshot(_scripts.Lab, this);
+            ResetBenchSetup();
+            OnPropertyChanged(nameof(Bench));
+            OnPropertyChanged(nameof(LabInfo));
+            OnPropertyChanged(nameof(ProjectTree));
         }
         string version = _scriptVersion == 0 ? "未发布" : $"已发布 v{_scriptVersion}";
         ScriptTitle = $"{ProjectInfo} {version} / {FileName(_scriptIndex)}{(ScriptDirty ? " · 未保存" : "")}";

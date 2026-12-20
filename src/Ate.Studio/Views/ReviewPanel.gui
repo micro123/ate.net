@@ -6,62 +6,83 @@ component ReviewPanel {
     viewmodel ConsoleViewModel
     Grid {
         TabControl Tabs {
-            Margin: "8,0"
-            ContentPadding: "0,4,0,0"
+            ContentPadding: "0,7,0,0"
             HeaderHeight: 34
             SelectedIndex: bind(ReviewTab, mode: TwoWay)
             TabItem {
                 Header: "历史记录"
                 Grid {
-                    RowSpec: "38,*,28"
-                    RowSpacing: 4
+                    RowSpec: "36,*,auto,24"
+                    RowSpacing: 6
                     Grid {
-                        ColumnSpec: "96,*,100,100"
+                        ColumnSpec: "86,*,104,102"
                         ColumnSpacing: 6
                         IsEnabled: !ReviewBusy
-                        Button SourceKey { Text: ReviewSource; ToolTipText: "切换 Studio / Runner 本机仿真记录"; on Click: bind(SwitchReviewCommand) }
+                        Button SourceKey { use SubtleKey; Text: ReviewSource; ToolTipText: "切换 Studio / Runner 本机仿真记录"; on Click: bind(SwitchReviewCommand) }
                         TextBox FilterInput { Grid.Column: 1; Text: bind(ReviewFilter, mode: TwoWay); ToolTipText: "项目、版本、时间、序列号或批次" }
                         Button QueryKey { Grid.Column: 2; Text: "查询记录"; on Click: bind(QueryRunsCommand) }
-                        Button ReadKey { Grid.Column: 3; use PrimaryKey; Text: "载入选中"; on Click: bind(LoadReviewCommand) }
+                        Button ReadKey { Grid.Column: 3; use PrimaryKey; Foreground: theme.OnAccent; IsEnabled: HasReviewRows; Text: "载入选中"; on Click: bind(LoadReviewCommand) }
                     }
-                    Grid {
+                    Border {
                         Grid.Row: 1
-                        RowSpec: "*,34,92"
-                        RowSpacing: 5
-                        DataGrid<int> Records {
-                            ItemHeight: 32
-                            FrozenColumnCount: 1
-                            AlternatingRowBackground: theme.Surface
-                            IsEnabled: !ReviewBusy
-                            ColumnDefinitions: [
-                                new DataGridColumn("serial", "序列号", 180),
-                                new DataGridColumn("station", "工位", 60),
-                                new DataGridColumn("time", "开始时间", 185),
-                                new DataGridColumn("purpose", "用途", 112),
-                                new DataGridColumn("state", "状态", 110),
-                                new DataGridColumn("result", "判定", 130),
-                            ]
-                            SelectedKey: bind(ReviewId, mode: TwoWay)
-                            repeat item: ReviewRow in ReviewRows key item.Id {
-                                DataGridRow {
-                                    TextBlock { Text: Serial; VerticalAlignment: Center }
-                                    TextBlock { Text: Station; VerticalAlignment: Center }
-                                    TextBlock { Text: Time; VerticalAlignment: Center }
-                                    TextBlock { Text: Purpose; VerticalAlignment: Center }
-                                    TextBlock { Text: State; VerticalAlignment: Center }
-                                    TextBlock { Text: Verdict; VerticalAlignment: Center }
+                        use Sheet
+                        Padding: 0
+                        Grid {
+                                DataGrid<int> Records {
+                                    ItemHeight: 36
+                                    FrozenColumnCount: 1
+                                    AlternatingRowBackground: theme.StudioCanvas
+                                    IsEnabled: !ReviewBusy
+                                    ColumnDefinitions: [
+                                        new DataGridColumn("serial", "序列号", 153),
+                                        new DataGridColumn("station", "工位", 60),
+                                        new DataGridColumn("time", "开始时间", 172),
+                                        new DataGridColumn("purpose", "用途", 96),
+                                        new DataGridColumn("state", "状态", 92),
+                                        new DataGridColumn("result", "判定", 92),
+                                    ]
+                                    SelectedKey: bind(ReviewId, mode: TwoWay)
+                                    repeat item: ReviewRow in ReviewRows key item.Id {
+                                        DataGridRow {
+                                            TextBlock { Text: Serial; VerticalAlignment: Center }
+                                            TextBlock { Text: Station; VerticalAlignment: Center }
+                                            TextBlock { Text: Time; VerticalAlignment: Center }
+                                            TextBlock { Text: Purpose; VerticalAlignment: Center }
+                                            TextBlock { Text: State; VerticalAlignment: Center }
+                                            TextBlock { Text: Verdict; Foreground: VerdictInk; VerticalAlignment: Center }
+                                        }
+                                    }
                                 }
+                            Panel {
+                                Visible: !HasReviewRows && !ReviewBusy
+                                IsHitTestVisible: false
+                                VerticalAlignment: Center
+                                HorizontalAlignment: Center
+                                Spacing: 6
+                                Border HistoryIcon { Height: 28; Width: 28; HorizontalAlignment: Center }
+                                TextBlock { use SectionTitle; Text: "暂无记录"; HorizontalAlignment: Center }
+                                TextBlock { Text: "切换数据源，或按工程名、序列号查询"; FontSize: 13; Foreground: theme.StudioHint }
                             }
                         }
-                        Grid {
-                            Grid.Row: 1
-                            ColumnSpec: "*,108"
-                            TextBlock { Text: ReviewIdentity; VerticalAlignment: Center; Foreground: theme.Accent }
-                            Button SignalsKey { Grid.Column: 1; Text: "分析波形"; on Click: bind(ViewSignalsCommand) }
-                        }
-                        ScrollViewer { Grid.Row: 2; TextBlock { Text: ReviewDetails; Wrap: true } }
                     }
-                    TextBlock { Grid.Row: 2; Text: ReviewSummary; VerticalAlignment: Center }
+                    Border {
+                        Grid.Row: 2
+                        Visible: ReviewLoaded
+                        use Sheet
+                        Height: 114
+                        Padding: "10,7"
+                        Grid {
+                            RowSpec: "32,*"
+                            RowSpacing: 5
+                            Grid {
+                                ColumnSpec: "*,108"
+                                TextBlock { use SectionTitle; FontSize: 15; Text: ReviewIdentity }
+                                Button SignalsKey { Grid.Column: 1; use SubtleKey; Text: "分析波形"; on Click: bind(ViewSignalsCommand) }
+                            }
+                            ScrollViewer { Grid.Row: 1; TextBlock { Text: ReviewDetails; Wrap: true; VerticalContentAlignment: Start } }
+                        }
+                    }
+                    TextBlock { Grid.Row: 3; use Meta; Text: ReviewSummary; Foreground: theme.Accent }
                 }
             }
             TabItem {
@@ -69,17 +90,22 @@ component ReviewPanel {
                 Grid {
                     RowSpec: "24,34,*,34,24,auto"
                     RowSpacing: 4
-                    TextBlock { Text: ReviewIdentity; Foreground: theme.Accent; VerticalAlignment: Center }
+                    TextBlock { use SectionTitle; Text: ReviewIdentity; FontSize: 15 }
                     Grid {
                         Grid.Row: 1
                         ColumnSpec: "*,*,94,64"
                         ColumnSpacing: 5
                         Button PrimaryKey { Text: SignalPrimary; Foreground: Color.FromRgb(0x0969BD); ToolTipText: "切换主通道"; on Click: bind(NextSignalCommand) }
                         Button ReferenceKey { Grid.Column: 1; Text: SignalSecondary; Foreground: Color.FromRgb(0xB74D00); ToolTipText: "切换对照通道或关闭"; on Click: bind(NextReferenceCommand) }
-                        Button ModeKey { Grid.Column: 2; Text: SignalMode; on Click: bind(ToggleSpectrumCommand) }
+                        Button ModeKey { Grid.Column: 2; use SubtleKey; Text: SignalMode; on Click: bind(ToggleSpectrumCommand) }
                         Button FitKey { Grid.Column: 3; Text: "适配"; on Click: bind(FitAnalysisCommand) }
                     }
-                    WaveformView Plot { Grid.Row: 2; Data: SignalChart; ActiveSeriesId: "A" }
+                    Border {
+                        Grid.Row: 2
+                        use Sheet
+                        Padding: 3
+                        WaveformView Plot { Data: SignalChart; ActiveSeriesId: "A" }
+                    }
                     Grid {
                         Grid.Row: 3
                         ColumnSpec: "104,*,108,106"
@@ -89,8 +115,8 @@ component ReviewPanel {
                         Button WindowKey { Grid.Column: 2; Text: SignalWindow; on Click: bind(RotateWindowCommand) }
                         Button AnalyzeKey { Grid.Column: 3; use PrimaryKey; Text: "重新分析"; on Click: bind(AnalyzeSignalCommand) }
                     }
-                    TextBlock { Grid.Row: 4; Text: SpectrumInfo; VerticalAlignment: Center; Foreground: theme.Accent }
-                    TextBlock { Grid.Row: 5; Text: SignalMetrics; Wrap: true; VerticalAlignment: Center }
+                    TextBlock { Grid.Row: 4; use Meta; Text: SpectrumInfo; Foreground: theme.Accent }
+                    TextBlock { Grid.Row: 5; Text: SignalMetrics; Wrap: true; FontSize: 13; Foreground: theme.StudioHint; VerticalAlignment: Center }
                 }
             }
             TabItem {

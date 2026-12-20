@@ -38,7 +38,7 @@ component EngineeringPanel {
                 Grid.Column: 1
                 BackgroundColor: theme.Surface
                 Padding: 12
-                ScrollViewer { TextBlock { Text: Flow; Wrap: true } }
+                ScrollViewer { StudioTimeline { Entries: DraftFlow } }
             }
             Border {
                 Grid.Column: 2

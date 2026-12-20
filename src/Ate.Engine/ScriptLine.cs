@@ -68,8 +68,8 @@ public sealed class ScriptLine : ILineSession
         var run = Task.Run(async () =>
         {
             await gate;
-            var batch = await ScriptBench.ExecuteAsync(_storage, _release.Source, [new(station, serial)], _release,
-                stop.Token, _ => {}, _release.Name, group: group, campaign: _campaign);
+            var batch = await DataFiles.DataExport.Finish(ScriptBench.ExecuteAsync(_storage, _release.Source, [new(station, serial)], _release,
+                stop.Token, _ => {}, _release.Name, group: group, campaign: _campaign));
             return batch.Results.Single();
         });
         _running.Add(station, (stop, run));

@@ -1,26 +1,33 @@
 namespace Ate.Controls
 
 layout for StationEditor {
-    Grid {
-        Padding: "14,10"
-        RowSpec: "42,40,40,*,44"
-        RowSpacing: 8
+    Border {
+        BackgroundColor: Color.FromRgb(0xF3F6FA)
         Grid {
-            ColumnSpec: "*,108,108,128"
-            ColumnSpacing: 8
-            TextBlock Heading { Text: "工位与仪器"; Foreground: Color.FromRgb(0x123758); FontSize: 20; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
-            Button Import { Grid.Column: 1; use MonitorButton; Text: "打开配置"; on Click { OpenFile() } }
-            Button Export { Grid.Column: 2; use MonitorButton; Text: "导出配置"; on Click { SaveFile() } }
-            Button DefaultKey { Grid.Column: 3; use MonitorButton; Text: "使用程序默认"; ToolTipText: "取消本机工位和仪器分配，立即返回程序默认配置"; on Click { UseDefault() } }
+        RowSpec: "54,36,36,*,54"
+        RowSpacing: 9
+        Border {
+            Padding: "14,9"
+            BackgroundColor: Color.FromRgb(0x142F46)
+            Grid {
+                ColumnSpec: "34,*,108,108,128"
+                ColumnSpacing: 8
+                Border StationIcon { BackgroundColor: Color.White; CornerRadius: 6; Padding: 6 }
+                TextBlock Heading { Grid.Column: 1; Text: "工位与仪器"; Foreground: Color.White; FontSize: 19; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+                Button Import { Grid.Column: 2; use MonitorButton; Text: "打开配置"; on Click { OpenFile() } }
+                Button Export { Grid.Column: 3; use MonitorButton; Text: "导出配置"; on Click { SaveFile() } }
+                Button DefaultKey { Grid.Column: 4; use MonitorButton; Text: "使用程序默认"; ToolTipText: "取消本机工位和仪器分配，立即返回程序默认配置"; on Click { UseDefault() } }
+            }
         }
         Grid {
             Grid.Row: 1
-            ColumnSpec: "58,64,100,*,58,148,64,68"
+            Margin: "16,0"
+            ColumnSpec: "64,64,100,*,62,132,64,68"
             ColumnSpacing: 8
             TextBlock { use MonitorText; Text: "工位数" }
             TextBox CountInput { Grid.Column: 1; AccessibleName: "生成数量" }
             Button Generate { Grid.Column: 2; use MonitorButton; Text: "生成工位"; ToolTipText: "生成 S01、S02 等工位"; on Click { GenerateIds() } }
-            TextBlock Total { Grid.Column: 3; use MonitorText; Margin: "6,0" }
+            TextBlock Total { Grid.Column: 3; use MonitorText; Foreground: Color.FromRgb(0x075FAB); Margin: "6,0" }
             TextBlock { Grid.Column: 4; use MonitorText; Text: "启动方式" }
             ComboBox Mode { Grid.Column: 5; AccessibleName: "启动方式" }
             TextBlock { Grid.Column: 6; use MonitorText; Text: "并发上限" }
@@ -28,7 +35,8 @@ layout for StationEditor {
         }
         Grid {
             Grid.Row: 2
-            ColumnSpec: "58,*,100"
+            Margin: "16,0"
+            ColumnSpec: "64,*,100"
             ColumnSpacing: 8
             TextBlock { use MonitorText; Text: "扫码顺序" }
             TextBox Names { Grid.Column: 1; AccessibleName: "按顺序输入工位名称"; ToolTipText: "用逗号或空格分隔。工位名支持英文、数字、横线和下划线" }
@@ -36,26 +44,45 @@ layout for StationEditor {
         }
         Grid {
             Grid.Row: 3
-            ColumnSpec: "*,3*"
-            ColumnSpacing: 12
+            Margin: "12,1,12,0"
+            ColumnSpec: "1*,3*"
+            ColumnSpacing: 10
             Border {
-                Padding: 10
-                BackgroundColor: Color.FromRgb(0xE7F0F8)
+                Padding: 12
+                CornerRadius: 7
+                BackgroundColor: Color.White
+                BorderThickness: 1
+                BorderColor: Color.FromRgb(0xD8E2EB)
                 Grid {
-                    RowSpec: "26,38,*,38"
-                    RowSpacing: 4
-                    TextBlock { use MonitorText; Text: "程序中的仪器或采集节点"; Foreground: Color.FromRgb(0x12538A) }
+                    RowSpec: "25,36,*,35"
+                    RowSpacing: 8
+                    TextBlock { use MonitorText; Text: "仪器与采集节点"; Foreground: Color.FromRgb(0x142F46); FontSize: 16 }
                     ComboBox Role { Grid.Row: 1; AccessibleName: "程序中的仪器" }
-                    TextBlock RoleHint { Grid.Row: 2; use MonitorText; Wrap: true; ScrollOnOverflow: false }
-                    Button ClearWiring { Grid.Row: 3; use MonitorButton; Text: "恢复该项默认接线"; on Click { ClearRole() } }
+                    ScrollViewer { Grid.Row: 2; HorizontalScrollBarVisibility: Disabled
+                        Panel {
+                            Spacing: 8
+                            TextBlock RoleHint { use MonitorText; Wrap: true; ScrollOnOverflow: false }
+                            TextBlock Assignment { use MonitorText; Foreground: Color.FromRgb(0x075FAB) }
+                            Border Distribution { Height: 6; CornerRadius: 3; BackgroundColor: Color.FromRgb(0xDFE8F1) }
+                        }
+                    }
+                    Button ClearWiring { Grid.Row: 3; use MonitorButton; Text: "恢复默认接线"; on Click { ClearRole() } }
                 }
+            }
+            Border {
+                Grid.Column: 1
+                BackgroundColor: Color.White
+                CornerRadius: 7
+                BorderThickness: 1
+                BorderColor: Color.FromRgb(0xD8E2EB)
             }
             Grid Table {
                 Grid.Column: 1
-                RowSpec: "38,30,*"
-                RowSpacing: 4
+                Padding: "10,10,10,6"
+                RowSpec: "36,32,*"
+                RowSpacing: 7
                 Grid {
-                    ColumnSpec: "38,*,124,38,56,86,86"
+                    ColumnSpec: "38,*,108,32,50,80,80"
                     ColumnSpacing: 6
                     TextBlock { use MonitorText; Text: "批量" }
                     TextBox Device { Grid.Column: 1; AccessibleName: "批量分配的仪器名"; ToolTipText: "同一台物理仪器请填写相同的资源名" }
@@ -68,7 +95,7 @@ layout for StationEditor {
                 Border {
                     Grid.Row: 1
                     Padding: "0,0,12,0"
-                    BackgroundColor: Color.FromRgb(0xDFEBF5)
+                    BackgroundColor: Color.FromRgb(0xEFF4F9)
                     Grid WiringHeader {
                         ColumnSpec: "*,2*,126,66,70"
                         ColumnSpacing: 6
@@ -83,8 +110,11 @@ layout for StationEditor {
             }
             TextBlock NoRoles { Grid.Column: 1; use MonitorText; Wrap: true; HorizontalAlignment: Center; Visible: false }
         }
-        Grid {
+        Border {
             Grid.Row: 4
+            BackgroundColor: Color.White
+            Padding: "14,9"
+            Grid {
             ColumnSpec: "*,100,122"
             ColumnSpacing: 8
             TextBlock Feedback { use MonitorText; Wrap: true; ScrollOnOverflow: false }
@@ -94,6 +124,8 @@ layout for StationEditor {
                 NormalColor: Color.FromRgb(0x075FAB); BorderColor: Color.FromRgb(0x075FAB)
                 HoverColor: Color.FromRgb(0x075599); PressedColor: Color.FromRgb(0x06477F); Foreground: Color.White
             }
+            }
+        }
         }
     }
 }

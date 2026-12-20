@@ -1,12 +1,14 @@
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Dsl;
-using SimpleSharp.Gui.Rendering;
 
 namespace Ate;
 
 public sealed partial class VisualDesk
 {
+    // Mount may dispose the component before our Closed handler runs.
+    private bool _windowClosed;
+    private bool ViewClosed => _windowClosed || Shell.IsDisposed;
     private bool _closePrompting;
     private Func<bool>? _discardOnce;
     internal ContentDialog? ClosePrompt { get; private set; }
@@ -15,11 +17,25 @@ public sealed partial class VisualDesk
     {
         Shell.Find<MenuItem>("ExitMenu").Click += (_, _) => window.RequestClose();
         window.CloseRequested += request => ValueTask.FromResult(PrepareClose(request));
-        window.Closed += (_, _) => { ShutdownTarget(); LeaveMonitor(); LeaveDesigner(); };
+        window.Closed += (_, _) =>
+        {
+            _windowClosed = true;
+            Workflows?.Dispose();
+            StopSharing();
+            CloseData();
+            ShutdownTarget();
+            LeaveMonitor();
+            LeaveDesigner();
+        };
     }
 
     private CloseDecision PrepareClose(CloseRequest request)
     {
+        if (Workflows?.Editing == true)
+        {
+            Status="请先保存或取消工作流编辑，再退出。";
+            return CloseDecision.Cancel();
+        }
         var discard = _discardOnce;
         _discardOnce = null;
         bool CanExit() => !Busy || _targets?.CanCloseOffline == true;
@@ -63,36 +79,9 @@ public sealed partial class VisualDesk
         }
         try
         {
-            int choice = 0;
-            var dialog = new ContentDialog
-            {
-                Title = "退出 Studio 前保存工程？",
-                PrimaryButtonText = "",
-                SecondaryButtonText = "",
-                PreferredSize = new(540, 226)
-            };
-            var save = Row("保存并退出", () => { choice = 1; dialog.Dismiss(); }, true);
-            save.Width = 112;
-            save.NormalColor = save.BorderColor = Color.FromRgb(0x075FAB);
-            save.Foreground = Color.White;
-            save.HoverColor = Color.FromRgb(0x075599);
-            var discard = Row("不保存退出", () => { choice = 2; dialog.Dismiss(); });
-            discard.Width = 112;
-            var cancel = Row("取消", () => { choice = 3; dialog.Dismiss(); });
-            cancel.Width = 76;
-            var actions = new Panel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Alignment.End };
-            actions.Add(discard, cancel, save);
-            var content = new Panel { Spacing = 14 };
-            if (error != null)
-                content.Add(new TextBlock { Text = "保存失败：" + error, Wrap = true, Foreground = Color.FromRgb(0xB42339) });
-            content.Add(new TextBlock
-            {
-                Text = $"“{Name.Text}”有未保存的修改。请选择保存后退出、不保存直接退出，或取消并返回编辑器。",
-                Wrap = true
-            }, actions);
-            dialog.Content = content;
-            ClosePrompt = dialog;
-            var task = dialog.ShowOverlayAsync(window);
+            var prompt = new SavePrompt("退出前保存工程更改？",name,"保存并退出",allowDiscard:true,error:error);
+            ClosePrompt = prompt.Dialog;
+            var task = prompt.Show(window);
             _ = task.ContinueWith(done => _dispatcher.TryPost(() =>
             {
                 ClosePrompt = null;
@@ -109,7 +98,8 @@ public sealed partial class VisualDesk
                     Status = "确认期间内容有变化，请重新检查后再退出";
                     return;
                 }
-                if (choice == 1)
+                var choice=done.Result;
+                if (choice == SaveDecision.Save)
                 {
                     try
                     {
@@ -123,7 +113,7 @@ public sealed partial class VisualDesk
                         return;
                     }
                 }
-                else if (choice != 2)
+                else if (choice != SaveDecision.Discard)
                 {
                     _closePrompting = false;
                     Status = "已取消退出";
@@ -132,7 +122,7 @@ public sealed partial class VisualDesk
                 _closePrompting = false;
                 // An owned window may delay or cancel before our handler runs.
                 Task<CloseResult>? retry = null;
-                if (choice == 2)
+                if (choice == SaveDecision.Discard)
                     _discardOnce = () => retry?.IsCompleted != true && ProjectDigest == digest && Name.Text == name;
                 try { retry = window.RequestCloseAsync(); }
                 catch (Exception e)

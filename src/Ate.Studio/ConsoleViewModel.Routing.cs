@@ -22,11 +22,14 @@ public sealed partial class ConsoleViewModel
     [Observable] private string _routeResource = "";
     [Observable] private string _routeConsumers = "";
 
-    [Command] private void InspectRoute() => StudioAction(() =>
+    [Command] private void InspectRoute() => InspectRouteAt(0);
+
+    internal void InspectRouteAt(int index) => StudioAction(() =>
     {
+        if (Routing) return;
         var lab = CurrentLab();
-        if (lab.Routes.Length == 0) throw new InvalidDataException("请先在台架中配置设备角色。");
-        _routeIndex = 0;
+        if ((uint)index >= lab.Routes.Length) throw new InvalidDataException("请先在台架中配置设备角色。");
+        _routeIndex = index;
         ShowRoute(lab);
         Routing = true;
     });

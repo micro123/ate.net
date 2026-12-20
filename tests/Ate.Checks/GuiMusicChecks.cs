@@ -54,7 +54,7 @@ internal static partial class GuiHostChecks
         string automationMode = showWindow ? "--gui-automation-window" : "--gui-automation";
         await RunAutomationTarget(assembly, ["--demo", automationMode, "--data", Path.Combine(root, "music-data")], async endpoint =>
         {
-            var runtime = new EntryPoint(FixtureIdentity(), guiRoot);
+            var runtime = new EntryPoint(FixtureIdentity(), guiRoot, isolated:true);
             var target = await InitializeFixture(runtime, guiRoot, new("music", Guid.NewGuid(), null, Environment.MachineName,
                 "app", "org.musicnet.Player", endpoint, 1, false, false, true, 0, "music.net"));
             string package = Path.Combine(guiRoot, "music-search.atepkg");
@@ -68,7 +68,7 @@ internal static partial class GuiHostChecks
                 await Task.Delay(TimeSpan.FromSeconds(2));
             }
             var result = await runtime.RunAsync(new(File.ReadAllBytes(package), target.Id, "MUSIC-DEMO"), CancellationToken.None);
-            using var journal = new GuiTargetJournal(guiRoot, target);
+            using var journal = new GuiTargetJournal(guiRoot, target, isolated:true);
             if (journal.Current.Stage != "Clean" || journal.Current.Batch != result.BatchId || journal.Current.Run is not { } runId)
                 throw new InvalidOperationException("music.net did not retire its original GUI run ticket.");
             if (showWindow && journal.Current.Attachment is null or { Backend: (uint)BackendKind.Offscreen })

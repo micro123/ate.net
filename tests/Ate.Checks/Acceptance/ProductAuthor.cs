@@ -93,8 +93,8 @@ internal sealed record VirtualProduct(string Name, string Prefix, string Fault, 
             tree.SelectedKey = index + 1;
             ui.Session.WaitForIdle();
             Ensure(vm.ActiveFile == index, "selected file " + input.FileName(index));
-            var viewer = (ScrollViewer)ui.Workspace.FindItem(input.FileName(index))!.Content!;
-            var editor = (ScriptEditor)viewer.Content!;
+            var editor = index < ScriptProject.Names.Count ? ui.Shell.Find<ScriptEditor>("Source" + index)
+                : (ScriptEditor)((ScrollViewer)ui.Workspace.FindItem(input.FileName(index))!.Content!).Content!;
             Ensure(editor.IsEffectivelyVisible && editor.Context!.TryFocus(editor), "focus " + input.FileName(index));
             editor.Select(0, editor.Text.Length);
             Ensure(editor.InsertText(text), "edit " + input.FileName(index));

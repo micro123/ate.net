@@ -5,7 +5,16 @@ using SimpleSharp.Gui.Mvvm;
 namespace Ate;
 
 public sealed record InstrumentRow(int Id, string Role, string Driver, string Channel, string Resource,
-    string Unit, string State, string Reading);
+    string Unit, string State, string Reading)
+{
+    public SimpleSharp.Gui.Color StatusInk => State switch
+    {
+        "已连接" => StudioUi.Good,
+        "未连接" => StudioUi.Muted,
+        "操作中" => StudioUi.Accent,
+        _ => StudioUi.Danger
+    };
+}
 
 public sealed partial class ConsoleViewModel
 {
@@ -22,6 +31,7 @@ public sealed partial class ConsoleViewModel
     private string? _instrumentSource;
     private int _configuringId;
     [Observable] private bool _manualConnected;
+    [Observable] private string _instrumentSummary = "";
     [Observable] private string _manualStatus = "选择仪器并连接仿真台架。";
     public InstrumentRow[] Instruments { get; private set; } = [];
 
@@ -109,6 +119,7 @@ public sealed partial class ConsoleViewModel
         Instruments = (plan?.Routes ?? []).Select((r, i) => new InstrumentRow(i + 1, r.Role, r.Driver, r.Channel,
             Address(r), r.Unit, Status(r.Role), _panels.GetValueOrDefault(r.Role)?.Reading ?? "—")).ToArray();
         OnPropertyChanged(nameof(Instruments));
+        InstrumentSummary = $"工位 {station}    ·    {Instruments.Length} 台    ·    {Instruments.Count(r => r.State=="已连接")} 已连接";
         InstrumentId = Math.Clamp(InstrumentId, Instruments.Length == 0 ? 0 : 1, Instruments.Length);
         if (stale) ManualStatus = "工程已更改，请断开并重新连接以载入最新驱动。";
     }

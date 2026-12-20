@@ -51,9 +51,12 @@ internal sealed record RunTicket(Guid RunnerId, Guid JobId, ExecutionIdentity Id
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, Guid>? Submitted { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequiresRegistration { get; init; }
+
     internal string? SubmissionError()
     {
-        if (Submitted == null) return null;
+        if (Submitted == null) return RequiresRegistration ? "接纳后缺失工位登记，须本机复核。" : null;
         var missing = Identity.Stations.Where(s => !Submitted.ContainsKey(s.Id)).Select(s => s.Id).ToArray();
         if (missing.Length > 0) return $"接纳后中断，工位 {string.Join("、", missing)} 未登记运行号，须本机复核。";
         if (Submitted.Count != Identity.Stations.Length || Submitted.Values.Contains(Guid.Empty) ||
@@ -70,7 +73,7 @@ internal sealed record RunTicket(Guid RunnerId, Guid JobId, ExecutionIdentity Id
             Operation.Version != package.Version || !Operation.Stations.SequenceEqual(Identity.Stations) ||
             !Operation.Confirmed.SequenceEqual(package.Operation.Checks) ||
             Unique != package.Operation.Unique || Review != package.Operation.Review ||
-            (package.Visual?.DeviceRoles != null) != (Submitted != null))
+            (RequiresRegistration || package.Visual?.DeviceRoles != null) != (Submitted != null))
             throw new InvalidDataException("批次身份或操作策略冲突。");
         package.ValidateInputs(Identity.Stations);
     }

@@ -172,6 +172,9 @@ internal static partial class StationChecks
             var inputs = package.Stations.Ids.Select(id => new StationInput(id,"TEST-" + id)).ToArray();
             var batch = await ledger.Execute(Guid.NewGuid(),package,bytes,inputs,[],cancel.Token,
                 admitted:_ => cancel.Cancel()).WaitAsync(TimeSpan.FromSeconds(20));
+            Check(batch.DataFile?.Saved == true, "cancelled portable status " + batch.DataFile?.Message);
+            using var saved = new Ate.DataFiles.PortableData(batch.DataFile!.File!);
+            Check(saved.Stations.Length == inputs.Length && saved.Stations.All(s => s.Summary.State == SimpleSharp.TestEngine.TestRunState.Cancelled), "cancelled stations preserved");
             Check(!ledger.Blocked && batch.Results.Count == inputs.Length &&
                 batch.Results.All(r => r.State == SimpleSharp.TestEngine.TestRunState.Cancelled &&
                     !r.Steps.Any(s => s.Outputs.ContainsKey("value"))), "every admitted station has a real cancellation");

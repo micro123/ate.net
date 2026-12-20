@@ -6,6 +6,11 @@
     <SimpleSharpBaseTheme>Ate.Views.ConsoleTheme</SimpleSharpBaseTheme>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Ate.Studio.Mcp/StudioLink.cs" Link="Collaboration/StudioLink.cs" />
+    <!-- dotnet run on Studio alone needs the sibling HTTP process. Keep its
+         dependencies and runtime separate from the desktop application. -->
+    <ProjectReference Include="../Ate.Studio.Mcp.Http/Ate.Studio.Mcp.Http.csproj"
+                      ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
     <InternalsVisibleTo Include="Ate.Checks" />
     <PackageReference Include="ClosedXML" Version="0.105.0" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Communication.Serial/SimpleSharp.Communication.Serial.csproj" />

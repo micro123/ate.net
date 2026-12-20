@@ -4,74 +4,99 @@ using Ate
 component VariablePanel {
     viewmodel ConsoleViewModel
     Grid {
-        Margin: "8,0"
-        RowSpec: "*,30"
+        RowSpec: "*,24"
         TabControl Tabs {
-            ContentPadding: "0,6,0,0"
+            ContentPadding: "0,7,0,5"
             HeaderHeight: 34
             TabItem {
                 Header: "变量表"
                 Grid {
-                    RowSpec: "*,36,36,36,28"
-                    RowSpacing: 5
-                    DataGrid<int> Variables {
-                        ItemHeight: 34
-                        FrozenColumnCount: 1
-                        AlternatingRowBackground: theme.Surface
-                        ColumnDefinitions: [
-                            new DataGridColumn("name", "名称", 120),
-                            new DataGridColumn("type", "类型", 100),
-                            new DataGridColumn("scope", "作用域", 125),
-                            new DataGridColumn("expression", "表达式", 205),
-                            new DataGridColumn("value", "预览值", 112),
-                        ]
-                        SelectedKey: bind(VariableId, mode: TwoWay)
-                        repeat item: VariableRow in VariableRows key item.Id {
-                            DataGridRow {
-                                TextBlock { Text: Name; VerticalAlignment: Center }
-                                TextBlock { Text: Type; VerticalAlignment: Center }
-                                TextBlock { Text: Scope; VerticalAlignment: Center }
-                                TextBlock { Text: Expression; VerticalAlignment: Center }
-                                TextBlock { Text: Value; VerticalAlignment: Center }
+                    ColumnSpec: "*,292"
+                    ColumnSpacing: 9
+                    Border {
+                        use Sheet
+                        Padding: 0
+                        Grid {
+                            DataGrid<int> Variables {
+                                ItemHeight: 34
+                                FrozenColumnCount: 1
+                                AlternatingRowBackground: theme.StudioCanvas
+                                ColumnDefinitions: [
+                                    new DataGridColumn("name", "名称", 95),
+                                    new DataGridColumn("value", "预览值", 95),
+                                    new DataGridColumn("expression", "表达式", 142),
+                                    new DataGridColumn("type", "类型", 90),
+                                    new DataGridColumn("scope", "作用域", 104),
+                                ]
+                                SelectedKey: bind(VariableId, mode: TwoWay)
+                                repeat item: VariableRow in VariableRows key item.Id {
+                                    DataGridRow {
+                                        TextBlock { Text: Name; VerticalAlignment: Center }
+                                        TextBlock { Text: Value; VerticalAlignment: Center; Foreground: theme.Accent }
+                                        TextBlock { Text: Expression; VerticalAlignment: Center }
+                                        TextBlock { Text: Type; VerticalAlignment: Center }
+                                        TextBlock { Text: Scope; VerticalAlignment: Center }
+                                    }
+                                }
+                            }
+                            Panel {
+                                Visible: !HasVariables
+                                IsHitTestVisible: false
+                                VerticalAlignment: Center
+                                HorizontalAlignment: Center
+                                Spacing: 6
+                                Border EmptyIcon { Height: 26; Width: 26; HorizontalAlignment: Center }
+                                TextBlock { use SectionTitle; Text: "还没有变量"; HorizontalAlignment: Center }
+                                TextBlock { Text: "先在右侧求值，再新增变量"; FontSize: 13; Foreground: theme.MutedForeground }
                             }
                         }
                     }
-                    Grid {
-                        Grid.Row: 1
-                        ColumnSpec: "42,*,104,62,*"
-                        ColumnSpacing: 6
-                        IsEnabled: !Busy
-                        TextBlock { Text: "名称"; VerticalAlignment: Center }
-                        TextBox NameInput { Grid.Column: 1; Text: bind(VariableName, mode: TwoWay) }
-                        Button TypeKey { Grid.Column: 2; Text: VariableType; on Click: bind(NextTypeCommand) }
-                        TextBlock { Grid.Column: 3; Text: "作用域"; VerticalAlignment: Center }
-                        TextBox ScopeInput { Grid.Column: 4; Text: bind(VariableScope, mode: TwoWay) }
+                    Border {
+                        Grid.Column: 1
+                        use Sheet
+                        Grid {
+                            IsEnabled: !Busy
+                            RowSpec: "25,32,32,32,32,*,34"
+                            ColumnSpec: "56,*"
+                            RowSpacing: 6
+                            TextBlock { Grid.ColumnSpan: 2; use SectionTitle; Text: "变量与表达式"; FontSize: 16 }
+                            TextBlock { Grid.Row: 1; Text: "名称"; VerticalAlignment: Center }
+                            TextBox NameInput { Grid.Row: 1; Grid.Column: 1; Text: bind(VariableName, mode: TwoWay) }
+                            TextBlock { Grid.Row: 2; Text: "作用域"; VerticalAlignment: Center }
+                            TextBox ScopeInput { Grid.Row: 2; Grid.Column: 1; Text: bind(VariableScope, mode: TwoWay); ToolTipText: "project、station 或 group:main" }
+                            TextBlock { Grid.Row: 3; Text: "类型"; VerticalAlignment: Center }
+                            Button TypeKey { Grid.Row: 3; Grid.Column: 1; use SubtleKey; Text: VariableType; ToolTipText: "切换变量类型"; on Click: bind(NextTypeCommand) }
+                            TextBlock { Grid.Row: 4; Text: "表达式"; VerticalAlignment: Center }
+                            Grid {
+                                Grid.Row: 4
+                                Grid.Column: 1
+                                ColumnSpec: "*,58"
+                                ColumnSpacing: 5
+                                TextBox ExpressionInput { Text: bind(VariableExpression, mode: TwoWay) }
+                                Button PreviewKey { Grid.Column: 1; use SubtleKey; Text: "求值"; on Click: bind(PreviewVariableCommand) }
+                            }
+                            ScrollViewer {
+                                Grid.Row: 5
+                                Grid.ColumnSpan: 2
+                                TextBlock { Text: "可用 station、stationIndex、serial"; Wrap: true; FontSize: 13; Foreground: theme.StudioHint }
+                            }
+                            Grid {
+                                Grid.Row: 6
+                                Grid.ColumnSpan: 2
+                                ColumnSpec: "66,*,*"
+                                ColumnSpacing: 6
+                                Button DeleteKey { use RemoveKeyStyle; Text: "删除"; IsEnabled: HasVariables; on Click: bind(RemoveVariableCommand) }
+                                Button EditKey { Grid.Column: 1; Text: "更新选中"; IsEnabled: HasVariables; on Click: bind(UpdateVariableCommand) }
+                                Button AddKey { Grid.Column: 2; use PrimaryKey; Text: "新增变量"; on Click: bind(AddVariableCommand) }
+                            }
+                        }
                     }
-                    Grid {
-                        Grid.Row: 2
-                        ColumnSpec: "64,*,90"
-                        ColumnSpacing: 6
-                        IsEnabled: !Busy
-                        TextBlock { Text: "表达式"; VerticalAlignment: Center }
-                        TextBox ExpressionInput { Grid.Column: 1; Text: bind(VariableExpression, mode: TwoWay) }
-                        Button PreviewKey { Grid.Column: 2; Text: "求值"; on Click: bind(PreviewVariableCommand) }
-                    }
-                    Grid {
-                        Grid.Row: 3
-                        ColumnSpec: "*,*,*"
-                        ColumnSpacing: 6
-                        IsEnabled: !Busy
-                        Button AddKey { use PrimaryKey; Text: "新增变量"; on Click: bind(AddVariableCommand) }
-                        Button EditKey { Grid.Column: 1; Text: "更新选中"; on Click: bind(UpdateVariableCommand) }
-                        Button DeleteKey { Grid.Column: 2; Text: "删除选中"; on Click: bind(RemoveVariableCommand) }
-                    }
-                    TextBlock { Grid.Row: 4; Text: "作用域    project    /    station    /    group:main    ·    内置 station、stationIndex、serial"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
                 }
             }
             TabItem {
                 Header: "步骤绑定"
                 Grid {
-                    RowSpec: "*,28,36,36,36"
+                    RowSpec: "*,26,32,32,34"
                     RowSpacing: 5
                     DataGrid<int> Bindings {
                         ItemHeight: 34
@@ -90,7 +115,7 @@ component VariablePanel {
                             }
                         }
                     }
-                    TextBlock { Grid.Row: 1; Text: BindingTitle; Foreground: theme.Accent; VerticalAlignment: Center }
+                    TextBlock { Grid.Row: 1; use SectionTitle; Text: BindingTitle; Foreground: theme.Accent; FontSize: 15 }
                     Grid {
                         Grid.Row: 2
                         ColumnSpec: "48,*,78,*"
@@ -114,12 +139,12 @@ component VariablePanel {
                     Grid {
                         Grid.Row: 4
                         ColumnSpec: "*,128"
-                        TextBlock { Text: "留空使用原值。已禁用步骤不会被表达式重新启用。"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                        TextBlock { use Meta; Text: "留空使用原值。已禁用步骤不会被表达式重新启用。"; Foreground: theme.MutedForeground; VerticalAlignment: Center }
                         Button BindKey { Grid.Column: 1; Text: "应用绑定"; use PrimaryKey; IsEnabled: !Busy; on Click: bind(ApplyBindingsCommand) }
                     }
                 }
             }
         }
-        TextBlock { Grid.Row: 1; Text: VariableInfo; VerticalAlignment: Center }
+        TextBlock { Grid.Row: 1; use Meta; Text: VariableInfo; Foreground: theme.Accent }
     }
 }

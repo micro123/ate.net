@@ -29,6 +29,31 @@ return DesktopThread.Run(() =>
         if (args.Contains("--remote-runner-ui")) { StationChecks.RemoteRunnerUI(root, output, args); return 0; }
         if (args.Contains("--remote-debug")) { StationChecks.DebugRemote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--remote")) { StationChecks.Remote(root).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--studio-mcp",var adapter]) { VisualChecks.StudioMcp(root,adapter).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--studio-mcp-http",var httpAdapter])
+        { VisualChecks.StudioMcpHttp(root,httpAdapter).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--studio-mcp-http-ui",..])
+        { VisualChecks.HttpDesktop(root,args.Contains("--capture")); return 0; }
+        if (args is ["--studio-mcp-http-python",var pythonAdapter])
+        { VisualChecks.HttpPython(root,pythonAdapter).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--studio-mcp-http-codex",var codexAdapter,var cli])
+        { VisualChecks.HttpCodex(root,codexAdapter,cli).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--workflow-temperature-http",var httpPath,var httpTemplate,var httpSource,..])
+        {
+            VisualChecks.TemperatureWorkflow(root,httpPath,httpTemplate,httpSource,http:true).GetAwaiter().GetResult();
+            if (args.Contains("--studio")) VisualChecks.TemperaturePreview(root,httpTemplate,false);
+            return 0;
+        }
+        if (args is ["--workflow",var workflowAdapter,..])
+        { VisualChecks.Workflows(root,workflowAdapter,args); return 0; }
+        if (args is ["--workflow-temperature",var clientPath,var templateFile,var sourceFile,..])
+        {
+            VisualChecks.TemperatureWorkflow(root,clientPath,templateFile,sourceFile).GetAwaiter().GetResult();
+            if (args.Contains("--capture") || args.Contains("--studio"))
+                VisualChecks.TemperaturePreview(root,templateFile,args.Contains("--capture"));
+            return 0;
+        }
+        if (args.Contains("--test-data")) { VisualChecks.TestData(root); return 0; }
         if (args.Contains("--runner-core")) { StationChecks.Core(root); return 0; }
         if (args.Contains("--device-project")) { StationChecks.DeviceProject(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--device-module")) { StationChecks.DeviceModule(root).GetAwaiter().GetResult(); return 0; }
@@ -70,6 +95,7 @@ return DesktopThread.Run(() =>
         }
         if (args.Contains("--stations")) { StationChecks.Run(root, output, args); return 0; }
         if (args.Contains("--desktop")) { VisualChecks.Desktop(root, output, args); return 0; }
+        if (args.Contains("--studio-views")) { VisualChecks.StudioViews(root, args.Contains("--capture")); return 0; }
         if (args.Contains("--private-outputs")) { VisualChecks.PrivateOutputs(root); return 0; }
         if (args.Contains("--delivery-retry")) { ReportDeliveryChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--group-views")) { VisualChecks.ViewUpgrade(root,args); return 0; }

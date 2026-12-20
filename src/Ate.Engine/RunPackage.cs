@@ -204,14 +204,15 @@ public sealed class RunPackage
         if (!checks.SequenceEqual(Operation.Checks))
             throw new InvalidOperationException("必须按操作台流程逐项确认后再启动。");
         Task<BatchResult> Execute() => RunAdmitted(storage, snapshot, token, completed, checks, reading, admitted);
-        return Stations.Independent ? Stations.Dispatch(snapshot[0], token, Execute) : Execute();
+        return DataFiles.DataExport.Finish(Stations.Independent ? Stations.Dispatch(snapshot[0], token, Execute) : Execute());
     }
 
-    private Task<BatchResult> RunAdmitted(string storage, StationInput[] snapshot, CancellationToken token,
+    private async Task<BatchResult> RunAdmitted(string storage, StationInput[] snapshot, CancellationToken token,
         Action<SimpleSharp.TestEngine.TestRunResult>? completed, string[] checks, Action<NodeEvent>? reading, Action? admitted)
     {
         token.ThrowIfCancellationRequested();
-        return ExecutePrepared(storage, snapshot, token, completed, reading, () =>
+        using var capacity = DataFiles.StorageBudget.Original(storage, snapshot.Length, token);
+        return await ExecutePrepared(storage, snapshot, token, completed, reading, () =>
         {
             OperatorAdmission? prepared = null;
             if (_designed)
@@ -246,8 +247,8 @@ public sealed class RunPackage
         token.ThrowIfCancellationRequested();
         var admission = admit();
         if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed,
-            admission: admission, reading: reading, approved: approved, stationsPlan: Stations);
+            admission: admission, reading: reading, approved: approved, stationsPlan: Stations, registered:registered, packageId:PackageId);
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,
-            completed ?? (_ => { }), Release.Name, admission: admission, stationsPlan: Stations);
+            completed ?? (_ => { }), Release.Name, admission: admission, stationsPlan: Stations, registered:registered);
     }
 }

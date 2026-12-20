@@ -10,13 +10,20 @@ namespace Ate.GuiAutomation.Runtime;
 
 internal sealed record GuiTarget(string Id, Guid EnrollmentId, string? StoreId, string ControlHost, string Alias, string Application,
     string Endpoint, int PolicyVersion, bool ExclusiveControlVerified, bool DurableStorageVerified, bool AllowCapture,
-    byte WindowKind, string? Title);
+    byte WindowKind, string? Title)
+{
+    public string? CommitDirectory { get; init; }
+    public bool IndependentStorageVerified { get; init; }
+}
 
 internal sealed record GuiPackage(string Format, string ProjectId, string TargetAlias, byte[] Plan, string Id, int Version,
     string ContentId, int StepsVersion, string[] RequiredOperations);
 
 internal sealed record GuiApproval(string PackageId, string ProjectId, string PlanId, int PlanVersion, string ContentId,
-    int TargetPolicyVersion, int StepsVersion, Dictionary<string, string> Implementations);
+    int TargetPolicyVersion, int StepsVersion, Dictionary<string, string> Implementations)
+{
+    public string[] Targets { get; init; } = [];
+}
 
 internal static partial class GuiConfiguration
 {
@@ -103,6 +110,9 @@ internal static partial class GuiConfiguration
     internal static T Decode<T>(ReadOnlySpan<byte> bytes) => JsonSerializer.Deserialize<T>(bytes, Json) ?? throw new InvalidDataException();
     internal static string Digest(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
+    internal static string TargetDigest(GuiTarget target) => Digest(JsonSerializer.SerializeToUtf8Bytes(
+        target with { Endpoint = CanonicalEndpoint(target.Endpoint) }, Json));
+
     internal static GuiApproval VerifyPackage(string root, ReadOnlyMemory<byte> image, GuiPackage package,
         GuiTarget target, GuiComponentIdentity identity)
     {
@@ -115,7 +125,10 @@ internal static partial class GuiConfiguration
         string approvals = Path.Combine(root, "approvals");
         VerifyDirectory(approvals);
         var approved = Read<GuiApproval>(Path.Combine(approvals, id + ".json"), 64 * 1024);
-        if (approved.PackageId != id || approved.ProjectId != package.ProjectId || approved.PlanId != package.Id ||
+        if (approved.Targets is not { Length: > 0 and <= 1024 } ||
+            approved.Targets.Distinct(StringComparer.Ordinal).Count() != approved.Targets.Length ||
+            !approved.Targets.Contains(TargetDigest(target), StringComparer.Ordinal) ||
+            approved.PackageId != id || approved.ProjectId != package.ProjectId || approved.PlanId != package.Id ||
             approved.PlanVersion != package.Version || approved.ContentId != package.ContentId || approved.TargetPolicyVersion != target.PolicyVersion ||
             approved.StepsVersion != package.StepsVersion || approved.Implementations.Count != identity.ImplementationDigests.Count ||
             approved.Implementations.Any(pair => identity.ImplementationDigests.GetValueOrDefault(pair.Key) != pair.Value))

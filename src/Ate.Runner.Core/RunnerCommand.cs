@@ -23,7 +23,7 @@ internal static class RunnerCommand
         {
             if (args is ["--domains"]) return DomainCatalog.ListCommand();
             if (args is ["--device-extensions", ..]) return Extensions.DeviceCommands.Run(args[1..]);
-            if (args is ["--run-gui" or "--gui-recover" or "--gui-initialize" or "--gui-pack", ..])
+            if (args is ["--run-gui" or "--gui-preview" or "--gui-recover" or "--gui-initialize" or "--gui-pack", ..])
                 return await RunGui(args, GuiAutomationHost.Current);
             if (args is ["--manage", var root, _, ..]) return await LocalControl.Send(root, args[2..]);
             StationProfile? profile = null;
@@ -78,6 +78,11 @@ internal static class RunnerCommand
                 context => { context.Cancel = true; cancellation.Cancel(); });
         try
         {
+            if (args is ["--gui-preview", var previewTarget] && !string.IsNullOrWhiteSpace(previewTarget))
+            {
+                Console.WriteLine(await host.Runtime.PreviewAsync(previewTarget,cancellation.Token));
+                return 0;
+            }
             if (args is ["--gui-recover", var recoveryTarget] && !string.IsNullOrWhiteSpace(recoveryTarget))
             {
                 Console.WriteLine(await host.Runtime.InspectRecoveryAsync(recoveryTarget, cancellation.Token));
@@ -94,6 +99,8 @@ internal static class RunnerCommand
                 Console.WriteLine(host.Runtime.Pack(source, project, packageTarget, destination));
                 return 0;
             }
+            bool previewFirst = args is ["--run-gui",_,_,_,"--preview-first"];
+            if (previewFirst) args = args[..4];
             if (args is not ["--run-gui", var package, var target, var serial] ||
                 string.IsNullOrWhiteSpace(target) || string.IsNullOrWhiteSpace(serial))
                 throw new ArgumentException("用法：--run-gui <package> <target-id> <serial> 或 --gui-recover <target-id>");
@@ -102,7 +109,7 @@ internal static class RunnerCommand
             using (var json = JsonDocument.Parse(bytes))
                 if (PackageFormat.Read(json.RootElement) != PackageFormat.Gui)
                     throw new InvalidDataException("此入口仅接受 GUI 运行包。");
-            var result = await host.Runtime.RunAsync(new(bytes, target, serial), cancellation.Token);
+            var result = await host.Runtime.RunAsync(new(bytes, target, serial) { PreviewFirst=previewFirst }, cancellation.Token);
             Console.WriteLine(result.BatchId.ToString("D"));
             return result.ExitCode;
         }
@@ -174,6 +181,7 @@ internal static class RunnerCommand
         var batch = await ledger.Execute(Guid.NewGuid(), plan, bytes, inputs, [], default);
         ledger.Handoff(batch.Id);
         Console.WriteLine(batch.Directory);
+        if (batch.DataFile is { Saved:false } failed) Console.Error.WriteLine(failed.Message);
         if (batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
             r.Verdict is not (TestVerdict.Pass or TestVerdict.Fail))) return 3;
         return batch.Results.Any(r => r.Verdict == TestVerdict.Fail) ? 1 : 0;

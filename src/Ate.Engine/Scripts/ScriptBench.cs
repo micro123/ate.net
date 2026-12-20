@@ -20,7 +20,7 @@ public static class ScriptBench
         if (!StationProfile.ValidId(station) || string.IsNullOrWhiteSpace(serial) ||
             serial.Length > 48 || serial.Any(char.IsControl))
             throw new ArgumentException("无效工位或序列号。");
-        var batch = await ExecuteAsync(storage, project, [new(station, serial)], null, token, _ => {}, ScriptRelease.ValidName(projectName), debug, stepStarted: stepStarted);
+        var batch = await DataFiles.DataExport.Finish(ExecuteAsync(storage, project, [new(station, serial)], null, token, _ => {}, ScriptRelease.ValidName(projectName), debug, stepStarted: stepStarted));
         var result = batch.Results.Single();
         return new(new(batch.Id, result.StationRunId), result, batch.Directory);
     }
@@ -31,15 +31,18 @@ public static class ScriptBench
         RunData.Validate(inputs);
         if (ScriptRelease.Latest(storage, release.Name) != release)
             throw new InvalidOperationException("脚本发布版本已变化，请重新选择。");
-        return ExecuteAsync(storage, release.Source, inputs, release, token, completed, release.Name);
+        return DataFiles.DataExport.Finish(ExecuteAsync(storage, release.Source, inputs, release, token, completed, release.Name));
     }
 
     internal static async Task<BatchResult> ExecuteAsync(string storage, ScriptProject project, StationInput[] inputs,
         ScriptRelease? release, CancellationToken token, Action<TestRunResult> completed, string projectName, DebugPoint? debug = null, Guid? group = null, Guid? campaign = null,
-        Action<int>? stepStarted = null, OperatorAdmission? admission = null, StationPlan? stationsPlan = null)
+        Action<int>? stepStarted = null, OperatorAdmission? admission = null, StationPlan? stationsPlan = null,
+        Action<string, Guid>? registered = null)
     {
         if (admission == null) token.ThrowIfCancellationRequested();
         project.CheckSize();
+        using var capacity = admission == null && stationsPlan == null
+            ? DataFiles.StorageBudget.Original(storage,inputs.Length,token) : null;
         using var reservation = stationsPlan == null
             ? new BenchReservation(project.DevicePlan(), inputs.Select(s => s.Id), manual: false)
             : new BenchReservation(stationsPlan, inputs);
@@ -76,7 +79,11 @@ public static class ScriptBench
                     Purpose: release == null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
                     Report: new("js", 1, "脚本工程 / " + (release?.Name ?? "仿真调试")),
                     ReportDirectory: Path.Combine(folder, "reports", input.Id), ReportRequired: true);
-                var run = await submissions[input.Id].Run(host,input,plan,options,token,stationsPlan?.Submitted);
+                var run = await submissions[input.Id].Run(host,input,plan,options,token,(station,id) =>
+                {
+                    registered?.Invoke(station,id);
+                    stationsPlan?.Submitted?.Invoke(station,id);
+                });
                 if (sequences[input.Id].IsValueCreated) sequences[input.Id].Value.Dispose();
                 run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed(run);

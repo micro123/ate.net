@@ -26,7 +26,10 @@ component VisualShell {
                     Text: "文件"
                     MenuItem NewMenu { Shortcut: "Ctrl+N"; Text: "新建可视化工程" }
                     MenuItem FromBenchMenu { Text: "从设备配置新建工程…" }
+                    MenuItem WorkflowMenu { Text: "测试工作流…" }
+                    MenuItem WorkflowMcpMenu { Text: "新建工作流并启动本机 MCP" }
                     MenuItem OpenMenu { Shortcut: "Ctrl+O"; Text: "打开工程…" }
+                    MenuItem DataMenu { Text: "打开测试数据…" }
                     MenuItem SaveMenu { Shortcut: "Ctrl+S"; Text: "保存工程" }
                     MenuItem SaveAsMenu { Text: "另存为…"; Shortcut: "Ctrl+Shift+S" }
                     MenuItem RecentMenu { Text: "最近工程" }
@@ -43,12 +46,15 @@ component VisualShell {
                 }
                 MenuButton {
                     Text: "视图"
+                    MenuItem AgentMenu { Text: "Agent 协作…" }
+                    MenuItem GuideMenu { Text: "使用引导"; Shortcut: "F1" }
+                    MenuItem { IsSeparator: true }
                     MenuItem StationMenu { Text: "工位与仪器…" }
                     MenuItem DeviceBenchMenu { Text: "设备与通信…" }
                     MenuItem DriverWorkspaceMenu { Text: "驱动开发…" }
                     MenuItem DeviceExtensionsMenu { Text: "设备扩展管理" }
-                    MenuItem ThemeMenu { Text: "切换主题 · 蓝色 / 青绿"; Shortcut: "Ctrl+Alt+T" }
-                    MenuItem GuideMenu { Text: "使用引导"; Shortcut: "F1" }
+                    MenuItem { IsSeparator: true }
+                    MenuItem ThemeMenu { Text: "切换为青绿主题"; Shortcut: "Ctrl+Alt+T" }
                     MenuItem ResetMenu { Text: "恢复默认停靠布局" }
                 }
                 MenuButton {
@@ -71,7 +77,7 @@ component VisualShell {
                 ColumnSpacing: 8
                 Margin: "10,0"
                 TextBlock HeaderProject { Wrap: false; ScrollOnOverflow: true; Foreground: theme.MutedForeground; VerticalAlignment: Center }
-                TextBlock Header { Grid.Column: 1; Wrap: false; Foreground: theme.MutedForeground; VerticalAlignment: Center }
+                TextBlock Header { Grid.Column: 1; ScrollOnOverflow: true; Wrap: false; Foreground: theme.MutedForeground; VerticalAlignment: Center }
             }
         }
         Toolbar MainBar {
@@ -93,6 +99,7 @@ component VisualShell {
             Button Stop { use WorkKey; Text: "停止"; Width: 60 }
             Button Check { use WorkKey; Text: "检查"; Width: 60 }
             Separator { Orientation: Vertical; Margin: "5,9" }
+            Button WorkflowMcp { use WorkKey; Text: "启动 MCP"; Width: 98; ToolTipText: "新建空白测试工作流，启动本机开发服务（固定端口 7463，免令牌）" }
             Button Publish { use PrimaryKey; Foreground: theme.OnAccent; Text: "发布运行包"; Width: 106 }
             Button Example { use WorkKey; Text: "载入示例"; Width: 86 }
             Button Scripts { use WorkKey; Text: "脚本工具"; Width: 86 }
@@ -116,7 +123,7 @@ component VisualShell {
                     [second] DockGroupLayout { GroupId: "properties"; Items: ["inspector"] }
                 }
             }
-            DockItem {
+            DockItem ProjectPane {
                 ItemId: "project"; Title: "工程资源管理器"; CanClose: false
                 Border {
                     BackgroundColor: theme.Surface
@@ -168,6 +175,18 @@ component VisualShell {
         Border RemotePage {
             Grid.Row: 2
             Visible: false; BackgroundColor: theme.WindowBackground
+        }
+        Border DataWorkspace {
+            Grid.Row: 1; Grid.RowSpan: 2
+            Visible: false; BackgroundColor: theme.Surface
+        }
+        Border Collaboration {
+            Grid.Row: 1; Grid.RowSpan: 2
+            Visible: false; BackgroundColor: theme.Surface
+        }
+        Border WorkflowArea {
+            Grid.Row: 1; Grid.RowSpan: 2
+            Visible: false; BackgroundColor: theme.Surface
         }
         Border StationSettings {
             Grid.Row: 1; Grid.RowSpan: 3

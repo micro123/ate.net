@@ -31,6 +31,14 @@ public sealed record ArchivedRun(TestRunResult Run, Trace? Trace, string Evidenc
 
 public sealed class RunArchive(string storage)
 {
+    internal string BatchDirectory(Guid batch) => Path.Combine(storage, batch.ToString("N"));
+
+    internal async Task<TestRunResult[]> ListLocked(Guid batch)
+    {
+        await using var data = Open(batch);
+        return TestHistory.RunIds(data).Select(id => TestHistory.Open(data, id)).ToArray();
+    }
+
     private string Data(Guid batch) => Path.Combine(storage, batch.ToString("N"), "data");
 
     private TestDataStore Open(Guid batch)
@@ -42,7 +50,7 @@ public sealed class RunArchive(string storage)
 
     // Only managed Runner directories have this sidecar. Legacy/Studio archives
     // remain readable in place without creating any new files next to them.
-    private IDisposable? Enter(Guid batch)
+    internal IDisposable? Enter(Guid batch)
     {
         string state = RunnerPaths.State(storage);
         if (!Directory.Exists(state)) return null;
@@ -54,14 +62,14 @@ public sealed class RunArchive(string storage)
 
     // The caller holds the batch lock. Keep a single, consistent index open
     // and release each station's waveforms before reading the next station.
-    internal async IAsyncEnumerable<ArchivedRun> ReadBatchLocked(Guid batch, int stations, Guid[]? expected)
+    internal async IAsyncEnumerable<ArchivedRun> ReadBatchLocked(Guid batch, int stations, Guid[]? expected, bool portable = false)
     {
         await using var data = Open(batch);
         var ids = TestHistory.RunIds(data).ToArray();
         if (ids.Length != stations || expected != null && !ids.Order().SequenceEqual(expected.Order()))
             throw new InvalidDataException("批次的工位运行号不完整或冲突。");
         foreach (var id in ids)
-            yield return await ReadStation(data, new(batch, id)).ConfigureAwait(false);
+            yield return await ReadStation(data, new(batch, id), portable).ConfigureAwait(false);
     }
 
     public async Task<RunIndex> SearchAsync(string filter, DateTimeOffset? from = null, DateTimeOffset? until = null)
@@ -106,7 +114,7 @@ public sealed class RunArchive(string storage)
         return await ReadStation(data, key).ConfigureAwait(false);
     }
 
-    private async Task<ArchivedRun> ReadStation(TestDataStore data, RunKey key)
+    private async Task<ArchivedRun> ReadStation(TestDataStore data, RunKey key, bool portable = false)
     {
         var jobs = new TestReportService(data).Jobs(key.Run);
         bool verified = jobs.Any(TestReports.VerifyDelivery);
@@ -142,7 +150,7 @@ public sealed class RunArchive(string storage)
         }
         string evidence = problems.Count > 0 ? "缺失或损坏  " + string.Join("、", problems.Distinct())
             : $"附件 {files.Count} 件    证据{(run.EvidenceComplete ? "完整" : "待复核")}";
-        var journal = data.ReadEvents(key.Run);
+        IReadOnlyList<TestRunEvent> journal = portable ? [] : data.ReadEvents(key.Run);
         var events = journal.Select(e =>
             $"#{e.Sequence}   {e.Utc.ToLocalTime():HH:mm:ss.fff}   {e.Kind}   {e.Invocation?.StepPath}   {e.Message}").ToArray();
         return new(run, traces.FirstOrDefault(), evidence, events, verified)
