@@ -16,47 +16,24 @@ internal sealed class PublicValues(ZipArchive zip, Guid run)
 
     internal void Project(Guid call, string port, OutputType schema, TestValue value)
     {
-        // Includes both public type projection and recursive removal of persisted
-        // private placeholders. Never serialize the original value or declaration.
-        Visit(schema.PublicType(),schema.Project(value),port);
-        void Visit(OutputType type,TestValue v,string path)
+        var snapshot = schema.ProjectSnapshot(value);
+        foreach (var leaf in snapshot.Leaves(port,
+            expand: t => t.Signature.Kind is not (nameof(OutputKind.Progress) or nameof(OutputKind.Evidence)),
+            include: (parent, field) => parent.Signature.Kind != nameof(OutputKind.Measurement) ||
+                field.Name is "value" or "verdict"))
         {
-            void Record(TestValue row,string prefix)
-            {
-                foreach (var f in type.VisibleFields)
-                    Visit(f.Type,row.Fields.GetValueOrDefault(f.Key) ?? TestValue.Null,prefix+"/"+f.Key);
-            }
-            if (v.Kind != TestValueKind.Null)
-            {
-                if (type.Kind == OutputKind.Table)
-                {
-                    foreach (var row in v.Items)
-                        Record(row,path+"["+Uri.EscapeDataString(row.Fields[type.RowKey!].Text!)+"]");
-                    return;
-                }
-                if (type.Kind == OutputKind.Record) { Record(v,path); return; }
-                if (type.Kind == OutputKind.List)
-                {
-                    for (int i=0;i<v.Items.Count;i++) Visit(type.Element!,v.Items[i],$"{path}[{i}]");
-                    return;
-                }
-                if (type.Kind == OutputKind.Measurement)
-                {
-                    foreach (var key in new[] { "value","verdict" })
-                        Visit(type.Field(key).Type,v.Fields[key],path+"/"+key);
-                    return;
-                }
-            }
+            var type = leaf.Schema.Signature;
+            var v = leaf.Value ?? TestValue.Null;
             string? text = v.Kind switch
             {
                 TestValueKind.Number => v.Number.ToString("R",CultureInfo.InvariantCulture),
                 TestValueKind.Boolean => v.Boolean ? "true" : "false",
-                TestValueKind.Text when type.Kind is OutputKind.Identifier or OutputKind.Verdict or
-                    OutputKind.Choice or OutputKind.Status or OutputKind.Timestamp => v.Text,
+                TestValueKind.Text when type.Kind is nameof(OutputKind.Identifier) or nameof(OutputKind.Verdict) or
+                    nameof(OutputKind.Choice) or nameof(OutputKind.Status) or nameof(OutputKind.Timestamp) => v.Text,
                 TestValueKind.Null => null,
                 _ => "已隐去"
             };
-            var cell = new PublicCell(run,call,path,type.Identity,type.Kind.ToString(),type.Unit,text);
+            var cell = new PublicCell(run,call,leaf.Path,type.Identity,type.Kind,type.Unit,text);
             int size = JsonSerializer.SerializeToUtf8Bytes(cell,Json).Length+1;
             Require(size < MaxBlock-2);
             if (_rows.Count == 200 || _size+size > MaxBlock-2) Flush();

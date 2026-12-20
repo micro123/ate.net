@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using SimpleSharp.TestEngine;
+using SimpleSharp.TestEngine.Results;
 
 namespace Ate.Outputs;
 
@@ -185,51 +186,52 @@ public sealed record OutputType(string Owner, string Key, int Version, OutputKin
         };
     }
 
-    public TestValue Project(TestValue value, bool nullable = false)
+    internal ResultProjection Projection(bool nullable = false)
     {
         Validate();
-        try { Port("result", nullable: nullable).Validate(value); }
-        catch (TestPlanException e) { throw new InvalidDataException($"{Identity} 类型、单位或必填字段不匹配 · {e.Path}", e); }
-        return Strip(value);
+        return new(Port("result", nullable: nullable), Descriptor());
     }
 
-    private TestValue Strip(TestValue v)
+    private ResultDescriptor Descriptor() => new(ValueSignature.Of(this).Signature(), RowKey, StableRows,
+        Kind is OutputKind.Record or OutputKind.Table or OutputKind.Measurement
+            ? SelectableFields().ToDictionary(f => f.Key, f => f.Type.Descriptor(), StringComparer.Ordinal) : null,
+        Element?.Descriptor());
+
+    public TestValue Project(TestValue value, bool nullable = false)
     {
-        if (v.Kind == TestValueKind.Null) return v;
-        TestValue Row(TestValue row) => TestValue.Record(VisibleFields.Where(f => row.Fields.ContainsKey(f.Key))
-            .Select(f => KeyValuePair.Create(f.Key, f.Type.Strip(row.Fields[f.Key]))));
-        switch (Kind)
+        ArgumentNullException.ThrowIfNull(value);
+        return ProjectSnapshot(value, nullable).Value!;
+    }
+
+    internal ResultSnapshot ProjectSnapshot(TestValue? value, bool nullable = false, string source = "", long revision = 0)
+    {
+        try { return Projection(nullable).Project(value, source, revision, CheckValue); }
+        catch (TestPlanException e) { throw new InvalidDataException($"{Identity} 类型、单位或必填字段不匹配 · {e.Path}", e); }
+    }
+
+    // These rules describe product semantics. The shared projector owns shape, visibility and row keys.
+    private static void CheckValue(ResultSchema schema, TestValue v)
+    {
+        switch (schema.Signature.Kind)
         {
-            case OutputKind.Table:
-                HashSet<string> seen = new(StringComparer.Ordinal);
-                foreach (var row in v.Items)
-                {
-                    string key = row.Fields[RowKey!].Text!;
-                    if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || key.Any(char.IsControl) || !seen.Add(key))
-                        throw new InvalidDataException($"{Identity} 行键为空、过长或重复");
-                }
-                return TestValue.List(v.Items.Select(Row));
-            case OutputKind.Record: return Row(v);
-            case OutputKind.List: return TestValue.List(v.Items.Select(Element!.Strip));
-            case OutputKind.Measurement:
+            case nameof(OutputKind.Measurement):
                 if (v.Fields["value"].Kind == TestValueKind.Null && v.Fields["verdict"].Text is "Pass" or "Fail")
                     throw new InvalidDataException("缺测不能判为合格或超限");
                 break;
-            case OutputKind.Progress:
+            case nameof(OutputKind.Progress):
                 double count = v.Fields["done"].Number;
                 var total = v.Fields["total"];
                 if (!double.IsInteger(count) || total.Kind != TestValueKind.Null &&
                     (!double.IsInteger(total.Number) || count > total.Number)) throw new InvalidDataException("进度无效");
                 break;
-            case OutputKind.Timestamp:
+            case nameof(OutputKind.Timestamp):
                 if (!DateTimeOffset.TryParseExact(v.Text, "O", System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.None, out _))
                     throw new InvalidDataException("时间戳需要包含时区的往返格式");
                 break;
-            case OutputKind.Series or OutputKind.Channel:
+            case nameof(OutputKind.Series) or nameof(OutputKind.Channel):
                 if (string.IsNullOrWhiteSpace(v.Text)) throw new InvalidDataException("缺少通道引用");
                 break;
         }
-        return v;
     }
 }

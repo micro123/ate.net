@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using SimpleSharp.TestEngine.Results;
 
 namespace Ate.Outputs;
 
@@ -21,14 +22,8 @@ public sealed record ViewWindow(double Start, double End, string Unit)
     public (int First, int Last) Select(MeasurementSeries series) =>
         series.Range(Unit == "s" ? Start * 1000 : Start, Unit == "s" ? End * 1000 : End);
 
-    public void Validate(OutputType t)
-    {
-        if (!t.Trace || !double.IsFinite(Start) || !double.IsFinite(End) || Start > End ||
-            (t.TimeAxis ? Unit is not ("s" or "ms") :
-                Unit != "#" || !double.IsInteger(Start) || !double.IsInteger(End)) ||
-            Unit == "s" && (!double.IsFinite(Start * 1000) || !double.IsFinite(End * 1000)))
-            throw new InvalidDataException(t.TimeAxis ? "区间需要原始时基 s 或 ms" : "仅允许样本序号 #");
-    }
+    public void Validate(OutputType t) =>
+        new ResultWindow(Start, End, Unit).Validate(ValueSignature.Of(t).Signature().Axis);
 }
 
 public sealed record RowSelection(string Table, string SelectedBy = "", string Fixed = "");
@@ -37,6 +32,9 @@ public sealed record ValueSignature(string Owner, string Key, int Version, Outpu
 {
     public static ValueSignature Of(OutputType type) =>
         new(type.Owner, type.Key, type.Version, type.Kind, type.Unit, type.TimeAxis);
+    internal ResultSignature Signature() =>
+        new(Owner, Key, Version, Kind.ToString(), Unit,
+            TimeAxis ? ResultAxis.Time : Kind is OutputKind.Series or OutputKind.Channel ? ResultAxis.Sample : ResultAxis.None);
     public string Describe() => $"{Owner}.{Key}@{Version} {Kind} {Unit}" + (TimeAxis ? " 时间轴" : "");
 }
 
@@ -71,43 +69,18 @@ public sealed record ViewSelection(OutputAddress Source, string Field, ValueSign
         var t = port.Type;
         if (Source != port.Address(Source.Station))
             throw new InvalidDataException($"需要 {Source.Owner}.{Source.Type}@{Source.Version} / {Source.Invocation}，实际 {t.Identity} / latestCompleted");
-        string path = "";
-        var picks = new Queue<RowSelection>(Rows ?? []);
-        foreach (string key in Parts(Field))
-        {
-            if (t.Kind == OutputKind.Table)
-            {
-                if (!picks.TryDequeue(out var pick) || pick?.Table != path || pick.Fixed == null || pick.SelectedBy == null ||
-                    (pick.SelectedBy == "") == (pick.Fixed == ""))
-                    throw new InvalidDataException($"表 {path} 请选择跟随表格或固定行键");
-                if (pick.Fixed != "")
-                {
-                    if (!t.StableRows || string.IsNullOrWhiteSpace(pick.Fixed) || pick.Fixed.Length > 128 || pick.Fixed.Any(char.IsControl))
-                        throw new InvalidDataException($"表 {path} 不允许固定该行键");
-                }
-                else linked?.Invoke(pick);
-            }
-            t = t.Field(key).Type;
-            path = path == "" ? key : path + "." + key;
-        }
-        if (picks.Count != 0) throw new InvalidDataException("多余的行选择");
-        void Compare(string field, ValueSignature expected, OutputType actual)
-        {
-            var got = ValueSignature.Of(actual);
-            if (expected == null || expected != got)
-                throw new InvalidDataException($"{field} 需要 {expected?.Describe()}，实际 {got.Describe()}");
-        }
-        Compare(Field,Expected,t);
-        if (Columns != null)
-        {
-            if (t.Kind is not (OutputKind.Table or OutputKind.Record) ||
-                Columns is not { Length: > 0 and <= 128 } || Columns.Any(c => c?.Key == null) ||
-                Columns.DistinctBy(c => c.Key).Count() != Columns.Length)
-                throw new InvalidDataException("可见列必须是互不重复的记录字段");
-            foreach (var col in Columns) Compare(col.Key,col.Expected,t.Field(col.Key).Type);
-        }
-        Window?.Validate(t);
-        return t;
+        // The product exposes selected measurement subfields but keeps progress and evidence opaque.
+        var target = TypeAt(t, Field);
+        if (Expected == null || Rows?.Any(r => r == null) == true ||
+            Columns != null && (target.Kind is not (OutputKind.Table or OutputKind.Record) ||
+                Columns.Length is < 1 or > 128 || Columns.Any(c => c?.Key == null || c.Expected == null)))
+            throw new InvalidDataException("选择的类型、行或列无效");
+        var selection = new ResultSelection(Field, Expected.Signature(),
+            Rows?.Select(r => new ResultRow(r.Table, r.SelectedBy, r.Fixed)).ToArray(),
+            Columns?.Select(c => new ResultColumn(c.Key, c.Expected.Signature())).ToArray(),
+            Window == null ? null : new(Window.Start, Window.End, Window.Unit));
+        selection.Check(t.Projection().Schema, pick => linked?.Invoke(new(pick.Table, pick.SelectedBy, pick.Fixed)));
+        return target;
     }
 
     public OutputCell Resolve(OutputCell cell, Func<string,string?> selected)

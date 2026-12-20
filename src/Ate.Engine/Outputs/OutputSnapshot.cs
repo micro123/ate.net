@@ -1,4 +1,5 @@
 using SimpleSharp.TestEngine;
+using SimpleSharp.TestEngine.Results;
 
 namespace Ate.Outputs;
 
@@ -21,7 +22,7 @@ public sealed record OutputCell(OutputType Type, TestValue? Value, string Reason
     public OutputCell Row(string? id)
     {
         if (Type.Kind != OutputKind.Table) throw new InvalidDataException("仅记录表可以选择行");
-        var row = Value?.Items.FirstOrDefault(x => x.Fields[Type.RowKey!].Text == id);
+        var row = ResultSelection.FindRow(Value, Type.RowKey!, id);
         var type = Type with { Kind = OutputKind.Record, RowKey = null, StableRows = false, DefaultView = null };
         return new(type, row, !HasValue ? Reason : id == null ? "请选择工况" : row == null ? "未找到工况 " + id : "");
     }
@@ -53,9 +54,9 @@ public sealed class OutputSnapshot
         TestVerdict verdict = TestVerdict.NotEvaluated, string reason = "",
         Func<string,CancellationToken,MeasurementSeries>? read = null, OutputQuality quality = OutputQuality.Current, IEnumerable<OutputNotice>? notices = null)
     {
-        type.Validate();
+        var snapshot = type.ProjectSnapshot(value, nullable: true, source: identity.Output, revision: identity.Revision);
         Identity = identity;
-        Root = new(type.PublicType(), value == null ? null : type.Project(value, nullable:true), reason);
+        Root = new(type.PublicType(), snapshot.Value, reason);
         Verdict = verdict;
         Reason = reason;
         Quality = quality;
