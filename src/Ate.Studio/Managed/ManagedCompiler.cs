@@ -3,7 +3,7 @@ using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Emit;
+using SimpleSharp.Scripting.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using CsKind = Microsoft.CodeAnalysis.CSharp.SyntaxKind;
 
@@ -11,6 +11,8 @@ namespace Ate.Scripts;
 
 public sealed record ManagedDiagnostic(int Id, string File, int Line, int Column, string Code, string Message)
 {
+    internal int? SourceStart { get; init; }
+    internal int SourceLength { get; init; }
     public string Location => $"{File}({Line},{Column})";
     public override string ToString() => $"{Location}  {Code}  {Message}";
 
@@ -27,19 +29,22 @@ internal sealed class ManagedCompileError(ManagedDiagnostic[] rows) : Exception(
 
 internal static class ManagedCompiler
 {
-    private static readonly UTF8Encoding Encoding = new(false, true);
-    private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.CSharp12);
-    private static readonly CSharpCompilationOptions Options = new(OutputKind.DynamicallyLinkedLibrary,
-        optimizationLevel: OptimizationLevel.Release, checkOverflow: true, deterministic: true,
-        nullableContextOptions: NullableContextOptions.Enable, generalDiagnosticOption: ReportDiagnostic.Error);
-    private static readonly EmitOptions Symbols = new(debugInformationFormat: DebugInformationFormat.PortablePdb);
-    private static readonly Lazy<(ImmutableArray<MetadataReference> References, string Digest)> Platform = new(ReadReferences);
-    private sealed record Sdk(string Code, ManagedBinary Binary, ImmutableArray<MetadataReference> References);
+    private static readonly CSharpModuleOptions Options = new()
+    {
+        LanguageVersion = LanguageVersion.CSharp12,
+        DocumentChecksum = SourceHashAlgorithm.Sha256,
+        Utf8Preamble = false,
+        CheckOverflow = true,
+        WarningsAsErrors = true,
+        PreserveInputOrder = true
+    };
+    private static readonly Lazy<(ImmutableArray<CSharpReference> References, string Digest)> Platform = new(ReadReferences);
+    private sealed record Sdk(string Code, ManagedBinary Binary, ImmutableArray<CSharpReference> References, CSharpCompilation Compilation);
     private static Sdk? _sdk;
 
-    private static (ImmutableArray<MetadataReference>, string) ReadReferences()
+    private static (ImmutableArray<CSharpReference>, string) ReadReferences()
     {
-        var references = ImmutableArray.CreateBuilder<MetadataReference>();
+        var references = ImmutableArray.CreateBuilder<CSharpReference>();
         var hashes = new StringBuilder();
         foreach (string name in ManagedImage.Framework)
         {
@@ -47,31 +52,28 @@ internal static class ManagedCompiler
                 ?? throw new InvalidDataException("Studio 缺少 .NET 10 引用程序集 " + name);
             var bytes = new byte[stream.Length];
             stream.ReadExactly(bytes);
-            references.Add(MetadataReference.CreateFromImage(bytes));
+            references.Add(CSharpReference.FromImage(bytes));
             hashes.Append(name).Append(ManagedContract.Hash(bytes));
         }
         return (references.ToImmutable(), ManagedContract.Hash(hashes.ToString()));
     }
 
-    private static SyntaxTree Parse(string file, string code, CancellationToken token) =>
-        CSharpSyntaxTree.ParseText(SourceText.From(code, Encoding, SourceHashAlgorithm.Sha256), ParseOptions, file, token);
-
     private static Sdk Generate(ManagedContract binding, bool debug, CancellationToken token)
     {
         var code = ManagedSdk.Generate(binding, debug);
         if (Volatile.Read(ref _sdk) is { } cached && cached.Code == code) return cached;
-        var compilation = CSharpCompilation.Create("BenchSdk", [Parse("BenchSdk.g.cs", code, token)],
-            Platform.Value.References, Options);
+        var compilation = CSharpCompiler.Analyze(Options with { AssemblyName = "BenchSdk" },
+            [new("BenchSdk.g.cs", code)], Platform.Value.References, token);
         var binary = Emit(compilation, "BenchSdk.Adapter", token);
         var sdk = new Sdk(code, binary, Platform.Value.References.Add(
-            MetadataReference.CreateFromImage(Convert.FromBase64String(binary.Dll))));
+            CSharpReference.FromImage(Convert.FromBase64String(binary.Dll))), compilation);
         Volatile.Write(ref _sdk, sdk);
         return sdk;
     }
 
     private static CSharpCompilation Compile(ScriptProject source, bool driver, Sdk sdk, CancellationToken token) =>
-        CSharpCompilation.Create(driver ? "Meter" : "LoadSweep", ManagedImage.Sources(source, driver)
-            .Select(p => Parse(p.Key, p.Value, token)), sdk.References, Options);
+        CSharpCompiler.Analyze(Options with { AssemblyName = driver ? "Meter" : "LoadSweep" },
+            ManagedImage.Sources(source, driver).Select(p => new CSharpSource(p.Key, p.Value)).ToArray(), sdk.References, token);
 
     private static IEnumerable<ManagedDiagnostic> Problems(IEnumerable<Diagnostic> diagnostics)
     {
@@ -79,7 +81,11 @@ internal static class ManagedCompiler
         {
             var span = item.Location.GetLineSpan();
             yield return new(0, span.Path ?? "", span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1,
-                item.Id, item.GetMessage());
+                item.Id, item.GetMessage())
+            {
+                SourceStart = item.Location.IsInSource ? item.Location.SourceSpan.Start : null,
+                SourceLength = item.Location.SourceSpan.Length
+            };
         }
     }
 
@@ -91,11 +97,9 @@ internal static class ManagedCompiler
 
     private static ManagedBinary Emit(CSharpCompilation compilation, string entry, CancellationToken token)
     {
-        using var pe = new MemoryStream();
-        using var pdb = new MemoryStream();
-        var result = compilation.Emit(pe, pdb, options: Symbols, cancellationToken: token);
+        var result = CSharpCompiler.Emit(compilation, token);
         if (!result.Success) ThrowErrors(Problems(result.Diagnostics));
-        return ManagedBinary.Create(compilation.AssemblyName!, entry, pe.ToArray(), pdb.ToArray());
+        return ManagedBinary.Create(compilation.AssemblyName!, entry, result.Assembly.ToArray(), result.Symbols.ToArray());
     }
 
     private static string Entry(CSharpCompilation compilation, string contract, CancellationToken token)
@@ -263,9 +267,7 @@ internal static class ManagedCompiler
         string signature = symbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
         if (symbol.ContainingAssembly?.Name == "BenchSdk" && symbol.GetDocumentationCommentId() is { } id)
         {
-            var contract = CSharpCompilation.Create("BenchSdk", [Parse("BenchSdk.g.cs", sdk.Code, default)],
-                Platform.Value.References, Options);
-            symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, contract) ?? symbol;
+            symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(id, sdk.Compilation) ?? symbol;
         }
         return SourceTarget(symbol, signature);
     }

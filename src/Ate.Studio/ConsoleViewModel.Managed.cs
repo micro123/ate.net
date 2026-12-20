@@ -54,6 +54,12 @@ public sealed partial class ConsoleViewModel
         int index = FileIndex(row.File);
         if (index < 0) { ScriptStatus = row.ToString(); return; }
         EditScript(index);
+        if (row.SourceStart is int offset && (uint)offset <= ScriptSource.Length)
+        {
+            SelectRange?.Invoke(offset, 0);
+            ScriptStatus = row.ToString();
+            return;
+        }
         var lines = ScriptSource.Split('\n');
         int line = Math.Clamp(row.Line, 1, lines.Length);
         int start = lines.Take(line - 1).Sum(s => s.Length + 1) + Math.Clamp(row.Column - 1, 0, lines[line - 1].Length);

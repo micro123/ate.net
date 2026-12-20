@@ -14,7 +14,7 @@
                       ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
     <InternalsVisibleTo Include="Ate.Checks" />
     <PackageReference Include="ClosedXML" Version="0.105.0" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" ExcludeAssets="analyzers" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Scripting.CSharp/SimpleSharp.Scripting.CSharp.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Communication.Serial/SimpleSharp.Communication.Serial.csproj" />
     <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
     <ProjectReference Include="../Ate.DeviceRuntime/Ate.DeviceRuntime.csproj" />
@@ -25,6 +25,7 @@
     <Compile Remove="Scripts/Example/*.cs" />
     <EmbeddedResource Include="Scripts/Example/*.cs" LogicalName="Ate.Example.%(Filename)%(Extension)" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Charts/SimpleSharp.Gui.Charts.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.CodeEditor/SimpleSharp.Gui.CodeEditor.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui/SimpleSharp.Gui.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Analysis/SimpleSharp.TestEngine.Analysis.csproj" />

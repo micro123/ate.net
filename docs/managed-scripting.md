@@ -55,7 +55,7 @@ Watts power = voltage * current;
 bool passed = await bench.CheckOutputAsync(voltage, current, power, token);
 ```
 
-[编辑器](../src/Ate.Studio/ScriptEditor.cs) 扩展 SimpleSharp 的 TextBox，保留选择、输入法、撤销和光标。[着色逻辑](../src/Ate.Studio/SourceSyntax.cs) 用 Roslyn 的 `SyntaxFactory.ParseTokens` 提取 C# 词元和注释，缓存每段文字的起止位置和颜色类别。标识符紧跟左括号时按方法着色，点号后的普通成员用另一种颜色。滚动时只绘制可见行。输入法组字时由原控件显示文本。颜色只用于阅读，不能据此判断类型和调用是否正确。
+[编辑器](../src/Ate.Studio/ScriptEditor.cs) 使用 `SimpleSharp.Gui.CodeEditor`，保留选择、输入法和撤销。控件按文档版本接收补全、语义着色和诊断范围，暂停时标出当前执行行。Studio 继续按工程格式限制单个源码文件的 UTF-8 字节数，通用控件的[大文件模式](simplesharp-integration.md)可独立使用。[着色逻辑](../src/Ate.Studio/SourceSyntax.cs) 用 Roslyn 的 `SyntaxFactory.ParseTokens` 提取 C# 词元和注释，缓存每段文字的起止位置和颜色类别。标识符紧跟左括号时按方法着色，点号后的普通成员用另一种颜色。滚动时只绘制可见行。输入法组字时由原控件显示文本。颜色只用于阅读，不能据此判断类型和调用是否正确。
 
 补全、签名和定义定位使用[语义模型](../src/Ate.Studio/Managed/ManagedCompiler.cs)。Ctrl+Space 补全，Ctrl+Shift+Space 显示光标所在符号的签名，F12 跳到工程或 SDK 定义。修改后延时约 450 ms 做全工程静态检查，丢弃旧草稿的回调。F6 额外生成并验证 DLL 和 Portable PDB。错误列表支持选中后按 Enter 或点击「定位源码」。把 `bench.Nominal` 改成 `new Amperes(5)` 可以复现 CS1503。即使处于本次仿真走不到的分支，类型错误也会阻止构建。检查还覆盖遗漏 await、常见并发调用和可以静态判断的常量越界。
 
@@ -63,7 +63,7 @@ bool passed = await bench.CheckOutputAsync(voltage, current, power, token);
 
 ## 执行、取消和追溯
 
-- [编译器](../src/Ate.Studio/Managed/ManagedCompiler.cs) 使用内置 Roslyn 5.6.0 和随 Studio 嵌入的四个 .NET 10 引用程序集。固定 C# 12，启用确定性、溢出检查、可空性检查并将编译警告视为错误。不会执行工程自带的 MSBuild 目标、分析器和代码生成器。保存、编译、试跑和发布分别使用明确的源码快照。存在未保存修改、外部变化或编译失败时不能把旧程序集作为当前版本导出。
+- [编译器](../src/Ate.Studio/Managed/ManagedCompiler.cs) 通过 `SimpleSharp.Scripting.CSharp` 创建语义快照并生成程序集，使用内置 Roslyn 5.6.0 和随 Studio 嵌入的四个 .NET 10 引用程序集。固定 C# 12，启用确定性、溢出检查、可空性检查并将编译警告视为错误。不会执行工程自带的 MSBuild 目标、分析器和代码生成器。保存、编译、试跑和发布分别使用明确的源码快照。存在未保存修改、外部变化或编译失败时不能把旧程序集作为当前版本导出。
 - 包格式为 `ATE.NET/ManagedSimulation/1`，上限 5,000,000 字节。包含源码、实验台、SDK 源码、契约版本、编译器和框架标识、引用摘要、三个 DLL 以及配对 PDB。旧版 Runner 按未知格式拒绝。装载时先核对完整包、源文件、绑定、程序集与符号配对、入口和依赖元数据。只在启动后由独立工作进程加载用户程序集，打开包或读取历史不会执行工程代码。
 - [工位过程](../src/Ate.Engine/Managed/ManagedSequence.cs) 复用 TestEngineHost。宿主维护仿真状态、顺序、租约、限值和证据。负载须与启用的扫描点一致，提交值应与宿主观察到的电压、电流及乘积相符。超限后允许提前结束，合格时漏测、伪造读数或多测均报错。每点最多 32 次协议请求。工位间不共享驱动实例。
 - 先登记清理，再施加激励。常规工作进程每次交互上限 8 秒，调试暂停单独计时。中断时关闭工作进程输入通道，触发取消令牌，超过 250 ms 仍未退出则终止工作进程。宿主独立关闭负载和电源，回读输入、输出状态。完成、超限、异常和取消均检查清理证据。运行记录保留源码及编译输出摘要，正式包另有整包标识。浏览历史时校验快照和已交付报告。

@@ -380,7 +380,11 @@ internal sealed partial class StudioDock : IDisposable
                     item.InvalidateCloseApproval();
                 }
                 var source = _model.DocumentSource(i);
-                if (_editors[i].Text != source) _editors[i].Text = source;
+                if (_editors[i].Text != source)
+                {
+                    _editors[i].Text = source;
+                    DisplayDiagnostics(i);
+                }
             }
         }
         finally { _syncing = false; }
@@ -619,7 +623,7 @@ internal sealed partial class StudioDock : IDisposable
         _model.DocumentsChanged -= Refresh;
         _model.DockRequested -= Request;
         _model.LocateSource -= Locate;
-        _completion?.Hide();
+        foreach (var editor in _editors) editor.DismissCompletion();
         _finder.KeyDown -= SearchKey;
         _replacement.KeyDown -= SearchKey;
         _model.PropertyChanged -= UpdateBreakpoint;

@@ -2,6 +2,7 @@ using Ate;
 using Ate.Scripts;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Editing;
 using SimpleSharp.TestEngine;
 
 internal static partial class ManagedChecks
@@ -27,6 +28,7 @@ internal static partial class ManagedChecks
             !image.SdkSource.Contains("class Probe"), "generated contract");
         if (!args.Contains("--editor-only"))
         {
+            CheckCompilerParity(source, image, false);
             CheckCompilation(root, source, image);
             CheckExecution(root, source, image).GetAwaiter().GetResult();
         }
@@ -40,6 +42,7 @@ internal static partial class ManagedChecks
                 3 => DebugAction.Over, 4 => DebugAction.Into, _ => DebugAction.Resume });
         });
         var debugImage = ManagedCompiler.Build(source, default, debug.Plan);
+        if (!args.Contains("--editor-only")) CheckCompilerParity(source, debugImage, true);
         var run = ScriptBench.RunManagedAsync(root, source, debugImage, "A", "CS-DEBUG", default, "Sweep", debug)
             .GetAwaiter().GetResult();
         Check(run.Result.Verdict == TestVerdict.Pass && run.Result.Steps.Count == 9,
@@ -56,6 +59,13 @@ internal static partial class ManagedChecks
 
     private static void Editor(string work, string output, string[] args, ScriptProject source, ManagedImage image)
     {
+        var limited = new ScriptEditor { Document = CodeDocument.FromText("a") };
+        var exactly = CodeDocument.FromText(new string('字', 21845));
+        Check(limited.ReplaceRange(1, 0, exactly) && !limited.ReplaceRange(0, 0, CodeDocument.FromText("x")) &&
+            !limited.ReplaceRange(0, 0, CodeDocument.FromText(new string('x', 100000))),
+            "document splices preserve the 64 KiB UTF-8 budget");
+        limited.Undo();
+        Check(limited.Text == "a", "rejected changes do not enter undo history");
         using var ui = new StudioFixture(work, output, args, false, 1920, 1080);
         var model = ui.Model;
         ui.Fill("Project", "MySweep");
@@ -120,6 +130,8 @@ internal static partial class ManagedChecks
         ui.Wait(() => model.CompileSummary.Contains("正在"));
         Check(model.ManagedDiagnostics.Length == 2 && model.ManagedDiagnostics[0].Code == "CS0029" &&
             model.ManagedDiagnostics[1].Code == "CS1503", "debounced errors " + model.CompileSummary);
+        var marked = editor.DiagnosticAt(editor.Text.IndexOf("new Amperes", StringComparison.Ordinal));
+        Check(marked is { Length: > 0 } && marked.Value.Message.Contains("CS1503"), "inline compiler span");
         ui.Session.PressKey(Key.F6);
         ui.Wait();
         Check(model.ScriptStatus.Contains("编译失败") && !model.ShowManagedOutput && !model.CanExportScript,
@@ -143,7 +155,8 @@ internal static partial class ManagedChecks
         ui.Fill("Source0", source.Driver);
         model.OpenDocument(2);
         ui.Wait(() => model.CompileSummary.Contains("正在"));
-        Check(model.ManagedDiagnostics.Length == 0 && !model.ScriptDirty, "clearing stale diagnostics");
+        Check(model.ManagedDiagnostics.Length == 0 && !model.ScriptDirty && editor.Diagnostics.Count == 0 &&
+            driver.Diagnostics.Count == 0, "clearing stale diagnostics");
         editor.SelectLine(1);
         ui.Session.PressKey(Key.F9);
         model.OpenDocument(0);
@@ -161,13 +174,16 @@ internal static partial class ManagedChecks
         ui.Wait(() => model.Busy && !model.ScriptPaused);
         Check(model.ScriptPaused && model.InspectionRows.Any(r => r.Name == "voltage" && r.Type == "Volts"),
             model.ScriptStatus + model.ScriptOutput);
+        Check(editor.ExecutionLine == model.LastPause!.Line && driver.ExecutionLine == 0, "paused line");
         ui.Capture("managed-pause");
         ui.Session.PressKey(Key.F11);
         ui.Wait(() => model.Busy && !model.ScriptPaused);
-        Check(model.ScriptPaused && model.DocumentName == "Meter.cs", model.ScriptStatus + model.ScriptOutput);
+        Check(model.ScriptPaused && model.DocumentName == "Meter.cs" && editor.ExecutionLine == 0 &&
+            driver.ExecutionLine == model.LastPause!.Line, "cross-file execution line " + model.ScriptStatus + model.ScriptOutput);
         ui.Click("StopKey");
         ui.Wait(() => model.Busy);
-        Check(!model.ScriptPaused && model.LastPause == null && model.StackRows.Length == 0, "stop while paused");
+        Check(!model.ScriptPaused && model.LastPause == null && model.StackRows.Length == 0 &&
+            driver.ExecutionLine == 0, "stop while paused");
         CheckStudioPublish(ui, work, source);
         Console.WriteLine("Studio C# project, build, editor breakpoint, variables, cross-file navigation and stop verified.");
     }

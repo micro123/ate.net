@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Editing;
+using Ate.Scripts;
 
 namespace Ate;
 
@@ -8,7 +10,6 @@ internal sealed partial class StudioDock
 {
     private readonly TextBox _finder, _replacement;
     private readonly ScriptEditor _generatedSdk;
-    private Flyout? _completion;
     private void UpdateBreakpoint(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ConsoleViewModel.ReviewTab)) FitReview();
@@ -21,14 +22,41 @@ internal sealed partial class StudioDock
                 _editors[i].IsReadOnly = _model.Busy;
                 _documents[i].IsEnabled = !_model.SequenceOpen;
             }
-        if (e.PropertyName is nameof(ConsoleViewModel.BreakLine) or nameof(ConsoleViewModel.ActiveFile) or nameof(ConsoleViewModel.DebugRows))
+        if (e.PropertyName is nameof(ConsoleViewModel.BreakLine) or nameof(ConsoleViewModel.ActiveFile) or
+            nameof(ConsoleViewModel.DebugRows) or nameof(ConsoleViewModel.ScriptPaused))
             DisplayBreakpoint();
+        if (e.PropertyName == nameof(ConsoleViewModel.ManagedDiagnostics))
+            for (int i = 0; i < Math.Min(_editors.Length, _model.FileCount); i++) DisplayDiagnostics(i);
     }
 
     private void DisplayBreakpoint()
     {
+        var pause = _model.ScriptPaused ? _model.LastPause : null;
         for (int i = 0; i < Math.Min(_editors.Length, _model.FileCount); i++)
+        {
             _editors[i].ShowBreakpoints(_model.BreakpointAt(i), _model.Markers(i));
+            _editors[i].ExecutionLine = pause != null && _model.FileIndex(pause.File) == i ? pause.Line : 0;
+        }
+    }
+
+    private void DisplayDiagnostics(int index)
+    {
+        var editor = _editors[index];
+        long version = editor.Version;
+        var document = editor.Document;
+        if (_model.ManagedDiagnostics.Length == 0 || editor.Text != _model.DocumentSource(index))
+        {
+            if (editor.Diagnostics.Count > 0) editor.SetDiagnostics(version, []);
+            return;
+        }
+        CodeDiagnostic Convert(ManagedDiagnostic error)
+        {
+            var row = document.GetLine(Math.Clamp(error.Line, 1, document.LineCount));
+            int start = error.SourceStart is int offset && (uint)offset <= document.Length ? offset
+                : row.Start + Math.Clamp(error.Column - 1, 0, row.Length);
+            return new(start, Math.Min(error.SourceLength, document.Length - start), error.Code + " " + error.Message);
+        }
+        editor.SetDiagnostics(version, _model.ManagedDiagnostics.Where(d => _model.FileIndex(d.File) == index).Select(Convert));
     }
 
     private void ToggleLine(int line) => _model.ToggleLine(line);
@@ -114,32 +142,13 @@ internal sealed partial class StudioDock
         }
         catch (Exception e) when (e is not OutOfMemoryException) { _model.ScriptStatus = e.Message; return; }
         if (candidates.Length == 0) { _model.ScriptStatus = "没有匹配的补全项。"; return; }
-        void Apply(string word)
+        var request = new CodeRequest(editor.Document, editor.Version, editor.CaretIndex);
+        CodeCompletion Item(string word) => new(word, word, start, prefix.Length);
+        if (candidates.Length == 1)
         {
-            if (_model.Busy || _model.ActiveFile != index || source != editor.Text) return;
-            editor.GoTo(start, prefix.Length);
-            Insert(word);
+            if (editor.AcceptCompletion(request, Item(candidates[0]))) FocusDocument();
+            return;
         }
-        if (candidates.Length == 1) { Apply(candidates[0]); return; }
-        _completion?.Hide();
-        var list = new Panel { Spacing = 2 };
-        var popup = _completion = new Flyout
-        {
-            Content = new ScrollViewer { Content = list, Height = Math.Min(224, 32 * candidates.Length) },
-            Width = 230, Padding = new Thickness(4), BackgroundColor = Color.White
-        };
-        foreach (var word in candidates)
-        {
-            var button = new Button { Text = word, Height = 30, HorizontalContentAlignment = Alignment.Start };
-            button.Click += (_, _) => { popup.Hide(); Apply(word); };
-            button.KeyDown += (_, e) =>
-            {
-                if (!e.IsDown || e.Handled || (Key)e.Key is not (Key.Up or Key.Down)) return;
-                button.Context?.MoveFocus(e.Key == (int)Key.Down);
-                e.Handled = true;
-            };
-            list.Add(button);
-        }
-        if (!popup.ShowAt(editor, editor.CaretRect())) _model.ScriptStatus = "请先激活编辑器。";
+        if (!editor.ShowCompletions(request, candidates.Select(Item))) _model.ScriptStatus = "请先激活编辑器。";
     }
 }
