@@ -17,6 +17,7 @@ if (args is ["--create-managed" or "--check-managed" or "--publish-managed", ..]
     return Ate.Scripts.ManagedCommands.Run(args);
 if (args is ["--domains"]) return Ate.Components.DomainCatalog.ListCommand();
 Ate.Simulation.SimulationRuntime.Install();
+if (args is ["--device-sdk", ..]) return DeviceSdkCommand.Run(args[1..]);
 if (args is ["--device-extensions", ..]) return Ate.Extensions.DeviceCommands.Run(args[1..]);
 
 if (args is ["--pack-plugin", var folder, var destination])

@@ -51,7 +51,7 @@ internal sealed record FieldEditor(string Path, string Title, string Default, bo
 /// <summary>Converts bounded structured literals for the project, the probe and the Worker call.</summary>
 internal sealed class DeviceForm
 {
-    private readonly TestParameter _record;
+    private readonly TestParameterSet _schema;
     internal readonly DeviceField[] Fields;
     internal TestValue Default { get; }
     internal Action<TestValue>? CheckCombination { get; init; }
@@ -61,21 +61,19 @@ internal sealed class DeviceForm
 
     internal DeviceForm(TestDeviceMethod method, params FieldEditor[] editors)
     {
-        _record = new("settings", TestValueKind.Record, Members: method.Inputs);
+        _schema = new(method.Inputs);
         var leaves = new Dictionary<string, TestParameter>();
-        void Visit(string prefix, TestParameter port)
+        foreach (var field in _schema.Fields)
         {
-            var path = prefix + port.Name;
-            if (!port.Required || port.Default != null || port.Sensitive || port.Nullable || port.Name.Contains('.'))
+            var port = field.Parameter;
+            if (!port.Required || port.Default != null || field.Sensitive || port.Nullable || port.Name.Contains('.'))
                 throw new InvalidDataException("设备参数需要具名、公开的必填字段。");
-            if (port.Kind == TestValueKind.Record && port.Members is { Count: > 0 })
-                foreach (var member in port.Members) Visit(path + ".", member);
-            else if (port.Kind == TestValueKind.Number && port.Minimum != null && port.Maximum != null ||
+            if (field.IsGroup) continue;
+            if (port.Kind == TestValueKind.Number && port.Minimum != null && port.Maximum != null ||
                 port.Kind == TestValueKind.Boolean || port.Kind == TestValueKind.Text && port.Choices is { Count: > 0 })
-                leaves.Add(path, port);
+                leaves.Add(string.Join('.', field.Segments), port);
             else throw new InvalidDataException("不支持的设备参数类型。");
         }
-        foreach (var input in method.Inputs) Visit("", input);
         if (editors.Length != leaves.Count || !leaves.Keys.ToHashSet().SetEquals(editors.Select(e => e.Path)))
             throw new InvalidDataException("可编辑字段与设备接口不一致。");
         Fields = editors.Select(e =>
@@ -89,16 +87,14 @@ internal sealed class DeviceForm
     internal TestValue Build(Func<DeviceField, TestValue> read)
     {
         var values = Fields.ToDictionary(f => f.Path, read);
-        TestValue Assemble(string path, TestParameter port) => port.Kind == TestValueKind.Record
-            ? TestValue.Record(port.Members!.ToDictionary(p => p.Name, p => Assemble(path == "" ? p.Name : path + "." + p.Name, p)))
-            : values[path];
-        return Validate(Assemble("", _record));
+        return Validate(_schema.BuildRequiredRecord(field => values[string.Join('.', field.Segments)]));
     }
 
     internal TestValue Validate(TestValue? settings)
     {
         if (settings == null) throw new InvalidDataException("设备方法缺少必填参数。");
-        try { _record.Validate(settings); }
+        if (settings.Kind != TestValueKind.Record) throw new InvalidDataException("设备方法需要结构化参数。");
+        try { _schema.Resolve(settings.Fields); }
         catch (TestPlanException) { throw new InvalidDataException("设备字段、类型、单位、范围或选项与接口不匹配。"); }
         foreach (var field in Fields) field.Check(field.Read(settings));
         CheckCombination?.Invoke(settings);

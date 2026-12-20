@@ -79,14 +79,6 @@ internal sealed record DriverDraft(int Version, string Id, string Release, TestC
         return driver;
     }
 
-    internal static string Signature(TestDeviceMethod method)
-    {
-        static string Parameter(TestParameter p) => p.Name + " " +
-            (p.Members != null ? "{ " + string.Join(", ", p.Members.Select(Parameter)) + " }" :
-            p.Element != null ? "[" + Parameter(p.Element) + "]" :
-            p.Choices is { Count: > 0 } ? string.Join("/", p.Choices) :
-            p.Kind == TestValueKind.Number ? (p.Unit is null or "" or "count" or "index" ? "Number" : p.Unit) : p.Kind.ToString());
-        return method.Name + "(" + string.Join(", ", method.Inputs.Select(Parameter)) + ") → " +
-            (method.Outputs.Count == 0 ? "{}" : string.Join(", ", method.Outputs.Select(Parameter)));
-    }
+    internal static string Signature(TestDeviceMethod method) => TestParameterSet.Signature(method,
+        p => p.Unit is null or "" or "count" or "index" ? "Number" : p.Unit);
 }

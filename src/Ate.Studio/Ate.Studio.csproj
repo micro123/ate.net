@@ -29,6 +29,7 @@
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui/SimpleSharp.Gui.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Analysis/SimpleSharp.TestEngine.Analysis.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.CodeGen/SimpleSharp.TestEngine.CodeGen.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Simulation/SimpleSharp.TestEngine.Simulation.csproj" />
   </ItemGroup>
   <!-- Compile against the same four reference assemblies on a machine without a development SDK. -->

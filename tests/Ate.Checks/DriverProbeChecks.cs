@@ -2,6 +2,8 @@ using Ate.Extensions;
 using Ate.Scripts;
 using Ate.Simulation;
 using SimpleSharp.TestEngine;
+using SimpleSharp.TestEngine.CodeGen;
+using SimpleSharp.Scripting.CSharp;
 
 internal static partial class StationChecks
 {
@@ -9,9 +11,16 @@ internal static partial class StationChecks
     {
         Directory.CreateDirectory(root);
         var data = Path.Combine(root, "drivers");
+        var declarations = new List<CSharpSource>();
         foreach (var domain in SimulationRuntime.Domains)
         {
             var draft = DriverDraft.New(domain);
+            var sdk = ContractSdk.FromDevice(domain.Contract);
+            string destination = Path.Combine(root, "sdk", draft.Id);
+            Ate.DeviceSdkCommand.Export(domain, destination);
+            Check(Directory.GetFiles(destination).Length == 7 &&
+                File.ReadAllText(Path.Combine(destination, "contract.json")) == sdk.Generate().Schema, "consistent SDK files");
+            declarations.Add(new(draft.Id + ".cs", File.ReadAllText(Path.Combine(destination, "Contract.cs"))));
             var file = Path.Combine(root, draft.Id + ".atebench");
             draft.Save(file);
             Check(DriverDraft.Open(File.ReadAllBytes(file)) == draft, domain.Title);
@@ -27,6 +36,9 @@ internal static partial class StationChecks
             Reject(() => (draft with { Input = 100 }).Check());
             foreach (var method in domain.Primitives)
             {
+                var declaration = sdk.Methods.Single(m => m.WireName == method.Method.Name);
+                var inputs = method.Arguments(method.Default, method.Form?.Default);
+                Check(declaration.Inputs.Resolve(inputs).Count == inputs.Count, "SDK form and runtime agreement");
                 var probe = new DriverProbe(draft with { Method = method.Method.Name, Input = method.Default, Settings = method.Form?.Default });
                 var result = await probe.RunAsync(data, false, default);
                 Check(result.Passed && result.Result!.Simulation && result.Result.Operations![0].Operation == method.Method.Name &&
@@ -36,6 +48,9 @@ internal static partial class StationChecks
                 if (method.Protect) Check(result.Result!.Operations!.Count == 3, "trusted cleanup for " + method.Method.Name);
             }
         }
+        var module = CSharpCompiler.Compile(new CSharpModuleOptions { AssemblyName = "DeviceContracts", WarningsAsErrors = true },
+            declarations, CSharpReference.ForRuntime());
+        Check(module.Diagnostics.Count == 0, "generated C# declarations compile together");
         Console.WriteLine($"{SimulationRuntime.Domains.Length} templates · {SimulationRuntime.Domains.Sum(d => d.Primitives.Length)} typed methods · approved cleanup · method and package checks · redacted by default");
         var source = DriverDraft.New(SimulationRuntime.Source);
         var brokenInit = source with { Source = "throw new Error('PRIVATE_SENTINEL');\n" + source.Source };
