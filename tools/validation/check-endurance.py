@@ -108,6 +108,12 @@ def check_application(directory, app, installed=None):
                         "SimpleSharp.Communication", "SimpleSharp.TestEngine.Communication"}
             if app == "Ate.Runner":
                 runtime.add("Ate.Runner.Core")
+            if "SimpleSharp.TestEngine.Results" in libraries:
+                runtime |= {"SimpleSharp.Communication.Simulation", "SimpleSharp.TestEngine.Results",
+                            "SimpleSharp.Gui.Measurement"}
+                studio |= {"SimpleSharp.Scripting.CSharp", "SimpleSharp.Gui.CodeEditor",
+                           "SimpleSharp.TestEngine.CodeGen", "SimpleSharp.TestEngine.Simulation",
+                           "Microsoft.CodeAnalysis.Common", "Microsoft.CodeAnalysis.CSharp"}
             if "Microsoft.CodeAnalysis.CSharp" in libraries:
                 studio |= {"Microsoft.CodeAnalysis.Common", "Microsoft.CodeAnalysis.CSharp"}
                 require({"Microsoft.CodeAnalysis.Common/5.6.0", "Microsoft.CodeAnalysis.CSharp/5.6.0"} <= set(deps),

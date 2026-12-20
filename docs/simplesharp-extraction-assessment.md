@@ -1,5 +1,7 @@
 # ATE.NET 能力复用与 SimpleSharp 分层评估
 
+> 本文保留迁移前的比较和建议。六个阶段的实现、当前依赖、设备 SDK 导出方式和验收范围见[组件接入与复验](simplesharp-integration.md)。
+
 本次对照 ATE.NET `8ed4c29` 及评审时的工作区、SimpleSharp `aa6e3f5b`。Studio 的 C# 工程、编译器、托管工作进程和相关测试来自未提交改动。以下落点是建议。文中的 SimpleSharp 源码路径以其仓库根目录为基准，ATE.NET 链接以本文为基准。
 
 ## 结论

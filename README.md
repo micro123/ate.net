@@ -22,6 +22,8 @@
 
 [四类虚拟产品快速上手](docs/virtual-products.md) · [双程序目标与验收计划](docs/product-goals.md) · [脚本教程](docs/scripting.md) · [开发计划](docs/roadmap.md) · [评审记录](docs/goal.md) · [Studio 视图](src/Ate.Studio/Views/VisualShell.gui) · [Runner 视图](src/Ate.Runner/Views/RunnerWindow.gui)
 
+**从设备定义生成类型声明**　在 Studio 目录运行 `Ate.Studio.exe --device-sdk` 查看全部内置模板。运行 `Ate.Studio.exe --device-sdk scope <新目录>` 可获得示波器的 C# 接口、Python 和 TypeScript 声明、JavaScript 提示、契约说明及模板约束。详见 [SimpleSharp 组件接入与复验](docs/simplesharp-integration.md)。
+
 ## 可视化开发
 
 [功能进度与待办](docs/studio-progress.md) · [动态工位与仪器接线](docs/dynamic-stations.md) · [数值监视与归档回放](docs/monitoring.md) · [储能变流器使用说明](docs/pcs-guide.md) · [PCS 验收记录](docs/pcs-progress.md)

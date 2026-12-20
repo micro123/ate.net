@@ -43,6 +43,10 @@ EXTRA = LEGACY_EXTRA | set(("SimpleSharp.Communication.Serial System.IO.Ports Cl
                             "DocumentFormat.OpenXml DocumentFormat.OpenXml.Framework ExcelNumberFormat "
                             "RBush.Signed SixLabors.Fonts System.IO.Packaging").split())
 ROSLYN = {"Microsoft.CodeAnalysis.Common", "Microsoft.CodeAnalysis.CSharp"}
+SHARED_RESULTS = {"SimpleSharp.Communication.Simulation", "SimpleSharp.TestEngine.Results"}
+MEASUREMENT = {"SimpleSharp.Gui.Measurement"}
+AUTHORING = {"SimpleSharp.Scripting.CSharp", "SimpleSharp.Gui.CodeEditor",
+             "SimpleSharp.TestEngine.CodeGen", "SimpleSharp.TestEngine.Simulation"}
 ASSEMBLIES = {"RBush.Signed": "RBush", "Microsoft.CodeAnalysis.Common": "Microsoft.CodeAnalysis"}
 MAX = 64 * 1024 * 1024
 STUDIO_MAX = 80 * 1024 * 1024
@@ -145,6 +149,14 @@ def host_checklist(data, app, version, rid):
                          "SimpleSharp.Communication", "SimpleSharp.TestEngine.Communication"})
         if "Ate.Instruments.dll" in data:
             expected.add("Ate.Instruments")
+    # Hosts with the extracted components use one complete profile. Keep older
+    # Host/3 archives installable without accepting mixed or partial sets.
+    if "SimpleSharp.TestEngine.Results.dll" in data:
+        expected.update(SHARED_RESULTS | {"Ate.DeviceRuntime", "Ate.Instruments"})
+        if app != HEADLESS:
+            expected.update(MEASUREMENT)
+        if app == APPS[0]:
+            expected.update(AUTHORING | ROSLYN)
     native = set()
     other = set()
     virtual = set()
@@ -251,7 +263,7 @@ def verify(data):
 def read_archive(path):
     with zipfile.ZipFile(path) as z:
         largest = files(APPS[0]) | {MANIFEST, "Ate.Remote.dll", "Ate.DeviceRuntime.dll", "Ate.Power.dll", "Ate.Instruments.dll"}
-        largest |= {ASSEMBLIES.get(name, name) + ".dll" for name in ROSLYN}
+        largest |= {ASSEMBLIES.get(name, name) + ".dll" for name in ROSLYN | SHARED_RESULTS | MEASUREMENT | AUTHORING}
         require(len(z.infolist()) <= len(largest) and sum(i.file_size for i in z.infolist()) <= STUDIO_MAX, "oversize archive")
         require(len(z.namelist()) == len(set(z.namelist())), "duplicate filenames")
         data = {i.filename: z.read(i) for i in z.infolist()}

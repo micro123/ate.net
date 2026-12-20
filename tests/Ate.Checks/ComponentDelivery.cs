@@ -114,6 +114,9 @@ internal static partial class VisualChecks
             var done = client.Request("wait");
             Check(done.States.Length == 4 && done.States.All(s => s.StartsWith("合格 ")) &&
                 done.Status.Contains("合格 4"),"mixed four independent stations "+done.Status+" "+string.Join(",",done.States));
+            // An unattended --run must never take over a completed, unacknowledged session.
+            Check(done.Finished && !done.ReceiptPending, "plain batch ready for handoff");
+            client.Next();
         }
         Check(Directory.Exists(Cli(runner,0,"--run",single,storage,"SINGLE-01")),"single offline declarative run");
         Console.WriteLine("Clean Studio published frozen definitions. A bare Runner executed two efficiency instances and voltage at four stations and one catalog item.");

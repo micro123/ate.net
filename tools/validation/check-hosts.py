@@ -48,6 +48,24 @@ def check(archive, root, installed):
     elif app != "Ate.Studio":
         assert compiler.isdisjoint(data)
         reject(lambda: deploy["verify"]({**data, **dict.fromkeys(compiler, b"authoring only")}))
+    authoring = {name + ".dll" for name in deploy["AUTHORING"]}
+    measurement = "SimpleSharp.Gui.Measurement.dll"
+    if "SimpleSharp.TestEngine.Results.dll" in data:
+        required = {name + ".dll" for name in deploy["SHARED_RESULTS"]}
+        if app == "Ate.Studio":
+            required.update(authoring | compiler)
+        if app != deploy["HEADLESS"]:
+            required.add(measurement)
+        assert required <= data.keys()
+        for omit in required:
+            reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != omit}))
+    if app != "Ate.Studio":
+        assert authoring.isdisjoint(data)
+        for extra in authoring:
+            reject(lambda: deploy["verify"]({**data, extra: b"authoring only"}))
+    if app == deploy["HEADLESS"]:
+        assert not any(name.startswith("SimpleSharp.Gui") for name in data)
+        reject(lambda: deploy["verify"]({**data, measurement: b"desktop only"}))
     local = {"AMD64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine())
     native = rid == (("win-" if os.name == "nt" else "linux-") + str(local))
     env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY", "SIMPLESHARP_NATIVE_DIR"}}
