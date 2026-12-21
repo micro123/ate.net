@@ -99,14 +99,14 @@ if (args is [var guiProject] && guiProject.EndsWith(".ategui", StringComparison.
 }
 
 TestPlanDefinition? testPlan = null;
-Func<MusicGuiDemo>? createMusicDemo = null;
+MusicGuiPlayer? musicPlayer = null;
 if (args is ["--music-gui-demo", var planFile, var playerAssembly, var checksAssembly])
 {
     try
     {
         var planBytes = RunPackage.ReadSnapshot(planFile, 1024 * 1024, default);
         testPlan = TestPlanJson.Open(planBytes);
-        createMusicDemo = () => new(testPlan, playerAssembly, checksAssembly, Environment.CurrentDirectory);
+        musicPlayer = new(playerAssembly, checksAssembly, Environment.CurrentDirectory);
     }
     catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException or TestPlanException)
     { Console.Error.WriteLine("无法打开 music.net 演示测试。 " + error.Message); return 2; }
@@ -161,7 +161,7 @@ return DesktopThread.Run(() =>
         var drivers = new DriverWorkspace(Path.Combine(storage, "DriverWorkspace"), app.Dispatcher, Choose);
         window.Closing += (_, e) => { if (drivers.Busy) e.Cancel = true; };
         window.Closed += (_,_) => drivers.StopSharing();
-        window.Content = drivers.Content;
+        window.Mount(drivers.Shell);
         app.Run(window);
         return 0;
     }
@@ -173,13 +173,12 @@ return DesktopThread.Run(() =>
             : platform.Files.OpenFile(window, new() { Title = "打开设备配置", Filters = [new("设备配置", "*.atebench")] }).Paths.FirstOrDefault();
         var bench = new DeviceWorkspace(Path.Combine(storage, "DeviceBench"), app.Dispatcher, Choose);
         window.Closing += (_, e) => { if (bench.Busy) e.Cancel = true; };
-        window.Content = bench.Content;
+        window.Mount(bench.Shell);
         app.Run(window);
         return 0;
     }
     if (testPlan != null)
     {
-        var musicGuiDemo = createMusicDemo?.Invoke();
         string? ChoosePlan()
         {
             var file = platform.Files.SaveFile(window, new()
@@ -189,9 +188,9 @@ return DesktopThread.Run(() =>
             });
             return file.Succeeded ? file.Paths.Single() : null;
         }
-        if (musicGuiDemo != null)
-            window.Closing += (_, e) => { if (musicGuiDemo.Busy) e.Cancel = true; };
-        window.Content = TestPlanPreview.Create(testPlan, app.Theme, musicGuiDemo?.CreateControls(app.Dispatcher, ChoosePlan), musicGuiDemo);
+        var musicGuiDemo = musicPlayer == null ? null : new MusicGuiDemo(testPlan, musicPlayer, app.Dispatcher, ChoosePlan);
+        musicGuiDemo?.AttachWindow(window);
+        window.Mount(TestPlanPreview.Create(testPlan, musicGuiDemo));
         app.Run(window);
         return 0;
     }

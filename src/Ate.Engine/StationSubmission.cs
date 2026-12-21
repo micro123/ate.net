@@ -31,6 +31,9 @@ public sealed class StationSubmission
             // particular, a late "running" must never replace an entry pause.
             persistRunId(run.Id);
             if (!token.IsCancellationRequested) publish?.Invoke(run);
+            // CancelAsync marks the batch before it dispatches the registered
+            // callbacks. Keep the admission gate closed in that interval.
+            if (token.IsCancellationRequested) run.Cancel();
             return ValueTask.CompletedTask;
         }, cancellationToken: token, options: options).ConfigureAwait(false);
         return await ticket.Completion.ConfigureAwait(false);

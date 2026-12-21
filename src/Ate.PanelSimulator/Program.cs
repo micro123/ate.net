@@ -24,7 +24,7 @@ internal static class Program
         deadline.Change(Timeout.Infinite, Timeout.Infinite);
         using var app = new Application(BackendKind.Win32, applicationId: Identity) { Theme = FluentThemes.Light };
         using var platform = PlatformContext.Attach(app, new() { Identity = new(Identity) });
-        using var window = new GuiWindow(app, "直流监视器 · 联合仿真", 500, 318, style: 0);
+        using var window = new GuiWindow(app, "直流监视器 · 联合仿真", 500, 318, WindowStyle.None);
         using var png = typeof(Program).Assembly.GetManifestResourceStream("Ate.Panel.png")!;
         var icon = BitmapImage.Load(png);
         platform.ForWindow(window).SetIcons(new(new PlatformImage(icon.Width, icon.Height, icon.Pixels.Span)));
@@ -41,7 +41,7 @@ internal static class Program
         return 0;
     }
 
-    private static Control Build(BitmapImage icon)
+    internal static Control Build(BitmapImage icon)
     {
         static TextBlock Text(string text, float size, uint color = 0x18364D) => new()
         {
@@ -95,13 +95,25 @@ internal static class Program
             ready.Visible = true;
         };
 
-        var header = Row("36,*,60", 40, new Image { Bitmap = icon, Width = 34, Height = 34, VerticalAlignment = Alignment.Center },
-            Text("直流监视器   /   本机仿真", 19), ready);
-        return new Border
+        var bar = new WindowTitleBar
         {
-            BackgroundColor = Color.FromRgb(0xF4F8FB), Padding = new(22, 18),
-            Child = new Panel { Spacing = 14 }.Add(header, display,
+            Name = "Chrome", BarHeight = 48, ButtonWidth = 42, ShowMaximize = false,
+            BackgroundColor = Color.White, Foreground = Color.FromRgb(0x18364D)
+        };
+        var title = Row("30,*", 48, new Image { Bitmap = icon, Width = 30, Height = 30, VerticalAlignment = Alignment.Center },
+            Text("直流监视器   /   本机仿真", 17));
+        WindowTitleBar.SetHitMode(title, TitleBarHitMode.Drag);
+        bar.Add(title, TitleBarArea.Center);
+        ready.Margin = new(0, 0, 12, 0);
+        WindowTitleBar.SetHitMode(ready, TitleBarHitMode.Drag);
+        bar.Add(ready, TitleBarArea.Right);
+        var body = new Border
+        {
+            BackgroundColor = Color.FromRgb(0xF4F8FB), Padding = new(22, 20),
+            Child = new Panel { Spacing = 14 }.Add(display,
                 Row("72,*,24,110", 40, Text("设定电压", 16), input, Text("V", 16), apply), note)
         };
+        Grid.SetRow(body, 1);
+        return new Grid { RowSpec = "auto,*" }.Add(bar, body);
     }
 }

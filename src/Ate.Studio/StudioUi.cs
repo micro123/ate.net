@@ -1,4 +1,5 @@
 using Ate.Controls;
+using Ate.Views;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Dsl;
@@ -31,6 +32,18 @@ internal static class StudioUi
         // Reserve the slot in both states so the document title stays put.
         shell.Find<Border>("MenuStatus").Child = indicator;
         menus.Observe(Control.IsEnabledProperty, e => indicator.Visible = !e.NewValue);
+    }
+
+    // Keep the window actions outside scrollable content and temporary editors.
+    internal static StudioToolWindow ToolWindow(string icon, string caption, Control body, string mode = "仅仿真")
+    {
+        var shell = new StudioToolWindow();
+        shell.Find<Border>("Brand").Child = DesktopIcons.Create("studio", 26);
+        shell.Find<Border>("ToolIcon").Child = DesktopIcons.Create(icon, 20);
+        shell.Find<TextBlock>("ToolCaption").Text = caption;
+        shell.Find<TextBlock>("ToolMode").Text = mode;
+        shell.Find<Border>("ToolBody").Child = body;
+        return shell;
     }
 
     private sealed class MenuLock(MenuBar menus) : Control
@@ -184,10 +197,26 @@ internal static class StudioUi
 
     // Device and driver windows share a settings rail and a flexible editor /
     // trace split. Preserve the editor and its scroll position during resizes.
-    internal static Grid Workbench(Border header,Panel settings,Control editorLabel,Control editorActions,
+    internal static Grid Workbench(Panel commands,Panel settings,Control editorLabel,Control editorActions,
         Control editor,Control traceLabel,Control? traceActions,TextBlock log,TextBlock status,Control? statusAction=null)
     {
         var root=new Grid {RowSpec="auto,*,auto"};
+        var header=new Border {Child=commands,Padding=new(10,5),BackgroundColor=Canvas};
+        foreach (var button in commands.Children.OfType<Button>())
+        {
+            var icon=button.Name switch
+            {
+                "OpenBench" or "OpenDriver" => "open",
+                "SaveBench" or "SaveDriver" => "save",
+                "ConnectBench" or "ConnectDriver" => "remote",
+                "CheckDriver" => "check",
+                "PackDriver" => "publish",
+                "RunBench" or "RunMethod" => "play",
+                "CancelBench" or "StopMethod" => "stop",
+                _ => null
+            };
+            if (icon!=null) DesktopIcons.Attach(button,icon);
+        }
         var body=new Grid {ColumnSpacing=12};
         var rail=new ScrollViewer {Content=settings,AccessibleName="配置",HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
         var editorBar=Columns("*,auto",editorLabel,editorActions);
@@ -217,8 +246,7 @@ internal static class StudioUi
         Grid.SetRow(canvas,1);
         status.FontSize=14;
         status.VerticalAlignment=Alignment.Center;
-        var label=Tag("仅仿真",Good,Mint);
-        var footer=statusAction==null ? Columns("auto,*",label,status) : Columns("auto,*,auto",label,status,statusAction);
+        var footer=statusAction==null ? Columns("*",status) : Columns("*,auto",status,statusAction);
         footer.Padding=new(14,6);
         var strip=new Border {BackgroundColor=Paper,Child=footer};
         Grid.SetRow(strip,2);
@@ -228,7 +256,9 @@ internal static class StudioUi
             bool compact=width<1000;
             body.ColumnSpec=compact?"260,*":width<1250?"292,*":"326,*";
             body.ColumnSpacing=compact?8:12;
-            canvas.Padding=new(compact?8:12);
+            var inset=compact?8:12;
+            header.Padding=new(inset,6);
+            canvas.Padding=new(inset,0,inset,inset);
             settings.Padding=new(compact?10:16,compact?10:14);
         }
         Fit(1280);

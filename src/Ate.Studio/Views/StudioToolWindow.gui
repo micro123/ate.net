@@ -1,0 +1,40 @@
+namespace Ate.Views
+
+component StudioToolWindow {
+    Grid {
+        RowSpec: "36,*"
+        WindowTitleBar Chrome {
+            BarHeight: 36
+            ButtonWidth: 42
+            BackgroundColor: theme.Surface
+            Foreground: theme.Foreground
+            [left] Border {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                Width: 158
+                BackgroundColor: theme.ConsoleBar
+                Grid {
+                    ColumnSpec: "38,*"
+                    Border Brand { HorizontalAlignment: Center; VerticalAlignment: Center }
+                    TextBlock { Grid.Column: 1; Text: "ATE.NET Studio"; Foreground: theme.OnAccent; VerticalAlignment: Center; HorizontalAlignment: Start; Wrap: false }
+                }
+            }
+            [center] Grid {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                ColumnSpec: "20,*"
+                ColumnSpacing: 8
+                Border ToolIcon { VerticalAlignment: Center }
+                TextBlock ToolCaption {
+                    Grid.Column: 1
+                    Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center
+                    Foreground: theme.Foreground; FontSize: 15
+                }
+            }
+            [right] TextBlock ToolMode {
+                WindowTitleBar.HitMode: TitleBarHitMode.Drag
+                Wrap: false; Margin: "0,0,14,0"; VerticalAlignment: Center
+                Foreground: theme.MutedForeground
+            }
+        }
+        Border ToolBody { Grid.Row: 1; BackgroundColor: theme.WindowBackground }
+    }
+}

@@ -1,0 +1,12 @@
+<Project>
+  <!-- Include transitive references supplied by the SDK. SimpleSharp projects
+       sit outside Ate.slnx and use their own Directory.Build.props. -->
+  <Target Name="AteSimpleSharpConfiguration" AfterTargets="ResolvePackageDependenciesForBuild"
+          Condition="'$(BuildingSolutionFile)' == 'true' or '$(BuildingInsideVisualStudio)' == 'true'">
+    <ItemGroup>
+      <ProjectReference Condition="$([System.String]::Copy('%(ProjectReference.Filename)').StartsWith('SimpleSharp.'))">
+        <AdditionalProperties>%(ProjectReference.AdditionalProperties);ShouldUnsetParentConfigurationAndPlatform=$(ShouldUnsetParentConfigurationAndPlatform)</AdditionalProperties>
+      </ProjectReference>
+    </ItemGroup>
+  </Target>
+</Project>

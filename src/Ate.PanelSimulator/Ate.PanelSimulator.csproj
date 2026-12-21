@@ -5,6 +5,7 @@
     <Description>Local opt-in ATE.NET DC panel simulator for GUI automation.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Ate.Checks" />
     <EmbeddedResource Include="../Ate.Controls/Assets/Icons/dc-panel.png" LogicalName="Ate.Panel.png" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/SimpleSharp.Gui.Automation.csproj" />
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Platform/SimpleSharp.Gui.Platform.csproj" />

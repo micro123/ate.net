@@ -8,7 +8,7 @@ using SimpleSharp.TestEngine;
 
 internal static partial class GuiHostChecks
 {
-    internal static async Task PickPreview(string root, string assembly, bool tree, bool zoom)
+    internal static async Task PickPreview(string root, string assembly, bool tree, bool zoom, bool verifyMusicPick = false)
     {
         int pid = 0;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -25,16 +25,23 @@ internal static partial class GuiHostChecks
                 var window = (await client.ListWindowsAsync(token)).Single(w => w.Title == title && w is { Kind: 0, InputBlocked: false });
                 if (tree || !client.SupportsPick)
                 {
-                    if (zoom) throw new InvalidOperationException("ZoomButton requires Pick for this check.");
+                    if (zoom || verifyMusicPick) throw new InvalidOperationException("The target must support Pick for this check.");
                     await foreach (var path in GuiElementPicker.ChoicesAsync(client, window.Id, token))
                         Console.WriteLine("TREE " + JsonSerializer.Serialize(path));
                     return;
                 }
+                AutomationLocatorStep[] query = [new(LocatorRelation.Descendant, "TextBox", "music.search.query", true)];
+                var search = verifyMusicPick ? await client.ReadStateAsync(window.Id, query, token) : null;
+                if (verifyMusicPick && search is not { Visible: true }) throw new InvalidOperationException("Missing demo search box.");
                 var picked = await GuiElementPicker.PickAsync(client, window.Id, () =>
                 {
                     Console.WriteLine("READY");
                     Console.Out.Flush();
+                    if (verifyMusicPick) PanelChecks.Gesture(pid, window, search!.Bounds, query[0].Selector);
                 }, token);
+                if (verifyMusicPick && (picked == null || !picked.SequenceEqual(query) ||
+                    (await client.ReadStateAsync(window.Id, query, token))?.Text != search!.Text))
+                    throw new InvalidOperationException("The picker must return the search box without changing the query.");
                 if (zoom && picked is not [{ ByAutomationId: true, Selector: "zoom.toggle", Type: "Button" }])
                     throw new InvalidOperationException("Expected the ZoomButton toggle.");
                 if (picked != null) Console.WriteLine("PICK " + JsonSerializer.Serialize(picked));
@@ -87,6 +94,7 @@ internal static partial class GuiHostChecks
             await using (var output = File.Create(temporaryPreview))
                 await capture.Stream.CopyToAsync(output);
             File.Move(temporaryPreview, preview, overwrite: true);
+            if (planFromInput) Console.WriteLine("PREVIEW-SHA256 " + screenshot.Sha256);
             if (showWindow)
             {
                 Console.WriteLine("Search passed. The result remains visible for 15 seconds.");

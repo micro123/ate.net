@@ -82,7 +82,9 @@
 
 ## music.net GUI 测试演示
 
-通过 `--music-gui-demo` 打开「music.net · 演示曲库搜索」，可以在步骤行拾取目标控件、撤销、另存计划、执行草稿和查看截图。直接打开 `.testplan.json` 仍是只读预览。Studio 主窗口的「测试序列」编辑器用于 `.atevis` 工程。
+通过 `--music-gui-demo` 打开「music.net · 演示曲库搜索」。左侧按准备、测试步骤、清理列出执行顺序。单击或用 ↑、↓ 选步，←、→ 折叠或展开分组。右侧显示当前步骤的目标控件、步骤参数和本次用例参数。宽窗可直接在表格里对照目标控件、输入或期望值和步骤类型。窄窗把详细信息留在右侧。
+
+直接打开 `.testplan.json` 时只读，可浏览相同的步骤和属性。编辑 `.atevis` 工程请使用 Studio 主窗口的「测试序列」。
 
 ### 打开和运行
 
@@ -90,25 +92,41 @@
 
 ```powershell
 dotnet build ../music.net/src/Music.Desktop/Music.Desktop.csproj -c Debug -p:MusicGuiAutomation=true
-dotnet build tests/Ate.Checks/Ate.Checks.csproj -c Debug
-dotnet build src/Ate.Studio/Ate.Studio.csproj -c Release
+dotnet build tests/Ate.Checks/Ate.Checks.csproj -c Release
 
 & .\build\managed\bin\Ate.Studio\release\Ate.Studio.exe --music-gui-demo `
   .\tests\Ate.Checks\Fixtures\Gui\MusicSearch\music-search.testplan.json `
   ..\music.net\src\Music.Desktop\bin\Debug\net10.0\Music.Desktop.dll `
-  .\build\managed\bin\Ate.Checks\debug\Ate.Checks.dll
+  .\build\managed\bin\Ate.Checks\release\Ate.Checks.dll
 ```
 
-在用例窗口点击「运行 GUI 测试」。播放器会打开独立的演示曲库，搜索 `Midnight walking`，核对结果页标题和 **4 首**的结果摘要。通过后播放器将结果保留 15 秒并关闭。Studio 显示「通过」后，点击「打开结果截图」。截图输出为本仓库的 `build/validation/music-search-window.png`。
+点击「运行 GUI 测试」或按 F5。播放器会打开独立的演示曲库，搜索 `Midnight walking`，核对结果页标题和 **4 首**的结果摘要。通过后播放器将结果保留 15 秒并关闭。Studio 底部显示进度和结论。点击「结果截图」可在工作台内核对本次结果，点「打开原图」查看原尺寸，按 Esc 返回原步骤。修改目标、撤销或重新运行会收起并清除上次预览。原图输出为本仓库的 `build/validation/music-search-window.png`。
+
+预览前，Studio 用本次运行清单里的 SHA-256 核对截图。若磁盘上的图片已被其他运行替换，窗口保留已加载的预览并停止打开原图。若提示“测试通过，但无法核对本次截图”，可检查输出目录和验收程序版本，再重跑当前草稿。该提示不改变运行判定。
+
+播放器和验收程序应使用同一版 SimpleSharp 构建。更新框架后请重建两端。若提示未确认播放器退出自动化会话，先核对版本和演示进程状态，保留隔离记录。
 
 ### 拾取控件
 
-1. 在「输入搜索词」行点「拾取元素」。Studio 会启动一个带独立演示数据的播放器。等窗口出现蓝框，再把鼠标移到顶部的搜索框。高亮跟随当前命中的可定位控件。
-2. 点击搜索框，等待播放器退出。该行的 `locator` 应显示 `music.search.query`。在「提交搜索」行重复，点放大镜应得到 `music.search.submit`。拾取不会执行搜索。按 Esc 或等待 30 秒可取消，已按下的鼠标需松开。
-3. 也可以点该行的「控件树」，从下拉列表选择控件，再点「应用到当前步骤」。列表仅包含能按类型和稳定 ID 或名称唯一定位的可见控件。目标未声明 Pick 时自动走此路径。列表来自本次预览，运行时会重新定位。
-4. 选错时点「撤销拾取」。点「运行 GUI 测试」会使用当前草稿。要保留修改，关闭前点「另存计划…」，使用新的 `.testplan.json` 文件名。重开时将上面命令里的测试计划路径换成副本路径。
+1. 在左侧选中「输入搜索词」，点右侧「目标控件」旁的「拾取元素」。Studio 会启动带独立演示数据的播放器。等窗口出现蓝框，再把鼠标移到顶部的搜索框。高亮跟随当前命中的可定位控件。
+2. 点击搜索框，等待播放器退出。右侧应显示 `music.search.query`。在「提交搜索」步骤重复，点放大镜应得到 `music.search.submit`。拾取不会执行搜索。按 Esc 或等待 30 秒可取消，已按下的鼠标需松开。
+3. 也可点「控件树」，从下拉列表选择目标，再点「应用」。列表只包含能按类型和稳定 ID 或名称唯一定位的可见控件。匹配时会预选原目标，按 Esc 可取消。目标未声明 Pick 时自动走此路径。切换步骤会丢弃旧候选和迟到的拾取结果。运行时会重新定位。
+4. 选错时点「撤销拾取」或按 Ctrl+Z，左侧会回到实际修改的步骤。再次确认同一目标不会增加撤销记录。运行使用当前草稿。要保留修改，关闭前点「另存计划…」或按 Ctrl+Shift+S，使用新的 `.testplan.json` 文件名。重开时将启动命令里的计划路径换成副本路径。
+5. 工具栏的「未保存」标记表示目标与上一次保存的副本或初始计划不同。关闭时可选「另存并退出」「不保存退出」或「取消」。按 Esc 保留草稿。取消文件选择或碰到重名文件时窗口会保持打开，已有计划保持原样。拾取或运行期间请等操作结束再关闭。
 
 目前每次拾取都从演示曲库初始页开始，仅支持修改主序列中已有固定定位器的直接子步骤。搜索词、断言值、步骤增删和排序仍在 JSON 中编辑。
+
+### 复验测试计划工作台
+
+在仓库根目录按上面的方法构建。第一条检查覆盖四档离屏尺寸、只读与可编辑模式，使用模拟候选验证选择、撤销、取消、异常、另存、退出确认和截图预览。第二条在 Windows 启动独立的演示播放器，向匹配进程、标题和客户区的搜索框发送合成点击，核对拾取结果。再读取控件树、确认搜索框、保存并运行草稿，检查原始票据和结果预览。两者均使用临时仿真数据。去掉 `--capture` 可省略界面截图。
+
+```powershell
+$checks = "build/managed/bin/Ate.Checks/release/Ate.Checks.dll"
+dotnet $checks --desktop --capture
+dotnet $checks --plan-editor ../music.net/src/Music.Desktop/bin/Debug/net10.0/Music.Desktop.dll --capture
+```
+
+Windows 上可另跑 `dotnet $checks --desktop --win32`，以原生窗口检查独立工具、测试计划、工作区浮窗、操作台和 Runner 的拖动区与窗口按钮命中。此选项会打开测试窗口。编辑草稿与退出确认仍在离屏窗口检查。详见[独立窗口与浮窗验收](studio-progress.md#独立窗口与浮窗)。
 
 ### 修改 GUI 步骤后复跑
 

@@ -20,7 +20,6 @@ internal sealed class ScriptWorker : IDisposable
 {
     private readonly InteractiveProcess _process;
     private readonly DebugPoint? _debug;
-    private readonly CancellationToken _token;
     public bool Debugging => _debug != null;
     public int ProcessId => _process.Id;
     internal static ScriptWorker OpenDevice(ScriptProject project, CancellationToken token,
@@ -56,8 +55,6 @@ internal sealed class ScriptWorker : IDisposable
     {
         token.ThrowIfCancellationRequested();
         _debug = debug;
-        // The connect token belongs to the handshake only. Each later device call has its own deadline.
-        _token = init.Action == "device" ? default : token;
         _process = InteractiveProcess.Start(new ProcessStartInfo(Executable())
         {
             ArgumentList = { "--script-worker" }, StandardOutputEncoding = Encoding.UTF8
@@ -91,8 +88,9 @@ internal sealed class ScriptWorker : IDisposable
             deadline.CancelAfter(remaining);
             token = deadline.Token;
         }
+        // Only the current operation owns this request. The startup token can
+        // belong to a previous step or to a batch still notifying its stations.
         using var registration = token.Register(Terminate);
-        using var runRegistration = _token.Register(Terminate);
         try
         {
             token.ThrowIfCancellationRequested();
@@ -133,7 +131,6 @@ internal sealed class ScriptWorker : IDisposable
         {
             Terminate();
             token.ThrowIfCancellationRequested();
-            _token.ThrowIfCancellationRequested();
             throw new InvalidDataException("脚本进程  " + ex.Message, ex);
         }
     }

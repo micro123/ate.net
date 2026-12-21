@@ -6,12 +6,22 @@ public sealed record ScriptRun(RunKey Key, TestRunResult Result, string Director
 
 public static class ScriptBench
 {
+    // A station runs one step at a time. The first step supplies its own
+    // deadline to the handshake, then the device reuses that same worker.
+    private sealed class StationScript(Func<CancellationToken, ScriptSequence> start) : IDisposable
+    {
+        private ScriptSequence? _sequence;
+        public ScriptSequence Open(CancellationToken token) => _sequence ??= start(token);
+        public ScriptSequence Active => _sequence ?? throw new InvalidOperationException("脚本工位尚未启动。");
+        public void Dispose() => _sequence?.Dispose();
+    }
+
     public static void Check(ScriptProject project, string station, string serial, CancellationToken token)
     {
         project.CheckSize();
         if (project.CSharp) throw new InvalidOperationException("请在 Studio 中编译 C# 工程。");
         using var sequence = new ScriptSequence(project, station, serial, token);
-        ScriptSequence.Prepare(new TestRegistry(), project.Digest(), _ => sequence);
+        ScriptSequence.Prepare(new TestRegistry(), project.Digest(), (_, _) => sequence);
     }
 
     public static async Task<ScriptRun> RunAsync(string storage, ScriptProject project, string station,
@@ -66,17 +76,17 @@ public static class ScriptBench
             : new BenchReservation(stationsPlan, inputs);
         var submissions = inputs.ToDictionary(input => input.Id, _ => new StationSubmission());
         // A cancelled admission must not start a script worker.
-        var sequences = inputs.ToDictionary(s => s.Id, s => new Lazy<ScriptSequence>(() =>
-            new(project, s.Id, s.Serial, token, debug, stationsPlan) { StepStarted = stepStarted }));
+        var sequences = inputs.ToDictionary(s => s.Id, s => new StationScript(startToken =>
+            new(project, s.Id, s.Serial, startToken, debug, stationsPlan) { StepStarted = stepStarted }));
         var sessions = managed == null ? null : inputs.ToDictionary(s => s.Id, s =>
             new Lazy<ManagedSequence>(() => new(managed, lab!, s, debug, stationsPlan, stepStarted)));
         try
         {
             if (managed == null && admission == null && stationsPlan?.Digest == null)
-                foreach (var seq in sequences.Values) _ = seq.Value;
+                foreach (var seq in sequences.Values) seq.Open(token);
             var registry = new TestRegistry();
             var plan = managed == null
-                ? ScriptSequence.Prepare(registry, project.Digest(), id => sequences[id].Value, projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest)
+                ? ScriptSequence.Prepare(registry, project.Digest(), (id, stepToken) => sequences[id].Open(stepToken), projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest)
                 : ScriptSequence.PreparePlan(registry, project.Digest(), () => new ManagedSequence.Step(id => sessions![id].Value),
                     projectName, release?.Version ?? 1, debug != null, stationsPlan?.Digest,
                     ManagedContract.Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(managed)), packageId);
@@ -95,7 +105,7 @@ public static class ScriptBench
                     continue;
                 }
                 string id = "virtual-" + input.Id;
-                host.Devices.RegisterProvider(id, 1, () => new ScriptDevice(() => sequences[input.Id].Value, input.Id));
+                host.Devices.RegisterProvider(id, 1, () => new ScriptDevice(() => sequences[input.Id].Active, input.Id));
                 host.Devices.Add(new(id, id, 1, new Dictionary<string, TestValue>(), "SIMULATED:js-" + input.Id));
                 host.ConfigureStation(new(input.Id, [new("bench", id)]));
                 await host.Devices.ConnectAsync(id, admission == null ? token : default);
@@ -113,7 +123,7 @@ public static class ScriptBench
                     registered?.Invoke(station,id);
                     stationsPlan?.Submitted?.Invoke(station,id);
                 });
-                if (sequences[input.Id].IsValueCreated) sequences[input.Id].Value.Dispose();
+                sequences[input.Id].Dispose();
                 if (sessions?[input.Id].IsValueCreated == true) await sessions[input.Id].Value.DisposeAsync();
                 run = await RunData.FinishReportAsync(data, run, options.ReportDirectory!);
                 completed(run);
@@ -126,7 +136,7 @@ public static class ScriptBench
         }
         finally
         {
-            foreach (var seq in sequences.Values) if (seq.IsValueCreated) seq.Value.Dispose();
+            foreach (var seq in sequences.Values) seq.Dispose();
             if (sessions != null)
                 foreach (var session in sessions.Values) if (session.IsValueCreated) await session.Value.DisposeAsync();
         }

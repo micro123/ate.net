@@ -293,6 +293,16 @@ internal static partial class VisualChecks
             ViewShot(ui,name+"-compact",capture);
             if (driver)
             {
+                var chrome = WorkflowPage.Tree(content).OfType<WindowTitleBar>().Single();
+                var title = chrome.WindowBounds;
+                void CheckToolPage(string command)
+                {
+                    var button = WorkflowPage.Tree(content).OfType<Button>().Single(b => b.Name == command || b.Text == command);
+                    Check(chrome.IsEffectivelyVisible && chrome.WindowBounds == title && title.Y == 0 &&
+                        title.Height > 0 && button.IsEffectivelyVisible && button.WindowBounds.Y >= title.Bottom &&
+                        button.WindowBounds.Right <= ui.Window.ClientSize.Width,
+                        "driver page keeps window commands above " + command);
+                }
                 void Click(string id)
                 {
                     var b=WorkflowPage.Tree(content).OfType<Button>().Single(b=>b.Name==id || b.Text==id);
@@ -301,9 +311,14 @@ internal static partial class VisualChecks
                     ui.WaitForIdle();
                 }
                 Click("DriverCollaboration");
+                CheckToolPage("返回驱动编辑器");
                 ViewShot(ui,"driver-agent",capture);
                 Click("返回驱动编辑器");
                 Check(!WorkflowPage.Tree(content).OfType<Button>().Any(b=>b.Text=="返回驱动编辑器"),"return from driver collaboration");
+                Click("DefineType");
+                CheckToolPage("CloseType");
+                Click("CloseType");
+                CheckToolPage("OpenDriver");
             }
         }
         ScriptViews(Path.Combine(root,"script-layout"),capture);

@@ -5,5 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ArtifactsPath>$(MSBuildThisFileDirectory)build/managed</ArtifactsPath>
     <SimpleSharpRoot Condition="'$(SimpleSharpRoot)' == ''">$(MSBuildThisFileDirectory)../GuiNet</SimpleSharpRoot>
+    <!-- SimpleSharp projects live outside Ate.slnx. Keep the selected configuration
+         when MSBuild resolves them, just as with a direct project build. -->
+    <ShouldUnsetParentConfigurationAndPlatform Condition="'$(ShouldUnsetParentConfigurationAndPlatform)' == ''">false</ShouldUnsetParentConfigurationAndPlatform>
   </PropertyGroup>
 </Project>

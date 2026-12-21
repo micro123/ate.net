@@ -99,6 +99,8 @@ internal static class SdkChecks
             Check(VirtualLease.InUse == 0 && timer.Elapsed.TotalSeconds < 3, "cancellation cleanup");
             Console.WriteLine($"Cancellation and resource release in {timer.ElapsedMilliseconds} ms");
         }
+        await DelayedCancellation(root, sample, atRegistration: true);
+        await DelayedCancellation(root, sample, atRegistration: false);
         var recovered = await ScriptBench.RunAsync(root, sample, "B", "RECOVER");
         Check(recovered.Result.Verdict == TestVerdict.Pass && VirtualLease.InUse == 0, "reacquired");
 
@@ -129,5 +131,63 @@ internal static class SdkChecks
                 saved.Run.Verdict == (row.Station == "D" ? TestVerdict.Fail : TestVerdict.Pass), row.Serial);
         }
         Console.WriteLine("SDK 1.0 async operations, cancellation, recovery, legacy projects and frozen package verified.");
+    }
+
+    private static async Task DelayedCancellation(string root, ScriptProject project, bool atRegistration)
+    {
+        // Hold the batch callback ahead of the engine's registration. CancelAsync
+        // marks the batch immediately, before the station sees its notification.
+        using var batch = new CancellationTokenSource();
+        using var gate = new ManualResetEventSlim();
+        var phase = atRegistration ? "ADMISSION" : "OPERATION";
+        StationInput[] inputs = [new("C", "SDK-CANCEL-" + phase)];
+        var admission = new OperatorAdmission(Guid.NewGuid(), DateTimeOffset.UtcNow, "Async", 1, project.Digest(), inputs, []);
+        Task? notification = null;
+        CancellationTokenRegistration held = default;
+        var paused = false;
+        var started = false;
+        Guid ticket = default;
+        void Cancel()
+        {
+            held = batch.Token.Register(() => gate.Wait(TimeSpan.FromSeconds(6)));
+            notification = batch.CancelAsync();
+        }
+        var debug = new DebugPoint("driver.js", 5, async (_, token) =>
+        {
+            paused = true;
+            gate.Set();
+            await Task.Delay(TimeSpan.FromSeconds(6), token);
+            return false;
+        });
+        try
+        {
+            var task = ScriptBench.ExecuteAsync(root, project, inputs, null, batch.Token, _ => { }, "Async", debug,
+                admission: admission, registered: (_, id) =>
+                {
+                    ticket = id;
+                    if (atRegistration) Cancel();
+                }, stepStarted: _ =>
+                {
+                    started = true;
+                    if (!atRegistration && notification == null) Cancel();
+                });
+            var result = (await task.WaitAsync(TimeSpan.FromSeconds(10))).Results.Single();
+            Check(notification != null && ticket == result.StationRunId && result.State == TestRunState.Cancelled &&
+                ScriptBench.Measurements(result).Length == 0 && VirtualLease.InUse == 0 &&
+                (atRegistration
+                    ? !started && !paused && result.Steps.Count == 0 && result.Operations is { Count: 0 }
+                    : started && paused && result.Steps is [{ State: TestStepState.Cancelled }] && result.Errors.Count == 0),
+                $"delayed cancellation {phase}: {result.State}, {string.Join(" ", result.Errors)}");
+            var saved = await new RunArchive(root).ReadAsync(new(admission.Batch, ticket));
+            Check(saved.ReportVerified && saved.Run.State == TestRunState.Cancelled && saved.Run.DutId == inputs[0].Serial,
+                "cancelled report " + phase);
+            Console.WriteLine($"Delayed cancellation at {phase}: verified cancelled ticket and report");
+        }
+        finally
+        {
+            gate.Set();
+            if (notification != null) await notification;
+            held.Dispose();
+        }
     }
 }

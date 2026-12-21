@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Ate;
 using Ate.Controls;
 using Ate.Runner;
@@ -10,6 +11,46 @@ using SimpleSharp.Gui.Dsl;
 
 internal static partial class VisualChecks
 {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint FindWindowExW(nint parent, nint after, string? className, string title);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
+    [DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint hwnd, uint message, nint wparam, nint lparam);
+
+    internal static nint FixtureWindow(int processId, string title)
+    {
+        // A fixture can have hidden helper windows. Match the automation target, not MainWindowHandle.
+        nint hwnd = 0;
+        while ((hwnd = FindWindowExW(0, hwnd, null, title)) != 0)
+            if (GetWindowThreadProcessId(hwnd, out var pid) != 0 && pid == processId) return hwnd;
+        throw new InvalidOperationException("Missing test window " + title);
+    }
+
+    private static void CheckWin32Title(GuiWindow window, WindowTitleBar chrome)
+    {
+        var hwnd = FixtureWindow(Environment.ProcessId, window.Title);
+        Check(window.TitleBarStatus.Admission == TitleBarAdmission.Active,
+            $"Win32 title for {window.Title}: {window.TitleBarStatus}");
+        Check(window.TryGetScreenGeometry(out var geometry), "Win32 geometry");
+        int Hit(float x, float y)
+        {
+            int sx = geometry.Client.X + (int)MathF.Round(x * geometry.Scale);
+            int sy = geometry.Client.Y + (int)MathF.Round(y * geometry.Scale);
+            return (int)SendMessageW(hwnd, 0x84, 0, (sx & 0xffff) | (sy << 16)); // WM_NCHITTEST
+        }
+        Check(Hit(28, chrome.BarHeight / 2) == 2, "HTCAPTION on " + window.Title);
+        foreach (var button in chrome.Children.OfType<Button>().Where(b => b.IsEffectivelyVisible))
+        {
+            var area = button.WindowBounds;
+            int hit = Hit(area.X + area.Width / 2, area.Y + area.Height / 2);
+            Check(hit == (button.Name == "WindowMaximize" ? 9 : 1),
+                $"Win32 hit {hit} on {window.Title} / {button.Name}");
+        }
+        Check(chrome.Children.Single(c => c.Name == "WindowMaximize").IsEffectivelyVisible ==
+            (window.Style == WindowStyle.Resizable), "maximize visibility " + window.Title);
+    }
+
     private static void CheckIcon(Button button, string? expected = null)
     {
         var group = (Panel)button.Content!;
@@ -26,7 +67,15 @@ internal static partial class VisualChecks
     public static void Desktop(string root, string output, string[] args)
     {
         // TestSession.Start uses an OS-decorated host. Exercise the actual borderless window too.
-        using var app = new Application(BackendKind.Offscreen) { Theme = ConsoleBindings.StudioTheme() };
+        bool native = args.Contains("--win32");
+        using var app = new Application(native ? BackendKind.Win32 : BackendKind.Offscreen, renderer: RendererKind.Software)
+            { Theme = ConsoleBindings.StudioTheme() };
+        void Capture(GuiWindow window, string? name)
+        {
+            if (name == null || !args.Contains("--capture")) return;
+            using var file = File.Create(Path.Combine(output, name + (native ? "-win32" : "") + "-titlebar.png"));
+            PngImage.Write(file, (int)window.PixelSize.Width, (int)window.PixelSize.Height, window.CapturePixels());
+        }
         void Present(GuiWindow window, DslComponent view, int width, int height, string? capture = null)
         {
             window.RequestResize(width, height);
@@ -43,9 +92,28 @@ internal static partial class VisualChecks
                 $"single title bar {width}: {window.TitleBarStatus} {close.WindowBounds}");
             foreach (var child in bar.Children.Where(c => c.Visible && c != close))
                 Check(child.WindowBounds.Right <= close.WindowBounds.X + 1, "overlapping close button " + child.Name);
-            if (capture == null || !args.Contains("--capture")) return;
-            using var file = File.Create(Path.Combine(output, capture + "-titlebar.png"));
-            PngImage.Write(file, width, height, window.CapturePixels());
+            if (native) CheckWin32Title(window, bar);
+            Capture(window, capture);
+        }
+        void Float(GuiWindow owner, DslComponent shell, string workspaceName, string id, string name)
+        {
+            var dock = shell.Find<DockLayout>(workspaceName).Workspace;
+            var item = dock.FindItem(id)!;
+            var content = item.Content;
+            Check(dock.Float(id).Succeeded, "detach " + id);
+            var child = owner.OwnedWindows.Single();
+            app.RunFrames(child, 3);
+            var chrome = WorkflowPage.Tree(child.Content!).OfType<WindowTitleBar>().Single();
+            Check(child.TitleBarStatus is { CandidateCount: 1, Admission: TitleBarAdmission.Unsupported or TitleBarAdmission.Active } &&
+                chrome.WindowBounds.Y == 0 && chrome.WindowBounds.Bottom <= item.WindowBounds.Y &&
+                child.Title == item.Title && chrome.ShowClose == item.CanClose &&
+                child.Style == WindowStyle.Resizable && child.Context == item.Context, "docked tool bar " + id);
+            if (native) CheckWin32Title(child, chrome);
+            Capture(child, name);
+            Check(dock.DockBack(id).Succeeded && child.IsClosed && owner.Context == item.Context &&
+                ReferenceEquals(content, item.Content) && dock.Faults.Count == 0, "return " + id);
+            app.RunFrames(owner, 3);
+            Check(owner.TitleBarStatus.CandidateCount == 1, "main title retained " + id);
         }
 
         var project = VisualExamples.LoadSweep();
@@ -61,6 +129,8 @@ internal static partial class VisualChecks
             desk.AttachWindow(studio);
             desk.OpenInitialProject(source);
             Present(studio, desk.Shell, 1440, 900, "studio");
+            Float(studio, desk.Shell, "Workspace", "output", "visual-float");
+            Float(studio, desk.Shell, "DebugWorkspace", "debug-data", "debug-float");
             Check(desk.Project.Name == project.Name, "open sample");
             app.Theme = ConsoleBindings.StudioTheme(teal: true);
             Present(studio, desk.Shell, 1024, 600);
@@ -86,7 +156,7 @@ internal static partial class VisualChecks
             var status = desk.Shell.Find<TextBlock>("Header");
             // Offscreen reserves only Close. Allow for the other two desktop buttons here.
             float reserve = desk.Shell.Find<WindowTitleBar>("Chrome").ButtonWidth * 2;
-            Check(title.WindowBounds.Width >= 120 + reserve && title.WindowBounds.Right < status.WindowBounds.X &&
+            Check(title.WindowBounds.Width >= 120 + (native ? 0 : reserve) && title.WindowBounds.Right < status.WindowBounds.X &&
                 status.Text == "仅仿真" && status.WindowBounds.Width < 100,
                 $"compact project heading {title.WindowBounds} {status.WindowBounds}");
         }
@@ -100,6 +170,7 @@ internal static partial class VisualChecks
             using var dock = new StudioDock(shell, scripts);
             model.OpenStudio();
             Present(scripts, shell, 1280, 720, "scripts");
+            Float(scripts, shell, "Workspace", "output", "script-float");
             CheckIcon(shell.Find<Button>("StepKey"), "into");
             CheckIcon(shell.Find<Button>("OverKey"), "over");
             CheckIcon(shell.Find<Button>("OutKey"), "out");
@@ -107,6 +178,75 @@ internal static partial class VisualChecks
             Present(scripts, shell, 800, 480);
             Check(shell.Find<MenuBar>("Menus").WindowBounds.Right < shell.Find<TextBlock>("ScriptCaption").WindowBounds.X, "script menu");
             model.ShutdownAsync().GetAwaiter().GetResult();
+        }
+        foreach (bool driver in new[] { false, true })
+        {
+            var label = driver ? "驱动开发" : "设备与通信";
+            var name = driver ? "driver" : "device";
+            using var window = new GuiWindow(app, label, 1280, 800, WindowStyle.Resizable);
+            var shell = driver ? new DriverWorkspace(root, app.Dispatcher, (_, _) => null).Shell
+                : new DeviceWorkspace(root, app.Dispatcher, _ => null).Shell;
+            window.Mount(shell);
+            var chrome = shell.Find<WindowTitleBar>("Chrome");
+            var body = shell.Find<Border>("ToolBody");
+            var caption = shell.Find<TextBlock>("ToolCaption");
+            var mode = shell.Find<TextBlock>("ToolMode");
+            foreach (var (width, height) in new[] { (1280, 800), (800, 480), (1920, 1080) })
+            {
+                Present(window, shell, width, height, width == 1920 ? null : name + (width == 800 ? "-compact" : ""));
+                Check(caption.Text == label && mode.Text == "仅仿真" &&
+                    WindowTitleBar.GetHitMode(caption.Parent!) == TitleBarHitMode.Drag &&
+                    caption.WindowBounds.Right < mode.WindowBounds.X && caption.WindowBounds.Width >= 100 + (native ? 0 : 2 * chrome.ButtonWidth) &&
+                    body.WindowBounds.Y == chrome.WindowBounds.Bottom, "tool title and commands " + label);
+                var actions = WorkflowPage.Tree(body).OfType<Button>()
+                    .Where(b => b.WindowBounds.Y >= body.WindowBounds.Y && b.WindowBounds.Y < body.WindowBounds.Y + 44).ToArray();
+                Check(actions.Length == (driver ? 7 : 5) && actions.All(b => b.WindowBounds.Width > 0 && b.WindowBounds.Right <= width),
+                    "all commands below the title " + label + " " + width);
+                foreach (var action in actions) CheckIcon(action);
+            }
+        }
+
+        var plan = MusicPlan();
+        foreach (bool editable in new[] { false, true })
+        {
+            using var window = new GuiWindow(app, "Test plan", 1280, 720, WindowStyle.Resizable);
+            var demo = editable ? new MusicGuiDemo(plan, new MusicGuiPlayer("player", "checks", root), app.Dispatcher, () => null) : null;
+            var shell = TestPlanPreview.Create(plan, demo);
+            window.Mount(shell);
+            var title = shell.Find<TextBlock>("ToolCaption");
+            var mode = shell.Find<TextBlock>("ToolMode");
+            var body = shell.Find<Border>("ToolBody");
+            var scroll = WorkflowPage.Tree(body).OfType<ScrollViewer>().Single(c => c.Name == "PlanInspector");
+            var steps = WorkflowPage.Tree(body).OfType<TreeDataGrid<int>>().Single(c => c.Name == "PlanSteps");
+            foreach (var (width, height, columns) in new[] { (1920, 1080, 4), (1280, 720, 3), (1024, 600, 2), (800, 480, 1) })
+            {
+                string? shot = (editable, width) switch
+                {
+                    (true, 1920) => "plan-edit-hd", (true, 1280) => "plan-edit-wide",
+                    (true, 800) => "plan-edit", (false, 800) => "plan-preview", _ => null
+                };
+                Present(window, shell, width, height, shot);
+                var controls = WorkflowPage.Tree(body).ToArray();
+                var actions = controls.OfType<Button>().ToArray();
+                var footer = controls.Single(c => c.Name == "PlanStatus").WindowBounds;
+                var commands = controls.Single(c => c.Name == "PlanToolbar").WindowBounds;
+                Check(title.Text.Contains(plan.Title!) && mode.Text == (editable ? "可编辑目标控件" : "只读") &&
+                    actions.Length == (editable ? 6 : 0) && actions.Any(b => b.Name == "Pick_library") == editable,
+                    "test plan mode " + width);
+                Check(steps.ItemCount == 12 && steps.ColumnDefinitions!.Count == columns && steps.SelectedIndex == 3 &&
+                    steps.ViewportHeight >= 12 * steps.ItemHeight && steps.ScrollableWidth < 1 &&
+                    steps.GetRealizedItem(11) is { } last && last.WindowBounds.Bottom <= footer.Y &&
+                    steps.WindowBounds.Right < scroll.WindowBounds.X && scroll.ScrollableHeight < 1 &&
+                    commands.Bottom <= scroll.WindowBounds.Y && scroll.WindowBounds.Bottom <= footer.Y,
+                    $"visible sequence, parameters and last step at {width}, scroll {steps.ScrollableWidth} / {scroll.ScrollableHeight}");
+                foreach (var button in actions)
+                {
+                    var r = button.WindowBounds;
+                    CheckIcon(button);
+                    Check(r.X >= 0 && r.Y >= commands.Y && r.Right <= width && r.Bottom <= footer.Y,
+                        "visible command " + button.Name);
+                }
+            }
         }
         app.Theme = ConsoleTheme.Value;
         using (var console = new GuiWindow(app, "Operator", 800, 480, WindowStyle.Resizable))
@@ -150,6 +290,24 @@ internal static partial class VisualChecks
             Check(!model.Preparing && model.Ids.All(id => model[id].Serial == "") && model.StopText == "取消运行",
                 "discard only before execution");
         }
-        Console.WriteLine("Studio and Runner title bars, compact layout and dynamic command labels passed");
+        app.Theme = SimpleSharp.Gui.Rendering.FluentThemes.Light;
+        using (var panel = new GuiWindow(app, "DC panel", 500, 318, WindowStyle.None))
+        {
+            panel.Content = Ate.PanelSimulator.Program.Build(DesktopIcons.Bitmap("dc-panel"));
+            app.RunFrames(panel, 3);
+            var bar = WorkflowPage.Tree(panel.Content).OfType<WindowTitleBar>().Single();
+            var close = bar.Children.OfType<Button>().Single(b => b.Name == "WindowClose");
+            Check(panel.TitleBarStatus is { CandidateCount: 1, Admission: TitleBarAdmission.Unsupported or TitleBarAdmission.Active } &&
+                !bar.ShowMaximize && close.WindowBounds.Right == 500 && bar.WindowBounds.Y == 0, "fixed-size simulation title");
+            foreach (var id in new[] { "display", "setpoint", "apply", "voltage", "current" })
+            {
+                var rect = WorkflowPage.Tree(panel.Content).Single(c => c.AutomationId == id).WindowBounds;
+                Check(!rect.IsEmpty && rect.Y >= bar.WindowBounds.Bottom && rect.Right <= 500 && rect.Bottom <= 318,
+                    "panel command " + id + " " + rect);
+            }
+            if (native) CheckWin32Title(panel, bar);
+            Capture(panel, "panel");
+        }
+        Console.WriteLine("Studio, Runner, device, driver, test plans, panel simulator and floating title bars passed");
     }
 }

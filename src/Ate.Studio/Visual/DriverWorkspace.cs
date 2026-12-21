@@ -41,7 +41,8 @@ internal sealed partial class DriverWorkspace
     private DevicePrimitive[] _available = [];
     private string? _undo;
     private bool _loading;
-    internal Control Content { get; }
+    internal StudioToolWindow Shell { get; }
+    internal Control Content => Shell.Root;
 
     private static TextBlock Hint() => new() { Wrap = true, Foreground = Color.FromRgb(0x354D62) };
     private static TextBox Field(string label) => new() { Name = label, AccessibleName = label, Height = 32 };
@@ -85,7 +86,6 @@ internal sealed partial class DriverWorkspace
             package.Save(path);
             Status("已生成 " + Path.GetFileName(path) + "    请在「设备扩展管理」安装并授权。");
         }), ActionButton("验证连接", "ConnectDriver", () => Start(true)), _run, _cancel);
-        var header=StudioUi.Header("scripts","驱动开发",bar);
         void Row(string label,Control field,TextBlock? title=null) => StudioUi.Field(_settings,label,field,title);
         StudioUi.Section(_settings,"instrument","设备接口");
         Row("模拟设备", _contract);
@@ -137,8 +137,8 @@ internal sealed partial class DriverWorkspace
         _log.Name="MethodTrace";
         _status.Name="MethodStatus";
         var editor=new ScrollViewer {Content=_editor,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};
-        var root=StudioUi.Workbench(header,_settings,_caption,editorBar,editor,_traceTitle,commands,_log,_status);
-        Content=new Grid().Add(root,_review,_typeEditor);
+        var root=StudioUi.Workbench(bar,_settings,_caption,editorBar,editor,_traceTitle,commands,_log,_status);
+        Shell=StudioUi.ToolWindow("scripts","驱动开发",new Grid().Add(root,_review,_typeEditor));
         _editor.DocumentChanged += InvalidateShare;
         foreach (var box in new[] { _id, _version, _argument, _baud, _timeout })
             box.Observe(TextBox.TextProperty, _ => InvalidateShare());

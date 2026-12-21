@@ -89,7 +89,22 @@ internal static partial class StationChecks
             Scroll("Inspector").BringIntoView(button);
             Click(ui, button);
         }
-        void Toolbar(string name) => Click(ui, desk.Shell.Find<Button>(name));
+        void Toolbar(string name)
+        {
+            var command = desk.Shell.Find<Button>(name);
+            if (!compact || name is not ("Undo" or "Redo")) { Click(ui, command); return; }
+
+            // Below 1110 px the title bar's Edit menu owns these two commands.
+            var item = desk.Shell.Find<MenuItem>(name + "Menu");
+            var edit = (MenuButton)item.Parent!;
+            Check(!command.Visible && item.IsEffectivelyEnabled && edit.Text == "编辑", "compact " + name);
+            Click(ui, edit);
+            Check(ui.Context.FloatingWindows.Windows.Any(w => w.IsOpen && w.Content is MenuView), "open Edit menu");
+            ui.PressKey(name == "Undo" ? Key.Home : Key.End);
+            ui.PressKey(Key.Enter);
+            ui.WaitForIdle();
+            Check(!ui.Context.FloatingWindows.Windows.Any(w => w.IsOpen && w.Content is MenuView), "invoke " + name);
+        }
         void Idle() => Until(ui, () => !desk.Busy, () => desk.Status);
         Block Selected() => desk.Project.Blocks.Single(b => b.Id == desk.Selected);
         void InspectorTop()

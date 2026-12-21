@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Ate.GuiAutomation.Runtime;
 using Ate.Visual;
+using SimpleSharp.Gui.Automation.Client;
 using Editor = Ate.GuiAutomation.Studio.EntryPoint;
 
 internal static partial class PanelChecks
@@ -18,16 +19,23 @@ internal static partial class PanelChecks
     // Send a real Win32 gesture only to the child we just launched, without moving the desktop pointer.
     internal static void Gesture(PanelProcess panel, PanelControl control, CancellationToken token)
     {
-        using var child = Process.GetProcessById(panel.ProcessId);
-        var hwnd = child.MainWindowHandle;
         var window = panel.Client.ListWindowsAsync(token).GetAwaiter().GetResult().Single();
         var bounds = panel.VisibleAsync(control, token).GetAwaiter().GetResult()!.Bounds;
+        Gesture(panel.ProcessId, window, bounds, control.Id);
+    }
+
+    internal static void Gesture(int processId, AutomationWindow window, AutomationBounds bounds, string id)
+    {
+        using var child = Process.GetProcessById(processId);
+        var hwnd = VisualChecks.FixtureWindow(processId, window.Title);
         // PostMessage and GetClientRect use the sender's DPI context, the automation bounds are logical.
-        Check(GetClientRect(hwnd, out var rect), "missing client area");
+        Check(GetClientRect(hwnd, out var rect) && window.Width > 0 && window.Height > 0 &&
+            Math.Abs(rect.Right - window.Width * rect.Bottom / window.Height) < 4, "unexpected fixture area");
         var x = (int)((bounds.X + bounds.Width / 2) * rect.Right / window.Width);
         var y = (int)((bounds.Y + bounds.Height / 2) * rect.Bottom / window.Height);
         var point = (nint)(x | y << 16);
-        Console.WriteLine($"Pick {control.Id}: {rect.Right} × {rect.Bottom} · {x}, {y}");
+        Check(x >= 0 && x < rect.Right && y >= 0 && y < rect.Bottom, "target center outside fixture");
+        Console.WriteLine($"Pick {id}: {rect.Right} × {rect.Bottom} · {x}, {y}");
         Check(hwnd != 0 && !child.HasExited && GetWindowThreadProcessId(hwnd, out var owner) != 0 && owner == child.Id,
             "fixture must own the Win32 window");
         Check(PostMessage(hwnd, 0x200, 0, point) && PostMessage(hwnd, 0x201, 1, point) && PostMessage(hwnd, 0x202, 0, point),

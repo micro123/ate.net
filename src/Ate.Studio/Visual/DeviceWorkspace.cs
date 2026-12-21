@@ -30,7 +30,8 @@ internal sealed class DeviceWorkspace
     private CancellationTokenSource? _stop;
     private string? _draftBeforeReset;
     internal bool Busy => _stop != null;
-    internal Control Content { get; }
+    internal StudioToolWindow Shell { get; }
+    internal Control Content => Shell.Root;
 
     private static TextBox Field(string label) => new() { AccessibleName = label, Height = 32 };
     private static ComboBox Select(string label, params string[] items) =>
@@ -48,7 +49,6 @@ internal sealed class DeviceWorkspace
         _cancel.IsEnabled = false;
         _commands.AddRange([open, save, connect, run]);
         top.Add(open, save, connect, run, _cancel);
-        var header=StudioUi.Header("instrument","设备与通信",top);
         void Row(string title,Control field) => StudioUi.Field(_settings,title,field);
         StudioUi.Section(_settings,"supply","直流电源");
         Row("设备名", _name);
@@ -69,8 +69,9 @@ internal sealed class DeviceWorkspace
         _route.FontSize=13;
         _route.Foreground=StudioUi.Muted;
         var file=StudioUi.Stack(2,StudioUi.Text("电压源驱动",16,StudioUi.Ink),_route);
-        Content=StudioUi.Workbench(header,_settings,file,_template,editor,
+        var body=StudioUi.Workbench(top,_settings,file,_template,editor,
             StudioUi.Heading("signal","通信记录",16),null,_log,_status,_report);
+        Shell=StudioUi.ToolWindow("instrument","设备与通信",body);
         _report.Click += (_, _) => Guard(() =>
         {
             if (LastReport != null)

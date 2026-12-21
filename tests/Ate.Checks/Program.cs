@@ -105,7 +105,15 @@ return DesktopThread.Run(() =>
             return 0;
         }
         if (args.Contains("--stations")) { StationChecks.Run(root, output, args); return 0; }
-        if (args.Contains("--desktop")) { VisualChecks.Desktop(root, output, args); return 0; }
+        if (args.Contains("--desktop")) { VisualChecks.Desktop(root, output, args); VisualChecks.PlanEditor(root); return 0; }
+        if (args is ["--plan-editor", ..])
+        {
+            var player = args.Skip(1).FirstOrDefault(a => a != "--capture");
+            if (OperatingSystem.IsWindows() && player != null)
+                GuiHostChecks.PickPreview(root, player, tree: false, zoom: false, verifyMusicPick: true).GetAwaiter().GetResult();
+            VisualChecks.PlanEditor(root, player, args.Contains("--capture") ? output : null);
+            return 0;
+        }
         if (args.Contains("--studio-menu")) { VisualChecks.StudioMenu(root, args); return 0; }
         if (args.Contains("--visual-debug")) { VisualChecks.DebuggerUI(root, args.Contains("--capture")); return 0; }
         if (args.Contains("--studio-views")) { VisualChecks.StudioViews(root, args.Contains("--capture")); return 0; }
@@ -769,7 +777,7 @@ return DesktopThread.Run(() =>
     }
     finally
     {
-        if (args is ["--gui-music" or "--gui-music-pick" or "--gui-music-tree", ..] && OperatingSystem.IsWindows()) GuiHostChecks.RemoveMusicRunDirectory(root);
+        if (args is ["--gui-music" or "--gui-music-pick" or "--gui-music-tree" or "--plan-editor", ..] && OperatingSystem.IsWindows()) GuiHostChecks.RemoveMusicRunDirectory(root);
         else if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 });

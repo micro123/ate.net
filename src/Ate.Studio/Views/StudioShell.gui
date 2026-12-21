@@ -152,6 +152,7 @@ component StudioShell {
             }
         }
         DockLayout Workspace {
+            ShowFloatingTitleBar: true
             Grid.Row: 3
             Visible: !SequenceOpen
             [layout] DockSplitLayout {

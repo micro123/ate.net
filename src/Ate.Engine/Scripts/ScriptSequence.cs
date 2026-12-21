@@ -79,7 +79,7 @@ internal sealed class ScriptSequence : IDisposable
             ? route : throw new InvalidDataException("flow.js 设备角色未绑定 " + request.Command);
     }
 
-    public static CompiledTestPlan Prepare(TestRegistry registry, string digest, Func<string, ScriptSequence> sequence,
+    public static CompiledTestPlan Prepare(TestRegistry registry, string digest, Func<string, CancellationToken, ScriptSequence> sequence,
         string name = "draft", int version = 1, bool debug = false, string? profileHash = null) =>
         PreparePlan(registry, digest, () => new Step(sequence), name, version, debug, profileHash);
 
@@ -123,13 +123,13 @@ internal sealed class ScriptSequence : IDisposable
         });
     }
 
-    private sealed class Step(Func<string, ScriptSequence> sequence) : ITestStep
+    private sealed class Step(Func<string, CancellationToken, ScriptSequence> sequence) : ITestStep
     {
         public async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
         {
             var station = context.Invocation.StationId;
             token.ThrowIfCancellationRequested();
-            return await sequence(station).ExecuteAsync(context, token);
+            return await sequence(station, token).ExecuteAsync(context, token);
         }
     }
 

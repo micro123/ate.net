@@ -115,6 +115,7 @@ component VisualShell {
             Button Scripts { use WorkKey; Text: "脚本工具"; Width: 86 }
         }
         DockLayout Workspace {
+            ShowFloatingTitleBar: true
             Grid.Row: 2
             [layout] DockSplitLayout {
                 SplitId: "left"; Orientation: Horizontal; Ratio: 0.174
@@ -192,6 +193,7 @@ component VisualShell {
                 }
             }
             DockLayout DebugWorkspace {
+                ShowFloatingTitleBar: true
                 Grid.Row: 1
                 [layout] DockSplitLayout {
                     SplitId: "debug-split"; Orientation: Horizontal; Ratio: 0.71

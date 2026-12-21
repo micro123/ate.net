@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.Json;
 using Ate;
 using Ate.Views;
@@ -16,20 +17,36 @@ internal static class ProductChecks
         var executable = RunnerClient.Published;
         var folder = Path.GetDirectoryName(executable)!;
         using var deps = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "Ate.Runner.deps.json")));
-        // The in-memory instruments use the communication abstractions. Serial, IDE, authoring
-        // and automation assemblies are deliberately absent, including unreferenced copies.
+        // Match the current desktop Host/3 profile in tools/deploy.py. Simulation,
+        // results and measurement rendering run on the station. Serial, IDE,
+        // authoring and automation assemblies must be absent even as loose files.
         var runtime = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Ate.Runner", "Ate.Runner.Core", "Ate.Engine", "Ate.Controls", "Ate.Remote",
-            "Ate.DeviceRuntime", "Ate.Instruments", "Ate.Power", "Acornima", "Jint",
-            "SimpleSharp.Core", "SimpleSharp.Values", "SimpleSharp.Communication",
-            "SimpleSharp.TestEngine", "SimpleSharp.TestEngine.Communication",
+            "Ate.DeviceRuntime", "Ate.DeviceSdk", "Ate.Instruments", "Ate.Power", "Acornima", "Jint",
+            "SimpleSharp.Core", "SimpleSharp.Values", "SimpleSharp.Communication", "SimpleSharp.Communication.Simulation",
+            "SimpleSharp.TestEngine", "SimpleSharp.TestEngine.Communication", "SimpleSharp.TestEngine.Results",
             "SimpleSharp.Data", "SimpleSharp.Data.Analysis", "SimpleSharp.Data.Pipeline",
-            "SimpleSharp.Gui", "SimpleSharp.Gui.Platform", "SimpleSharp.Gui.RuntimeDsl"
+            "SimpleSharp.Gui", "SimpleSharp.Gui.Platform", "SimpleSharp.Gui.RuntimeDsl", "SimpleSharp.Gui.Measurement"
         };
         var libraries = deps.RootElement.GetProperty("libraries").EnumerateObject().Select(p => p.Name.Split('/')[0]).ToArray();
         Check(libraries.Length == runtime.Count && runtime.SetEquals(libraries),
             "Runner dependency mismatch: " + string.Join(", ", libraries.Except(runtime).Concat(runtime.Except(libraries))));
+        var target = deps.RootElement.GetProperty("runtimeTarget").GetProperty("name").GetString()!;
+        var graph = deps.RootElement.GetProperty("targets").GetProperty(target);
+        foreach (var (owner, dependency) in new[]
+        {
+            ("Ate.Engine", "Ate.DeviceSdk"),
+            ("Ate.Engine", "SimpleSharp.TestEngine.Results"),
+            ("Ate.DeviceRuntime", "SimpleSharp.Communication.Simulation"),
+            ("Ate.Controls", "SimpleSharp.Gui.Measurement")
+        })
+        {
+            var node = graph.EnumerateObject().Single(p => p.Name.StartsWith(owner + "/", StringComparison.Ordinal));
+            Check(node.Value.GetProperty("dependencies").TryGetProperty(dependency, out var version) &&
+                graph.TryGetProperty(dependency + "/" + version.GetString(), out _) && File.Exists(Path.Combine(folder, dependency + ".dll")),
+                $"Missing Runner dependency {owner} -> {dependency}");
+        }
         foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
         {
             var name = Path.GetFileName(file);
@@ -76,6 +93,15 @@ internal static class ProductChecks
 
     public static void Run(string root, string output, string[] args)
     {
+        // Solution builds must resolve the same configuration as project builds,
+        // including transitive framework references supplied by the SDK.
+        var checks = typeof(ProductChecks).Assembly;
+        var configuration = checks.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
+        foreach (var reference in checks.GetReferencedAssemblies().Where(r => r.Name!.StartsWith("SimpleSharp.", StringComparison.Ordinal)))
+        {
+            var actual = Assembly.Load(reference).GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
+            Check(actual == configuration, $"{reference.Name} is {actual}, expected {configuration}");
+        }
         string studio = Path.Combine(root, "studio");
         string runtime = Path.Combine(root, "runner");
         string package = Path.Combine(root, "product.atepkg");
