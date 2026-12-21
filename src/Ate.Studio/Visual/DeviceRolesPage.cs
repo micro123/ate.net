@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ate.Controls;
 using Ate.Devices;
 using Ate.Extensions;
 using Ate.Simulation;
@@ -14,9 +15,11 @@ public sealed partial class VisualDesk
 {
     private string? _roleSelection;
     private DeviceDriver? _newRole;
+    private bool _browseRoles;
 
-    private void ManageRoles(string? select = null, DeviceDriver? driver = null)
+    private void ManageRoles(string? select = null, DeviceDriver? driver = null, bool browse = false)
     {
+        _browseRoles = browse;
         _roleSelection = select;
         _newRole = driver;
         Page = "设备角色";
@@ -28,7 +31,7 @@ public sealed partial class VisualDesk
         var body = new Panel { Padding = new(16, 12), Spacing = 8 };
         board.Content = body;
         var roles = Project.DeviceRoles ?? [];
-        var selected = _newRole == null ? roles.FirstOrDefault(r => r.Id == _roleSelection) ?? roles.FirstOrDefault() : null;
+        var selected = !_browseRoles && _newRole == null ? roles.FirstOrDefault(r => r.Id == _roleSelection) ?? roles.FirstOrDefault() : null;
         void OpenExtensions()
         {
             Page = "设备扩展";
@@ -54,13 +57,17 @@ public sealed partial class VisualDesk
             body.Add(Section("无法读取设备扩展"), Hint(e.Message));
             return;
         }
-        tools.Add(Section("添加模拟设备"));
+        var browse = Row("设备目录", () => Guard(() => ManageRoles(browse:true)), selected == null && _newRole == null);
+        Decorate(browse, "library");
+        tools.Add(Section("添加模拟设备"), browse);
+        var available = new List<(DeviceDomain, DeviceDriver)>();
         var domains = catalog.Available(DeviceAudience.Studio).Where(d => d.Definition != null)
             .DistinctBy(d => d.Interface).Select(d => d.Domain).Concat(SimulationRuntime.Domains).ToArray();
         foreach (var item in domains)
         {
             var first = DeviceAuthor.Drivers(catalog, item).FirstOrDefault();
             if (first == null) continue;
+            available.Add((item, first));
             var button = Row("添加 · " + item.Title, () => Guard(() => ManageRoles(driver:first)), _newRole?.Interface == item.Contract.Identity);
             Decorate(button, item == SimulationRuntime.Source ? "supply" : item == SimulationRuntime.Load ? "load" : "instrument");
             tools.Add(button);
@@ -69,21 +76,18 @@ public sealed partial class VisualDesk
             Row("工位与仪器…", () => Guard(ConfigureStations)));
         if (selected == null && _newRole == null)
         {
-            body.Add(new TextBlock { Text = "定义设备角色", FontSize = 23 },
-                Hint("在左侧添加模拟设备，然后为角色选择驱动。回到测试序列后，工具箱会列出这个角色支持的步骤。"),
-                Section("可用的设备接口"));
-            foreach (var item in domains)
-            {
-                var choices = DeviceAuthor.Drivers(catalog, item);
-                if (choices.Length == 0) continue;
-                body.Add(Row(item.Title + "    " + item.Contract.Identity.Id, () => Guard(() => ManageRoles(driver:choices[0]))),
-                    Hint(string.Join("    ·    ", item.Available(item.DefaultLink).Select(m => m.Title))));
-            }
-            props.Add(Section("驱动来源"), Hint("可用内置模拟驱动，或从设备扩展管理安装、核对并启用本机驱动。"),
+            board.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            board.Content = new DeviceDirectory(available.ToArray(), pick => Guard(() => ManageRoles(driver:pick)));
+            StudioUi.Section(props, "instrument", "添加设备角色");
+            props.Add(StudioUi.Text("从目录选择设备，再指定角色标识、驱动版本和默认连接。", 14),
+                StudioUi.Text("例如，可将两台直流电压源分别命名为 supply 和 bias。每个工位可以单独映射仪器。", 14, StudioUi.Muted));
+            StudioUi.Section(props, "library", "驱动来源");
+            props.Add(StudioUi.Text("目录包含内置模拟设备和已授权给 Studio 的驱动。", 14),
                 Key("管理设备扩展", () => Guard(OpenExtensions)));
             return;
         }
 
+        body.Add(Row("返回设备目录", () => Guard(() => ManageRoles(browse:true))));
         var driver = selected?.Driver ?? _newRole!;
         var domain = driver.Domain;
         var current = selected ?? new DeviceRole(DeviceAuthor.Suggest(Project, domain), driver, domain.DefaultLink);
@@ -162,6 +166,7 @@ public sealed partial class VisualDesk
                 throw new InvalidDataException("该角色已绑定工位。请先在工位与仪器中恢复默认配置。");
             _ = StationPlan.For(next, Stations);
             _newRole = null;
+            _browseRoles = false;
             _roleSelection = updated?.Id;
             Edit(next);
             Status = updated == null ? "角色已移除。" : "已绑定 " + updated.Id + "。回到测试序列可从工具箱添加步骤。";

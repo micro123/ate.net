@@ -1,0 +1,42 @@
+namespace Ate.Views
+
+layout for DeviceDirectory {
+    Grid Frame {
+        RowSpec: "auto,36,*,auto"
+        Padding: "14,10"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "*,auto"
+            TextBlock { Text: "选择设备接口"; FontSize: 19; VerticalAlignment: Center }
+            TextBlock CountLabel { Grid.Column: 1; Foreground: theme.MutedForeground; FontSize: 14; VerticalAlignment: Center }
+        }
+        Grid Filters {
+            Grid.Row: 1
+            ColumnSpec: "36,*,140,62"
+            ColumnSpacing: 6
+            TextBlock { Text: "搜索"; FontSize: 14; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+            TextBox Query { Grid.Column: 1; AccessibleName: "搜索设备"; ToolTipText: "按名称、接口标识或操作搜索，Esc 清空" }
+            ComboBox Transport { Grid.Column: 2; AccessibleName: "筛选模拟传输方式" }
+            Button Reset { Grid.Column: 3; Text: "重置"; AccessibleName: "重置设备筛选"; FontSize: 14 }
+        }
+        Border {
+            Grid.Row: 2
+            BorderColor: theme.StudioRule; BorderThickness: 1; Padding: 1; CornerRadius: 4
+            Grid {
+                RowSpec: "32,*"
+                Border Header { BackgroundColor: theme.StudioCanvas }
+                ScrollViewer Scroller {
+                    Grid.Row: 1
+                    AutoHideScrollBars: true
+                    HorizontalScrollBarVisibility: Disabled
+                    Panel Items { Spacing: 0 }
+                }
+            }
+        }
+        TextBlock Help {
+            Grid.Row: 3; FontSize: 13; Foreground: theme.MutedForeground
+            Wrap: false; ScrollOnOverflow: true
+            Text: "选择设备后配置驱动和连接。添加角色后，可在测试序列中使用它的操作。"
+        }
+    }
+}

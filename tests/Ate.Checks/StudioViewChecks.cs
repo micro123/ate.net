@@ -102,9 +102,55 @@ internal static partial class VisualChecks
         Console.WriteLine("Studio menu activation, disabled input and restored keyboard focus passed");
     }
 
+    private static void DeviceDirectoryView(string root, bool capture)
+    {
+        using var app = new PcsWorkspace(root);
+        app.Page("设备角色");
+        var ui = app.Ui;
+        DeviceDirectory Directory() => (DeviceDirectory)app.View("Board").Content!;
+        Button[] Matches() => Directory().Items.Children.OfType<Button>().Where(b => b.Visible).ToArray();
+        var view = Directory();
+        int count = Matches().Length;
+        Check(count >= 12, "device catalogue contains simulation interfaces");
+        foreach (var (width,height) in new[] { (1900,1016), (800,480), (1440,900) })
+        {
+            ui.Window.RequestResize(width,height);
+            ViewShot(ui,"devices-" + width,capture);
+            var first = (Grid)Matches()[0].Child!;
+            Check(view.Query.Bounds.Width > 40 && view.Scroller.ViewportHeight > 60 &&
+                view.Reset.WindowBounds.Right <= view.WindowBounds.Right + 1 &&
+                first.Children[^1].WindowBounds.Right <= view.Scroller.WindowBounds.Right + 1 &&
+                first.Children[1].WindowBounds.Right <= first.Children[^1].WindowBounds.X,
+                "usable device catalogue at " + width + " " + view.Query.Bounds + " " + view.Scroller.WindowBounds);
+        }
+        view.Scroller.ScrollToBottom();
+        ui.WaitForIdle();
+        Check(view.Scroller.VerticalOffset > 0 && view.Query.WindowBounds.Bottom <= view.Scroller.WindowBounds.Y,
+            "device search stays above the scroll area");
+        view.Query.Text = "THERMOMETER";
+        ui.WaitForIdle();
+        Check(view.Scroller.VerticalOffset == 0 && Matches().Single().Text.Contains("温度采集"),"filter by interface");
+        view.Transport.SelectedIndex = 1;
+        ui.WaitForIdle();
+        Check(Matches().Length == 0 && view.Items.Children.OfType<TextBlock>().Single().Visible,"no matching transport");
+        app.Click(view.Reset);
+        Check(Matches().Length == count && view.Query.Text == "", "reset catalogue filters");
+        view.Query.Text = "读取温度";
+        ui.WaitForIdle();
+        app.Click(Matches().Single());
+        Check(app.Panel("Inspector").Children.OfType<TextBox>().Single(t => t.Name == "RoleId").Text == "probe" &&
+            app.Desk.Project.DeviceRoles == null, "configure before adding");
+        app.Choose("Inspector","添加角色");
+        Check(app.Desk.Project.DeviceRoles?.Single().Id == "probe",app.Desk.Status);
+        app.Choose("Board","返回设备目录");
+        Check(Matches().Length == count && app.Desk.Project.DeviceRoles?.Length == 1,"return to device directory");
+        Console.WriteLine("Device catalogue filtering, sizing and role configuration passed");
+    }
+
     internal static void StudioViews(string root,bool capture)
     {
         StudioScrolling(root);
+        DeviceDirectoryView(root, capture);
         using (var app=new PcsWorkspace(root))
         {
             var desk=app.Desk;

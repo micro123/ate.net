@@ -242,6 +242,7 @@ public sealed partial class VisualDesk
         ResetMonitor();
         _copied = [];
         _roleSelection = null;
+        _browseRoles = false;
         _newRole = null;
         _channelIndex = 0;
         _upgrade = null;
