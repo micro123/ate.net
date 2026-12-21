@@ -1,10 +1,12 @@
 using SimpleSharp.Core.IO;
 using SimpleSharp.Core.Processes;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
-using System.Threading.Channels;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Ate.Scripts;
 
@@ -12,6 +14,14 @@ internal sealed record ManagedStart(ManagedImage Image, string Station, string S
     double[] Loads, DebugPlan? Debug);
 internal sealed record ManagedCall(string Kind, double[]? Values = null, ScriptPause? Pause = null, string? Error = null);
 internal sealed record ManagedReply(double Value = 0, DebugAction Step = DebugAction.Resume);
+
+[JsonSerializable(typeof(ManagedStart))]
+[JsonSerializable(typeof(ManagedCall))]
+[JsonSerializable(typeof(ManagedReply))]
+internal sealed partial class ManagedWireContext : JsonSerializerContext
+{
+    internal static ManagedWireContext Strict { get; } = new(new JsonSerializerOptions(RunPackage.Strict));
+}
 
 // Only this process loads a user assembly. The parent supplies the exact validated snapshot
 // over anonymous pipes. Project paths and compilation services are not part of the protocol.
@@ -32,22 +42,23 @@ internal sealed class ManagedWorker : IAsyncDisposable
         _output = _process.StandardOutput.BaseStream;
     }
 
+    private static ManagedWireContext Wire => ManagedWireContext.Strict;
     private static readonly LengthPrefixedFrames StartFrames = new(ManagedImage.MaxBytes);
     private static readonly LengthPrefixedFrames ReplyFrames = new(4096);
     private static readonly LengthPrefixedFrames CallFrames = new(128 * 1024);
-    private static LengthPrefixedFrames Frames<T>() => typeof(T) == typeof(ManagedStart) ? StartFrames :
-        typeof(T) == typeof(ManagedReply) ? ReplyFrames : typeof(T) == typeof(ManagedCall) ? CallFrames :
-        throw new ArgumentException("未知的工作进程消息类型。");
 
-    private static ValueTask Write<T>(Stream stream, T item, CancellationToken token) =>
-        Frames<T>().WriteAsync(stream, JsonSerializer.SerializeToUtf8Bytes(item), token, flush: true);
+    private ValueTask Reply(ManagedReply reply, CancellationToken token) =>
+        ReplyFrames.WriteAsync(_input, JsonSerializer.SerializeToUtf8Bytes(reply, Wire.ManagedReply), token, flush: true);
 
-    private static async Task<T> Read<T>(Stream stream, CancellationToken token)
+    private static T Decode<T>(byte[] bytes, JsonTypeInfo<T> message) =>
+        JsonSerializer.Deserialize(bytes, message) ?? throw new InvalidDataException("C# 工作进程消息为空。");
+
+    private async Task<ManagedCall> ReadCall(CancellationToken token)
     {
         byte[] bytes;
-        try { bytes = await Frames<T>().ReadAsync(stream, token).ConfigureAwait(false); }
+        try { bytes = await CallFrames.ReadAsync(_output, token).ConfigureAwait(false); }
         catch (InvalidDataException error) { throw new InvalidDataException("C# 工作进程消息大小无效。", error); }
-        return JsonSerializer.Deserialize<T>(bytes, RunPackage.Strict) ?? throw new InvalidDataException("C# 工作进程消息为空。");
+        return Decode(bytes, Wire.ManagedCall);
     }
 
     internal async Task<ManagedCall> Next(ManagedStart? start, double reply, CancellationToken token)
@@ -59,11 +70,12 @@ internal sealed class ManagedWorker : IAsyncDisposable
         long since = Stopwatch.GetTimestamp();
         try
         {
-            if (start != null) await Write(_input, start, deadline.Token);
-            else await Write(_input, new ManagedReply(reply), deadline.Token);
+            if (start != null)
+                await StartFrames.WriteAsync(_input, JsonSerializer.SerializeToUtf8Bytes(start, Wire.ManagedStart), deadline.Token, flush: true);
+            else await Reply(new(reply), deadline.Token);
             while (true)
             {
-                var request = await Read<ManagedCall>(_output, deadline.Token);
+                var request = await ReadCall(deadline.Token);
                 deadline.Token.ThrowIfCancellationRequested();
                 if (request.Kind == "error") throw new InvalidDataException(request.Error ?? "C# 执行失败。");
                 if (request.Kind != "pause") return request;
@@ -74,7 +86,7 @@ internal sealed class ManagedWorker : IAsyncDisposable
                 var action = await _debug.OnPause(request.Pause, token).WaitAsync(TimeSpan.FromMinutes(3), token);
                 since = Stopwatch.GetTimestamp();
                 deadline.CancelAfter(remaining);
-                await Write(_input, new ManagedReply(Step: action), deadline.Token);
+                await Reply(new(Step: action), deadline.Token);
             }
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -106,24 +118,31 @@ internal sealed class ManagedWorker : IAsyncDisposable
         using var output = Console.OpenStandardOutput();
         Console.SetOut(TextWriter.Null);
         Console.SetIn(TextReader.Null);
+        // Only the child owns this output. The host still uses asynchronous
+        // pipes with a deadline and an independent cancellation signal.
+        void Send(ManagedCall call) => CallFrames.Write(output, JsonSerializer.SerializeToUtf8Bytes(call, Wire.ManagedCall), flush: true);
         try
         {
-            var run = await Read<ManagedStart>(input, default);
+            byte[] bytes;
+            try { bytes = StartFrames.Read(input); }
+            catch (InvalidDataException error) { throw new InvalidDataException("C# 工作进程消息大小无效。", error); }
+            var run = Decode(bytes, Wire.ManagedStart);
             var stop = new CancellationTokenSource();
-            var replies = Channel.CreateBounded<ManagedReply>(1);
-            _ = Task.Run(async () =>
+            // Keep observing EOF even while a script is awaiting something
+            // other than a reply. A blocked pipe must not occupy a pool thread.
+            var replies = new BlockingCollection<ManagedReply>(1);
+            var reader = new Thread(() =>
             {
                 try
                 {
-                    while (true)
-                        await replies.Writer.WriteAsync(await Read<ManagedReply>(input, default));
+                    while (true) replies.Add(Decode(ReplyFrames.Read(input), Wire.ManagedReply));
                 }
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
-                    replies.Writer.TryComplete(e);
-                    await stop.CancelAsync();
+                    _ = stop.CancelAsync();
                 }
-            });
+            }) { IsBackground = true, Name = "Managed replies" };
+            reader.Start();
             static Assembly Load(ManagedBinary artifact)
             {
                 using var bytes = new MemoryStream(Convert.FromBase64String(artifact.Dll), writable: false);
@@ -141,8 +160,8 @@ internal sealed class ManagedWorker : IAsyncDisposable
                     throw new InvalidOperationException("同一工位不能同时发起多个 C# 仿真请求。");
                 try
                 {
-                    Write(output, request, default).GetAwaiter().GetResult();
-                    return replies.Reader.ReadAsync(stop.Token).AsTask().GetAwaiter().GetResult();
+                    Send(request);
+                    return replies.Take(stop.Token);
                 }
                 finally { Volatile.Write(ref waiting, 0); }
             }
@@ -157,7 +176,7 @@ internal sealed class ManagedWorker : IAsyncDisposable
             var procedure = Create(image.Procedure);
             var start = sdk.GetType("BenchSdk.Adapter", true)!.GetMethod("Start", BindingFlags.Public | BindingFlags.Static)!;
             await (Task)start.Invoke(null, [procedure, driver, run.Station, run.Serial, run.Nominal, run.Loads, exchange, trace, stop.Token])!;
-            await Write(output, new ManagedCall("done"), default);
+            Send(new("done"));
             return 0;
         }
         catch (Exception ex)
@@ -166,7 +185,7 @@ internal sealed class ManagedWorker : IAsyncDisposable
             var frame = new StackTrace(error, true).GetFrames().FirstOrDefault(f => f.GetFileLineNumber() > 0 &&
                 f.GetMethod()?.Module.Assembly.GetName().Name is "Meter" or "LoadSweep");
             string source = frame == null ? "" : $"{frame.GetFileName()}:{frame.GetFileLineNumber()}  ";
-            try { await Write(output, new ManagedCall("error", Error: source + error.Message[..Math.Min(error.Message.Length, 1024)]), default); }
+            try { Send(new("error", Error: source + error.Message[..Math.Min(error.Message.Length, 1024)])); }
             catch (IOException) { }
             return 1;
         }

@@ -1,12 +1,58 @@
 using System.Diagnostics;
+using System.Text.Json;
+using SimpleSharp.Core.IO;
+using SimpleSharp.Core.Processes;
 using Ate;
 using Ate.Scripts;
 using SimpleSharp.TestEngine;
 
 internal static partial class ManagedChecks
 {
+    private static async Task CheckWorkerFrames(ManagedImage image)
+    {
+        var wire = ManagedWireContext.Strict;
+        var start = new ManagedStart(image, "A", "工作进程", 5, [0.5], null);
+        var pause = new ScriptPause("Meter.cs", 3, "变量", "stack", ["a"], "watch", 1)
+        {
+            Frames = [new("F", "Meter.cs", 3)], Locals = [new("a", "1", "int")]
+        };
+        var call = new ManagedCall("pause", Pause: pause);
+        var reply = new ManagedReply(5, DebugAction.Over);
+        Check(JsonSerializer.Serialize(start, wire.ManagedStart) == JsonSerializer.Serialize(start) &&
+            JsonSerializer.Serialize(call, wire.ManagedCall) == JsonSerializer.Serialize(call) &&
+            JsonSerializer.Serialize(reply, wire.ManagedReply) == JsonSerializer.Serialize(reply),
+            "generated JSON metadata preserves the existing worker format");
+        Reject<JsonException>(() => JsonSerializer.Deserialize("{}", wire.ManagedStart), "missing start fields");
+        Reject<JsonException>(() => JsonSerializer.Deserialize("{\"extra\":0}", wire.ManagedReply), "unknown reply field");
+        Reject<JsonException>(() => JsonSerializer.Deserialize("{\"Value\":0,\"Value\":1}", wire.ManagedReply), "duplicate reply field");
+
+        var starts = new LengthPrefixedFrames(ManagedImage.MaxBytes);
+        var calls = new LengthPrefixedFrames(128 * 1024);
+        var replies = new LengthPrefixedFrames(4096);
+        foreach (byte[] tail in new byte[][] { [], [1, 0], [2, 0, 0, 0, 123], [1, 16, 0, 0],
+            replies.Encode("{\"extra\":0}"u8) })
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            await using var child = InteractiveProcess.Start(new ProcessStartInfo(ScriptWorker.Executable())
+            {
+                ArgumentList = { "--managed-worker" }
+            });
+            var input = child.StandardInput.BaseStream;
+            var output = child.StandardOutput.BaseStream;
+            await starts.WriteAsync(input, JsonSerializer.SerializeToUtf8Bytes(start), timeout.Token, flush: true);
+            Check(JsonSerializer.Deserialize<ManagedCall>(await calls.ReadAsync(output, timeout.Token), RunPackage.Strict)
+                is { Kind: "supply" }, "worker accepted the original start frame");
+            if (tail.Length > 0) await input.WriteAsync(tail, timeout.Token);
+            await child.CompleteInputAsync();
+            Check(JsonSerializer.Deserialize<ManagedCall>(await calls.ReadAsync(output, timeout.Token), RunPackage.Strict)
+                is { Kind: "error" } && await child.WaitForExitAsync(timeout.Token) == 1,
+                "parent EOF or invalid reply must retire the waiting worker without a forced kill");
+        }
+    }
+
     private static async Task CheckExecution(string root, ScriptProject source, ManagedImage image)
     {
+        await CheckWorkerFrames(image);
         var lab = LabPlan.Parse(source.Lab!);
         var archive = new RunArchive(root);
         async Task<ScriptRun> Execute(ScriptProject project, string serial, string station = "A",
