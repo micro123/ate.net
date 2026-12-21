@@ -98,6 +98,10 @@ internal static partial class VisualChecks
         Reject(() => MeasurementSeries.FromSamples("x", "采样", "V", [1,2], 10, timestampsMs:[1,1]));
         var times = MeasurementSeries.FromSamples("x", "采样", "V", [1,2,3,4], 10, timestampsMs:[0,9.13,23,29]);
         Check(times.Range(9,23) == (1,2) && times.Range(10,22) == (-1,-1), "original timestamps");
+        var limits = MeasurementSeries.FromSamples("x", "采样", "V", [-double.MaxValue, double.MaxValue]);
+        Check(times.Min == 1 && times.Max == 4 && times.Mean == 2.5 &&
+            limits.Min == -double.MaxValue && limits.Max == double.MaxValue && limits.Mean == 0,
+            "scaled extrema and mean in measurement traces");
         var raw = new double[3000];
         raw[960] = 5;
         var series = MeasurementSeries.FromSamples("sample", "波形", "V", raw, 200);

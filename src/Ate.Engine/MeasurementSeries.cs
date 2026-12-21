@@ -86,7 +86,7 @@ public sealed class MeasurementSeries
         _steps = steps;
         _times = times;
         int failures = 0, reviews = 0;
-        var accumulator = new SampleStatisticsAccumulator();
+        var accumulator = new SampleStatisticsAccumulator(includeDeviation: false);
         Trace = new(values, start, periodMs ?? 1, times, i =>
         {
             var state = State(i);
