@@ -112,6 +112,40 @@ def check(archive, root, installed):
     print(app, rid, "standalone service, status and shutdown passed")
 
 
+def check_dc_module(run, root, hosts):
+    """Use the same Studio sample and station profile on native and emulated hosts."""
+    source = root / "DcModule.atevis"
+    run("Ate.Studio", "--create-device-example", source)
+    original = source.read_bytes()
+    run("Ate.Studio", "--create-device-example", source, expected=2)
+    assert source.read_bytes() == original
+    run("Ate.Studio", "--publish-visual", source, root / "packages")
+    package, = (root / "packages").glob("*.atepkg")
+    source.unlink()
+    for host, transport in hosts:
+        profile = root / (host + ".atestations")
+        stations = ["A", "B"]
+        profile.write_text(json.dumps({
+            "Schema": 2, "Stations": stations, "Mode": "Batch", "MaxParallel": 2,
+            "Mappings": [{"Role": "supply", "Resource": "rail-" + station, "Access": "Exclusive",
+                          "Capacity": 1, "Ports": {station: 1}, "Connection": {"Transport": transport}}
+                         for station in stations]}), encoding="utf-8")
+        storage = root / ("data-" + host)
+        run(host, "--stations", profile, "--run", package, storage, "ITEM-A", "ITEM-B")
+        reports = sorted(storage.glob("*/reports/*/result.json"))
+        assert len(reports) == len(stations), host
+        devices = {}
+        for report in reports:
+            result = json.loads(report.read_bytes())["Result"]
+            devices[result["StationId"]] = result["DutId"]
+            assert result["Simulation"] and result["EvidenceComplete"] and result["Verdict"] == "Pass"
+            assert result["State"] == "Completed" and len(result["Steps"]) == 45 and len(result["Operations"]) == 24
+            assert {op["Role"] for op in result["Operations"]} == {"supply", "load", "meter", "probe"}
+            assert report.with_name("report.html").stat().st_size > 0
+        assert devices == {station: "ITEM-" + station for station in stations}, devices
+        print(host, "four-device simulation,", transport, "two stations and reports passed")
+
+
 def check_device_system(installed, root):
     """Use the installed Studio and two independent Runner installations, without any build-tree assemblies."""
     missing = set(deploy["HOSTS"]) - installed.keys()
@@ -127,32 +161,7 @@ def check_device_system(installed, root):
         if proc.returncode != expected:
             raise AssertionError(f"{host} returned {proc.returncode}: {proc.stderr} {proc.stdout}")
 
-    source = root / "DcModule.atevis"
-    run("Ate.Studio", "--create-device-example", source)
-    original = source.read_bytes()
-    run("Ate.Studio", "--create-device-example", source, expected=2)
-    assert source.read_bytes() == original
-    run("Ate.Studio", "--publish-visual", source, root / "packages")
-    package, = (root / "packages").glob("*.atepkg")
-    source.unlink()
-    for host, transport in (("Ate.Runner", "tcp"), ("Ate.Runner.Headless", "uart")):
-        profile = root / (host + ".atestations")
-        stations = ["A", "B"]
-        profile.write_text(json.dumps({
-            "Schema": 2, "Stations": stations, "Mode": "Batch", "MaxParallel": 2,
-            "Mappings": [{"Role": "supply", "Resource": "rail-" + station, "Access": "Exclusive",
-                          "Capacity": 1, "Ports": {station: 1}, "Connection": {"Transport": transport}}
-                         for station in stations]}), encoding="utf-8")
-        storage = root / ("data-" + host)
-        run(host, "--stations", profile, "--run", package, storage, "ITEM-A", "ITEM-B")
-        reports = sorted(storage.glob("*/reports/*/result.json"))
-        assert len(reports) == 2, host
-        for report in reports:
-            result = json.loads(report.read_bytes())["Result"]
-            assert result["Simulation"] and result["Verdict"] == "Pass" and result["State"] == "Completed"
-            assert {op["Role"] for op in result["Operations"]} == {"supply", "load", "meter", "probe"}
-            assert report.with_name("report.html").stat().st_size > 0
-        print(host, "four-device simulation,", transport, "two stations and reports passed")
+    check_dc_module(run, root, [("Ate.Runner", "tcp"), ("Ate.Runner.Headless", "uart")])
 
     for command, name, roles in [
             ("--create-instrument-example", "InstrumentCircuit", {"source", "matrix", "relay", "volts", "amps", "power", "scope", "oven"}),

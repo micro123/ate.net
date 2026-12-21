@@ -83,11 +83,25 @@ def check(root, args):
     run([entry], "--run", managed, root / "managed", *serials)
     verify(checks, root / "managed", verdicts, managed=True)
 
+    if args.device_system:
+        directory = root / "device"
+        directory.mkdir()
+        installed = {"Ate.Studio": studio, "Ate.Runner.Headless": [entry]}
+
+        def execute(host, *options, expected=0):
+            return run(installed[host], *options, expected=expected)
+
+        host_checks = run_path(str(Path(__file__).with_name("check-hosts.py")))
+        host_checks["check_dc_module"](execute, directory, [("Ate.Runner.Headless", "uart")])
+        verify(checks, directory / "data-Ate.Runner.Headless", {"A": "Pass", "B": "Pass"}, managed=False)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path)
     parser.add_argument("runner", type=Path)
+    parser.add_argument("--device-system", action="store_true",
+                        help="also test two stations with four JS drivers each under real process deadlines")
     parser.add_argument("--checks", type=Path, default=ROOT / "build/managed/bin/Ate.Checks/release/Ate.Checks.dll")
     parser.add_argument("--sysroot", type=Path, required=True, help="ARM64 sysroot with loader and shared libraries")
     parser.add_argument("--dotnet-root", type=Path, required=True, help="ARM64 .NET root with host and shared directories")
