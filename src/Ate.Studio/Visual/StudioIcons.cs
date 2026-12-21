@@ -30,7 +30,11 @@ public sealed partial class VisualDesk
         DesktopIcons.Command(Shell, "Redo", "redo", true);
         DesktopIcons.Command(Shell, "Target", "station");
         DesktopIcons.Command(Shell, "Run", "play");
-        DesktopIcons.Command(Shell, "Step", "step");
+        DesktopIcons.Command(Shell, "Step", "into");
+        DesktopIcons.Command(Shell, "StepOver", "over");
+        DesktopIcons.Command(Shell, "StepOut", "out");
+        DesktopIcons.Command(Shell, "DebugLocate", "sequence");
+        DesktopIcons.Command(Shell, "DebugView", "scope");
         DesktopIcons.Command(Shell, "Stop", "stop");
         DesktopIcons.Command(Shell, "Check", "check");
         DesktopIcons.Command(Shell, "WorkflowMcp", "flow");

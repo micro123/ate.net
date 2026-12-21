@@ -21,6 +21,7 @@ public sealed partial class RemoteWorkspace
     private Reattach? _claim;
     private Lease? _lease;
     private bool _signal;
+    private Guid? _resuming;
     private DebugState? _debug;
     private DebugState? _previousDebug;
     private StatusQuery? _lastQuery;
@@ -157,17 +158,27 @@ public sealed partial class RemoteWorkspace
         _claim = null;
         _lease = null;
         _signal = false;
+        _resuming = null;
         _heart?.Cancel();
         _heart?.Dispose();
         _heart = null;
         _early.Clear();
     }
 
+    internal bool Supports(string command) => Client?.Welcome.Controls.Contains(command) == true;
+    // The reply and the live snapshot travel independently. A reply alone
+    // must not make the just-consumed pause available for a second command.
+    internal bool Signalling => _signal || _resuming != null && _resuming == _debug?.Pause?.PauseId;
+
     internal void Signal(string method)
     {
-        if (Client is not { } client || _lease == null || !CanSignal || _debug == null || _signal && method != "Stop") return;
-        var action = new DebugAction(_lease.LeaseEpoch,_debug.DebugId,_debug.Pause?.PauseId);
+        if (Client is not { } client || _lease == null || !CanSignal || _debug == null || Signalling && method != "Stop") return;
+        if (!Supports(method)) { Say("当前 Runner 不支持此操作。",true); return; }
+        var settings = Paused && method != "Stop" && Supports("DebugSettings") ? _desk.DebugSettings() : null;
+        var action = new DebugAction(_lease.LeaseEpoch,_debug.DebugId,_debug.Pause?.PauseId,settings);
         _signal = true;
+        _resuming = action.PauseId;
+        _desk.TargetChanged();
         if (method == "Stop") Say("正在请求 Runner 停止本次调试…");
         _ = Task.Run(async () =>
         {
@@ -182,6 +193,7 @@ public sealed partial class RemoteWorkspace
             {
                 if (_closed || Client != client || _attempt?.DebugId != action.DebugId) return;
                 _signal = false;
+                if (issue != null) _resuming = null;
                 if (issue is RemoteError e && e.Code != "LeaseLost") Say(ErrorText(e),true);
                 else if (issue != null) Uncertain();
                 Draw();
@@ -210,7 +222,10 @@ public sealed partial class RemoteWorkspace
         else if (next.Pause != null && next.Pause.PauseId != prior?.Pause?.PauseId)
             _desk.PausedRemote(next);
         else if (next.Phase != prior?.Phase)
+        {
+            if (prior?.Pause != null) _desk.RunningDebug();
             _desk.Status = $"远程  {NameOfTarget}   /   工位 {next.StationId}    {StatusText.Phase(next.Phase)}";
+        }
     }
 
     private void Recover()

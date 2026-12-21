@@ -24,30 +24,39 @@ public sealed partial class VisualDesk
         DesktopIcons.Command(Shell,"RemoteKey","remote");
         Shell.Find<Button>("RemoteKey").Click += (_,_) => ToggleTargets();
         Shell.Find<MenuItem>("RemoteMenu").Click += (_,_) => ToggleTargets();
-        var toolbar = Shell.Find<Toolbar>("MainBar");
-        var normalPadding = toolbar.Padding;
-        float normalSpacing = toolbar.Spacing;
         Shell.Root.Observe(Control.BoundsProperty,e =>
         {
-            float width = e.NewValue.Width;
-            if (width <= 0 || width == e.OldValue.Width) return;
-            // Leave room for both separators and the gaps when commands reappear at 830/918/1000.
-            toolbar.Spacing = width < 1024 ? 1 : normalSpacing;
-            toolbar.Padding = width < 1024 ? new Thickness(6, normalPadding.Top, 6, normalPadding.Bottom) : normalPadding;
-            bool compact=width<1200;
-            foreach (var id in new[] { "Undo", "Redo" }) Shell.Find<Button>(id).Visible = width >= 1110;
-            foreach (var id in new[] {"New","Open","Save","Pause","Step","Stop","Check"})
-                Shell.Find<Button>(id).Width=compact?54:60;
-            Shell.Find<Button>("Target").Width=compact?86:104;
-            Shell.Find<Button>("RemoteKey").Width=Shell.Find<Button>("Run").Width=compact?62:76;
-            Shell.Find<Button>("WorkflowMcp").Width=compact?94:98;
-            Shell.Find<Button>("Publish").Width=compact?98:106;
-            Shell.Find<Button>("Scripts").Width=Shell.Find<Button>("Example").Width=compact?82:86;
-            Shell.Find<Button>("Example").Visible = width >= 1000;
-            Shell.Find<Button>("Scripts").Visible = width >= 918;
-            Shell.Find<Button>("Publish").Visible = width >= 830;
-            Shell.Find<Button>("New").Visible = width >= 800;
+            if (e.NewValue.Width > 0 && e.NewValue.Width != e.OldValue.Width) SizeCommands(e.NewValue.Width);
         });
+    }
+
+    private void SizeCommands(float width)
+    {
+        var toolbar = Shell.Find<Toolbar>("MainBar");
+        bool debug = InDebugLayout;
+        var normalPadding = new Thickness(8, toolbar.Padding.Top, 8, toolbar.Padding.Bottom);
+        const float normalSpacing = 2;
+        foreach (string id in new[] { "Open","Save","Run","Check","WorkflowMcp" })
+            Shell.Find<Button>(id).Visible = !debug;
+        Shell.Find<Separator>("FileDivider").Visible = !debug;
+        foreach (string id in new[] { "StepOver","StepOut","DebugLocate","DebugView" })
+            Shell.Find<Button>(id).Visible = debug;
+        // Leave room for both separators and the gaps when commands reappear at 830/918/1000.
+        toolbar.Spacing = width < 1024 ? 1 : normalSpacing;
+        toolbar.Padding = width < 1024 ? new Thickness(6, normalPadding.Top, 6, normalPadding.Bottom) : normalPadding;
+        bool compact=width<1200;
+        foreach (var id in new[] { "Undo", "Redo" }) Shell.Find<Button>(id).Visible = !debug && width >= 1110;
+        foreach (var id in new[] {"New","Open","Save","Pause","Step","StepOver","StepOut","Stop","Check"})
+            Shell.Find<Button>(id).Width=compact?54:60;
+        Shell.Find<Button>("Target").Width=compact?86:104;
+        Shell.Find<Button>("RemoteKey").Width=Shell.Find<Button>("Run").Width=compact?62:76;
+        Shell.Find<Button>("WorkflowMcp").Width=compact?94:98;
+        Shell.Find<Button>("Publish").Width=compact?98:106;
+        Shell.Find<Button>("Scripts").Width=Shell.Find<Button>("Example").Width=compact?82:86;
+        Shell.Find<Button>("Example").Visible = !debug && width >= 1000;
+        Shell.Find<Button>("Scripts").Visible = !debug && width >= 918;
+        Shell.Find<Button>("Publish").Visible = !debug && width >= 830;
+        Shell.Find<Button>("New").Visible = !debug && width >= 800;
     }
 
     private void ToggleTargets()
@@ -64,6 +73,7 @@ public sealed partial class VisualDesk
                 host.Child = _targets;
             }
             Shell.Find<DockLayout>("Workspace").IsEnabled = false;
+            Shell.Find<Grid>("DebugScreen").IsEnabled = false;
             host.Visible = true;
             _targets.Open();
         }
@@ -74,6 +84,7 @@ public sealed partial class VisualDesk
     {
         Shell.Find<Border>("RemotePage").Visible = false;
         Shell.Find<DockLayout>("Workspace").IsEnabled = true;
+        Shell.Find<Grid>("DebugScreen").IsEnabled = true;
         TargetChanged();
     }
 
@@ -118,11 +129,15 @@ public sealed partial class VisualDesk
             CommitDraft();
             if (!_targets!.CanStart)
             { Status = "请在远程目标核对候选包、当前工程和可用工位。"; return; }
-            _targets.Start(step, _breakpoints.Select(p => new Remote.StopPoint(p.Key,p.Value.Comparison,p.Value.Threshold)).ToArray(),
-                _watched.ToArray());
+            var settings = DebugSettings();
+            _targets.Start(step, settings.Breakpoints, settings.Watches);
         }
         catch (Exception error) when (error is not OutOfMemoryException) { Status = error.Message; }
     }
+
+    internal Remote.DebugSettings DebugSettings() => new(
+        _breakpoints.Select(p => new Remote.StopPoint(p.Key,p.Value.Comparison,p.Value.Threshold)).ToArray(),
+        _watched.ToArray());
 
     private void RemoteTransport(bool history)
     {
@@ -155,8 +170,8 @@ public sealed partial class VisualDesk
         _liveReadings = new();
         _remoteReadingSource = name + "   /   " + station;
         _running = true;
-        if (Page is not ("测试序列" or "流程图" or "数据流" or "积木" or "数值监视")) Page = "测试序列";
-        Refresh();
+        BeginDebug();
+        if (Page == "数值监视") Refresh();
         Log.Write("开始","远程调试    " + name,station);
     }
 
@@ -183,7 +198,7 @@ public sealed partial class VisualDesk
             Elapsed=TimeSpan.FromMilliseconds(reading.ElapsedMs)
         };
         MonitorReading(sample);
-        _variables[block.Id] = reading.Value;
+        if (block.HasOutput && !block.Wave) SetReading(block.Id,reading.Value);
         string level = verdict switch { TestVerdict.Fail => "超限", TestVerdict.Pass => "合格",
             TestVerdict.Indeterminate => "待复核", _ => "执行" };
         string limits = block.Judge ? $"   [{N(block.Low)}, {N(block.High)}]" : "";
@@ -196,18 +211,14 @@ public sealed partial class VisualDesk
         var point = session.Pause!;
         var node = Project.Blocks.FirstOrDefault(b => b.Id == point.Node);
         if (node == null) return;
-        foreach (var (key,value) in point.Watches) _variables[key] = value;
-        Selected = node.Id;
-        if (Page == "测试序列") LocateStep(node.Id);
-        else if (Page != "数值监视") { HighlightStep(node.Id); Inspect(node); }
-        Status = $"远程  {_targets!.NameOfTarget}    工位 {session.StationId}    暂停于 {StepPath(node)}    输入 {point.Input:G7}";
-        Log.Write("暂停", $"{StepPath(node)}    输入 {point.Input:G7}    ·    {point.InvocationId.ToString("N")[..8]}",
-            session.StationId, node);
+        foreach (var (key,value) in point.Watches) SetReading(key,value);
+        ShowPause(node, point.Input, point.Location?.Parents, point.Location?.Reason, point.InvocationId);
     }
 
     internal void EndedRemote(Remote.DebugState? session,string? reason)
     {
         _running = false;
+        EndDebug();
         FinishMonitor(null,null);
         if (Page != "数值监视") Refresh();
         string level = session switch

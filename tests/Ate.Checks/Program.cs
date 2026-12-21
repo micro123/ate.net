@@ -107,6 +107,7 @@ return DesktopThread.Run(() =>
         if (args.Contains("--stations")) { StationChecks.Run(root, output, args); return 0; }
         if (args.Contains("--desktop")) { VisualChecks.Desktop(root, output, args); return 0; }
         if (args.Contains("--studio-menu")) { VisualChecks.StudioMenu(root, args); return 0; }
+        if (args.Contains("--visual-debug")) { VisualChecks.DebuggerUI(root, args.Contains("--capture")); return 0; }
         if (args.Contains("--studio-views")) { VisualChecks.StudioViews(root, args.Contains("--capture")); return 0; }
         if (args.Contains("--private-outputs")) { VisualChecks.PrivateOutputs(root); return 0; }
         if (args.Contains("--delivery-retry")) { ReportDeliveryChecks.Run(root).GetAwaiter().GetResult(); return 0; }

@@ -202,7 +202,8 @@ public sealed partial class RemoteWorkspace : ContainerControl
 
     private static string MessageFor(string? code) => code switch
     {
-        "PackageDamaged" => "请在 Runner 本机复核常规版本", "DebugPlanInvalid" => "断点或监视值无效，请重新检查",
+        "PackageDamaged" => "请在 Runner 本机复核常规版本", "DebugPlanInvalid" => "断点或监视值无效，请检查条件、断点（最多 64 个）和监视变量（最多 32 个）",
+        "NoCaller" => "当前已在最外层，不能步出",
         "PackageTooLarge" => "运行包过大", "DiskSpace" => "Runner 存储空间不足", "Quota" => "Runner 候选包已满",
         "PreviousMissing" => "上一个版本缺失，无法保留回退包", "PackageNotFound" => "目标包已不存在，请重新下载",
         "WorkerMissing" => "Runner 未安装脚本宿主", "TransferBusy" => "传输通道占用，请稍后重试",
@@ -215,7 +216,7 @@ public sealed partial class RemoteWorkspace : ContainerControl
         "StationPlanIncompatible" => "台架接线与此包不兼容", "ConfirmStations" => "等待现场核对台架",
         "OperatorRequired" => "需现场扫码、确认或签收", "RecoveryRequired" => "等待现场复核",
         "ScriptUnsupported" => "脚本仅支持常规运行", "InspectionUnsupported" => "记录复算暂不支持远程调试",
-        "ParallelUnsupported" => "并行节点暂不支持远程单步", "CompoundUnsupported" => "组合、调用或清理节点暂不支持远程单步",
+        "ParallelUnsupported" => "并行节点暂不支持远程单步", "CompoundUnsupported" => "该目标不支持此工程中的组合、调用或收尾节点",
         "HistoryDenied" => "本机未允许调阅其他批次", "ActivationDenied" => "本机未允许切换常规版本",
         "UnknownStation" => "工位已变，请重新选择", "TargetChanged" or "DifferentRunner" => "目标标识不符，请核对 Runner",
         "VersionMismatch" or "CapabilityMissing" => "协议版本或能力不兼容",

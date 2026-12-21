@@ -106,7 +106,11 @@ public sealed partial class VisualDesk
         Shortcut("检查","F6");
         Shortcut("仿真或继续","F5");
         Shortcut("暂停","F8");
-        Shortcut("单步","F10");
+        Shortcut("切换断点","F9");
+        Shortcut("编辑断点条件","Ctrl+F9");
+        Shortcut("步入","F11");
+        Shortcut("步过","F10");
+        Shortcut("步出","Shift+F11");
         Shortcut("停止","Shift+F5");
         Shortcut("搜索日志","Ctrl+F");
         Shortcut("保存","Ctrl+S");

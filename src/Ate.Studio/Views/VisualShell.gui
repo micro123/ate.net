@@ -64,7 +64,11 @@ component VisualShell {
                     MenuItem CheckMenu { Text: "检查"; Shortcut: "F6" }
                     MenuItem RunMenu { Text: "仿真或继续"; Shortcut: "F5" }
                     MenuItem PauseMenu { Text: "暂停或继续"; Shortcut: "F8" }
-                    MenuItem StepMenu { Text: "单步"; Shortcut: "F10" }
+                    MenuItem StepMenu { Text: "步入"; Shortcut: "F11" }
+                    MenuItem StepOverMenu { Text: "步过"; Shortcut: "F10" }
+                    MenuItem StepOutMenu { Text: "步出"; Shortcut: "Shift+F11" }
+                    MenuItem TogglePointMenu { Text: "切换断点"; Shortcut: "F9" }
+                    MenuItem EditPointMenu { Text: "编辑断点条件…"; Shortcut: "Ctrl+F9" }
                     MenuItem StopMenu { Text: "停止"; Shortcut: "Shift+F5" }
                 }
                 MenuButton {
@@ -92,15 +96,19 @@ component VisualShell {
             Button Save { use WorkKey; Text: "保存"; Width: 60 }
             Button Undo { use WorkKey; Width: 36; Text: "撤销"; ToolTipText: "撤销" }
             Button Redo { use WorkKey; Width: 36; Text: "重做"; ToolTipText: "重做" }
-            Separator { Orientation: Vertical; Margin: "5,9" }
+            Separator FileDivider { Orientation: Vertical; Margin: "5,9" }
             Button RemoteKey { use WorkKey; Width: 76; Text: "目标"; ToolTipText: "管理本机和远程 Runner" }
             Button Target { use WorkKey; Width: 104 }
             Button Run { Text: "仿真"; Width: 76; NormalColor: Color.FromRgb(0x11745C); Foreground: Color.White; HoverColor: Color.FromRgb(0x095A47) }
             Button Pause { use WorkKey; Text: "暂停"; Width: 60 }
-            Button Step { use WorkKey; Text: "单步"; Width: 60 }
+            Button Step { use WorkKey; Text: "步入"; Width: 60; ToolTipText: "步入当前步骤或从第一步开始调试  F11" }
+            Button StepOver { use WorkKey; Text: "步过"; Width: 60; Visible: false; ToolTipText: "执行完当前步骤或子流程  F10" }
+            Button StepOut { use WorkKey; Text: "步出"; Width: 60; Visible: false; ToolTipText: "返回调用处之后的步骤  Shift+F11" }
             Button Stop { use WorkKey; Text: "停止"; Width: 60 }
             Button Check { use WorkKey; Text: "检查"; Width: 60 }
             Separator { Orientation: Vertical; Margin: "5,9" }
+            Button DebugLocate { use WorkKey; Text: "当前行"; Width: 82; Visible: false; ToolTipText: "在测试序列中定位实际暂停的步骤" }
+            Button DebugView { use WorkKey; Text: "数值监视"; Width: 94; Visible: false }
             Button WorkflowMcp { use WorkKey; Text: "启动 MCP"; Width: 98; ToolTipText: "新建空白测试工作流，启动本机开发服务（固定端口 7463，免令牌）" }
             Button Publish { use PrimaryKey; Foreground: theme.OnAccent; Text: "发布运行包"; Width: 106 }
             Button Example { use WorkKey; Text: "载入示例"; Width: 86 }
@@ -142,7 +150,7 @@ component VisualShell {
             }
             DockItem FlowDocument {
                 ItemId: "flow"; Title: "主流程"; Kind: Document; CanAutoHide: false; CanClose: false
-                Border { BackgroundColor: theme.Surface; ScrollViewer Board { HorizontalScrollBarVisibility: Auto; VerticalScrollBarVisibility: Auto } }
+                Border EditorBoard { BackgroundColor: theme.Surface; ScrollViewer Board { HorizontalScrollBarVisibility: Auto; VerticalScrollBarVisibility: Auto } }
             }
             DockItem {
                 ItemId: "inspector"; Title: "属性"; CanClose: false
@@ -150,22 +158,61 @@ component VisualShell {
             }
             DockItem {
                 ItemId: "output"; Title: "运行输出"; CanClose: false
-                Grid {
-                    RowSpec: "36,*"
-                    Border {
-                        BackgroundColor: theme.WindowBackground
-                        Padding: "10,3"
-                        Grid LogBar {
-                            ColumnSpec: "42,*,114,114,100,60"
-                            TextBlock { Text: "搜索"; VerticalAlignment: Center; Foreground: theme.MutedForeground }
-                            TextBox LogSearch { Grid.Column: 1; ToolTipText: "搜索时间、工位、类型、步骤编号、名称和内容。Enter 下一条，Shift+Enter 上一条，Esc 清除关键词" }
-                            ComboBox LogStation { Grid.Column: 2; Margin: "6,0,0,0"; ToolTipText: "按工位或工程筛选" }
-                            ComboBox LogLevel { Grid.Column: 3; Margin: "6,0,0,0"; ToolTipText: "按类型筛选。仅异常包含超限、错误和失败" }
-                            TextBlock LogCount { Grid.Column: 4; VerticalAlignment: Center; HorizontalAlignment: Center; Wrap: false; Foreground: theme.MutedForeground; ToolTipText: "匹配条数 / 保留条数" }
-                            Button LogReset { Grid.Column: 5; Text: "重置"; ToolTipText: "清除所有搜索和筛选条件" }
+                Border EditorOutput {
+                    Grid {
+                        RowSpec: "36,*"
+                        Border {
+                            BackgroundColor: theme.WindowBackground
+                            Padding: "10,3"
+                            Grid LogBar {
+                                ColumnSpec: "42,*,114,114,100,60"
+                                TextBlock { Text: "搜索"; VerticalAlignment: Center; Foreground: theme.MutedForeground }
+                                TextBox LogSearch { Grid.Column: 1; ToolTipText: "搜索时间、工位、类型、步骤编号、名称和内容。Enter 下一条，Shift+Enter 上一条，Esc 清除关键词" }
+                                ComboBox LogStation { Grid.Column: 2; Margin: "6,0,0,0"; ToolTipText: "按工位或工程筛选" }
+                                ComboBox LogLevel { Grid.Column: 3; Margin: "6,0,0,0"; ToolTipText: "按类型筛选。仅异常包含超限、错误和失败" }
+                                TextBlock LogCount { Grid.Column: 4; VerticalAlignment: Center; HorizontalAlignment: Center; Wrap: false; Foreground: theme.MutedForeground; ToolTipText: "匹配条数 / 保留条数" }
+                                Button LogReset { Grid.Column: 5; Text: "重置"; ToolTipText: "清除所有搜索和筛选条件" }
+                            }
                         }
+                        Border Output { Grid.Row: 1; BackgroundColor: theme.Surface }
                     }
-                    Border Output { Grid.Row: 1; BackgroundColor: theme.Surface }
+                }
+            }
+        }
+        Grid DebugScreen {
+            Grid.Row: 2; RowSpec: "36,*"; Visible: false
+            Border {
+                BackgroundColor: theme.ConsoleBar
+                Padding: "12,0"
+                Grid {
+                    ColumnSpec: "172,*,142"; ColumnSpacing: 12
+                    TextBlock DebugState { VerticalAlignment: Center; Foreground: theme.OnAccent; Wrap: false; ScrollOnOverflow: true }
+                    TextBlock DebugPath { Grid.Column: 1; VerticalAlignment: Center; Foreground: theme.OnAccent; Wrap: false; ScrollOnOverflow: true }
+                    TextBlock DebugInput { Grid.Column: 2; HorizontalAlignment: End; VerticalAlignment: Center; Foreground: theme.OnAccent; Wrap: false; ScrollOnOverflow: true }
+                }
+            }
+            DockLayout DebugWorkspace {
+                Grid.Row: 1
+                [layout] DockSplitLayout {
+                    SplitId: "debug-split"; Orientation: Horizontal; Ratio: 0.71
+                    [first] DockSplitLayout {
+                        SplitId: "debug-center"; Orientation: Vertical; Ratio: 0.70
+                        [first] DockGroupLayout { GroupId: "debug-document"; Items: ["debug-steps"] }
+                        [second] DockGroupLayout { GroupId: "debug-log"; Items: ["debug-output"] }
+                    }
+                    [second] DockGroupLayout { GroupId: "debug-info"; Items: ["debug-data"] }
+                }
+                DockItem DebugDocument {
+                    ItemId: "debug-steps"; Title: "测试序列"; Kind: Document; CanAutoHide: false; CanClose: false
+                    Border DebugBoard { BackgroundColor: theme.Surface }
+                }
+                DockItem {
+                    ItemId: "debug-output"; Title: "运行输出"; CanClose: false
+                    Border DebugOutput { BackgroundColor: theme.Surface }
+                }
+                DockItem {
+                    ItemId: "debug-data"; Title: "调试信息"; CanAutoHide: false; CanClose: false
+                    Border DebugHost { BackgroundColor: theme.Surface }
                 }
             }
         }

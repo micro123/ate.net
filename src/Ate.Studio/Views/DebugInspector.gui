@@ -1,0 +1,46 @@
+namespace Ate.Views
+
+layout for DebugInspector {
+    Grid {
+        Grid Summary {
+            RowSpec: "32,*,32,2*,32,*"
+            Border {
+                BackgroundColor: theme.StudioCanvas; Padding: "10,0"
+                Grid {
+                    ColumnSpec: "*,auto"
+                    TextBlock { Text: "调用栈"; VerticalAlignment: Center }
+                    TextBlock Depth { Grid.Column: 1; VerticalAlignment: Center; Foreground: theme.MutedForeground; Wrap: false }
+                }
+            }
+            ScrollViewer StackView {
+                Grid.Row: 1; HorizontalScrollBarVisibility: Disabled; AutoHideScrollBars: true
+                Panel Frames { Spacing: 0 }
+            }
+            Border {
+                Grid.Row: 2; BackgroundColor: theme.StudioCanvas; Padding: "10,0"
+                Grid {
+                    ColumnSpec: "*,auto"
+                    TextBlock { Text: "变量与最近值"; VerticalAlignment: Center; Wrap: false; ScrollOnOverflow: true }
+                    CheckBox WatchesOnly { Grid.Column: 1; Text: "仅监视"; VerticalAlignment: Center; ToolTipText: "只显示勾选的变量" }
+                }
+            }
+            ScrollViewer ValueView {
+                Grid.Row: 3; HorizontalScrollBarVisibility: Disabled; AutoHideScrollBars: true
+                Panel Variables { Spacing: 0 }
+            }
+            Border {
+                Grid.Row: 4; BackgroundColor: theme.StudioCanvas; Padding: "10,2"
+                Grid {
+                    ColumnSpec: "*,88"
+                    TextBlock PointCount { VerticalAlignment: Center; Wrap: false }
+                    Button EditPoint { Grid.Column: 1; Text: "编辑条件"; FontSize: 13; ToolTipText: "编辑所选步骤的断点条件  Ctrl+F9" }
+                }
+            }
+            ScrollViewer PointsView { Grid.Row: 5; HorizontalScrollBarVisibility: Disabled; AutoHideScrollBars: true }
+        }
+        Border RulePane {
+            Visible: false; BackgroundColor: theme.Surface
+            ScrollViewer RuleView { HorizontalScrollBarVisibility: Disabled }
+        }
+    }
+}

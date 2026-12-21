@@ -72,7 +72,10 @@ internal static partial class StationChecks
             {
                 ui.Window.RequestResize(width,height);
                 ui.WaitForIdle();
-                foreach (string key in new[] { "RemoteKey","Target","Run","Step","Stop" })
+                string[] commands = desk.Shell.Find<Grid>("DebugScreen").Visible ?
+                    ["RemoteKey","Target","Pause","Step","StepOver","StepOut","Stop","DebugLocate","DebugView"] :
+                    ["RemoteKey","Target","Run","Step","Stop"];
+                foreach (string key in commands)
                 {
                     var b = Key(key);
                     Check(b.IsEffectivelyVisible && b.WindowBounds.Width > 30 && b.WindowBounds.Right <= width,
@@ -118,7 +121,7 @@ internal static partial class StationChecks
             Resize(800,480,"remote-studio-package");
             Resize(1024,600,"remote-studio");
             Click(ui,panel.DebugKey);
-            void Pause(string node) => Wait(() => desk.Paused && desk.Selected == node,"pause " + node);
+            void Pause(string node) => Wait(() => desk.Paused && !panel.Signalling && panel.Session?.Pause?.Node == node && desk.Selected == node,"pause " + node);
             Pause("load");
             Check(desk.Busy && !overlay.Visible && panel.Session!.Pause!.Input == 0.5 &&
                 panel.Session.Pause.Watches["amps"] == 0.5 && !desk.Shell.Find<ScrollViewer>("Inspector").IsEnabled,
@@ -232,6 +235,63 @@ internal static partial class StationChecks
             Click(ui,Key("Stop"));
             Wait(() => !desk.Busy,"stop");
             Check(panel.Session?.Phase == "cancelled","stopped " + desk.Status);
+            if (local != null)
+            {
+                string flow = Path.Combine(root,"NestedCalls.atevis");
+                NestedCalls().Save(flow);
+                desk.OpenInitialProject(flow);
+                Click(ui,Key("RemoteKey"));
+                Click(ui,panel.BuildKey);
+                Ready("build nested calls");
+                Click(ui,panel.SendKey);
+                Ready("upload nested calls");
+                Check(panel.CanStart && panel.Plan!.DebugRestriction == null,"remote nested call capability " + desk.Status);
+                Click(ui,panel.BackKey);
+                Click(ui,Key("Step"));
+                Pause("inner");
+                Check(!Key("StepOut").IsEnabled, "top-level remote step out disabled");
+                Click(ui,Key("StepOver"));
+                Pause("outer");
+                Click(ui,Key("Step"));
+                Pause("again");
+                Click(ui,Key("Step"));
+                Pause("read");
+                Check(desk.Shell.Find<TextBlock>("DebugPath").Text == "复核流程 › 复核采样 › 采样", "remote caller path");
+                var inspector = desk.DebugPanel!;
+                var detail = inspector.RuleView;
+                Panel Details() => (Panel)detail.Content!;
+                void Action(string text)
+                {
+                    var button = Details().Children.OfType<Button>().Single(b => b.Text == text);
+                    detail.BringIntoView(button);
+                    Click(ui,button);
+                }
+                var watch = inspector.Variables.Children.OfType<Grid>().Single(row => ((TextBlock)row.Children[1]).Text == "read");
+                Click(ui,watch.Children[0]);
+                var tree = (TreeDataGrid<string>)desk.Shell.Find<ScrollViewer>("Board").Content!;
+                tree.SelectedKey = "check";
+                Click(ui,inspector.EditPoint);
+                var condition = Details().Children.OfType<Grid>().Single();
+                ((ComboBox)condition.Children[0]).SelectedIndex = 1;
+                ((TextBox)condition.Children[1]).Text = "7";
+                Action("设置断点");
+                Click(ui,Key("StepOut"));
+                Pause("check");
+                Check(panel.Session?.Pause is { Location.Reason:"condition" } current && current.Watches["read"] == 7,
+                    "live remote breakpoint interrupts step out");
+                Click(ui,inspector.EditPoint);
+                Action("移除断点");
+                Click(ui,Key("StepOut"));
+                Pause("record");
+                Click(ui,Key("StepOut"));
+                Pause("loop");
+                Click(ui,Key("StepOver"));
+                Pause("end");
+                Click(ui,Key("Pause"));
+                Wait(() => !desk.Busy,"remote flow completion");
+                Check(panel.Session?.Phase == "completed" && !desk.Shell.Find<Grid>("DebugScreen").Visible, "remote flow terminal");
+                Console.WriteLine("Remote Studio nested flow: into, over, out, change watch and conditional breakpoint passed");
+            }
             Click(ui,Key("RemoteKey"));
             Click(ui,panel.LocalKey);
             Check(!panel.SelectedTarget && !panel.Online && Key("Run").Text == "仿真" && desk.Station == "A",

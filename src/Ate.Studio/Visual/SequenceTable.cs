@@ -68,15 +68,18 @@ public sealed partial class VisualDesk
         var numbers = Project.Blocks.Select((b, i) => (b.Id, Number: (i + 1).ToString("D2"))).ToDictionary(x => x.Id, x => x.Number);
         var depth = new Dictionary<string, int> { [""] = -1 };
         foreach (var b in Project.Blocks) depth[b.Id] = depth[b.Parent] + 1;
-        float first = Math.Max(196, 148 + depth.Values.Max() * 18);
+        float first = Math.Max(224, 188 + depth.Values.Max() * 18);
         DataGridColumn[] Columns(float width)
         {
+            // Reserve room for the vertical scrollbar in the narrow debug pane.
+            // Retain horizontal scrolling below the minimum readable column widths.
+            float shrink = Math.Clamp(first + 394 + 14 - width, 0, 80);
             float extra = Math.Max(0, width - first - 394);
             return [
                 new("step", "测试步骤", first + extra * .36f),
-                new("source", "输入来源", 124 + extra * .23f),
-                new("params", "参数 / 规格", 162 + extra * .26f),
-                new("output", "输出变量", 108 + extra * .15f)];
+                new("source", "输入来源", 124 - shrink * .4f + extra * .23f),
+                new("params", "参数 / 规格", 162 - shrink * .375f + extra * .26f),
+                new("output", "输出变量", 108 - shrink * .225f + extra * .15f)];
         }
         var previous = Shell.Find<ScrollViewer>("Board").Content as TreeDataGrid<string>;
         float top = previous?.VerticalOffset ?? 0, left = previous?.HorizontalOffset ?? 0;
@@ -99,10 +102,12 @@ public sealed partial class VisualDesk
         });
         void Display(DataGridRow row, Block b)
         {
-            ((StepRow)row).EndRename();
-            ((StepRow)row).Id = b.Id;
+            var step = (StepRow)row;
+            step.EndRename();
+            step.Id = b.Id;
+            step.RefreshMarker();
             void Cell(int i, string value) => ((TextBlock)row.Children[i]).Text = value;
-            Cell(0, numbers[b.Id] + "   " + (disabled.Contains(b.Id) ? "[停用] " : "") + b.Title);
+            step.NameCell.Title.Text = numbers[b.Id] + "   " + (disabled.Contains(b.Id) ? "[停用] " : "") + b.Title;
             string source = nodes.GetValueOrDefault(b.Input)?.Title ?? "—";
             if (b.Component != null)
             {
@@ -116,7 +121,9 @@ public sealed partial class VisualDesk
         _treeBinding = tree.Connect(children[""], b => b.Id, b => children[b.Id], b =>
         {
             var row = new StepRow(this, tree);
-            for (int i = 0; i < 4; i++)
+            row.NameCell.Point.Click += (_, _) => ToggleBreakpoint(row.Id);
+            row.Add(row.NameCell);
+            for (int i = 1; i < 4; i++)
                 row.Add(new TextBlock { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center });
             Display(row, b);
             return row;
@@ -147,6 +154,7 @@ public sealed partial class VisualDesk
         UpdateHeader();
         Selected = b.Id;
         if (Page == "积木") { Refresh(); return; }
-        Properties(NewInspector(), b);
+        if (DebugPanel != null) DebugPanel.AllowChanges(EditStops, Selected);
+        else Properties(NewInspector(), b);
     }
 }

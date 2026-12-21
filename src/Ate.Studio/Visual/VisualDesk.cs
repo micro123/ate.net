@@ -792,6 +792,7 @@ public sealed partial class VisualDesk
                 Shell.Find<Button>("Step").IsEnabled = Shell.Find<MenuItem>("StepMenu").IsEnabled = false;
             }
         }
+        DebugTransport(overlay);
     }
 
     private void Stop()
@@ -813,6 +814,7 @@ public sealed partial class VisualDesk
         var profile = Stations;
         _running = true;
         var token = (_stop = new()).Token;
+        if (_next != null || _breakpoints.Count > 0) BeginDebug();
         if (Page == "数值监视" || ShowingInspectionResults) Refresh();
         string operation = !source.HasInspectionPlan ? "仿真" : "复算";
         Status = $"正在{operation}…"; Transport();
@@ -858,9 +860,11 @@ public sealed partial class VisualDesk
             _dispatcher.TryPost(() =>
             {
                 _running = false; _pause = false; _gate = null;
-                HighlightStep(Selected);
+                _next = null; _position = null;
                 _stop?.Dispose();
                 _stop = null;
+                EndDebug();
+                HighlightStep(Selected);
                 _preview = preview;
                 FinishMonitor(result, readings);
                 _viewResult = finished;
@@ -887,7 +891,7 @@ public sealed partial class VisualDesk
         {
             var b = e.Block;
             MonitorReading(e);
-            if (b.HasOutput) _variables[b.Id] = e.Value;
+            if (b.HasOutput && !b.Wave) SetReading(b.Id,e.Value);
             Log.WriteFindings(e);
             string level = e.Verdict switch { TestVerdict.Pass => "合格", TestVerdict.Fail => "超限",
                 TestVerdict.Indeterminate => "待复核", _ => "执行" };

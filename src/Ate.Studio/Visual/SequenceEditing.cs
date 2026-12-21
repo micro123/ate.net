@@ -129,6 +129,9 @@ public sealed partial class VisualDesk
         tree.SelectionMode = SelectionMode.Multiple;
         tree.ContextMenu = new([
             new MenuAction("重命名    F2", () => Guard(Rename)),
+            new MenuAction("切换断点    F9", () => ToggleBreakpoint(Selected)),
+            new MenuAction("编辑断点条件    Ctrl+F9", FocusBreakpoint),
+            new MenuSeparator(),
             new MenuAction("提取为组合节点", () => Guard(ExtractSelected)),
             new MenuAction("复制所选及子步骤    Ctrl+C", () => Guard(CopySteps)),
             new MenuAction("粘贴到同级    Ctrl+V", () => Guard(PasteSteps)),
@@ -202,7 +205,10 @@ public sealed partial class VisualDesk
     private sealed class StepRow(VisualDesk desk, TreeDataGrid<string> tree) : DataGridRow
     {
         internal string Id = "";
-        private TextBlock? _label;
+        internal readonly StepName NameCell = new();
+        internal void RefreshMarker() => NameCell.Show(Id == desk._currentStep,
+            desk._breakpoints.GetValueOrDefault(Id), desk.EditStops);
+        private StepName? _label;
         internal void EndRename()
         {
             if (_label == null) return;
@@ -217,7 +223,7 @@ public sealed partial class VisualDesk
             if (_label != null || Context == null) return;
             var block = desk.Project.Blocks.Single(b => b.Id == Id);
             var editor = new TextBox { Text = block.Title, Padding = new(4, 1) };
-            _label = (TextBlock)Children[0];
+            _label = NameCell;
             InsertChild(0, editor);
             RemoveChild(_label);
             editor.KeyDown += (_, e) =>
@@ -246,7 +252,7 @@ public sealed partial class VisualDesk
         protected override void OnPointerDown(PointerEventArgs e)
         {
             base.OnPointerDown(e);
-            if (!desk.Busy && e.Button == PointerButton.Left && e.Modifiers == 0 && !e.IsTouch && TryCapturePointer())
+            if (!desk.Busy && !NameCell.Point.WindowBounds.Contains(e.WindowPosition) && e.Button == PointerButton.Left && e.Modifiers == 0 && !e.IsTouch && TryCapturePointer())
                 _start = e.WindowPosition;
         }
         protected override void OnPointerMove(PointerEventArgs e)

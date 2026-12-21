@@ -103,7 +103,9 @@ internal static partial class VisualChecks
         DataGridRow Row(int i) => (DataGridRow)((ContainerControl)Table().GetRealizedItem(i)!).Children[0];
         var table = Table();
         Check(table.ItemCount == 8 && table.IsExpanded("fail"), "expanded tree");
-        Check(Row(0).Children.Count == 4 && Row(0).Children.All(cell => cell is TextBlock { ToolTip: null }),
+        TextBlock Cell(DataGridRow row, int i) => i == 0 ?
+            ((Grid)row.Children[0]).Children.OfType<TextBlock>().Single() : (TextBlock)row.Children[i];
+        Check(Row(0).Children.Count == 4 && Enumerable.Range(0,4).All(i => Cell(Row(0),i).ToolTip == null),
             "sequence cells leave overflow hints to the text layout");
         var arrow = Row(1).WindowBounds;
         ui.ClickAt(arrow.X + 10, arrow.Y + 16);
@@ -253,7 +255,7 @@ internal static partial class VisualChecks
             ui.WaitForIdle();
         }
         Shortcut(SimpleSharp.Gui.Key.D);
-        Check(desk.Project.DisabledSteps().Count == 7 && ((TextBlock)Row(7).Children[0]).Text.Contains("停用"), "disable inherited");
+        Check(desk.Project.DisabledSteps().Count == 7 && Cell(Row(7),0).Text.Contains("停用"), "disable inherited");
         Reject(() => VisualRun.Check(desk.Project));
         Shortcut(SimpleSharp.Gui.Key.D);
         Check(desk.Project.DisabledSteps().Count == 0, "restore inherited");
@@ -287,7 +289,7 @@ internal static partial class VisualChecks
                 var row = Row(j);
                 for (int i = 0; i < 4; i++)
                 {
-                    Check(((TextBlock)row.Children[i]).Text.Length > 0, $"empty row {j} cell {i}");
+                    Check(Cell(row,i).Text.Length > 0, $"empty row {j} cell {i}");
                     var cell = row.Children[i].WindowBounds;
                     var column = first[i].WindowBounds;
                     Check((i == 0 ? cell.X >= column.X : Math.Abs(cell.X - column.X) < 1) &&
@@ -532,8 +534,9 @@ internal static partial class VisualChecks
         InspectClick("设置断点");
         Key("Run");
         WaitPause("load");
-        Check(desk.Status.Contains("输入 0.5") && Inspector().Children.OfType<TextBlock>().Any(t =>
-            t.Text.Contains("amps") && t.Text.Contains("0.5 A")), "conditional pause and watch " + desk.Status);
+        Check(desk.Status.Contains("输入 0.5") && desk.DebugPanel!.Variables.Children.OfType<Grid>().Any(row =>
+            ((CheckBox)row.Children[0]).IsChecked && ((TextBlock)row.Children[1]).Text == "amps" &&
+            ((TextBlock)row.Children[2]).Text == "0.5 A"), "conditional pause and watch " + desk.Status);
         Key("Pause");
         Check(desk.Pending.Wait(10000), "finish conditional run");
         ui.WaitForIdle();

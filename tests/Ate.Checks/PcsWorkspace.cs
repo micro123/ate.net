@@ -57,7 +57,8 @@ internal static partial class VisualChecks
         }
         internal void Page(string text)
         {
-            Choose("Tabs", text);
+            if (Desk.DebugPanel == null) Choose("Tabs", text);
+            else if (Desk.Page != text) Button("DebugView");
             Check(Desk.Page == text, text + " " + Desk.Status);
         }
         internal void Section(string text)

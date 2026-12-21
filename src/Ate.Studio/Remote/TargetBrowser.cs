@@ -262,6 +262,7 @@ public sealed partial class RemoteWorkspace
         _heart?.Cancel();
         _claim = null;
         _signal = false;
+        _resuming = null;
         ClearConfirmation();
         if (!Locked || _reading) _work?.Cancel();
         ClearResults();
