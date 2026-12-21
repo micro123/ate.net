@@ -131,6 +131,38 @@ def validate(root, rid, checks, capture, cross_rids):
     assert Path(deploy("rollback", root / STUDIO)) == hosts[STUDIO]
     print("Changing optional modules affects only the hosts that install them")
 
+    # An all-method domain has no algorithm node or DLL. Exercise the installed CLIs and the
+    # retry path from a committed record, including the intentional station D failure.
+    program = root / "program.atevis"
+    methods = root / "methods.atelib"
+    domain = root / "methods.atedomain"
+    command(hosts[STUDIO], "--create-program-example", program)
+    command(hosts[STUDIO], "--export-program-library", program, "test.power", "1", methods)
+    deploy("pack-domain", methods, domain)
+    method_host = Path(deploy("install", archives[SERVICE], root / "method-service", "--domain", domain))
+    assert "test.power@1" in command(method_host, "--domains")
+    generated = root / "generated.atevis"
+    command(hosts[STUDIO], "--create-domain-project", methods, "NewProduct", generated)
+    command(hosts[STUDIO], "--publish-visual", generated, root / "method-packages")
+    exported, = (root / "method-packages").glob("*.atepkg")
+    methods.unlink()
+    capabilities = json.loads(command(method_host, "--capabilities", exported))
+    assert any(c["Identity"] == "test.power@1" for c in capabilities) and all(c["Available"] for c in capabilities)
+    directory = root / "method-data"
+    command(method_host, "--run", exported, directory, "A1", "B2", "C3", "D4", expected=1)
+    reports = list(directory.glob("*/reports/*/result.json"))
+    assert len(reports) == 4
+    for report in reports:
+        result = json.loads(report.read_bytes())["Result"]
+        assert result["State"] == "Completed" and result["EvidenceComplete"]
+        assert result["Verdict"] == ("Fail" if result["StationId"] == "D" else "Pass")
+    folder = root / "summary"
+    deliver = (method_host, "--deliver-json", directory, report.parents[2].name, result["StationRunId"], folder)
+    assert command(*deliver) == command(*deliver)
+    summary, = folder.glob("*.json")
+    assert json.loads(summary.read_bytes())["StationRunId"] == result["StationRunId"]
+    print("Program library, template, capability inspection, four stations and idempotent summary passed")
+
     # The payload stays identical regardless of installed presentation modules.
     libraries_only = Path(deploy("install", archives[STUDIO], root / "legacy", "--extensions", registry))
     command(libraries_only, "--publish-visual", source, root / "without-desktop")

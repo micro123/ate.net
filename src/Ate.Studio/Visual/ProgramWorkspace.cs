@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Ate.Visual;
+using Ate.Components;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 using SimpleSharp.Gui.Dsl;
@@ -90,7 +91,13 @@ public sealed partial class VisualDesk
         if(Page=="测试环境") EnvironmentPage(program,tools,list,props);
         else if(Page=="测试流程") FlowPage(program,tools,list,props);
         else MethodPage(program,tools,list,props);
-        tools.Add(Section("工程"),ProgramButton("查看展开序列",()=>{Page="测试序列";Refresh();}),
+        tools.Add(Section("工程"),ProgramButton("扩展与依赖",()=>{
+            var panel=NewInspector();
+            panel.Add(Section("当前工程 · 本机静态核对"));
+            foreach(var capability in ProgramCapabilities.Inspect(Project))
+                panel.Add(Hint((capability.Available?"":"需处理 · ")+capability.Kind+" · "+capability.Identity+"    "+capability.Description));
+            panel.Add(ProgramButton("管理工程引用",()=>ShowLibrary("")));
+        }),ProgramButton("查看展开序列",()=>{Page="测试序列";Refresh();}),
             ProgramButton("工位与仪器…",ConfigureStations));
         Status="修改表单后请点应用。F6 检查工程，F5 仿真当前工位，F11 进入调用。";
     }
@@ -155,17 +162,18 @@ public sealed partial class VisualDesk
             if(role==null || role.Id.StartsWith('#')) { props.Add(Hint("先在仪器或设备角色页定义具名角色，然后在流程中绑定。"));return; }
             var selected=env.Resources.SingleOrDefault(x=>x.Role==role.Id)??new(role.Id,ResourceLifetime.Run);
             props.Add(Section("角色 · "+role.Id));
+            var segmented=Toggle(props,"分段占用 · 仿真仪表",env.Segmented);
             var lifetime=Options(props,"使用设备",LifetimeNames,LifetimeNames[(int)selected.Lifetime]);
             var group=Field(props,"资源组（可留空）",selected.Group);
             var fixedValue=Field(props,"公共设定值",N(selected.Setpoint));
             var hold=Toggle(props,"保持到环境退出",selected.HoldUntilClose);
             var isolated=Toggle(props,"已确认独立隔离路径",selected.IsolatedWiring);
             var rest=env.Resources.Where(r=>r.Role!=role.Id).ToArray();
-            props.Add(ProgramButton("应用资源策略",()=>Apply(env with {Resources=[..rest,selected with {
+            props.Add(ProgramButton("应用资源策略",()=>Apply(env with {Segmented=segmented.IsChecked,Resources=[..rest,selected with {
                 Group=group.Text,Lifetime=(ResourceLifetime)lifetime.SelectedIndex,Setpoint=Number(fixedValue),
                 HoldUntilClose=hold.IsChecked,IsolatedWiring=isolated.IsChecked}]})),
                 ProgramButton("恢复默认策略",()=>Apply(env with {Resources=rest})),
-                Hint("混用整程设备时合并为整程申请。扩展设备只允许整机独占。"));
+                Hint("默认混合资源整程申请。分段时按测试项或操作借用仪表，仅支持内置仿真万用表驱动和普通模拟仪器。"));
         }
     }
     private static readonly string[] LifetimeNames=["单次操作","测试项","整次运行","共享固定状态"];
@@ -190,11 +198,12 @@ public sealed partial class VisualDesk
         var d=values.FirstOrDefault(x=>prefix+x.Id==_programKey);
         props.Add(Section(title+" · "+(d?.Id??"新建")));
         var name=Field(props,"标识",d?.Id??"");
-        string[] types=["number","boolean","text"];
+        string[] types=["number","boolean","text","array","record","artifact"];
         string[] access=["可变","常量","初始化后只读"];
         var type=Options(props,"类型",types,d?.Type??types[0]);
         var unit=Field(props,"单位",d?.Unit??"");
         var init=Field(props,prefix=="O."?"本次输出表达式":"默认值或初始化表达式",d?.Initial??"");
+        props.Add(Hint("数组 [1,2] 用 .at0 取值，数值记录用 .字段。产物引用填写 N.采集步骤编号。"));
         var mode=prefix is "I." or "O."?null:Options(props,"可写性",access,access[(int)(d?.Access??ValueAccess.Variable)]);
         var low=Field(props,"下限",d?.Min is double min?N(min):"");
         var high=Field(props,"上限",d?.Max is double max?N(max):"");

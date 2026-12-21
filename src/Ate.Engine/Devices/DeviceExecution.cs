@@ -57,8 +57,11 @@ internal sealed class DeviceExecution : IAsyncDisposable
         foreach (var role in project.DeviceRoles!)
         {
             var port = plan.Port(station, role.Id) ?? throw new InvalidDataException($"工位 {station} 没有绑定设备 {role.Id}。");
-            if (port.Access != InstrumentAccess.Exclusive || port.Capacity > 1 || legacy.Contains(port.Resource))
-                throw new InvalidDataException($"设备 {port.Resource} 只支持整机独占，不可和其他仪器共用通道。");
+            var domain=role.Driver.Domain;
+            bool independent=project.Program?.Environment.Segmented==true && port.Access==InstrumentAccess.Channels &&
+                port.Capacity<=domain.IndependentSimulationChannels && domain.SupportsShortLease?.Invoke(role.Driver)==true;
+            if ((!independent && (port.Access != InstrumentAccess.Exclusive || port.Capacity > 1)) || legacy.Contains(port.Resource))
+                throw new InvalidDataException($"设备 {port.Resource} 未核准通道模式，或与其他仪器冲突。");
             var link = port.Connection ?? role.Link;
             try
             {
@@ -95,10 +98,13 @@ internal sealed class DeviceExecution : IAsyncDisposable
         return new(bindings);
     }
 
-    internal async Task OpenAsync(CancellationToken token)
+    internal async Task OpenAsync(CancellationToken token, bool environmentLeases=false)
     {
-        foreach (var device in _bindings.DistinctBy(d => d.Id).OrderBy(d => d.Resource, StringComparer.OrdinalIgnoreCase))
-            _leases.Add(await VirtualLease.EnterAsync(device.Resource, token).ConfigureAwait(false));
+        // Segmented mode is reserved by the environment for its whole lifetime.
+        // Per-operation and per-item grants come from that environment, including across batches.
+        if (!environmentLeases)
+            foreach (var device in _bindings.DistinctBy(d => d.Id).OrderBy(d => d.Resource, StringComparer.OrdinalIgnoreCase))
+                _leases.Add(await VirtualLease.EnterAsync(device.Resource, token).ConfigureAwait(false));
         token.ThrowIfCancellationRequested();
         _batch = DeviceHost.Current.Prepare(_bindings);
     }

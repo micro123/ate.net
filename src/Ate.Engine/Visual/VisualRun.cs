@@ -63,12 +63,14 @@ public static partial class VisualRun
                     frame.Numbers.TryRemove(b.Id,out _);
                     frame.Waves.TryRemove(b.Id,out _);
                     frame.WaveIds.TryRemove(b.Id,out _);
+                    if(b.Wave) values.Capture(b.Id,null);
                     frame.Passed.TryRemove(b.Id,out _);
                     return Skipped(frame,b,scalar);
                 }
                 if(!await values.Before(b,context.Invocation.InvocationId,token)) return Skipped(frame,b,scalar);
                 await using var usage=await values.Operation(b,token);
                 var result=await Run(frame,context,token);
+                if(result.Values.TryGetValue("wave",out var wave)) values.Capture(b.Id,wave);
                 var evidence=values.After(b,result.Verdict,context.Invocation.InvocationId);
                 if(evidence!=null)
                 {
@@ -148,7 +150,8 @@ public static partial class VisualRun
                     value = await frame.Panel!.ExecuteAsync(context, b.Panel!, input, output, token);
                     break;
                 case BlockKind.Device:
-                    var result = await frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token);
+                    Task<DeviceResult> Invoke() => frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token);
+                    var result=await (frame.Values?.InvokeAsync(b,Invoke,token)??Invoke());
                     value = result.Value;
                     if (result.Sampling is { } acquisition)
                     {
@@ -353,7 +356,8 @@ public static partial class VisualRun
             Id = PlanId, Title = project.Name, Version = version,
             Inputs = parameters.ToArray(),
             RunTimeout = timeout,
-            RetainResourcesForRun = project.DeviceRoles != null,
+            RetainResourcesForRun = project.DeviceRoles != null && project.Program?.Environment.Segmented!=true,
+            AllowStepLeases = project.Program?.Environment.Segmented==true,
             CleanupCondition = project.Program == null ? TestCleanupCondition.Automatic : TestCleanupCondition.AfterSetupEntry,
             Setup = new() { Id="setup",Kind=TestNodeKind.Sequence,Children=[..setup] },
             Main = new() { Id = "main", Kind = TestNodeKind.Sequence, Children = children },
@@ -410,7 +414,7 @@ public static partial class VisualRun
         var session=owner?.Get(storage,project,stationsPlan);
         if(session==null) ResourceIntent.CheckAvailable(storage,stationsPlan.Ports(stations).Select(p=>p.Resource));
         else session.CheckExtensions(stations);
-        if (equipment != null) await equipment.OpenAsync(token);
+        if (equipment != null) await equipment.OpenAsync(token,session!=null && project.Program!.Environment.Segmented);
         var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions)
             { Plan = stationsPlan, Devices = equipment, Panel = panel });
         var positions = new List<DataFiles.PlannedStep>();

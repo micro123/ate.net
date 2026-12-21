@@ -28,19 +28,41 @@ internal static class ResourceRules
             var device=project.Devices.SingleOrDefault(d=>d.Id==r.Role);
             bool extension=project.DeviceRoles?.Any(x=>x.Id==r.Role)==true;
             Require(device!=null || extension,"不存在设备角色 "+r.Role);
-            Require(!extension || r.Lifetime==ResourceLifetime.Run,"扩展设备仅支持整程独占");
+            if (extension && r.Lifetime!=ResourceLifetime.Run)
+            {
+                var driver=project.DeviceRoles!.Single(x=>x.Id==r.Role).Driver;
+                Require(env.Segmented && r.Lifetime is ResourceLifetime.Item or ResourceLifetime.Operation &&
+                    driver.Domain.SupportsShortLease?.Invoke(driver)==true,"仅宿主核准的无状态仿真驱动允许分时占用");
+            }
             Require(!r.HoldUntilClose || r.Lifetime==ResourceLifetime.Shared,"只有共享状态可保持到卸载");
             if(r.Lifetime==ResourceLifetime.Shared)
                 Require(device?.Kind=="电源" && device.Scale==1 && device.Offset==0,"公共设定仅支持未缩放的模拟电源");
-            if(r.Lifetime==ResourceLifetime.Operation) Require(device?.Kind=="电压表","仅无状态仪表允许逐次占用");
+            if(!extension && r.Lifetime==ResourceLifetime.Operation) Require(device?.Kind=="电压表","仅无状态仪表允许逐次占用");
             foreach(var b in project.Blocks.Where(b=>b.Device==r.Role))
             {
                 var op=ops[b.Id];
+                if(env.Segmented && r.Lifetime is ResourceLifetime.Item or ResourceLifetime.Operation)
+                    Require(op.Phase is ProgramPhase.Setup or ProgramPhase.Main,"清理阶段不能重新申请短时设备");
                 if(r.Lifetime==ResourceLifetime.Item) Require(op.Item!=null,"测试项占用的角色不能在项外使用");
                 if(r.Lifetime==ResourceLifetime.Shared)
                     Require(b.Kind==BlockKind.Supply && op.Phase is ProgramPhase.Main or ProgramPhase.Setup &&
                         b.Value==r.Setpoint && b.Input=="" && op.Step?.Expression=="","公共状态只能使用一致的固定设定，工位禁止关闭公共输出");
             }
+        }
+        if (env.Segmented)
+        {
+            foreach(var role in project.DeviceRoles??[])
+                Require(env.Resources.Any(r=>r.Role==role.Id && r.Lifetime is ResourceLifetime.Item or ResourceLifetime.Operation),
+                    "分段模式要求所有扩展角色均为核准的短时仿真仪表");
+            // An operation acquires its engine lease before the environment claim. Item reservations
+            // take the opposite order. Never promote an operation-scoped driver inside an item.
+            if ((project.DeviceRoles??[]).Any(role=>env.Resources.Any(r=>r.Role==role.Id && r.Lifetime==ResourceLifetime.Operation)))
+                Require(env.Resources.All(r=>r.Lifetime!=ResourceLifetime.Item && r.Group==""),
+                    "逐次扩展仪表不能与项级整组申请混用，请统一使用测试项占用");
+            Require(!project.Blocks.Any(b=>b.Kind==BlockKind.Parallel),"分段模式暂不允许并行分支");
+            foreach(var group in env.Resources.Where(r=>r.Group!="").GroupBy(r=>r.Group))
+                Require(group.Select(r=>r.Lifetime is ResourceLifetime.Run or ResourceLifetime.Shared).Distinct().Count()==1,
+                    "资源组不能跨越长短两种占用范围");
         }
         void ValidateActions(string[] actions,bool init,ItemMethod? item=null)
         {
@@ -51,6 +73,8 @@ internal static class ResourceRules
                 var a=action.Split(' ',2);
                 Require(a.Length==2 && a[1].Length>0,"动作格式为 log 内容、check 角色或 reset 角色");
                 if(a[0]=="log") continue;
+                if(a[0]=="reset" && (project.DeviceRoles??[]).Any(r=>r.Id==a[1]))
+                    throw new InvalidDataException("只读仪表禁止复位");
                 var rule=env.Resources.SingleOrDefault(r=>r.Role==a[1]);
                 Require(rule!=null && (a[0]=="check" || !init && a[0]=="reset") &&
                     (item==null ? rule.Lifetime==ResourceLifetime.Shared : rule.Lifetime==ResourceLifetime.Item &&
@@ -67,6 +91,8 @@ internal static class ResourceRules
             {
                 var role=action.Split(' ',2)[1];
                 var mapped=op.Call!.Roles?.GetValueOrDefault(role,role)??role;
+                if(action.StartsWith("reset ",StringComparison.Ordinal) && (project.DeviceRoles??[]).Any(r=>r.Id==mapped))
+                    throw new InvalidDataException("只读仪表禁止映射复位");
                 Require(env.Resources.Any(r=>r.Role==mapped && r.Lifetime==ResourceLifetime.Item),
                     "局部清理不能映射到其他占用范围 "+mapped);
             }

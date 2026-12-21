@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ate.Scripts;
+using SimpleSharp.TestEngine;
+using MethodLibraries = Ate.Components.MethodLibraries;
 
 namespace Ate.Visual;
 
@@ -14,9 +16,41 @@ public sealed record ProgramValue(string Id, string Type = "number", string Unit
     ValueAccess Access = ValueAccess.Variable, double? Min = null, double? Max = null, bool Writable = false,
     bool Sensitive = false)
 {
+    internal bool Structured => Type is "array" or "record" or "artifact";
+    internal TestValueKind Kind => Type switch
+    {
+        "number"=>TestValueKind.Number,"boolean"=>TestValueKind.Boolean,"text"=>TestValueKind.Text,
+        "array"=>TestValueKind.Array,"record"=>TestValueKind.Record,"artifact"=>TestValueKind.Artifact,
+        _=>throw new InvalidDataException(Id+" 类型无效")
+    };
+    internal object Evaluate(string source,Func<string,object> read)
+    {
+        if(!Structured) return new Formula(source,read,true).Evaluate(Type);
+        if(string.IsNullOrWhiteSpace(source) || source.Length>4096) throw new InvalidDataException(Id+" 值为空或过长");
+        if(!source.StartsWith('[') && !source.StartsWith('{')) return read(source);
+        try
+        {
+            using var doc=JsonDocument.Parse(source,new JsonDocumentOptions{MaxDepth=2});
+            var root=doc.RootElement;
+            if(Type=="array") return TestValue.List(root.EnumerateArray().Select(n=>TestValue.Numeric(n.GetDouble(),Unit==""?null:Unit)));
+            if(Type=="record") return TestValue.Record(root.EnumerateObject().Select(f=>
+                KeyValuePair.Create(f.Name,TestValue.Numeric(f.Value.GetDouble()))));
+        }
+        catch(Exception e) when(e is ArgumentException or JsonException or InvalidOperationException or FormatException)
+        { throw new InvalidDataException(Id+" 需要有限数值数组或数值记录",e); }
+        throw new InvalidDataException("产物引用只能来自本次采集");
+    }
     internal object Sample => Type switch { "number" => 1d, "boolean" => true, "text" => "", _ => throw new InvalidDataException(Id + " 类型无效") };
     internal void Check(object value)
     {
+        if(Structured)
+        {
+            if(value is not TestValue data || data.Kind!=Kind ||
+                data.Items.Any(i=>i.Kind!=TestValueKind.Number || (i.Unit??"")!=Unit) ||
+                data.Fields.Any(f=>!Formula.Identifier(f.Key) || f.Value.Kind!=TestValueKind.Number))
+                throw new InvalidDataException(Id+" 结构或单位无效");
+            return;
+        }
         if (Formula.TypeName(value) != Type || value is double n && (!double.IsFinite(n) || n < Min || n > Max) ||
             value is string { Length: >256 }) throw new InvalidDataException(Id + " 类型、范围或长度无效");
     }
@@ -32,20 +66,32 @@ public sealed record ProgramStep(Block Node, string Expression = "", string Targ
 }
 
 public sealed record ItemMethod(string Id, string Title, ProgramStep[] Body, ProgramValue[] Inputs,
-    ProgramValue[] Outputs, ProgramValue[] Locals, string[] Reads, string[] Writes, string[] Cleanup, int Version = 1);
+    ProgramValue[] Outputs, ProgramValue[] Locals, string[] Reads, string[] Writes, string[] Cleanup, int Version = 1)
+{
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? Library { get; init; }
+}
 
 public sealed record ProgramConstraint(string Title, string Condition, bool Environment = false);
 public sealed record TestEnvironment(ProgramValue[] Globals, ProgramValue[] Station, ResourceRule[] Resources,
     string[] Initialize, string[] Fault, string[] Close, ProgramConstraint[] Constraints)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool Segmented { get; init; }
     public static TestEnvironment Empty => new([],[],[],[],[],[],[]);
 }
 public sealed record ProductFlow(string Title, ProgramStep[] Setup, ProgramStep[] Main, Block[] Fault, Block[] Cleanup);
 public sealed record TestProgram(TestEnvironment Environment, ProductFlow Flow, ItemMethod[] Items)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ProductFlow[]? OtherFlows { get; init; }
+
+    internal bool NestedCalls => (Flow?.Setup??[]).Concat(Flow?.Main??[])
+        .Any(s=>s?.Method is { Length:>0 } && s.Node?.Parent is { Length:>0 });
+
+    internal bool UsesStructuredValues => (Environment?.Globals??[]).Concat(Environment?.Station??[])
+        .Concat((Items??[]).SelectMany(m=>(m?.Inputs??[]).Concat(m?.Outputs??[]).Concat(m?.Locals??[]))).Any(d=>d?.Structured==true);
+
     public VisualProject Apply(VisualProject basis)
     {
-        var result = basis with { Program = this, Blocks = Expand().Blocks, Schema = 7 };
+        var result = (basis with { Program = this, Blocks = Expand().Blocks }).WithSchema();
         result.Validate();
         return result;
     }
@@ -104,8 +150,12 @@ public sealed record TestProgram(TestEnvironment Environment, ProductFlow Flow, 
                         Device=step.Roles?.GetValueOrDefault(child.Device,child.Device) ?? child.Device,
                         Spec=child.Judge && step.Specification != "" ? step.Specification : child.Spec };
                     if (child.Component is { } component)
+                    {
+                        if(component.Inputs==null || component.Inputs.Any(c=>c?.Source==null))
+                            throw new InvalidDataException("方法内工具输入无效");
                         clone = clone with { Component = component with
                         { Inputs = [..component.Inputs.Select(c => c with { Source=Id(c.Source) })] } };
+                    }
                     Add(clone,new(phase,part,item,step));
                 }
                 Add(new(Id("_return"),BlockKind.Note,"返回 · " + b.Title[..Math.Min(55,b.Title.Length)],b.Id),
@@ -129,7 +179,16 @@ public sealed record TestProgram(TestEnvironment Environment, ProductFlow Flow, 
         if (!JsonSerializer.SerializeToUtf8Bytes(layout.Blocks,VisualProject.Json).AsSpan().SequenceEqual(
                 JsonSerializer.SerializeToUtf8Bytes(project.Blocks,VisualProject.Json)))
             throw new InvalidDataException("步骤与测试程序定义不一致。请在测试流程或测试项库编辑。");
+        MethodLibraries.CheckBindings(project);
         ProgramRules.Check(this,project,layout);
+        if (OtherFlows != null)
+        {
+            if (OtherFlows.Length is <1 or >15 || OtherFlows.Any(f=>f==null) ||
+                OtherFlows.Append(Flow).DistinctBy(f=>f.Title).Count()!=OtherFlows.Length+1)
+                throw new InvalidDataException("流程名称重复或超过 16 个入口");
+            foreach (var flow in OtherFlows)
+                (this with { Flow=flow, OtherFlows=null }).Apply(project with { Display=null, Template=null });
+        }
     }
 }
 

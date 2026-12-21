@@ -29,9 +29,9 @@ internal static class ProgramRules
         foreach (var d in declarations)
         {
             if (d == null || !Formula.Identifier(d.Id) || !symbols.TryAdd(prefix+d.Id,d) ||
-                d.Type is not ("number" or "text" or "boolean") || !Enum.IsDefined(d.Access) ||
+                d.Type is not ("number" or "text" or "boolean" or "array" or "record" or "artifact") || prefix=="G." && d.Type=="artifact" || !Enum.IsDefined(d.Access) ||
                 d.Initial == null || d.Unit == null || d.Unit.Length > 32 || d.Min > d.Max ||
-                d.Type != "number" && (d.Unit != "" || d.Min != null || d.Max != null) ||
+                d.Type != "number" && (d.Type!="array" && d.Unit != "" || d.Min != null || d.Max != null) ||
                 d.Writable && (prefix != "G." || d.Access != ValueAccess.Variable))
                 throw new InvalidDataException(prefix + d?.Id + " 声明重复、类型或属性无效");
         }
@@ -51,11 +51,32 @@ internal static class ProgramRules
             throw new InvalidDataException("测试环境声明不完整");
         void FormulaCheck(string source, ProgramValue target, Func<string,ProgramValue> lookup)
         {
+            if(target.Structured)
+            {
+                var data=target.Evaluate(source,key=>{
+                    var from=lookup(key);
+                    Require(from.Type==target.Type && from.Unit==target.Unit && (!from.Sensitive||target.Sensitive),
+                        "结构化引用类型、单位或敏感性不一致 "+key);
+                    return from;
+                });
+                if(data is not ProgramValue) target.Check(data);
+                return;
+            }
             bool constant=true;
             object Lookup(string key)
             {
                 constant=false;
-                var input=lookup(key);
+                ProgramValue input;
+                try { input=lookup(key); }
+                catch(InvalidDataException) when(key.Count(c=>c=='.')>=2)
+                {
+                    var cut=key.LastIndexOf('.');
+                    var container=lookup(key[..cut]);
+                    var member=key[(cut+1)..];
+                    if(container.Type!="record" && !(container.Type=="array" && member.StartsWith("at") &&
+                        int.TryParse(member.AsSpan(2),out int i) && i is >=0 and <1024)) throw;
+                    input=Number with {Unit=container.Unit,Sensitive=container.Sensitive};
+                }
                 Require(target.Type!="number" || input.Type!="number" || target.Unit==input.Unit, key+" 单位不匹配");
                 Require(!input.Sensitive || target.Sensitive,"敏感变量不能写入普通变量或设备");
                 return input.Sample;
@@ -145,13 +166,14 @@ internal static class ProgramRules
             {
                 Require(layout.Operations[b.Parent].Phase==op.Phase,"跨阶段父级无效");
                 var parent=layout.Operations[b.Parent];
-                Require(parent.Call==op.Call,"不能跨越测试项边界");
+                Require(parent.Call==op.Call || op.Edge==Boundary.Enter && parent.Call==null &&
+                    parent.Step?.Node.Kind==BlockKind.Group,"不能跨越测试项边界");
             }
             if (b.Kind==BlockKind.Call)
                 Require(layout.Operations[b.Input].Call==op.Call && layout.Operations[b.Input].Phase==op.Phase &&
                     layout.Operations[b.Input].Edge==Boundary.None,"已有分组调用不能跨阶段或直接重入测试项");
-            foreach (string key in new[]{b.Input,b.InputB??""}.Where(x=>x!=""))
-                Require(layout.Operations[key].Phase==op.Phase && layout.Operations[key].Call==op.Call,"请通过工位变量或显式输出跨阶段传值");
+            foreach (string key in new[]{b.Input,b.InputB??""}.Concat(b.Component?.Inputs.Select(c=>c.Source)??[]).Where(x=>x!=""))
+                Require(layout.Operations.TryGetValue(key,out var producer) && producer.Phase==op.Phase && producer.Call==op.Call,"请通过工位变量或显式输出跨阶段传值");
             if (b.Container) containers[b.Id]=b;
             if(step==null) continue;
             for (var parent=b.Parent;parent!="";parent=containers[parent].Parent)
@@ -232,6 +254,8 @@ internal static class ProgramRules
                     if (b.Kind==BlockKind.Device) Require(project.DeviceRoles!.Single(d=>d.Id==b.Device).Driver.Domain.Resolve(b.Action).Input!=null,"设备动作无输入");
                     FormulaCheck(step.Expression,Number with { Unit=b.Unit },k=>Find(tableInUse,k));
                 }
+                if(b.Kind==BlockKind.Capture || b.Kind==BlockKind.Device && b.Wave)
+                    tableInUse["N."+step.Node.Id]=new("wave","artifact");
                 if(b.HasOutput && !b.Wave && step.Target=="")
                     tableInUse["N."+step.Node.Id]=Number with { Unit=b.Unit };
             }

@@ -22,6 +22,20 @@ internal static class RunnerCommand
             Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
         try
         {
+            if (args is ["--deliver-json",var store,var batchId,var runId,var resultFolder])
+            {
+                var receipt=await new ResultDelivery(store).SendAsync(new(Guid.Parse(batchId),Guid.Parse(runId)),
+                    new JsonDestination(resultFolder));
+                Console.WriteLine(JsonSerializer.Serialize(receipt));
+                return 0;
+            }
+            if (args is ["--capabilities",var inspectPath])
+            {
+                using var inspected=RunPackage.Open(inspectPath);
+                var items=ProgramCapabilities.Inspect(inspected.Visual??throw new InvalidDataException("需要可视化运行包"));
+                Console.WriteLine(JsonSerializer.Serialize(items));
+                return items.All(i=>i.Available)?0:1;
+            }
             if (args is ["--domains"]) return DomainCatalog.ListCommand();
             if (args is ["--resource-holds",var location])
             {

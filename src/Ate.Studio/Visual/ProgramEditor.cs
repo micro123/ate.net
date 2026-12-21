@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ate.Visual;
+using Ate.Components;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
 
@@ -50,9 +51,51 @@ public sealed partial class VisualDesk
                 }));
             tools.Add(ProgramButton("管理测试项库",()=>ProgramGo("测试项库")));
         }
+        if(!cleanup && program.Items.Length>0)
+        {
+            tools.Add(ProgramButton("按参数表调用",()=>{
+                var panel=NewInspector();
+                var choose=Options(panel,"测试项",program.Items.Select(m=>m.Id).ToArray(),program.Items[0].Id);
+                var group=Field(panel,"分组名称","扫描工况");
+                var rows=Multi(panel,"每行一组参数 · JSON 对象，值填写表达式","{}",140);
+                panel.Add(Hint("例如 {\"current\":\"0.5\"}。空对象使用默认值。"),
+                    ProgramButton("生成调用",()=>{
+                        var method=program.Items[choose.SelectedIndex];
+                        var id=FreeKey("series",Project.Blocks.Select(b=>b.Id));
+                        var calls=method.Series(id,group.Text,Lines(rows).Select(line=>
+                            JsonSerializer.Deserialize<Dictionary<string,string>>(line,ProgramJson)??throw new InvalidDataException("参数行无效")));
+                        Save([..steps,..calls],id);
+                    }));
+            }));
+        }
+        if(!cleanup)
+        {
+            foreach(var group in steps.Where(s=>s.Method=="" && s.Node.Kind==BlockKind.Group &&
+                s.Node.Parent=="" && !s.Node.Disabled))
+                tools.Add(ProgramButton("再次调用分组 · "+group.Node.Title,()=>{
+                    var id=FreeKey("repeatGroup",Project.Blocks.Select(b=>b.Id));
+                    Save([..steps,new(new(id,BlockKind.Call,group.Node.Title,Input:group.Node.Id))],id);
+                }));
+        }
         ProgramSteps(program,steps,tools,list,props,Save,cleanup);
         var title=Field(tools,"流程名称",flow.Title);
-        tools.Add(ProgramButton("应用名称",()=>Apply(flow with {Title=title.Text})));
+        tools.Add(ProgramButton("应用名称",()=>Apply(flow with {Title=title.Text})),
+            ProgramButton("复制为新入口",()=>SaveProgram(program.DuplicateEntry(title.Text),"")));
+        tools.Add(ProgramButton("导出当前入口模板",()=>{
+            var panel=NewInspector();
+            panel.Add(Section("领域工程模板"),Hint("导出当前流程、工程内方法、环境、模拟设备和规格。请先检查默认值。"));
+            var library=Field(panel,"模板标识","domain."+Project.Name);
+            var version=Field(panel,"版本","1");
+            panel.Add(ProgramButton("保存模板库",()=>SaveLibrary(ProgramBlueprint.Export(Project,library.Text,int.Parse(version.Text)))));
+        }));
+        if(program.OtherFlows!=null)
+        {
+            tools.Add(Section("切换入口 · 只执行当前流程"));
+            foreach(var entry in program.OtherFlows)
+                tools.Add(ProgramButton(entry.Title,()=>SaveProgram(program.SelectEntry(entry.Title),"")));
+            tools.Add(ProgramButton("移除当前入口",()=>SaveProgram(program with {
+                Flow=program.OtherFlows[0],OtherFlows=program.OtherFlows.Length==1?null:program.OtherFlows[1..]},"")));
+        }
     }
 
     private void MethodPage(TestProgram program,Panel tools,Panel list,Panel props)
@@ -66,15 +109,20 @@ public sealed partial class VisualDesk
         {
             string id=FreeKey("Method",methods.Select(i=>i.Id));
             var method=source==null ? new ItemMethod(id,"新测试项 "+id,[],[],[],[],[],[],[]) :
-                source with {Id=id,Title="副本 "+source.Title};
+                source with {Id=id,Title="副本 "+source.Title,Library=null};
             _itemId=id;
             _methodView="接口";
             SaveProgram(program with {Items=[..methods,method]},"");
         }
         tools.Add(ProgramButton("＋ 新建测试项",()=>Create(null)));
+        tools.Add(ProgramButton("引用方法或工具库",()=>Guard(LoadLibraries)),ProgramButton("管理工程引用",()=>ShowLibrary("")));
         if(item==null) { list.Add(Hint("在工具箱新建测试项，或在普通工程的序列属性中提取一段步骤。"));return; }
         _itemId=item.Id;
-        void Save(ItemMethod next,string? key=null)=>SaveProgram(program with {Items=[..methods.Select(i=>i==item?next:i)]},key);
+        void Save(ItemMethod next,string? key=null)
+        {
+            if(item.Library!=null) throw new InvalidDataException("已锁定的测试项只能复制后修改");
+            SaveProgram(program with {Items=[..methods.Select(i=>i==item?next:i)]},key);
+        }
         var calls=program.Flow.Setup.Concat(program.Flow.Main).Where(s=>s.Method==item.Id).ToArray();
         ProgramHeading(list,item.Title,$"{item.Id}   /   v{item.Version}    ·    修改定义将影响 {calls.Length} 个调用位置");
         string[] views=["接口","测试步骤","局部清理","引用与试跑"];
@@ -83,6 +131,14 @@ public sealed partial class VisualDesk
             if(calls.Length>0) throw new InvalidOperationException("请先移除所有调用");
             SaveProgram(program with {Items=[..methods.Where(m=>m!=item)]},"");
         }));
+        if(item.Library!=null)
+            tools.Add(Hint("锁定来源 "+item.Library+" · 复制后可独立编辑"));
+        else
+        {
+            var library=Field(tools,"方法库标识","methods."+item.Id);
+            var version=Field(tools,"库版本",item.Version.ToString());
+            tools.Add(ProgramButton("导出方法库",()=>SaveLibrary(Project.ExportMethod(item.Id,library.Text,int.Parse(version.Text)))));
+        }
         if(_methodView=="接口")
         {
             var title=Field(list,"测试项名称",item.Title);
@@ -108,7 +164,7 @@ public sealed partial class VisualDesk
             var arguments=item.Inputs.Where(d=>d.Access!=ValueAccess.Constant).ToDictionary(d=>d.Id,d=>Field(list,d.Id+" "+d.Unit,d.Initial));
             list.Add(StudioUi.Command("试跑测试项",()=>Guard(()=>{
                 var call=ProgramStep.Call("trial",item.Title,item.Id,arguments.ToDictionary(p=>p.Key,p=>p.Value.Text)) with {Revision=item.Version};
-                var trial=(program with {Flow=new("单项试跑",[],[call],[],[])}).Apply(Project with {Display=null,Template=null});
+                var trial=(program with {OtherFlows=null,Flow=new("单项试跑",[],[call],[],[])}).Apply(Project with {Display=null,Template=null});
                 TryItem(trial);
             }),true));
         }
@@ -148,6 +204,28 @@ public sealed partial class VisualDesk
         foreach(var role in Project.DeviceRoles??[])
             foreach(var op in role.Driver.Domain.Available(role.Link).Where(a=>!cleanup||a.SafeCleanup))
                 tools.Add(ProgramButton(role.Id+" · "+op.Title,()=>Append(op.Block(NewId(),role.Id))));
+        if(!cleanup)
+            foreach(var library in Project.Libraries??[])
+                foreach(var tool in library.Content.Nodes.Where(t=>t.Public && !t.Checklist))
+                    tools.Add(ProgramButton(library.Content.Title+" · "+tool.Title,()=>{
+                        var panel=NewInspector();
+                        panel.Add(Section(tool.Title+" · "+library.Pin));
+                        var args=tool.Inputs.ToDictionary(i=>i.Key,i=>Field(panel,i.Title+" · "+i.Type.Identity+" "+i.Type.Unit,
+                            i.Default==null?"":JsonSerializer.Serialize(i.Default,ProgramJson)));
+                        panel.Add(Hint("填写上游步骤编号或 编号.输出。固定值使用 JSON，记录表使用 @表名。"),
+                            ProgramButton("插入工具",()=>{
+                                Connection Bind(Inlet port)
+                                {
+                                    var text=args[port.Key].Text.Trim();
+                                    if(text.StartsWith('@')) return new(port.Key,Table:text[1..]);
+                                    if(text.StartsWith('{')) return new(port.Key,Value:JsonSerializer.Deserialize<SimpleSharp.TestEngine.TestValue>(text,ProgramJson));
+                                    var parts=text.Split('.',2);
+                                    return new(port.Key,parts[0],parts.Length==2?parts[1]:"");
+                                }
+                                Append(ComponentAuthor.Instance(Project,library.Pin.Id,tool.Key,NewId(),bindings:
+                                    [..tool.Inputs.Where(i=>args[i.Key].Text.Trim()!="").Select(Bind)]));
+                            }));
+                    }));
         BlockKind[] kinds=cleanup?[BlockKind.Note,BlockKind.Read,BlockKind.Load,BlockKind.Supply]:
             [BlockKind.Supply,BlockKind.Load,BlockKind.Read,BlockKind.Wait,BlockKind.Constant,BlockKind.Note,
              BlockKind.Report,BlockKind.Check,BlockKind.Repeat,BlockKind.Sweep,BlockKind.Group,BlockKind.IfFail,

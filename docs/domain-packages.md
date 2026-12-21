@@ -1,5 +1,7 @@
 # 领域包的运行模块与桌面模块
 
+[Visual/8 扩展指南](extension-roadmap.md)补充了纯方法库、领域工程模板和可选 Designer 工作区。
+
 [本轮独立评审与复验条件](design-review-cycle.md#2-扩展体系)覆盖分角色装配、公开数据、历史及执行失败的边界。
 
 ## 目标与决策

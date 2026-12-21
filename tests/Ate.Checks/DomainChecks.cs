@@ -88,6 +88,16 @@ internal static partial class VisualChecks
                     .Single(i=>i.Key=="orders").Value!.Number==9, "custom parameter applied " + app.Desk.Status);
                 app.Button("Undo");
                 Check(app.Desk.Project.Digest()==project.Digest(),"editor undo");
+                app.Page("工程引用");
+                app.Choose("Inspector","领域工作区");
+                var workspace=app.Panel("Inspector").Children.OfType<Panel>()
+                    .SelectMany(p=>p.Children.OfType<NumericUpDown>()).Single();
+                workspace.Value=10;
+                app.Choose("Inspector","应用领域参数");
+                Check(app.Desk.Project.Blocks.Single(b=>b.Id=="analysis").Component!.Inputs
+                    .Single(i=>i.Key=="orders").Value!.Number==10,"domain workspace edits only declared settings");
+                app.Button("Undo");
+                Check(app.Desk.Project.Digest()==project.Digest(),"domain workspace undo");
             }
             // The same archived project remains editable if the Studio-only module is missing.
             string incomplete = Path.Combine(root,"incomplete");

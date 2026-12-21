@@ -50,7 +50,8 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
     internal static readonly DeviceDomain Meter = new("直流万用表", new DcMultimeter(), DcMultimeter.Contract,
         ScpiSource.Requirement, ["JavaScript"], ["tcp", "uart"], ["none", "identity", "late", "disconnect", "malformed"],
         [new("测量输出电压", DcMultimeter.Contract.Methods[0], "voltage"),
-            new("测量输出电流", DcMultimeter.Contract.Methods[1], "current")]);
+            new("测量输出电流", DcMultimeter.Contract.Methods[1], "current")])
+    { SupportsShortLease = d=>d == Driver(d.Domain,"JavaScript"), IndependentSimulationChannels=2 };
     internal static readonly DeviceDomain Temperature = new("温度采集", new TemperatureProbe(), TemperatureProbe.Contract,
         TemperatureProbe.Requirement, ["JavaScript"], ["uart"], ["none", "crc", "short"],
         [new("读取温度", TemperatureProbe.Contract.Methods[0], "temperature")]);
@@ -175,8 +176,8 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
     {
         if (_lines.TryGetValue(device.Id, out var line)) line.Select(device.Station);
         if (!StandardDomains.ReadsCircuit(device.Driver.Interface)) return;
-        // The engine holds all station devices for this run. A shared meter can only change
-        // circuits after the preceding station has finished, including registered shutdown.
+        // The engine serializes meter calls. Segmented simulation additionally owns the
+        // environment route from before circuit selection through the completed reading.
         var roles = _stations[device.Station];
         var generator = roles.SingleOrDefault(d => IsSine(d.Driver));
         if (generator != null)

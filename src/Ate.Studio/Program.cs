@@ -17,6 +17,30 @@ if (args is ["--create-managed" or "--check-managed" or "--publish-managed", ..]
     return Ate.Scripts.ManagedCommands.Run(args);
 if (args is ["--domains"]) return Ate.Components.DomainCatalog.ListCommand();
 Ate.Simulation.SimulationRuntime.Install();
+if (args is ["--export-program-library",var programFile,var libraryName,var libraryVersion,var libraryFile])
+{
+    try
+    {
+        var source=Ate.Visual.VisualProject.Read(programFile);
+        var library=Ate.Components.ProgramBlueprint.Export(source,libraryName,int.Parse(libraryVersion));
+        library.Save(libraryFile);
+        Console.WriteLine(library.Pin());
+        return 0;
+    }
+    catch(Exception e) { Console.Error.WriteLine(e.Message); return 2; }
+}
+if (args is ["--create-domain-project",var domainFile,var projectName,var outputProject,..var dependencies])
+{
+    try
+    {
+        var project=Ate.Components.ProgramBlueprint.Create(projectName,Ate.Components.ComponentLibrary.Read(domainFile),
+            dependencies.Select(Ate.Components.ComponentLibrary.Read).ToArray());
+        project.Save(outputProject,overwrite:false);
+        return 0;
+    }
+    catch(Exception e) { Console.Error.WriteLine(e.Message); return 2; }
+}
+if(args is ["--create-domain-project" or "--export-program-library",..]) return 2;
 if (args is ["--device-sdk", ..]) return DeviceSdkCommand.Run(args[1..]);
 if (args is ["--device-extensions", ..]) return Ate.Extensions.DeviceCommands.Run(args[1..]);
 

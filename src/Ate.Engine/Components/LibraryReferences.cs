@@ -14,7 +14,7 @@ public static class LibraryReferences
 
     public static VisualProject ReplaceLibraries(this VisualProject project, params ComponentLibrary[] libraries)
     {
-        var next = ComponentViews.Upgrade(project,Install(project,libraries,true));
+        var next = MethodLibraries.Refresh(ComponentViews.Upgrade(project,Install(project,libraries,true)));
         // Immutable replacement: validate the complete replacement set before returning it for the undo stack.
         next.Validate();
         ComponentRules.CheckCalls(next);
@@ -127,7 +127,7 @@ public static class LibraryReferences
     {
         var nodes = project.Blocks.Where(b => b.Component?.Package == package).ToDictionary(b => b.Id);
         string[] inspections = project.Inspections?.Package == package ? ["检测方案、工况和检查证据"] : [];
-        return [..inspections,..nodes.Values.Select(b => $"实例 {b.Title} ({b.Id})"),
+        return [..MethodLibraries.Usage(project,package),..inspections,..nodes.Values.Select(b => $"实例 {b.Title} ({b.Id})"),
             ..(project.Display?.Pages ?? []).Where(p => p.Views.Any(v => v.Origin?.Package == package ||
                 nodes.ContainsKey(v.Binding.Source.Instance))).Select(p => "页面 " + p.Name),
             ..(project.Libraries ?? []).Where(l => l.Content.Dependencies.Any(d => d.Id == package)).Select(l => "依赖 " + l.Pin)];
@@ -153,6 +153,23 @@ public static class LibraryReferences
             if (!LibraryFile.Encode(old).AsSpan().SequenceEqual(LibraryFile.Encode(next))) changes.Add(label);
         }
         Diff("检测目录、表单与方法",current.Content.Catalog,candidate.Catalog);
+        Diff("领域工程模板",current.Content.Blueprint,candidate.Blueprint);
+        var priorMethods=(current.Content.Methods??[]).ToDictionary(m=>m.Id);
+        var proposed=(candidate.Methods??[]).ToDictionary(m=>m.Id);
+        foreach (var id in priorMethods.Keys.Union(proposed.Keys))
+        {
+            if(!priorMethods.TryGetValue(id,out var before)) { changes.Add("新增测试项 "+id); continue; }
+            if(!proposed.TryGetValue(id,out var after)) { changes.Add("移除测试项 "+id); continue; }
+            if(before.Version!=after.Version || before.Title!=after.Title)
+                changes.Add($"{id} {before.Title} v{before.Version} → {after.Title} v{after.Version}");
+            Diff(id+" 输入与默认值",before.Inputs,after.Inputs);
+            Diff(id+" 输出定义",before.Outputs,after.Outputs);
+            Diff(id+" 局部变量",before.Locals,after.Locals);
+            Diff(id+" 读取范围",before.Reads,after.Reads);
+            Diff(id+" 写入范围",before.Writes,after.Writes);
+            Diff(id+" 清理策略",before.Cleanup,after.Cleanup);
+            Diff(id+" 设备、步骤及判据",before.Body,after.Body);
+        }
         Diff("依赖",current.Content.Dependencies,candidate.Dependencies);
         var a = current.Content.Nodes.ToDictionary(n => n.Key);
         var b = candidate.Nodes.ToDictionary(n => n.Key);

@@ -1,5 +1,7 @@
 # ATE.NET
 
+[Visual/8 扩展指南](docs/extension-roadmap.md)涵盖方法库、流程入口、结构化参数、分段仪表仿真、领域工作区和结果交付。
+
 手上只有标准文档时，在空白 Studio 中点 **新建并启动 MCP**，或在工具栏点 **启动 MCP**。两者都会新建空白测试工作流，在固定地址 `http://127.0.0.1:7463/mcp` 启动本机开发服务。连接后再把标准交给 Agent。启动期间本机进程无需令牌就能访问当前工作流，用完请停止服务。已有工作流用 **继续工作流** 打开。详见[本机 HTTP 接入、Codex 配置和高级连接](docs/studio-mcp-http.md)。
 
 [标准文档与多流程 MCP 工作流](docs/workflow-tools.md)介绍从「文件 → 测试工作流」启动独立客户端协作，逐条核对条款、编辑和审核流程，再生成可视化工程。附[温度计比对模板](examples/workflows/temperature-comparison.json)和[仿真练习文档](examples/workflows/temperature-spec.txt)。原件由独立客户端自行处理，Studio 通过 MCP 接收来源信息和条款草稿，不接入外部模型。

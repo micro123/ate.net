@@ -21,7 +21,15 @@ internal sealed class ValueSpace
     private readonly EnvironmentSession _session;
     private readonly ResourceBinding[] _routes;
     private readonly bool _whole;
+    private readonly ResourceBinding[] _held;
+    private readonly ResourceBinding[] _short;
     private readonly ConcurrentDictionary<string,double> _numbers;
+    private readonly ConcurrentDictionary<string,TestValue> _artifacts=new();
+    internal void Capture(string key,TestValue? value)
+    {
+        if(value==null) _artifacts.TryRemove(key,out _);
+        else _artifacts[key]=value;
+    }
     private ProgramOp? _active;
     private bool _entered, _done, _failed;
     private Guid _invocation;
@@ -41,7 +49,9 @@ internal sealed class ValueSpace
         _ops=layout.Operations;
         _station=input.Id;
         _routes=session.Routes[_station];
-        _whole=_routes.Any(r=>r.Rule.Lifetime is ResourceLifetime.Run or ResourceLifetime.Shared);
+        _whole=!program.Environment.Segmented && _routes.Any(r=>r.Rule.Lifetime is ResourceLifetime.Run or ResourceLifetime.Shared);
+        _held=_whole?_routes:[.._routes.Where(r=>r.Rule.Lifetime is ResourceLifetime.Run or ResourceLifetime.Shared)];
+        _short=[.._routes.Except(_held)];
         _numbers=numbers;
         _cancel=cancel;
         _values["S.id"]=input.Id;
@@ -52,6 +62,7 @@ internal sealed class ValueSpace
 
     private static TestValue Typed(object value, ProgramValue d) => value switch
     {
+        TestValue structured => structured,
         double n => TestValue.Numeric(n, d.Unit == "" ? null : d.Unit),
         bool b => TestValue.Bool(b),
         string s => TestValue.String(s),
@@ -63,7 +74,7 @@ internal sealed class ValueSpace
         TestValueKind.Number => value.Number,
         TestValueKind.Boolean => value.Boolean,
         TestValueKind.Text => value.Text!,
-        _ => throw new InvalidDataException("需要标量变量")
+        _ => value
     };
 
     private TestVariableScope Scope(string key) => key[..2] switch
@@ -80,9 +91,12 @@ internal sealed class ValueSpace
         {
             if(!key.StartsWith(prefix,StringComparison.Ordinal)) return external(key);
             if(dest.TryGetValue(key,out var value)) return value;
+            var cut=key.LastIndexOf('.');
+            if(cut>=prefix.Length && defs.Any(d=>prefix+d.Id==key[..cut] && d.Structured))
+                return Field((TestValue)Read(key[..cut]),key[(cut+1)..]);
             var definition=defs.FirstOrDefault(d=>prefix+d.Id==key);
             if(definition==null || definition.Initial=="") throw new InvalidDataException(key+" 未初始化");
-            value=new Formula(definition.Initial,Read,true).Evaluate(definition.Type);
+            value=definition.Evaluate(definition.Initial,Read);
             definition.Check(value);
             return dest[key]=value;
         }
@@ -90,20 +104,43 @@ internal sealed class ValueSpace
         return new TestVariableScope(defs.Select(d =>
         {
             var key = prefix + d.Id;
-            var schema = new TestParameter(key, Typed(d.Sample, d).Kind, Required: false,
-                Unit: d.Unit == "" ? null : d.Unit, Minimum: d.Min, Maximum: d.Max, Sensitive: d.Sensitive);
+            var schema = new TestParameter(key, d.Kind, Required: false,
+                Unit: d.Type!="number" || d.Unit == "" ? null : d.Unit, Minimum: d.Min, Maximum: d.Max, Sensitive: d.Sensitive);
             return new TestVariable(schema, dest.TryGetValue(key, out var value) ? Typed(value, d) : null,
                 ReadOnly: d.Access != ValueAccess.Variable);
         }));
     }
 
-    private object Read(string key) => ReadValue(key,true);
+    private static double Field(TestValue collection,string member)
+    {
+        if(collection.Fields.TryGetValue(member,out var value)) return value.Number;
+        if(member.StartsWith("at") && int.TryParse(member.AsSpan(2),out var index) && index>=0 && index<collection.Items.Count)
+            return collection.Items[index].Number;
+        throw new InvalidDataException("不存在字段或索引 "+member);
+    }
+
+    private object Read(string key) => ResolveField(key,true);
+    private object ResolveField(string key,bool mapped)
+    {
+        if(key.Count(c=>c=='.')>=2)
+        {
+            var cut=key.LastIndexOf('.');
+            var name=key[..cut];
+            var member=key[(cut+1)..];
+            if(_types.TryGetValue(name,out var type) && type.Type is "array" or "record" && ReadValue(name,mapped) is TestValue collection)
+            {
+                return Field(collection,member);
+            }
+        }
+        return ReadValue(key,mapped);
+    }
     private object ReadValue(string key,bool mapped)
     {
         if(key.StartsWith("N."))
         {
             var id=key[2..];
             if(_active?.Call is { } call) id=$"p__{call.Node.Id.Length}_{call.Node.Id}_{id}";
+            if(_artifacts.TryGetValue(id,out var artifact)) return artifact;
             if(_numbers.TryGetValue(id,out var n)) return n;
         }
         if(_locals.TryGetValue(key,out var value)) return value;
@@ -114,11 +151,13 @@ internal sealed class ValueSpace
     }
     private object Eval(string expr,ProgramValue target)
     {
-        var v=new Formula(expr,Read,true).Evaluate(target.Type);
+        var v=target.Evaluate(expr,Read);
         target.Check(v);
         return v;
     }
     private static string Format(object? value,ProgramValue d) => d.Sensitive?"••••":
+        value is TestValue {Kind:TestValueKind.Array} a?$"数组[{a.Items.Count}]":
+        value is TestValue {Kind:TestValueKind.Record} r?$"记录[{r.Fields.Count}]":
         value==null?"未赋值":Convert.ToString(value,CultureInfo.InvariantCulture)!;
     private TestVariableWrite Write(string key, object value, ProgramStep? step = null)
     {
@@ -153,7 +192,7 @@ internal sealed class ValueSpace
         foreach(var rule in _program.Environment.Constraints)
         {
             bool pass;
-            try { pass=(bool)new Formula(rule.Condition,k=>ReadValue(k,false),true).Evaluate("boolean"); }
+            try { pass=(bool)new Formula(rule.Condition,k=>ResolveField(k,false),true).Evaluate("boolean"); }
             catch { pass=false; }
             if(pass) continue;
             string reason="运行约束失效 "+rule.Title;
@@ -168,7 +207,12 @@ internal sealed class ValueSpace
         var id=call.Node.Id;
         foreach(var k in _types.Keys.Where(k=>k.StartsWith("L.")||k.StartsWith("I.")).ToArray()) _types.Remove(k);
         foreach(var d in method.Outputs) _values.Remove("R."+id+"."+d.Id);
-        foreach(var b in method.Body) _numbers.TryRemove($"p__{id.Length}_{id}_{b.Node.Id}",out _);
+        foreach(var b in method.Body)
+        {
+            string key=$"p__{id.Length}_{id}_{b.Node.Id}";
+            _numbers.TryRemove(key,out _);
+            _artifacts.TryRemove(key,out _);
+        }
         lock(_session.ValuesGate)
         {
             foreach(var d in method.Inputs)
@@ -187,11 +231,12 @@ internal sealed class ValueSpace
         }
         if(!_whole)
         {
-            var roles=method.Body.Select(p=>call.Roles?.GetValueOrDefault(p.Node.Device,p.Node.Device)??p.Node.Device).ToHashSet();
-            var used=_routes.Where(r=>roles.Contains(r.Rule.Role)).ToArray();
+            var roles=method.Body.Select(p=>p.Node.Device!="" ? call.Roles?.GetValueOrDefault(p.Node.Device,p.Node.Device)??p.Node.Device :
+                "#p__"+id.Length+"_"+id+"_"+p.Node.Id).ToHashSet();
+            var used=_short.Where(r=>roles.Contains(r.Rule.Role)).ToArray();
             var groups=used.Select(r=>r.Rule.Group).Where(group=>group!="").ToHashSet();
             if(used.Any(r=>r.Rule.Lifetime==ResourceLifetime.Item) || groups.Count>0)
-                _item=await _session.Acquire(_station,_routes.Where(r=>roles.Contains(r.Rule.Role)||groups.Contains(r.Rule.Group)),token);
+                _item=await _session.Acquire(_station,_short.Where(r=>roles.Contains(r.Rule.Role)||groups.Contains(r.Rule.Group)),token);
         }
     }
 
@@ -263,7 +308,7 @@ internal sealed class ValueSpace
         var op=_ops[b.Id];
         if(op.Edge==Boundary.Start)
         {
-            if(_whole) _run=await _session.Acquire(_station,_routes,token);
+            if(_held.Length>0) _run=await _session.Acquire(_station,_held,token);
             _entered=true;
             lock(_session.ValuesGate)
             {
@@ -298,9 +343,15 @@ internal sealed class ValueSpace
     }
     internal async Task<IAsyncDisposable?> Operation(Block b,CancellationToken token)
     {
-        var route=_routes.SingleOrDefault(r=>r.Rule.Role==StationPlan.Role(b));
+        var route=_short.SingleOrDefault(r=>r.Rule.Role==StationPlan.Role(b));
         if(route==null || _whole || _item!=null) return null;
-        return await _session.Acquire(_station,_routes.Where(r=>r==route||route.Rule.Group!=""&&route.Rule.Group==r.Rule.Group),token);
+        return await _session.Acquire(_station,_short.Where(r=>r==route||route.Rule.Group!=""&&route.Rule.Group==r.Rule.Group),token);
+    }
+    internal Task<T> InvokeAsync<T>(Block block,Func<Task<T>> invoke,CancellationToken token)
+    {
+        if(!_program.Environment.Segmented) return invoke();
+        var route=_short.Single(r=>r.Extension && r.Rule.Role==block.Device);
+        return _session.InvokeAsync(route,_station,invoke,token);
     }
     internal void SetDevice(Block b,double value)
     {
@@ -317,7 +368,7 @@ internal sealed class ValueSpace
             {
                 var key=op.Resolve(step.Target);
                 var d=_types[key];
-                var value=new Formula(step.Expression,Read,true).Evaluate(d.Type);
+                var value=d.Evaluate(step.Expression,Read);
                 Record(Scope(key).Update(Write(key, value, step)));
             }
             if(!Cleaning(b.Id)) CheckConstraints();

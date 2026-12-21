@@ -30,7 +30,7 @@ public sealed record ResourceIntent(string Key, string Resource, Guid Generation
     }
 }
 
-internal sealed class EnvironmentOwner : IDisposable
+internal sealed class EnvironmentOwner(params EnvironmentServiceFactory[] factories) : IDisposable
 {
     private EnvironmentSession? _current;
     private bool _closed;
@@ -40,7 +40,7 @@ internal sealed class EnvironmentOwner : IDisposable
         lock(this)
         {
             ObjectDisposedException.ThrowIf(_closed,this);
-            var current=_current??=new(storage,project,plan);
+            var current=_current??=new(storage,project,plan,factories);
             if(current.Storage!=Path.GetFullPath(storage)) throw new InvalidOperationException("同一环境不可跨运行目录");
             return current;
         }
@@ -62,10 +62,33 @@ internal sealed class EnvironmentSession
 {
     private readonly TestEnvironmentSession _session;
     private readonly TestEnvironment _env;
+    private readonly EnvironmentServices _services = new();
     private readonly BenchReservation _owner;
     private readonly Dictionary<string, ResourceBinding> _bindings;
     private readonly ConcurrentDictionary<string, double> _values = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _last = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string,SemaphoreSlim> _communication=new(StringComparer.OrdinalIgnoreCase);
+    internal async Task<T> InvokeAsync<T>(ResourceBinding route,string station,Func<Task<T>> invoke,CancellationToken cancellation)
+    {
+        var resource=route.Port.Resource;
+        var gate=_communication.GetOrAdd(resource,_=>new(1,1));
+        await gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if(!_session.IsHeldBy(route.Key,station) || Status(route.Key).State!=TestEnvironmentResourceState.InUse)
+                throw new InvalidOperationException("仪表调用缺少有效通道占用 "+route.Key);
+            try { return await invoke().ConfigureAwait(false); }
+            catch
+            {
+                // Quarantine the whole simulated instrument before any other channel can issue I/O.
+                Trip("测量调用未确认",resource);
+                throw;
+            }
+        }
+        finally { gate.Release(); }
+    }
+
     private readonly object _logGate = new();
     private readonly string _events;
     private long _event;
@@ -80,7 +103,7 @@ internal sealed class EnvironmentSession
     private static string? State(ResourceRule rule) => rule.Lifetime == ResourceLifetime.Shared
         ? rule.Setpoint.ToString("R", CultureInfo.InvariantCulture) : null;
 
-    internal EnvironmentSession(string storage, VisualProject project, StationPlan plan)
+    internal EnvironmentSession(string storage, VisualProject project, StationPlan plan, params EnvironmentServiceFactory[] factories)
     {
         Storage = Path.GetFullPath(storage);
         _env = project.Program!.Environment;
@@ -100,6 +123,7 @@ internal sealed class EnvironmentSession
             {
                 Globals = ValueSpace.Init(_env.Globals, "G.", [], key => throw new InvalidDataException(key));
                 Event("环境初始化");
+                _services.Open(new(Id,project.Name,project.Program.Flow.Title,Array.AsReadOnly(plan.Ids.ToArray())),factories);
                 Actions(_env.Initialize);
             }
             catch
@@ -109,7 +133,11 @@ internal sealed class EnvironmentSession
                 throw;
             }
         }
-        catch { _owner.Dispose(); throw; }
+        catch
+        {
+            try { _services.Dispose(); } finally { _owner.Dispose(); }
+            throw;
+        }
     }
 
     internal void Event(string action,string station="",string key="",Guid? generation=null)
@@ -151,7 +179,8 @@ internal sealed class EnvironmentSession
     private void Fault(string? resource, string reason)
     {
         Event("环境异常 " + reason, key: resource ?? "");
-        Actions(_env.Fault, affected: resource);
+        try { Actions(_env.Fault, affected: resource); }
+        finally { _services.Fault(resource,reason,message=>Event(message)); }
     }
 
     internal void Actions(string[] actions,string? station=null,ProgramStep? call=null,string? affected=null)
@@ -272,6 +301,10 @@ internal sealed class EnvironmentSession
             catch { Event("环境清理未确认"); throw; }
             Event("环境已关闭");
         }
-        finally { _owner.Dispose(); }
+        finally
+        {
+            try { _services.Dispose(); }
+            finally { _owner.Dispose(); }
+        }
     }
 }

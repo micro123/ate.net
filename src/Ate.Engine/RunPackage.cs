@@ -27,7 +27,8 @@ public sealed class RunPackage : IDisposable
     private const string CustomDeviceFormat = "ATE.NET/Visual/5";
     private const string SeriesFormat = "ATE.NET/Visual/6";
     private const string ProgramFormat = "ATE.NET/Visual/7";
-    public const int VisualReaderVersion = 7;
+    private const string ExtensionFormat = "ATE.NET/Visual/8";
+    public const int VisualReaderVersion = 8;
     private sealed record VisualEnvelope(string Format, int Version, VisualProject Project, string Checksum)
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MinimumRunner { get; init; }
@@ -40,7 +41,8 @@ public sealed class RunPackage : IDisposable
         project.Schema == 4 ? new(InstrumentFormat,version,project,"") { MinimumRunner = 4 } :
         project.Schema == 5 ? new(CustomDeviceFormat,version,project,"") { MinimumRunner = 5 } :
         project.Schema == 6 ? new(SeriesFormat,version,project,"") { MinimumRunner = 6 } :
-            new(ProgramFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
+            project.Schema == 7 ? new(ProgramFormat,version,project,"") { MinimumRunner = 7 } :
+            new(ExtensionFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
     private readonly ScriptRelease? _script;
     public ScriptRelease Release => _script ?? throw new InvalidOperationException("当前运行包为可视化工程");
     internal VisualProject? Visual { get; }
@@ -99,10 +101,21 @@ public sealed class RunPackage : IDisposable
     public OperatorPlan Operation { get; }
     public StationPlan Stations { get; private set; }
 
+    private EnvironmentServiceFactory[] _services=[];
+    public RunPackage WithEnvironmentServices(params EnvironmentServiceFactory[] factories)
+    {
+        if(Visual?.Program==null || factories.Length>32 || factories.Any(f=>f==null))
+            throw new ArgumentException("需要可视化测试程序及最多 32 个服务");
+        var bound=(RunPackage)MemberwiseClone();
+        bound._services=factories.ToArray();
+        bound._environment=new(bound._services);
+        return bound;
+    }
+
     public RunPackage WithStations(StationProfile? profile)
     {
         var bound = (RunPackage)MemberwiseClone();
-        if(Visual?.Program!=null) bound._environment=new();
+        if(Visual?.Program!=null) bound._environment=new(_services);
         bound.Stations = new(Operation, Visual, _script?.Source.DevicePlan(), profile);
         return bound;
     }
@@ -160,7 +173,7 @@ public sealed class RunPackage : IDisposable
             PackageFormat.CheckGuiSize(bytes.Length);
             throw new GuiPackageUnsupportedException();
         }
-        if (format is VisualFormat or ComposedFormat or DeviceFormat or InstrumentFormat or CustomDeviceFormat or SeriesFormat or ProgramFormat)
+        if (format is VisualFormat or ComposedFormat or DeviceFormat or InstrumentFormat or CustomDeviceFormat or SeriesFormat or ProgramFormat or ExtensionFormat)
         {
             var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
             if (visual.Project != null && bytes.Length > visual.Project.MaximumBytes + 1_000_000) throw new InvalidDataException("运行包大小无效");

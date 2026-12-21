@@ -69,6 +69,8 @@ public sealed record ComponentDefinition(string Key, string Title, Inlet[] Input
 public sealed record ComponentLibrary(string Id, int Version, string Title, ComponentDefinition[] Nodes)
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public InspectionCatalog? Catalog { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ItemMethod[]? Methods { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ProgramBlueprint? Blueprint { get; init; }
     public int Schema { get; init; } = 1;
     public int Engine { get; init; } = 1;
     public int Controls { get; init; } = 1;
@@ -80,8 +82,8 @@ public sealed record ComponentLibrary(string Id, int Version, string Title, Comp
     public void Validate()
     {
         if (Schema != 1 || Engine != 1 || Controls != 1 || !LibraryFile.Name(Id) || Version < 1 ||
-            !LibraryFile.Caption(Title) || Nodes is not { Length:>=1 and <=128 } ||
-            Nodes.Any(n => n == null) || !Nodes.Any(n => n.Public) || Nodes.DistinctBy(n => n.Key).Count() != Nodes.Length ||
+            !LibraryFile.Caption(Title) || Nodes is not { Length:<=128 } ||
+            Nodes.Any(n => n == null) || (Methods == null && !Nodes.Any(n => n.Public)) || Nodes.DistinctBy(n => n.Key).Count() != Nodes.Length ||
             Dependencies is not { Length:<=16 } || Dependencies.Any(p => p == null) ||
             Dependencies.DistinctBy(p => p.Id).Count() != Dependencies.Length)
             throw new InvalidDataException($"组件包 {Id} 标识、能力、接口或依赖声明无效");
@@ -90,6 +92,10 @@ public sealed record ComponentLibrary(string Id, int Version, string Title, Comp
             dep.Check();
             if (dep.Id == Id) throw new InvalidDataException($"{Id} 不能依赖自身");
         }
+        MethodLibraries.Check(this);
+        if(Blueprint!=null && (Methods==null || Blueprint.Environment==null || Blueprint.Flow==null ||
+            Blueprint.Devices==null || Blueprint.Specs==null || !LibraryFile.Caption(Blueprint.Flow.Title)))
+            throw new InvalidDataException("领域工程模板不完整");
         var templates = new HashSet<string>();
         foreach (var node in Nodes)
         {

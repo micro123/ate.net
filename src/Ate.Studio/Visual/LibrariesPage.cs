@@ -69,6 +69,7 @@ public sealed partial class VisualDesk
         {
             ResetLibraries();
             _candidate = items;
+            Page="工程引用";
             Refresh();
             return;
         }
@@ -172,11 +173,31 @@ public sealed partial class VisualDesk
         var library = selected.Content;
         _libraryId = library.Id;
         var available = library.Nodes.Where(n => n.Public).ToArray();
-        var node = available.FirstOrDefault(n => n.Key == _libraryNode) ?? available[0];
+        if(library.Blueprint!=null)
+        {
+            var projectName=Field(list,"领域工程名称",Project.Name);
+            list.Add(Hint("按库模板重建当前工程，使用默认操作设置。可以撤销，工位配置另行核对。"),
+                Row("应用领域工程模板",()=>Guard(()=>{
+                    var dependencies=locks.Where(l=>l.Pin.Id!=library.Id).Select(l=>l.Content).ToArray();
+                    Edit(ProgramBlueprint.Create(projectName.Text,library,dependencies));
+                    ProgramGo("测试流程");
+                })));
+        }
+        foreach (var method in library.Methods??[])
+        {
+            list.Add(Section(method.Title+" · v"+method.Version),
+                Hint(string.Join("，",method.Inputs.Select(i=>i.Id+" "+i.Unit))+" → "+string.Join("，",method.Outputs.Select(i=>i.Id))),
+                Row("引用测试项 "+method.Id,()=>Guard(()=>{
+                    var next=Project.UseMethod(library.Id,method.Id);
+                    Edit(next);
+                    ProgramGo("测试项库",method.Id);
+                })));
+        }
+        var node = available.FirstOrDefault(n => n.Key == _libraryNode) ?? available.FirstOrDefault();
         tools.Add(Section("公开节点"));
         foreach (var n in available)
             tools.Add(Row(n.Title,() => Guard(() => ShowLibrary(library.Id,n.Key)),n == node));
-        PresentNode(list,library,node);
+        if (node!=null) PresentNode(list,library,node);
         var impact = Project.Affected(library.Id);
         var pin = Hint($"{selected.Pin}\nSHA-256   {selected.Pin.Digest[..16]}…");
         pin.ToolTipText = selected.Pin.Digest;
@@ -185,6 +206,8 @@ public sealed partial class VisualDesk
         {
             var roles = Hint("已安装    运行" + (installed.Viewer != null ? " · 查看" : "") +
                 (installed.Designer != null ? " · 编辑" : ""));
+            if(installed.Designer!=null)
+                props.Add(Row("领域工作区",()=>Guard(()=>OpenDomainPage(selected))));
             roles.ToolTipText = installed.Roles;
             props.Add(roles);
         }
@@ -194,7 +217,7 @@ public sealed partial class VisualDesk
             props.Add(Key(Project.Pcs == null ? "为当前序列启用方案" : "升级为组件工程",() => Guard(() => BeginUpgrade(() => library))),
                 Hint($"检测目录需要 {library.Catalog.Stations} 个工位。启用前可核对影响，不会自动更改工位。"));
         }
-        else
+        else if (node!=null)
         {
             props.Add(Key("添加到序列",() => Guard(() =>
             {
@@ -206,9 +229,9 @@ public sealed partial class VisualDesk
             if (library.Catalog != null) props.Add(Row("打开检测方案",() => Guard(() => ShowPcs("项目清单"))));
         }
         props.Add(Row("导出锁定版本",() => Guard(() => SaveLibrary(library))));
-        if (node.Conditions != null && library.Catalog == null)
+        if (node?.Conditions != null && library.Catalog == null)
             props.Add(Row("另存为本地组件",() => Guard(() => EditConditions(node,false))));
-        if (node.Steps.Length != 0)
+        if (node?.Steps.Length > 0)
             props.Add(Row("另存为本地组件",() => Guard(() =>
             {
                 string name = FreeKey("local.copy",locks.Select(l => l.Pin.Id));

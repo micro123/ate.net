@@ -19,7 +19,13 @@ public sealed record DomainView(string Name, Control Content, Action<ViewContent
 public interface IDomainDesigner
 {
     DomainEditor? Create(string node, string input, TestValue current, Action changed);
+
+    // Optional Studio page. The extension only sees fixed parameters of its own editable calls.
+    DomainWorkspace? Workspace(IReadOnlyList<DomainSetting> settings) => null;
 }
+
+public sealed record DomainSetting(string Path,string Node,string Input,TestValue Value);
+public sealed record DomainWorkspace(Control Content,Func<IReadOnlyList<DomainSetting>> Read);
 
 public sealed record DomainEditor(Control Content, Func<TestValue> Read);
 
@@ -64,6 +70,9 @@ internal sealed class DesktopDomains
         return Factory<IDomainViewer>(digest).Create(node,port.Output,binding.Field,
             binding.Check(port).PublicType(),binding.Columns?.Select(c => c.Key).ToArray());
     }
+
+    internal DomainWorkspace? OpenWorkspace(LibraryPin library,IReadOnlyList<DomainSetting> settings) =>
+        Catalog.Find(library)?.Designer is {} digest ? Factory<IDomainDesigner>(digest).Workspace(settings) : null;
 
     internal DomainEditor? CreateEditor(LibraryPin library, string node, string input, TestValue current, Action changed) =>
         Catalog.Find(library)?.Designer is { } digest ?

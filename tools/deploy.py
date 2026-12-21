@@ -443,7 +443,11 @@ def domain_library(raw):
             type(pin["Version"]) is int and 0 < pin["Version"] == content["Version"] and
             digest(raw[len(prefix):-2]).upper() == pin["Digest"] and
             content["Schema"] == content["Engine"] == content["Controls"] == 1 and
-            0 < len(content["Nodes"]) <= 128 and len(content["Dependencies"]) <= 16,
+            isinstance(content["Nodes"], list) and len(content["Nodes"]) <= 128 and
+            ("Methods" not in content or isinstance(content["Methods"], list) and
+             0 < len(content["Methods"]) <= 64 and
+             all(isinstance(m, dict) and m.get("Id") and "Library" not in m for m in content["Methods"])) and
+            (content["Nodes"] or content.get("Methods")) and len(content["Dependencies"]) <= 16,
             "invalid exported component library or content digest")
     return pin, content
 

@@ -1,0 +1,91 @@
+using Ate.Visual;
+using Ate.Scripts;
+using Ate.Devices;
+
+namespace Ate.Components;
+
+// A template contains no installation paths, driver grants, operator approvals or station profile.
+public sealed record ProgramBlueprint(TestEnvironment Environment, ProductFlow Flow, Instrument[] Devices, Spec[] Specs)
+{
+    public string FaultStation { get; init; } = "D";
+    public int? TimeoutMinutes { get; init; }
+
+    public static ComponentLibrary Export(VisualProject project,string id,int version)
+    {
+        project.Validate();
+        if(project.Program is not {} program || program.Items.Length==0 || program.Items.Any(m=>m.Library!=null) ||
+            project.DeviceRoles!=null || project.Pcs!=null || project.Tables!=null || project.Inspections!=null ||
+            project.HasPanel || project.Model!="DC5" || project.Nominal!=5.01 || project.Resistance!=0.03 ||
+            project.Operator!=OperatorPlan.Default && !LibraryFile.Encode(project.Operator).AsSpan().SequenceEqual(LibraryFile.Encode(OperatorPlan.Default)))
+            throw new InvalidDataException("模板导出需要本地测试项、普通模拟仪器和默认产品与操作设置");
+        var dependencies=(project.Libraries??[]).Select(l=>l.Content).ToArray();
+        var library=new ComponentLibrary(id,version,project.Name,[])
+        {
+            Methods=program.Items, Dependencies=[..dependencies.Select(d=>d.Pin())],
+            Blueprint=new(program.Environment,program.Flow,project.Devices,project.Specs)
+            { FaultStation=project.FaultStation,TimeoutMinutes=project.TimeoutMinutes }
+        };
+        _=Create(project.Name,library,dependencies);
+        return LibraryFile.Snapshot(library).Content;
+    }
+
+    public static VisualProject Create(string name,ComponentLibrary library,params ComponentLibrary[] dependencies)
+    {
+        var project=new VisualProject(name,[]).Reference([library,..dependencies]);
+        var locked=project.Libraries!.Single(l=>l.Pin.Id==library.Id).Content;
+        var template=locked.Blueprint ?? throw new InvalidDataException("未声明工程模板");
+        var program=new TestProgram(template.Environment,template.Flow,
+            [..locked.Methods!.Select(m=>m with {Library=locked.Id})]);
+        var result=program.Apply(project with { Devices=template.Devices,Specs=template.Specs,
+            FaultStation=template.FaultStation,TimeoutMinutes=template.TimeoutMinutes });
+        ComponentRules.CheckCalls(result);
+        return result;
+    }
+}
+
+public sealed record CapabilityStatus(string Kind,string Identity,string Description,bool Available=true);
+
+public static class ProgramCapabilities
+{
+    // Static inspection never instantiates algorithms or connects devices.
+    public static CapabilityStatus[] Inspect(VisualProject project)
+    {
+        project.Validate();
+        var result=new List<CapabilityStatus>();
+        var catalog=DomainCatalog.Current;
+        if(catalog.Error!=null) result.Add(new("目录","安装",catalog.Error,false));
+        var disabled=project.DisabledSteps();
+        var calls=project.Blocks.Where(b=>b.Component!=null && !disabled.Contains(b.Id))
+            .Select(b=>b.Component!).Select(c=>(c.Package,c.Node)).ToHashSet();
+        foreach(var item in project.Libraries??[])
+        {
+            result.Add(new("库",item.Pin.ToString(),"工程快照 "+item.Pin.Digest[..12]));
+            result.Add(new("桌面",item.Pin.Id,catalog.Find(item.Pin)?.Roles??"未安装专用模块，可用通用视图"));
+            foreach(var tool in item.Content.Nodes.Where(n=>n.Public))
+                result.Add(new("工具",item.Pin.Id+"."+tool.Key,tool.Title+
+                    (calls.Contains((item.Pin.Id,tool.Key))?" · 当前入口使用":" · 可选")));
+        }
+        foreach(var method in project.Program?.Items??[])
+            result.Add(new("测试项",method.Id+" v"+method.Version,method.Library??"工程内"));
+        foreach(var role in project.DeviceRoles??[])
+        {
+            var d=role.Driver;
+            try
+            {
+                DeviceHost.Current.Authorize([d]);
+                result.Add(new("设备",role.Id,d.Id+"@"+d.Version+" · 本机已授权"));
+            }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+            { result.Add(new("设备",role.Id,e.Message,false)); }
+        }
+        try
+        {
+            foreach(var module in ExtensionStore.Verify(project))
+                result.Add(new("算法",module.Key,"运行模块已核对"));
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        { result.Add(new("算法","当前入口",e.Message,false)); }
+        if(project.Program is {} p) result.Add(new("入口",p.Flow.Title,"Visual/"+project.Schema));
+        return result.ToArray();
+    }
+}

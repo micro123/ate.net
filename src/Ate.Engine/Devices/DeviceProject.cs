@@ -113,6 +113,9 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
     TestServiceRequirement? Service, string[] Languages, string[] Transports, string[] Faults, DevicePrimitive[] Primitives,
     Func<string, TestStepContext, CancellationToken, Task>? Cleanup = null)
 {
+    // Only the host can attest that an exact simulator implementation has no persistent output.
+    internal Func<DeviceDriver,bool>? SupportsShortLease { get; init; }
+    internal int IndependentSimulationChannels { get; init; }
     internal int ReaderVersion { get; init; } = 3;
     internal string? Definition { get; init; }
     internal string? ContractDigest { get; init; }
