@@ -261,6 +261,8 @@ public sealed partial class VisualDesk
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
         Page = "测试序列";
         RestoreDocument();
+        foreach (string area in new[] { "Tools", "Board", "Inspector" })
+            Shell.Find<ScrollViewer>(area).Content = null;
         LastPackage = null;
         Log.ClearLog();
         Log.ResetFilters();
@@ -375,6 +377,37 @@ public sealed partial class VisualDesk
         BlockKind.Lesser => "两数取小", BlockKind.Greater => "两数取大", BlockKind.ConvertUnit => "单位换算",
         BlockKind.Rms => "有效值", BlockKind.Span => "峰峰值", BlockKind.Spectrum => "频谱主频", BlockKind.Gain => "增益", BlockKind.Script => "JS 表达式", BlockKind.Probe => "产品测项", _ => kind.ToString()
     };
+    // Only a refresh of the same list keeps the viewport. New pages, details
+    // and documents start at the top, even if they use the same scroll viewer.
+    private class EditorList(string key) : Panel
+    {
+        private string Key { get; } = key;
+
+        internal void Show(ScrollViewer view)
+        {
+            float top = view.Content is EditorList previous && previous.Key == Key ? view.VerticalOffset : 0;
+            using var update = view.BeginPropertyUpdate();
+            view.Content = this;
+            // The new panel has not been measured yet. The VerticalOffset setter
+            // would clamp to zero. Arrange clamps the property to the new extent.
+            if (top > 0) view.SetValue(ScrollViewer.VerticalOffsetProperty, top);
+        }
+    }
+
+    private Panel NewInspector()
+    {
+        var inspector = Shell.Find<ScrollViewer>("Inspector");
+        if (Page is "测试序列" or "积木" or "流程图" or "数据流")
+        {
+            var fields = new EditorList(Page + "/" + Selected) { Spacing = 8, Padding = new(12) };
+            fields.Show(inspector);
+            return fields;
+        }
+        var panel = new Panel { Spacing = 8, Padding = new(12) };
+        inspector.Content = panel;
+        return panel;
+    }
+
     internal void Refresh()
     {
         LeaveMonitor();
@@ -390,11 +423,10 @@ public sealed partial class VisualDesk
         Navigation();
         Shell.Find<DockItem>("FlowDocument").Title = Page;
         UpdateHeader();
-        var tools = new Panel { Spacing = 4, Padding = new(6) };
-        var props = new Panel { Spacing = 8, Padding = new(12) };
+        var tools = new EditorList(Page) { Spacing = 4, Padding = new(6) };
         var board = Shell.Find<ScrollViewer>("Board");
-        Shell.Find<ScrollViewer>("Tools").Content = tools;
-        Shell.Find<ScrollViewer>("Inspector").Content = props;
+        tools.Show(Shell.Find<ScrollViewer>("Tools"));
+        var props = NewInspector();
         Status = $"{(!Project.HasInspectionPlan ? "仿真" : "PCS")}   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程时自动保存，退出时确认修改";
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
@@ -473,13 +505,18 @@ public sealed partial class VisualDesk
         bool welcome = Page=="测试序列" && BlankProject;
         board.VerticalScrollBarVisibility = welcome ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         var fields = Project.Blocks.FirstOrDefault(x => x.Id == Selected) is { } node ? Properties(props, node) : null;
+        if (Page == "积木")
+        {
+            StackEditor(palette, board, fields).Show(board);
+            return;
+        }
         board.Content = Page switch
         {
-            "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools), "积木" => StackEditor(palette, board, fields),
+            "数据流" => FlowGraph(tools, true), "流程图" => FlowGraph(tools),
             _ when welcome => StartSequence(props), _ => SequenceTable()
         };
         if (overview != null) overview.Child = new GraphOverview((SimpleSharp.Gui.Charts.NodeGraph)board.Content);
-        if (Page != "积木") EnableToolDrops(palette, board.Content);
+        EnableToolDrops(palette, board.Content);
     }
     internal void Select(string id) { Selected = id; Refresh(); }
     private Block NewBlock(BlockKind kind, string? reserved = null)

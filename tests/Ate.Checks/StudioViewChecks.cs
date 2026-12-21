@@ -104,6 +104,7 @@ internal static partial class VisualChecks
 
     internal static void StudioViews(string root,bool capture)
     {
+        StudioScrolling(root);
         using (var app=new PcsWorkspace(root))
         {
             var desk=app.Desk;

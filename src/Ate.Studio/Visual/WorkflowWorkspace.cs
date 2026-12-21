@@ -145,6 +145,13 @@ internal sealed partial class WorkflowWorkspace(VisualDesk desk,string storage,I
         Message($"已保存 · 修订 {book.Revision}    {message}");
     }
 
+    private void ShowSelection()
+    {
+        float top = ((ScrollViewer)_nav.Parent!).VerticalOffset;
+        Show();
+        if (top > 0) _nav.Parent!.SetValue(ScrollViewer.VerticalOffsetProperty, top);
+    }
+
     internal void Show()
     {
         if (_closed) return;

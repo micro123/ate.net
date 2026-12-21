@@ -17,8 +17,8 @@ public sealed partial class VisualDesk
                 Edit(Project with { Devices = [..Project.Devices, device] });
             })));
         tools.Add(Row("工位与仪器", () => Guard(ConfigureStations)));
-        var list = new Panel { Padding = new(12), Spacing = 4 };
-        board.Content = list;
+        var list = new EditorList(Page) { Padding = new(12), Spacing = 4 };
+        list.Show(board);
         list.Add(Section("模拟仪器    /    通道    /    命令    /    换算"));
         foreach (var item in Project.Devices)
             list.Add(Row($"{item.Id}     {item.Channel}     {item.Command}     × {N(item.Scale)} + {N(item.Offset)}",

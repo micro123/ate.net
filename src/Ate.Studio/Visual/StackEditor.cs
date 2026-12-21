@@ -7,7 +7,7 @@ namespace Ate;
 
 public sealed partial class VisualDesk
 {
-    private sealed class BrickStack : Panel
+    private sealed class BrickStack() : EditorList("积木")
     {
         internal readonly List<(int First, int Last)> Groups = [];
         protected override void OnRender(RenderContext draw)
@@ -48,7 +48,7 @@ public sealed partial class VisualDesk
         return grid;
     }
 
-    private Panel StackEditor(Dictionary<Button, PaletteEntry> palette, ScrollViewer board, Grid? fields)
+    private BrickStack StackEditor(Dictionary<Button, PaletteEntry> palette, ScrollViewer board, Grid? fields)
     {
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         var stack = new BrickStack { Padding = new(12), Spacing = 4 };
@@ -82,11 +82,20 @@ public sealed partial class VisualDesk
         foreach (var b in Project.Blocks)
         {
             int level = levels[b.Id] = levels[b.Parent] + 1;
-            var row = Row("", () => Guard(() => Select(b.Id)), Selected == b.Id);
+            int index = rows.Count;
+            var row = Row("", () => Guard(() =>
+            {
+                // The old inline editor disappears above the clicked header.
+                // Compensate for its actual height to keep the header under the pointer.
+                float top = board.VerticalOffset;
+                if (fields?.Parent is Panel expanded && expanded.Bounds.Y < stack.Children[index].Bounds.Y)
+                    top = Math.Max(0, top - fields.Bounds.Height - fields.Margin.Vertical);
+                Select(b.Id);
+                board.SetValue(ScrollViewer.VerticalOffsetProperty, top);
+            }), Selected == b.Id);
             row.Height = 44;
             if (b.Container)
             {
-                int index = rows.Count;
                 int last = SubtreeEnd(Project.Blocks, index) - 1;
                 if (last > index) stack.Groups.Add((index, last));
             }

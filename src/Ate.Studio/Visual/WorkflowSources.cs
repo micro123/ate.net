@@ -16,7 +16,7 @@ internal sealed partial class WorkflowWorkspace
         _nav.Add(Section("files","标准来源"),Label($"已登记 {_shown.Sources.Length} / 16",13,Muted));
         var doc=_shown.Sources.FirstOrDefault(d => d.Id==_source) ?? _shown.Sources.FirstOrDefault();
         foreach (var d in _shown.Sources)
-            _nav.Add(Row($"{d.Id}  {d.Title}",() => { _source=d.Id; _index=0; Show(); },
+            _nav.Add(Row($"{d.Id}  {d.Title}",() => { _source=d.Id; _index=0; ShowSelection(); },
                 Stack(5,Label($"{d.Id}   {d.Edition}",13,Muted),Label(d.Title,15,doc==d?Accent:Ink)),d==doc));
         if (doc!=null) _nav.Add(Button("手工登记来源",() => EditSource(null)));
         _aside.Add(Section("guide","条款提取指引"),Text(_shown.Template.Extract),Divider(),

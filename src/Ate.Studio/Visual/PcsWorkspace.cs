@@ -86,8 +86,8 @@ public sealed partial class VisualDesk
 
     private void PcsWorkspace(Panel tools, ScrollViewer board, Panel props)
     {
-        var list = new Panel { Padding = new(12), Spacing = 4 };
-        board.Content = list;
+        var list = new EditorList(_pcsPage) { Padding = new(12), Spacing = 4 };
+        list.Show(board);
         if (_upgrade is { } upgrade) { ReviewUpgrade(upgrade,tools,list,props); return; }
         if (Project.InspectionPlan() is not { } plan)
         {

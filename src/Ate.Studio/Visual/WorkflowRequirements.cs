@@ -56,7 +56,7 @@ internal sealed partial class WorkflowWorkspace
             _nav.Add(QueueItem(id(data),title(data),detail(data),item.Status,item==chosen,() =>
             {
                 select(id(data));
-                Show();
+                ShowSelection();
             }));
         }
         if (pending>0 && (pending>1 || chosen.Status is ReviewStatus.Approved or ReviewStatus.Rejected))

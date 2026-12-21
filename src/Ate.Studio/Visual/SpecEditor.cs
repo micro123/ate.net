@@ -12,8 +12,8 @@ public sealed partial class VisualDesk
         tools.Add(Row("+  新建规格", () => { _spec = null; Refresh(); }));
         tools.Add(Row("批量编辑", () => EditSpecs(board)), Row("型号矩阵", () => ShowMatrix(board)));
         WorkbookTools(tools, board);
-        var list = new Panel { Padding = new(10), Spacing = 4 };
-        board.Content = list;
+        var list = new EditorList(Page) { Padding = new(10), Spacing = 4 };
+        list.Show(board);
         list.Add(Section("测试项    /    型号    /    下限 … 上限"));
         foreach (var spec in Project.Specs)
             list.Add(Row($"{spec.Name}     {(spec.Model == "" ? "通用" : spec.Model)}     {N(spec.Low)} … {N(spec.High)} {spec.Unit}",

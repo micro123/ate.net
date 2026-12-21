@@ -1,6 +1,7 @@
 using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
+using SimpleSharp.Gui.Dsl;
 using SimpleSharp.Gui.Rendering;
 
 namespace Ate;
@@ -77,6 +78,8 @@ public sealed partial class VisualDesk
                 new("params", "参数 / 规格", 162 + extra * .26f),
                 new("output", "输出变量", 108 + extra * .15f)];
         }
+        var previous = Shell.Find<ScrollViewer>("Board").Content as TreeDataGrid<string>;
+        float top = previous?.VerticalOffset ?? 0, left = previous?.HorizontalOffset ?? 0;
         var tree = new TreeDataGrid<string>
         {
             ItemHeight = 36, FrozenColumnCount = 1,
@@ -87,6 +90,12 @@ public sealed partial class VisualDesk
         {
             if (change.NewValue.Width != change.OldValue.Width)
                 tree.ColumnDefinitions = Columns(change.NewValue.Width);
+            if (change.NewValue.Height > 0 && (top > 0 || left > 0))
+            {
+                tree.VerticalOffset = top;
+                tree.HorizontalOffset = left;
+                top = left = 0;
+            }
         });
         void Display(DataGridRow row, Block b)
         {
@@ -138,8 +147,6 @@ public sealed partial class VisualDesk
         UpdateHeader();
         Selected = b.Id;
         if (Page == "积木") { Refresh(); return; }
-        var props = new Panel { Spacing = 8, Padding = new(12) };
-        Properties(props, b);
-        Shell.Find<ScrollViewer>("Inspector").Content = props;
+        Properties(NewInspector(), b);
     }
 }
