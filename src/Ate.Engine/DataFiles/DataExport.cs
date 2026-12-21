@@ -203,8 +203,12 @@ internal static class DataExport
                     }
                 }
                 if (b.Kind == BlockKind.Inspection)
-                    foreach (var row in project.Pcs!.Cases)
+                {
+                    // A completed invocation owns only its clause's captured channels.
+                    int item = PcsCatalog.Resolve(b).Number;
+                    foreach (var row in project.Pcs!.Cases.Where(c => c.Item == item))
                         foreach (var channel in MeasurementBook.Channels(row, token)) Add(channel, invocation);
+                }
                 if (b.Component == null) continue;
                 var component = project.ResolveComponent(b.Component);
                 var library = project.Libraries!.Single(l => l.Pin.Id == b.Component.Package).Pin;

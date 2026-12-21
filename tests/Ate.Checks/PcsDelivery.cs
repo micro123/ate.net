@@ -46,6 +46,8 @@ internal static partial class VisualChecks
             var index = archive.SearchAsync("PCS-SIM-01").GetAwaiter().GetResult();
             Check(index.Rows is [{Station:"A",State:TestRunState.Completed,Complete:true}], project.Name + " archive");
             var key = index.Rows.Single().Key;
+            int bindings = CheckPcsData(Path.Combine(storage, key.Batch.ToString("N"), "results.atedata"), project);
+            Check(bindings == project.Pcs!.Cases.Sum(c => c.Capture?.Mapping.Length ?? 0), project.Name + " saved channels");
             var record = archive.ReadAsync(key).GetAwaiter().GetResult();
             var report = HistoryReport.Build(project.Template!,key,record);
             Check(report.Pcs!.Chapters.Length == project.Blocks.Length && record.Snapshot?.Digest() == project.Digest(),

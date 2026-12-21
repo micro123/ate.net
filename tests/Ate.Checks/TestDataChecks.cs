@@ -3,6 +3,7 @@ using SimpleSharp.Gui.Dsl;
 using Ate;
 using Ate.DataFiles;
 using Ate.Visual;
+using SimpleSharp.TestEngine;
 
 internal static partial class VisualChecks
 {
@@ -29,6 +30,52 @@ internal static partial class VisualChecks
         Check(events == data.Stations.Sum(s => s.Log.Kept), "combined log count");
         Console.WriteLine($"Verified {index.Rows.Length} stations, {events} events and " +
             $"{data.Stations.Sum(s => s.Series.Sum(series => series.Count))} samples from the installed Runner.");
+    }
+
+    private static int CheckPcsData(string file, VisualProject project)
+    {
+        using var data = new PortableData(file);
+        data.Verify(default);
+        var station = data.Stations.Single();
+        var clauses = project.Blocks.Where(b => b.Kind == BlockKind.Inspection)
+            .ToDictionary(b => b.Id, b => PcsCatalog.Resolve(b).Number);
+        var channels = project.Pcs!.Cases.Where(c => c.Capture != null)
+            .SelectMany(c => c.Capture!.Mapping.Select(m => (Key: c.Id + "/" + m.Channel, c.Item, c.Count)))
+            .ToDictionary(c => c.Key);
+        var expected = new HashSet<(Guid, string)>();
+        foreach (var call in station.Calls)
+            if (call.State == TestStepState.Completed && call.Node != null &&
+                clauses.TryGetValue(call.Node, out int item))
+                foreach (var column in channels.Values.Where(c => c.Item == item))
+                    expected.Add((call.Id, column.Key));
+        int count = expected.Count;
+        foreach (var series in station.Series)
+        {
+            if (!channels.TryGetValue(series.Key, out var column)) continue;
+            Check(series.Calls is [Guid call] && expected.Remove((call, series.Key)) && series.Count == column.Count,
+                "unexpected PCS channel, invocation or point count " + series.Key);
+        }
+        Check(expected.Count == 0, "missing PCS channels");
+        Console.WriteLine($"{project.Name} verified {count} PCS channel bindings in {new FileInfo(file).Length:N0} bytes.");
+        return count;
+    }
+
+    private static void RepeatedPcsData(string root)
+    {
+        var plan = Laboratory().SimulateMissing(34).SimulateMissing(35);
+        var project = plan.Create("Repeated", [34, 35]) with
+        {
+            Blocks = [PcsPlan.Inspection(34), PcsPlan.Inspection(35) with { Disabled = true },
+                PcsPlan.Inspection(34, "second")]
+        };
+        var package = RunPackage.Open(RunPackage.Publish(root, project));
+        var batch = package.RunAsync(root, [new StationInput("A", plan.Session.Serial)], default).GetAwaiter().GetResult();
+        Check(batch.DataFile?.Saved == true, batch.DataFile?.Message ?? "missing PCS data status");
+        int expected = 2 * plan.Cases.Where(c => c.Item == 34).Sum(c => c.Capture!.Mapping.Length);
+        Check(expected > 0 && CheckPcsData(batch.DataFile!.File!, project) == expected, "repeated inspection captures");
+        string copy = Path.Combine(root, "pcs-copy.atedata");
+        DataExport.SaveAs(root, batch.Id, copy, default).GetAwaiter().GetResult();
+        Check(CheckPcsData(copy, project) == expected, "repeated inspection history export");
     }
 
     internal static void TestData(string root)
@@ -146,5 +193,6 @@ internal static partial class VisualChecks
         desk.CloseData();
         Check(ReferenceEquals(desk.Project,existing) && projectName.Text=="Uncommitted","draft preserved");
         Console.WriteLine("Portable four-station sweep, receipts, logs and offline replay passed.");
+        RepeatedPcsData(Path.Combine(root, "repeated-pcs"));
     }
 }

@@ -37,6 +37,9 @@ internal static partial class VisualChecks
             var batch = frozen.RunAsync(root,[new("A","SIM-" + category)],default,_ => {}).GetAwaiter().GetResult();
             var run = batch.Results.Single();
             Check(run.State == TestRunState.Completed && run.EvidenceComplete,category + " " + run.State + " " + string.Join(" / ",run.Errors));
+            Check(batch.DataFile?.Saved == true, batch.DataFile?.Message ?? "missing PCS data status");
+            Check(CheckPcsData(batch.DataFile!.File!, full) == simulated.Cases.Sum(c => c.Capture!.Mapping.Length),
+                "one set of recorded channels per case in " + category);
             var key = new RunKey(batch.Id,run.StationRunId);
             var record = new RunArchive(root).ReadAsync(key).GetAwaiter().GetResult();
             var report = HistoryReport.Build(full.Template!,key,record);
