@@ -147,8 +147,61 @@ internal static partial class VisualChecks
         Console.WriteLine("Device catalogue filtering, sizing and role configuration passed");
     }
 
+    private static void ScriptTextView(string root, bool capture)
+    {
+        using var app = new StudioFixture(Path.Combine(root,"script-view"), "build/validation", [], false, 1440, 900);
+        var ui = app.Session;
+        void Text(int file, string token, string name)
+        {
+            app.Model.OpenDocument(file);
+            ui.WaitForIdle();
+            var editor = app.Shell.Find<ScriptEditor>("Source" + file);
+            int start = editor.Text.IndexOf(token, name == "js" ? editor.Text.IndexOf("let ", StringComparison.Ordinal) : 0, StringComparison.Ordinal);
+            Check(start >= 0, "missing editor sample " + name);
+            editor.GoTo(0);
+            float indent = editor.CaretRect().X;
+            editor.GoTo(start);
+            var position = editor.CaretRect();
+            editor.GoTo(start + token.Length);
+            float end = editor.CaretRect().X;
+            editor.GoTo(0);
+            ui.WaitForIdle();
+            var r = editor.WindowBounds;
+            int width = (int)ui.Window.PixelSize.Width;
+            float scale = ui.Window.Scale;
+            int Ink()
+            {
+                var image = ui.Screenshot();
+                int count = 0;
+                for (int y = (int)((r.Y + position.Y + 1) * scale); y < (r.Y + position.Bottom - 1) * scale; y++)
+                for (int x = (int)((r.X + position.X + 2) * scale); x < (r.X + end - 1) * scale; x++)
+                {
+                    int i = 4 * (y * width + x);
+                    if (image[i] < 145 && image[i+1] < 145 && image[i+2] < 145) count++;
+                }
+                return count;
+            }
+            int plain = Ink();
+            ViewShot(ui, "editor-" + name, capture);
+            editor.GoTo(start,token.Length);
+            ui.WaitForIdle();
+            int selected = Ink();
+            editor.GoTo(0);
+            ui.WaitForIdle();
+            Check(plain > 2 && selected > 2 && Ink() > 2 && indent is > 40 and < 90,
+                $"{name} ordinary text: pixels {plain}, selected {selected}, first column {indent}");
+        }
+        Text(0, "load", "js");
+        Text(3, ":", "json");
+        app.Fill("Project","Sharp");
+        app.Click("NewManagedKey");
+        Text(2, "System", "cs");
+        Console.WriteLine("C#, JavaScript and JSON unstyled text and gutter geometry passed");
+    }
+
     internal static void StudioViews(string root,bool capture)
     {
+        ScriptTextView(root, capture);
         StudioScrolling(root);
         DeviceDirectoryView(root, capture);
         using (var app=new PcsWorkspace(root))

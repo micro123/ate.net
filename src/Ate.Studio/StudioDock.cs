@@ -240,8 +240,6 @@ internal sealed partial class StudioDock : IDisposable
         _documents[index].CloseRequested += ApproveDocument;
         var editor = _editors[index];
         editor.Json = !ConsoleViewModel.IsScript(_documents[index].ItemId);
-        editor.Foreground = Color.Transparent;
-        editor.Padding = new Thickness(76, 8, 14, 12);
         editor.BreakpointRequested += ToggleLine;
         editor.CompletionRequested += Complete;
         editor.SymbolRequested += HandleEditor;
