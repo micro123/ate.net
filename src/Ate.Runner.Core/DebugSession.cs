@@ -9,8 +9,8 @@ namespace Ate.Runner;
 internal sealed class DebugSession
 {
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, VisualBreakpoint> _points;
-    private readonly HashSet<string> _watches;
+    private Dictionary<string, VisualBreakpoint> _points;
+    private HashSet<string> _watches;
     private readonly Dictionary<string, double> _values = [];
     private readonly RunPackage _package;
     private readonly CancellationTokenSource _stop = new();
@@ -19,7 +19,9 @@ internal sealed class DebugSession
     private readonly TimeProvider _clock;
     private DebugState _state;
     private TaskCompletionSource? _resume;
-    private bool _pauseNext, _stopping;
+    private bool _stopping;
+    private int? _next;
+    private VisualPosition? _position;
     private long _pausedAt;
 
     internal DebugTicket Ticket { get; }
@@ -32,13 +34,18 @@ internal sealed class DebugSession
     {
         Require(package.Stations.Ids.Contains(plan.StationId), "UnknownStation");
         if (PackageLibrary.Restriction(package) is { } reason) throw new RemoteError(reason);
+        ValidateSettings(package, new(plan.Breakpoints, plan.Watches));
+    }
+
+    private static void ValidateSettings(RunPackage package, DebugSettings settings)
+    {
         var nodes = package.Visual!.Blocks.ToDictionary(b => b.Id);
-        Require(plan.Breakpoints.Length <= 64 && plan.Watches.Length <= 32, "DebugPlanInvalid");
+        Require(settings.Breakpoints.Length <= 64 && settings.Watches.Length <= 32, "DebugPlanInvalid");
         var ids = new HashSet<string>();
-        foreach (var point in plan.Breakpoints)
+        foreach (var point in settings.Breakpoints)
             Require(point != null && ids.Add(point.Node) && nodes.TryGetValue(point.Node, out var block) &&
                 new VisualBreakpoint(point.Comparison, point.Threshold).Valid(block), "DebugPlanInvalid");
-        Require(plan.Watches.Distinct().Count() == plan.Watches.Length && plan.Watches.All(id =>
+        Require(settings.Watches.Distinct().Count() == settings.Watches.Length && settings.Watches.All(id =>
             id != null && nodes.TryGetValue(id, out var block) && block.HasOutput && !block.Wave), "DebugPlanInvalid");
     }
 
@@ -53,7 +60,7 @@ internal sealed class DebugSession
         _changed = changed;
         _points = plan.Breakpoints.ToDictionary(p => p.Node, p => new VisualBreakpoint(p.Comparison, p.Threshold));
         _watches = [..plan.Watches];
-        _pauseNext = plan.PauseAtEntry;
+        _next = plan.PauseAtEntry ? 0 : null;
         _state = new(ticket.DebugId, ticket.Identity.Batch, null, package.PackageId, plan.StationId, "starting",
             null, false, null, false);
         package.Stations.Waiting = (_, wait) => Phase(wait ? "waiting" : "running");
@@ -105,7 +112,7 @@ internal sealed class DebugSession
         if (!e.Before)
         {
             _measurement(e);
-            if (_watches.Contains(e.Block.Id)) _values[e.Block.Id] = e.Value;
+            if (e.Block.HasOutput && !e.Block.Wave) _values[e.Block.Id] = e.Value;
             return Task.CompletedTask;
         }
         token.ThrowIfCancellationRequested();
@@ -113,15 +120,20 @@ internal sealed class DebugSession
         lock (_gate)
         {
             if (_stopping) return Task.Delay(Timeout.Infinite, token);
-            if (!_pauseNext && !_state.Lost && (!_points.TryGetValue(e.Block.Id, out var point) || !point.Matches(e.Value)))
-                return Task.CompletedTask;
-            _pauseNext = false;
+            var position = e.Position!;
+            bool hit = _points.TryGetValue(e.Block.Id, out var point) && point.Matches(e.Value);
+            if (!_state.Lost && !position.ShouldPause(_next, hit)) return Task.CompletedTask;
+            _next = null;
+            _position = position;
+            var watches = _values.Where(pair => _watches.Contains(pair.Key)).ToDictionary();
+            var location = new PauseLocation(position.Parents,
+                hit ? point!.Comparison == 0 ? "breakpoint" : "condition" : _state.Lost ? "disconnected" : "step");
             _pausedAt = _clock.GetTimestamp();
             _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _state = _state with
             {
                 Phase = "paused", StationRunId = e.Run,
-                Pause = new(Guid.NewGuid(), e.Block.Id, e.Invocation, e.Value, new(_values))
+                Pause = new(Guid.NewGuid(), e.Block.Id, e.Invocation, e.Value, watches, location)
             };
             wait = _resume.Task.WaitAsync(token);
         }
@@ -129,7 +141,7 @@ internal sealed class DebugSession
         return wait;
     }
 
-    internal void Signal(string method, Guid? pauseId)
+    internal void Signal(string method, Guid? pauseId, DebugSettings? settings = null)
     {
         lock (_gate)
         {
@@ -138,12 +150,25 @@ internal sealed class DebugSession
             if (method == "Pause")
             {
                 Require(_resume == null, "AlreadyPaused");
-                _pauseNext = true;
+                _next = 0;
                 _state = _state with { Phase = "pausing" };
                 return;
             }
             Require(_resume != null && pauseId != null && _state.Pause?.PauseId == pauseId, "StalePause");
-            _pauseNext = method == "Step";
+            var mode = method switch
+            {
+                "Continue" => VisualStep.Continue, "Step" => VisualStep.Into, "StepOver" => VisualStep.Over,
+                "StepOut" => VisualStep.Out, _ => throw new RemoteError("UnknownCommand")
+            };
+            Require(mode != VisualStep.Out || _position!.Return != null, "NoCaller");
+            if (settings != null)
+            {
+                ValidateSettings(_package, settings);
+                _points = settings.Breakpoints.ToDictionary(p => p.Node, p => new VisualBreakpoint(p.Comparison, p.Threshold));
+                _watches = [..settings.Watches];
+            }
+            _next = _position!.Next(mode);
+            _position = null;
             _state = _state with { Phase = "running", Pause = null };
             _resume!.TrySetResult();
             _resume = null;
@@ -157,7 +182,7 @@ internal sealed class DebugSession
             if (Finished || _stopping) return;
             // Reattaching never changes the age of an existing pause.
             _state = _state with { Lost = lost };
-            if (lost && _resume == null) _pauseNext = true;
+            if (lost && _resume == null) _next = 0;
         }
     }
 

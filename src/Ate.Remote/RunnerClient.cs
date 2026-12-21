@@ -42,7 +42,7 @@ internal sealed class RemoteClient : IDisposable
         {
             await tcp.ConnectAsync(host, port, deadline.Token).ConfigureAwait(false);
             client = new(tcp);
-            var welcome = await client.Call<Welcome>("Hello", hello ?? new Hello(), deadline.Token).ConfigureAwait(false);
+            var welcome = await client.Call<Welcome>("Hello", hello ?? new Hello(Minor:1), deadline.Token).ConfigureAwait(false);
             Protocol.Require(welcome.Major == 1, "VersionMismatch");
             Protocol.Require(expectedRunnerId == null || expectedRunnerId == welcome.Target.RunnerId, "DifferentRunner");
             Protocol.Require(announcedListener == null || announcedListener == welcome.Target.ListenerId, "StaleDiscovery");

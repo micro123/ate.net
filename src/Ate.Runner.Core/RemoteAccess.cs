@@ -147,14 +147,16 @@ internal sealed partial class RemoteAccess
         Require(hello.Name.Length is > 0 and <= 48 && !hello.Name.Any(char.IsControl), "InvalidName");
         Require(_peers.Count < 12, "Capacity");
         peer.Dynamic = hello.DynamicStations;
+        peer.FlowDebug = peer.Dynamic && hello.Minor >= 1;
         peer.Name = hello.Name;
         _peers.Add(peer);
         Audit("Connected", peer.Id, peer.Address.ToString());
         Changed?.Invoke();
-        return new(Target!, 1, 0, _host.Mode == "desktop" ? "desktop" : "headless",
+        return new(Target!, 1, peer.FlowDebug ? 1 : 0, _host.Mode == "desktop" ? "desktop" : "headless",
             OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : "Other",
             RuntimeInformation.ProcessArchitecture.ToString(), peer.Dynamic,
             ["ATE.NET/Visual/1","ATE.NET/Visual/2",RunPackage.Format],
+            peer.FlowDebug ? ["StartDebug","Pause","Step","StepOver","StepOut","DebugSettings","Continue","Stop","Reattach"] :
             peer.Dynamic ? ["StartDebug","Pause","Step","Continue","Stop","Reattach"] : [],
             RunPackage.MaximumBytes, FrameLimit, State(peer));
     }

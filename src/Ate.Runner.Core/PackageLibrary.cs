@@ -113,7 +113,7 @@ internal sealed class PackageLibrary
         if (project.HasInspectionPlan) return "InspectionUnsupported";
         if (package.Operation is { Unique:true } or { Review:true } or { Checks.Length: > 0 }) return "OperatorRequired";
         if (project.Blocks.Any(b => b.Kind == BlockKind.Parallel)) return "ParallelUnsupported";
-        if (project.Blocks.Any(b => b.Kind is BlockKind.Component or BlockKind.Call or BlockKind.Cleanup)) return "CompoundUnsupported";
+        if (project.Blocks.Any(b => b.Kind is BlockKind.Component or BlockKind.Cleanup)) return "CompoundUnsupported";
         return null;
     }
 

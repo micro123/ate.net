@@ -9,6 +9,7 @@ namespace Ate.Visual;
 
 public sealed record NodeEvent(string Station, Block Block, bool Before, double Value, TestVerdict Verdict)
 {
+    internal VisualPosition? Position { get; init; }
     public TimeSpan Elapsed { get; init; }
     public Guid Batch { get; init; }
     public Guid Run { get; init; }
@@ -62,7 +63,8 @@ public static partial class VisualRun
             var onStarting = frame.Project.Schema >= 2 ? reading : null;
             if (observe != null || onStarting != null)
             {
-                var begin = Identify(new(frame.Station.Id,b,true,input,TestVerdict.NotEvaluated));
+                var begin = Identify(new(frame.Station.Id,b,true,input,TestVerdict.NotEvaluated)
+                    { Position = observe == null ? null : op.Position() });
                 onStarting?.Invoke(begin);
                 if (observe != null) await observe(begin,token);
             }

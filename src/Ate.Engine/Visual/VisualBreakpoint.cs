@@ -16,3 +16,21 @@ internal sealed record VisualBreakpoint(int Comparison, double Threshold)
 }
 
 internal sealed record PublishedDebug(Guid Batch, Guid DebugId, string PackageId);
+
+// Addresses refer to the bounded, expanded program. The same source block can
+// run under many different callers and at many distinct loop positions.
+internal enum VisualStep { Continue, Into, Over, Out }
+
+internal sealed record VisualPosition(int Index, int After, int? Return, string[] Parents)
+{
+    internal int? Next(VisualStep step) => step switch
+    {
+        VisualStep.Continue => null,
+        VisualStep.Into => 0,
+        VisualStep.Over => After,
+        VisualStep.Out => Return ?? throw new InvalidOperationException("当前已在最外层。"),
+        _ => throw new ArgumentOutOfRangeException(nameof(step))
+    };
+
+    internal bool ShouldPause(int? next, bool breakpoint) => breakpoint || next != null && Index >= next;
+}

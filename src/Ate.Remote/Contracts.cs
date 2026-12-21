@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ate.Remote;
 
@@ -38,8 +39,12 @@ internal sealed record Reattach(Guid OriginalRequestId, Guid DebugId, Guid Recov
 internal sealed record StopPoint(string Node, int Comparison, double Threshold);
 internal sealed record DebugPlan(long LeaseEpoch, long ExpectedRevision, string? ExpectedStationProfileHash,
     string PackageId, string StationId, StopPoint[] Breakpoints, string[] Watches, bool PauseAtEntry = false);
-internal sealed record DebugAction(long LeaseEpoch, Guid DebugId, Guid? PauseId = null);
-internal sealed record PauseInfo(Guid PauseId, string Node, Guid InvocationId, double Input, Dictionary<string, double> Watches);
+internal sealed record DebugSettings(StopPoint[] Breakpoints, string[] Watches);
+internal sealed record DebugAction(long LeaseEpoch, Guid DebugId, Guid? PauseId = null,
+    [property:JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DebugSettings? Settings = null);
+internal sealed record PauseLocation(string[] Parents, string Reason);
+internal sealed record PauseInfo(Guid PauseId, string Node, Guid InvocationId, double Input, Dictionary<string, double> Watches,
+    [property:JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PauseLocation? Location = null);
 internal sealed record DebugState(Guid DebugId, Guid BatchId, Guid? StationRunId, string PackageId,
     string StationId, string Phase, PauseInfo? Pause, bool Lost, string? Verdict, bool TemplateFailed);
 internal sealed record Subscribe(string? Station = null, long? After = null, long? Policy = null);

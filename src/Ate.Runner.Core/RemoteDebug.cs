@@ -13,8 +13,14 @@ internal sealed partial class RemoteAccess
     private DebugState? VisibleDebug(Peer peer)
     {
         var state = _debug?.State ?? _last;
-        return state == null || _owner == peer && !state.Lost ? state : state with { Pause = null };
+        if (state == null) return null;
+        return _owner == peer && !state.Lost ? ForPeer(peer, state) : state with { Pause = null };
     }
+
+    // Protocol 1.0 uses a strict reader. Do not send new fields even when a
+    // different Studio version reconnects to an existing pause.
+    private static DebugState ForPeer(Peer peer, DebugState state) =>
+        peer.FlowDebug || state.Pause == null ? state : state with { Pause = state.Pause with { Location = null } };
 
     private void CheckDebug(Peer peer, DebugPlan plan)
     {
@@ -58,7 +64,7 @@ internal sealed partial class RemoteAccess
                 Audit("DebugBatch", ticket.DebugId, ticket.Identity.Batch.ToString("N"));
                 Bench.Advance();
                 Changed?.Invoke();
-                return session.State;
+                return ForPeer(peer, session.State);
             });
         }
         catch
@@ -95,14 +101,16 @@ internal sealed partial class RemoteAccess
         RequireLease(peer, action.LeaseEpoch);
         if (_debug is not { } session || session.Ticket.DebugId != action.DebugId)
             throw new RemoteError("UnknownDebug");
+        Require(peer.FlowDebug || method is not ("StepOver" or "StepOut") && action.Settings == null, "CapabilityMissing");
+        Require(action.Settings == null || method is not ("Pause" or "Stop"), "DebugPlanInvalid");
         if (method == "Stop") StopDebug(action.DebugId);
         else
         {
-            session.Signal(method, action.PauseId);
+            session.Signal(method, action.PauseId, action.Settings);
             Bench.Advance();
             Changed?.Invoke();
         }
-        return session.State;
+        return ForPeer(peer, session.State);
     }
 
     internal void StopDebug(Guid id)

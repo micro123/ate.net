@@ -201,7 +201,7 @@ internal sealed partial class RemoteAccess
                 "Packages" => Library.Describe(Bench, args.As<Page>()),
                 "Acquire" => Acquire(peer, args.As<Acquire>()),
                 "Renew" or "Release" => LeaseAction(peer, command.Method, args.As<Control>()),
-                "Pause" or "Continue" or "Stop" or "Step" => DebugAction(peer, command.Method, args.As<DebugAction>()),
+                "Pause" or "Continue" or "Stop" or "Step" or "StepOver" or "StepOut" => DebugAction(peer, command.Method, args.As<DebugAction>()),
                 "Reattach" => Reattach(peer, command.RequestId, args.As<Reattach>()),
                 "OperationStatus" => Query(peer, args.As<StatusQuery>()),
                 _ => throw new RemoteError("UnknownCommand")
@@ -225,7 +225,7 @@ internal sealed partial class RemoteAccess
     {
         var id = command.RequestId;
         bool mutation = command.Method is "BeginUpload" or "CommitUpload" or "Acquire" or "Activate" or "Renew"
-            or "Release" or "StartDebug" or "Pause" or "Step" or "Continue" or "Stop" or "Reattach";
+            or "Release" or "StartDebug" or "Pause" or "Step" or "StepOver" or "StepOut" or "Continue" or "Stop" or "Reattach";
         long policy = Policy;
         RequestEntry? entry = null;
         Reply result;
@@ -249,7 +249,7 @@ internal sealed partial class RemoteAccess
                 {
                     Require(recorded.Owner == peer.Id && recorded.Fingerprint == hash, "RequestConflict");
                     var prior = await recorded.Completion.Task;
-                    if (prior.Error == null && command.Method is "StartDebug" or "Pause" or "Step" or "Continue" or "Stop")
+                    if (prior.Error == null && command.Method is "StartDebug" or "Pause" or "Step" or "StepOver" or "StepOut" or "Continue" or "Stop")
                     {
                         var view = prior.Data.As<DebugState>();
                         if (view.Pause != null && !await Post(listener, () => _owner == peer && _debug?.Ticket.DebugId == view.DebugId))

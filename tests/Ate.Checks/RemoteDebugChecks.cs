@@ -95,6 +95,7 @@ internal static partial class StationChecks
         var package = await client.Upload(bytes, RunPackage.Open(file).FormatName);
         var done = await VerifyStop(client, package, "D", 4.92, storage);
         await ReadWaves(root, client, port, Admin);
+        await RemoteFlowSteps(root,client,port);
         local.Request("configure", Path.GetFullPath("examples/stations/load-sweep-8.atestations"));
         await VerifyStop(client, package, "S08", 4.995, storage);
         local.Request("configure", Path.GetFullPath("examples/stations/load-sweep-2.atestations"));

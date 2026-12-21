@@ -13,6 +13,7 @@ internal sealed class Peer(TcpClient socket, CancellationToken stop)
     internal Guid Id { get; } = Guid.NewGuid();
     internal string Name { get; set; } = "";
     internal bool Dynamic { get; set; }
+    internal bool FlowDebug { get; set; }
     internal IPAddress Address { get; } = ((IPEndPoint)socket.Client.RemoteEndPoint!).Address;
     internal CancellationToken Closed => stop;
     internal bool Live => !Closed.IsCancellationRequested;

@@ -7,6 +7,19 @@ public static partial class VisualRun
     private sealed record Instruction(Block Node, double Argument, int Index)
     {
         public int Exit { get; set; }
+        internal Instruction? Parent { get; init; }
+
+        internal VisualPosition Position()
+        {
+            var callers = new Stack<string>();
+            int? exit = null;
+            for (var scope = Parent; scope != null; scope = scope.Parent)
+            {
+                callers.Push(scope.Node.Id);
+                if (scope.Node.Kind is BlockKind.Group or BlockKind.Call) exit ??= scope.Exit;
+            }
+            return new(Index, Exit, exit ?? Parent?.Exit, callers.ToArray());
+        }
         internal DataFiles.AxisPoint[] Axes { get; init; } = [];
     }
 
@@ -66,7 +79,7 @@ public static partial class VisualRun
         CheckPhases(project, active, groups);
         var program = new List<Instruction>();
         var axes = new List<DataFiles.AxisPoint>();
-        void Emit(string parent, LoopJumps? loop)
+        void Emit(string parent, LoopJumps? loop, Instruction? owner)
         {
             foreach (var b in groups[parent])
             {
@@ -90,36 +103,39 @@ public static partial class VisualRun
                 if (b.Loop)
                 {
                     var jumps = new LoopJumps();
+                    var headers = new List<Instruction>();
                     for (int point = 0; point < values.Length; point++)
                     {
                         axes.Add(new(b.Id, point, values[point], b.Unit));
-                        Add(b, values[point]);
-                        Emit(b.Id, jumps);
+                        var header = Add(b, values[point], owner);
+                        headers.Add(header);
+                        Emit(b.Id, jumps, header);
                         axes.RemoveAt(axes.Count - 1);
                         foreach (var next in jumps.Continues) next.Exit = program.Count;
                         jumps.Continues.Clear();
                     }
+                    foreach (var header in headers) header.Exit = program.Count;
                     foreach (var exit in jumps.Breaks) exit.Exit = program.Count;
                 }
                 else
                 {
-                    var op = Add(b, b.Value);
-                    if (b.Container) Emit(b.Id, loop);
-                    if (b.Kind == BlockKind.Call) Emit(b.Input, loop);
+                    var op = Add(b, b.Value, owner);
+                    if (b.Container) Emit(b.Id, loop, op);
+                    if (b.Kind == BlockKind.Call) Emit(b.Input, loop, op);
                     if (b.Kind == BlockKind.Break) loop!.Breaks.Add(op);
                     if (b.Kind == BlockKind.Continue) loop!.Continues.Add(op);
                     op.Exit = program.Count;
                 }
             }
         }
-        Instruction Add(Block b, double value)
+        Instruction Add(Block b, double value, Instruction? owner)
         {
             if (program.Count >= 1000) throw new InvalidDataException("展开后超过 1000 个节点");
-            var instruction = new Instruction(b, value, program.Count) { Axes = [..axes] };
+            var instruction = new Instruction(b, value, program.Count) { Axes = [..axes], Parent = owner };
             program.Add(instruction);
             return instruction;
         }
-        Emit("", null);
+        Emit("", null, null);
         if (project.Libraries != null)
         {
             long records = 0;

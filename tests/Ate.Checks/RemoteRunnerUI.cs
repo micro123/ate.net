@@ -140,6 +140,7 @@ internal static partial class StationChecks
         Until(ui, () => host.Bench.LocalAllowed && host.Access.ActiveDebug == null, () => "local stop");
         Check(Pump(ui,Snapshot(client)).Debug is { Phase:"cancelled" } stopped &&
             stopped.DebugId == session.DebugId && bindings.Input("A").IsEffectivelyEnabled, "local stop terminal");
+        Pump(ui, Task.Run(async () => { await RemoteFlowSteps(root,client,port); return true; }));
         Click(ui,entry);
         Click(ui,panel.ListenKey);
         Until(ui,() => !client.Connected, () => "disconnect");
