@@ -60,6 +60,32 @@ internal static partial class VisualChecks
                     .Outputs["value"].Number==0.25,runner+" parameter");
             }
         }
+        app.Page("产品模板");
+        app.Choose("Board","温度与电压 · 分时采集");
+        Check(desk.Project.Name=="SensorSharing" && desk.Project.Program!.Environment.Segmented,"sensor example");
+        app.Page("测试环境");
+        app.Choose("Tools","设备与接线");
+        foreach(var (caption,scope) in new[]{
+            ("全部按操作分时",ResourceLifetime.Operation),("全部恢复整程占用",ResourceLifetime.Run),
+            ("全部按测试项分时",ResourceLifetime.Item)})
+        {
+            app.Choose("Inspector",caption);
+            var env=desk.Project.Program!.Environment;
+            Check(env.Segmented==(scope!=ResourceLifetime.Run) && env.Resources.Length==2 &&
+                env.Resources.All(r=>r.Lifetime==scope),caption+" "+desk.Status);
+        }
+        app.Button("Publish");
+        Check(desk.Pending.Wait(30000),"sensor publish timeout");
+        app.Ui.WaitForIdle();
+        var wiring=StationProfile.Read("examples/stations/sensors-2.atestations");
+        foreach(var runner in new[]{"Ate.Runner","Ate.Runner.Headless"})
+        {
+            var results=StationChecks.DeviceRunner(runner,desk.LastPackage!,wiring,Path.Combine(root,"sensors-"+runner))
+                .GetAwaiter().GetResult();
+            Check(results.Length==2 && results.All(r=>r.Run.Steps.Any(s=>
+                s.Outputs.GetValueOrDefault("method")?.Text=="readTemperature" &&
+                s.Outputs["deviceReading"].Fields["temperature"].Number==23.5)),runner+" passive probe evidence");
+        }
         Console.WriteLine("Studio program workspace and both Runner processes passed.");
     }
 }

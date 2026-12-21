@@ -347,10 +347,12 @@ internal sealed class ValueSpace
         if(route==null || _whole || _item!=null) return null;
         return await _session.Acquire(_station,_short.Where(r=>r==route||route.Rule.Group!=""&&route.Rule.Group==r.Rule.Group),token);
     }
-    internal Task<T> InvokeAsync<T>(Block block,Func<Task<T>> invoke,CancellationToken token)
+    private readonly ConcurrentDictionary<Guid,string> _invokedRoles=new();
+    internal Task<T> InvokeAsync<T>(Block block,Guid invocation,Func<Task<T>> invoke,CancellationToken token)
     {
         if(!_program.Environment.Segmented) return invoke();
         var route=_short.Single(r=>r.Extension && r.Rule.Role==block.Device);
+        _invokedRoles[invocation]=route.Rule.Role;
         return _session.InvokeAsync(route,_station,invoke,token);
     }
     internal void SetDevice(Block b,double value)
@@ -401,14 +403,29 @@ internal sealed class ValueSpace
     {
         try
         {
-            if(_entered && (run==null || run.Callbacks?.Any(c=>c.Safety==TestCallbackSafety.Unconfirmed)==true ||
-                run.Operations?.Any(o=>o.StateKnown==false)==true || run.CleanupDurability?.Any(d=>d.UndurableCleanup)==true))
-                foreach(var route in _routes.Where(x=>x.Extension)) _session.Trip("设备状态未确认",route.Port.Resource);
+            if (_entered) QuarantineUnconfirmed(run);
         }
         finally
         {
             try { await Return(false,default); }
             finally { try { await Release(); } finally { _session.Leave(_station); } }
         }
+    }
+
+    private void QuarantineUnconfirmed(TestRunResult? run)
+    {
+        var callbacks=run?.Callbacks?.Where(c=>c.Safety==TestCallbackSafety.Unconfirmed).ToArray()??[];
+        var roles=run?.Operations?.Where(o=>o.StateKnown==false).Select(o=>o.Role).ToHashSet()??[];
+        // Only segmented, passive calls have a single known route and no deferred device cleanup.
+        // Missing attribution or uncertain cleanup still requires a conservative station-wide hold.
+        bool all=run==null || run.CleanupDurability?.Any(d=>d.UndurableCleanup)==true;
+        if (!all && callbacks.Length==0 && roles.Count==0) return;
+        var extensions=_routes.Where(x=>x.Extension).ToArray();
+        foreach(var callback in callbacks)
+            if(_invokedRoles.TryGetValue(callback.Invocation.InvocationId,out var role)) roles.Add(role);
+            else all=true;
+        all |= !_program.Environment.Segmented || roles.Any(role=>!extensions.Any(r=>r.Rule.Role==role));
+        foreach(var route in extensions)
+            if(all || roles.Contains(route.Rule.Role)) _session.Trip("设备状态未确认",route.Port.Resource);
     }
 }

@@ -1,6 +1,7 @@
 using Ate;
 using Ate.Components;
 using Ate.Devices;
+using Ate.DeviceSdk;
 using Ate.Simulation;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
@@ -69,6 +70,7 @@ internal static class ExtensionProgramChecks
         await Services(root,path,station);
         await Mixed(root,p);
         await Meters(root);
+        await LeaseDeclarations(root);
     }
 
     private sealed class Observer(List<string> log,string name) : IEnvironmentService
@@ -171,6 +173,76 @@ internal static class ExtensionProgramChecks
                 package.Resources.Single(r=>r.Resource=="PS") is {Users:["A"],Value:5},"station B leaves shared supply on");
         }
         finally { resume.TrySetResult(); await a; }
+    }
+
+    static async Task LeaseDeclarations(string root)
+    {
+        var grant=new DeviceLeaseCapabilities(DeviceLeaseScope.Item,["measureVoltage"]);
+        grant.Validate();
+        Reject(()=>(grant with {Scopes=(DeviceLeaseScope)8}).Validate(),"unknown scope");
+        Reject(()=>(grant with {IndependentChannels=1}).Validate(),"invalid channel count");
+        Reject(()=>(grant with {PassiveReads=["read","read"]}).Validate(),"duplicate method");
+        var subset=SimulationRuntime.Meter with {ApproveLeases=(_,_)=>grant};
+        var driver=SimulationRuntime.Driver(SimulationRuntime.Meter,"JavaScript");
+        Reject(()=>subset.RequireLease(driver,new("tcp"),ResourceLifetime.Operation,[]),"item-only driver cannot borrow per operation");
+        Reject(()=>subset.RequireLease(driver,new("tcp"),ResourceLifetime.Item,[subset.Primitives[1].Block("read","dmm")]),
+            "unlisted device method denied");
+        var source=SimulationRuntime.Source with {ApproveLeases=(_,_)=>grant};
+        Reject(()=>source.Leases(SimulationRuntime.Driver(SimulationRuntime.Source,"JavaScript"),new("tcp")),
+            "protected output driver cannot declare passive handover");
+        var profile=StationProfile.Read("examples/stations/sensors-2.atestations");
+        foreach(var scope in new[]{ResourceLifetime.Item,ResourceLifetime.Operation})
+        {
+            var project=ModuleExample.Sensors(scope);
+            var capabilities=ProgramCapabilities.Inspect(project).Where(c=>c.Kind=="占用能力").ToArray();
+            Check(capabilities.Length==2 && capabilities.Single(c=>c.Identity=="probe").Description.Contains("仅整机") &&
+                capabilities.Single(c=>c.Identity=="dmm").Description.Contains("2 个独立通道"),"host capability diagnostics");
+            Reject(()=>StationPlan.For(project,profile with {Mappings=[profile.Mappings[1] with {Role="probe",Resource="RTU"}]}),
+                "exclusive probe rejects channel sharing");
+            Reject(()=>StationPlan.For(project,profile with {Mappings=[profile.Mappings[1] with {Capacity=3}]}),
+                "capacity beyond driver grant");
+            var probe=project.DeviceRoles![0];
+            var changed=probe.Driver with {Source=probe.Driver.Source+"\n// changed"};
+            Reject(()=>project.Program!.Apply(project with {DeviceRoles=[probe with {Driver=changed.Seal()},project.DeviceRoles[1]]}),
+                "modified and resealed driver loses grant");
+            var path=RunPackage.Publish(root,project);
+            using var package=RunPackage.Open(path).WithStations(profile);
+            var batch=await package.RunAsync(root,[new("A","TA"),new("B","TB")],default);
+            Check(batch.Results.Count==2 && batch.Results.All(r=>r.State==TestRunState.Completed && r.Verdict==TestVerdict.Pass &&
+                r.Steps.Single(s=>s.Outputs.GetValueOrDefault("method")?.Text=="readTemperature")
+                    .Outputs["deviceReading"].Fields["temperature"].Number==23.5) &&
+                package.Resources.All(r=>r.State=="可用") && ResourceIntent.Pending(root).Length==0,
+                scope+" shares UART probe alongside independent TCP meter channels");
+        }
+        var published=RunPackage.Publish(root,ModuleExample.Sensors(ResourceLifetime.Operation));
+        foreach(var (role,resource,fault,transport) in new[]{
+            ("probe","RTU","crc","uart"),("dmm","DMM","malformed","tcp")})
+        {
+            var wiring=profile with {Mode=StationMode.Independent,Schema=2,Mappings=profile.Mappings.Select(m=>m.Role==role
+                ? m with {Connection=new(transport,Fault:fault)} : m).ToArray()};
+            var package=RunPackage.Open(published).WithStations(wiring);
+            bool shutdownFailed=false;
+            try
+            {
+                var run=(await package.RunAsync(root,[new("A","fault-"+role)],default)).Results.Single();
+                Check(run.State!=TestRunState.Completed && package.Resources.All(r=>
+                    r.State==(r.Resource.StartsWith(resource,StringComparison.Ordinal)?"已隔离":"可用")),
+                    fault+" isolates only the affected parent including sibling channels: "+
+                    string.Join(",",package.Resources.Select(r=>r.Resource+"="+r.State)));
+                bool blocked=false;
+                try { await package.RunAsync(root,[new("B","blocked-"+role)],default); }
+                catch(InvalidOperationException e) when(e.Message.Contains("已隔离")) { blocked=true; }
+                Check(blocked,"other station cannot reconnect before review");
+            }
+            finally
+            {
+                try { package.Dispose(); }
+                catch(AggregateException) { shutdownFailed=true; }
+            }
+            var pending=ResourceIntent.Pending(root);
+            Check(shutdownFailed && pending.Length==1 && pending[0].Resource==resource,"persist unresolved device handover");
+            pending[0].Review(root,"simulated transport reset after injected failure");
+        }
     }
 
     static async Task Meters(string root)

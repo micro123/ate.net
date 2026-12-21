@@ -1,6 +1,7 @@
 using Ate.Visual;
 using Ate.Scripts;
 using Ate.Devices;
+using Ate.DeviceSdk;
 
 namespace Ate.Components;
 
@@ -47,6 +48,18 @@ public sealed record CapabilityStatus(string Kind,string Identity,string Descrip
 
 public static class ProgramCapabilities
 {
+    internal static string DescribeLeases(DeviceRole role, SimulationLink link)
+    {
+        var grant = role.Driver.Domain.Leases(role.Driver, link);
+        if (grant == null) return "仅整程独占，未核准分时";
+        var scopes = new List<string>();
+        if (grant.Supports(DeviceLeaseScope.Operation)) scopes.Add("单次操作");
+        if (grant.Supports(DeviceLeaseScope.Item)) scopes.Add("测试项");
+        string channels = grant.IndependentChannels == 0 ? "仅整机" : $"最多 {grant.IndependentChannels} 个独立通道";
+        return $"{string.Join("或", scopes)} · {channels} · 整机串行通信 · 只读免复位 · 异常隔离整机 · " +
+            string.Join("、", grant.PassiveReads);
+    }
+
     // Static inspection never instantiates algorithms or connects devices.
     public static CapabilityStatus[] Inspect(VisualProject project)
     {
@@ -74,6 +87,7 @@ public static class ProgramCapabilities
             {
                 DeviceHost.Current.Authorize([d]);
                 result.Add(new("设备",role.Id,d.Id+"@"+d.Version+" · 本机已授权"));
+                result.Add(new("占用能力",role.Id,DescribeLeases(role,role.Link)));
             }
             catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
             { result.Add(new("设备",role.Id,e.Message,false)); }

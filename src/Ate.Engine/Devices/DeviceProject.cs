@@ -113,9 +113,41 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
     TestServiceRequirement? Service, string[] Languages, string[] Transports, string[] Faults, DevicePrimitive[] Primitives,
     Func<string, TestStepContext, CancellationToken, Task>? Cleanup = null)
 {
-    // Only the host can attest that an exact simulator implementation has no persistent output.
-    internal Func<DeviceDriver,bool>? SupportsShortLease { get; init; }
-    internal int IndependentSimulationChannels { get; init; }
+    // Never deserialize authority from a driver, project or station mapping.
+    internal Func<DeviceDriver, SimulationLink, DeviceLeaseCapabilities?>? ApproveLeases { get; init; }
+
+    internal DeviceLeaseCapabilities? Leases(DeviceDriver driver, SimulationLink link)
+    {
+        Check(link);
+        var grant = ApproveLeases?.Invoke(driver, link);
+        if (grant == null) return null;
+        grant.Validate();
+        var available = Available(link);
+        if (Cleanup != null || driver.Interface != Contract.Identity ||
+            grant.PassiveReads.Any(name => !available.Any(p => p.Method.Name == name) ||
+                available.Any(p => p.Method.Name == name && (p.Protect || p.SafeCleanup ||
+                    p.Method.Inputs.Count != 0 || p.Method.Outputs.Count == 0))))
+            throw new InvalidDataException($"{Title} 的分时声明与型号、方法或保护动作冲突。");
+        return grant;
+    }
+
+    internal DeviceLeaseCapabilities RequireLease(DeviceDriver driver, SimulationLink link,
+        ResourceLifetime lifetime, IEnumerable<Block> steps)
+    {
+        var grant = Leases(driver, link);
+        var scope = lifetime switch
+        {
+            ResourceLifetime.Operation => DeviceLeaseScope.Operation,
+            ResourceLifetime.Item => DeviceLeaseScope.Item,
+            _ => DeviceLeaseScope.None
+        };
+        if (grant == null || !grant.Supports(scope))
+            throw new InvalidDataException($"{driver.Id} 未获宿主核准使用该分时范围。");
+        foreach (var step in steps)
+            if (!grant.PassiveReads.Contains(Resolve(step.Action).Method.Name))
+                throw new InvalidDataException($"{driver.Id} 的 {step.Title} 未核准为无状态读取。");
+        return grant;
+    }
     internal int ReaderVersion { get; init; } = 3;
     internal string? Definition { get; init; }
     internal string? ContractDigest { get; init; }

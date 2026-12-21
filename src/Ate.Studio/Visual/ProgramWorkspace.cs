@@ -29,9 +29,10 @@ public sealed partial class VisualDesk
             _programView=Project.Program?.Flow.Setup.Any(s=>s.Node.Id==key)==true?"测试准备":"主测试";
         Refresh();
     }
-    private void LoadProgramExample()
+    private void LoadProgramExample()=>OpenProgramExample(ProgramExamples.DcModule());
+    private void OpenProgramExample(VisualProject project)
     {
-        Replace(ProgramExamples.DcModule(),null);
+        Replace(project,null);
         _saved="";
         UpdateHeader();
     }
@@ -162,6 +163,11 @@ public sealed partial class VisualDesk
             if(role==null || role.Id.StartsWith('#')) { props.Add(Hint("先在仪器或设备角色页定义具名角色，然后在流程中绑定。"));return; }
             var selected=env.Resources.SingleOrDefault(x=>x.Role==role.Id)??new(role.Id,ResourceLifetime.Run);
             props.Add(Section("角色 · "+role.Id));
+            if (Project.DeviceRoles?.FirstOrDefault(d=>d.Id==role.Id) is { } extension)
+            {
+                foreach (var link in plan.Ids.Select(id=>plan.Port(id,role.Id)?.Connection??extension.Link).Distinct())
+                    props.Add(Hint(ProgramCapabilities.DescribeLeases(extension,link)));
+            }
             var segmented=Toggle(props,"分段占用 · 仿真仪表",env.Segmented);
             var lifetime=Options(props,"使用设备",LifetimeNames,LifetimeNames[(int)selected.Lifetime]);
             var group=Field(props,"资源组（可留空）",selected.Group);
@@ -173,7 +179,22 @@ public sealed partial class VisualDesk
                 Group=group.Text,Lifetime=(ResourceLifetime)lifetime.SelectedIndex,Setpoint=Number(fixedValue),
                 HoldUntilClose=hold.IsChecked,IsolatedWiring=isolated.IsChecked}]})),
                 ProgramButton("恢复默认策略",()=>Apply(env with {Resources=rest})),
-                Hint("默认混合资源整程申请。分段时按测试项或操作借用仪表，仅支持内置仿真万用表驱动和普通模拟仪器。"));
+                Hint("默认混合资源整程申请。分段时所有扩展角色都须获准分时，按操作和按项不能混用。"));
+            if (Project.DeviceRoles is { Length: > 1 } drivers)
+            {
+                void SetAll(ResourceLifetime scope)
+                {
+                    var ids=drivers.Select(d=>d.Id).ToHashSet();
+                    var other=env.Resources.Where(r=>!ids.Contains(r.Role));
+                    var updated=drivers.Select(d=>(env.Resources.FirstOrDefault(r=>r.Role==d.Id)
+                        ?? new ResourceRule(d.Id,scope)) with { Lifetime=scope });
+                    Apply(env with { Segmented=scope!=ResourceLifetime.Run,Resources=[..other,..updated] });
+                }
+                props.Add(Section("全部扩展角色"),
+                    ProgramButton("全部按操作分时",()=>SetAll(ResourceLifetime.Operation)),
+                    ProgramButton("全部按测试项分时",()=>SetAll(ResourceLifetime.Item)),
+                    ProgramButton("全部恢复整程占用",()=>SetAll(ResourceLifetime.Run)));
+            }
         }
     }
     private static readonly string[] LifetimeNames=["单次操作","测试项","整次运行","共享固定状态"];

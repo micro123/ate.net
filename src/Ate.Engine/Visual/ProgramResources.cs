@@ -30,9 +30,10 @@ internal static class ResourceRules
             Require(device!=null || extension,"不存在设备角色 "+r.Role);
             if (extension && r.Lifetime!=ResourceLifetime.Run)
             {
-                var driver=project.DeviceRoles!.Single(x=>x.Id==r.Role).Driver;
-                Require(env.Segmented && r.Lifetime is ResourceLifetime.Item or ResourceLifetime.Operation &&
-                    driver.Domain.SupportsShortLease?.Invoke(driver)==true,"仅宿主核准的无状态仿真驱动允许分时占用");
+                var role=project.DeviceRoles!.Single(x=>x.Id==r.Role);
+                Require(env.Segmented,"扩展设备分时占用需要先启用分段模式");
+                role.Driver.Domain.RequireLease(role.Driver,role.Link,r.Lifetime,
+                    project.Blocks.Where(b=>b.Kind==BlockKind.Device && b.Device==role.Id));
             }
             Require(!r.HoldUntilClose || r.Lifetime==ResourceLifetime.Shared,"只有共享状态可保持到卸载");
             if(r.Lifetime==ResourceLifetime.Shared)

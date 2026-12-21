@@ -456,6 +456,7 @@ public sealed partial class VisualDesk
             Decorate(joint, "dc-panel");
             list.Add(Section("设备工程"),
                 Row("直流模块 · 环境与参数化测试项",()=>Guard(LoadProgramExample)),
+                Row("温度与电压 · 分时采集",()=>Guard(()=>OpenProgramExample(ModuleExample.Sensors()))),
                 Row("直流模块 · 四设备负载扫描", () => Guard(() => NewDeviceProject(ModuleExample.Create()))),
                 joint,
                 Row("空白设备工程", () => Guard(() =>

@@ -49,6 +49,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
         var result = new List<BoundDevice>();
         var assigned = new Dictionary<string, BoundDevice>(StringComparer.OrdinalIgnoreCase);
         var checkedModels = new HashSet<(string Role, string? Model)>();
+        var checkedLinks = new Dictionary<(string Role, SimulationLink Link), int>();
         var roles = project.DeviceRoles!.Select(r => r.Id).ToHashSet();
         var legacy = plan.Roles.Where(r => !roles.Contains(r.Id))
             .SelectMany(r => plan.Ids.Select(id => plan.Port(id, r.Id)?.Resource))
@@ -58,14 +59,24 @@ internal sealed class DeviceExecution : IAsyncDisposable
         {
             var port = plan.Port(station, role.Id) ?? throw new InvalidDataException($"工位 {station} 没有绑定设备 {role.Id}。");
             var domain=role.Driver.Domain;
-            bool independent=project.Program?.Environment.Segmented==true && port.Access==InstrumentAccess.Channels &&
-                port.Capacity<=domain.IndependentSimulationChannels && domain.SupportsShortLease?.Invoke(role.Driver)==true;
-            if ((!independent && (port.Access != InstrumentAccess.Exclusive || port.Capacity > 1)) || legacy.Contains(port.Resource))
-                throw new InvalidDataException($"设备 {port.Resource} 未核准通道模式，或与其他仪器冲突。");
             var link = port.Connection ?? role.Link;
             try
             {
-                role.Driver.Domain.Check(link);
+                if (!checkedLinks.TryGetValue((role.Id, link), out var channels))
+                {
+                    if (project.Program?.Environment is { Segmented: true } environment)
+                    {
+                        var rule = environment.Resources.SingleOrDefault(r => r.Role == role.Id)
+                            ?? throw new InvalidDataException("缺少设备分时策略。");
+                        channels = domain.RequireLease(role.Driver, link, rule.Lifetime,
+                            project.Blocks.Where(b => b.Kind == BlockKind.Device && b.Device == role.Id)).IndependentChannels;
+                    }
+                    else domain.Check(link);
+                    checkedLinks.Add((role.Id, link), channels);
+                }
+                if (legacy.Contains(port.Resource) || (port.Access == InstrumentAccess.Channels
+                    ? channels == 0 || port.Capacity > channels : port.Capacity > 1))
+                    throw new InvalidDataException($"设备 {port.Resource} 未核准通道模式，或与其他仪器冲突。");
                 if (checkedModels.Add((role.Id, link.Model)))
                     DeviceSelection.CheckSteps(project, role, link);
             }

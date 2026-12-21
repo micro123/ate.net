@@ -151,7 +151,7 @@ public static partial class VisualRun
                     break;
                 case BlockKind.Device:
                     Task<DeviceResult> Invoke() => frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token);
-                    var result=await (frame.Values?.InvokeAsync(b,Invoke,token)??Invoke());
+                    var result=await (frame.Values?.InvokeAsync(b,context.Invocation.InvocationId,Invoke,token)??Invoke());
                     value = result.Value;
                     if (result.Sampling is { } acquisition)
                     {

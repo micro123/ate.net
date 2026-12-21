@@ -44,7 +44,40 @@ Visual/7 工程继续按原格式发布。引用方法库、启用分段模式�
 
 在「测试环境 → 设备与接线」启用「分段占用」，与仪表的单次操作或测试项占用一起应用。将若干设备动作放进同一测试项即可组成一个有明确退出边界的测量段。环境先申请整程及固定共享资源，再整组申请本次短期资源。相同物理资源不能跨两种范围，组也不能横跨两层。一个长时间供电的公共模拟源可以保持输出，同时两站先后使用一张表。在等待中取消不执行其他站的清理。
 
-扩展设备只开放宿主能核对全部内容的内置仿真万用表 JavaScript 实现。分段模式中的所有扩展角色都须具备短时能力。逐次扩展仪表与项级整组占用不可混用，分段时禁止并行分支。双通道通过工位映射指定两个独立模拟通道，同一物理资源仍串行派发测量，每次记录资源和通道，未确认的操作隔离父设备。工位只能使用自己获准的通道。仿真会话按批次创建，公共仲裁限同一活动环境。真实台架、任意驱动分时、任意嵌套设备块、跨进程共享、物理接线与急停均未验收。
+分段模式要求所有扩展角色都具备短时占用能力。逐次扩展仪表与项级整组占用不能混用，分段时禁止并行分支。含多个扩展角色的工程可在「设备与接线」一次切换全部扩展角色的范围。修改后重新校验整个工程。恢复整程占用前，先将工位配置中的独立通道改为整机独占，或卸载该配置。
+
+### 设备能力声明
+
+[DeviceLeaseCapabilities](../src/Ate.DeviceSdk/DeviceLeaseCapabilities.cs) 声明允许的占用范围、只读方法和独立通道数。通道数 0 表示只允许整机分时。该契约只适用于无持续输出、无需复位的被动读取。操作与清理语义固定，宿主串行派发同一物理仪器的通信，确认读取完成后才允许交接，禁止对这些角色执行 reset。
+
+| 核准的内置 JavaScript 驱动 | 读取动作 | 使用范围 | 工位接线 |
+| --- | --- | --- | --- |
+| 直流万用表 | measureVoltage、measureCurrent | 单次操作或测试项 | 整机或两个独立模拟通道 |
+| UART 温度探头 | readTemperature | 单次操作或测试项 | 仅整机 |
+
+[仿真宿主](../src/Ate.DeviceRuntime/Simulation/SimulationRuntime.cs) 按完整驱动内容核准。工程校验核对接口、动作和范围，工位绑定时按实际连接、型号和容量复查。修改脚本再计算摘要不会继承原授权。驱动的运行授权独立检查。其他驱动继续整程独占，工程、接线文件和第三方包不能自行授予分时权限。Studio 的「扩展与依赖」和 Runner 的 `--capabilities` 显示工程默认连接的能力，实际接线以工位绑定为准。
+
+测量未确认时，先隔离该物理仪器及其全部通道，再释放通信锁。分段模式可根据调用和设备角色定位故障。若缺少归属信息、清理记录不可靠或运行结果丢失，则保守隔离本站涉及的全部扩展设备。隔离持久化，其他工位不能重新连接故障设备。模拟 UART 校验错误和万用表响应格式错误均已验证，正常的另一台仪表保持可用。
+
+### 双工位分时示例
+
+在 Studio 选择「产品模板 → 温度与电压 · 分时采集」，发布后在 Runner 导入[双工位接线](../examples/stations/sensors-2.atestations)。A、B 共用一支温度探头，各自使用万用表 CH1、CH2。默认按测试项整组申请，改为按操作分时后每次读完即交还。温度判据为 20 至 30 °C，模拟读数为 23.5 °C，电压单独记录。两站应通过，正常结束无待复核占用。
+
+在仓库根目录构建 Release 后，可用空的验证数据目录复现。
+
+```powershell
+$studio = "build/managed/bin/Ate.Studio/release/Ate.Studio.dll"
+$runner = "build/managed/bin/Ate.Runner.Headless/release/Ate.Runner.Headless.dll"
+$work = "build/validation/sensors-example"
+New-Item -Path $work -ItemType Directory
+dotnet $studio --create-sensors-example "$work/sensors.atevis"
+$package = dotnet $studio --publish-visual "$work/sensors.atevis" "$work/packages"
+dotnet $runner --capabilities $package | ConvertFrom-Json
+dotnet $runner --stations examples/stations/sensors-2.atestations --run $package "$work/run" A1 B1
+dotnet $runner --resource-holds "$work/run"
+```
+
+仿真会话按批次创建，公共仲裁限同一活动环境。真实台架、任意驱动分时、任意嵌套设备块、跨进程共享、物理接线与急停均未验收。
 
 ## 可复现的交付
 

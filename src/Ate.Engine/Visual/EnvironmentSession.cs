@@ -276,12 +276,17 @@ internal sealed class EnvironmentSession
 
     private async Task<bool> VerifyCleanup(TestResourceHold hold, string? station)
     {
-        var rule = _bindings[hold.Key].Rule;
-        Event("正在确认关断", station ?? "", hold.Key, hold.Generation);
+        var binding = _bindings[hold.Key];
+        var rule = binding.Rule;
+        bool passive = binding.Extension && _env.Segmented;
+        Event(passive ? "只读设备交接，禁止复位" : "正在确认关断", station ?? "", hold.Key, hold.Generation);
         if (rule.CleanupDelayMs > 0) await Task.Delay(rule.CleanupDelayMs).ConfigureAwait(false);
         if (rule.RefuseCleanup) return false;
-        _values[hold.Key] = 0;
-        if (_values[hold.Key] != 0) return false;
+        if (!passive)
+        {
+            _values[hold.Key] = 0;
+            if (_values[hold.Key] != 0) return false;
+        }
         _last[hold.Key] = "清理已确认";
         Event("清理已确认", station ?? "", hold.Key, hold.Generation);
         return true;

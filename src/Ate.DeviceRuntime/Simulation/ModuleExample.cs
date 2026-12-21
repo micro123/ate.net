@@ -10,6 +10,28 @@ internal static class ModuleExample
     internal static DeviceRole Role(DeviceDomain domain, string id, string transport) =>
         new(id, Driver(domain, "JavaScript"), new(transport));
 
+    internal static VisualProject Sensors(ResourceLifetime lifetime = ResourceLifetime.Item)
+    {
+        var basis = new VisualProject("SensorSharing", [])
+        {
+            FaultStation = "",
+            Specs = [new("环境温度", "degC", 20, 30)],
+            DeviceRoles = [Role(Temperature, "probe", "uart"), Role(Meter, "dmm", "tcp")]
+        };
+        var item = new ItemMethod("Sense", "温度与电压采集", [
+            new(Temperature.Primitives[0].Block("temp", "probe")),
+            new(new("check", BlockKind.Check, "温度", Input:"temp", Unit:"degC", Spec:"环境温度")),
+            new(Meter.Primitives[0].Block("voltage", "dmm")),
+            new(new("reading", BlockKind.Report, "电压", Input:"voltage", Unit:"V"))],
+            [], [new("t", Unit:"degC", Initial:"N.temp"), new("v", Unit:"V", Initial:"N.voltage")], [], [], [], []);
+        var env = TestEnvironment.Empty with
+        {
+            Segmented = lifetime != ResourceLifetime.Run,
+            Resources = [new("probe", lifetime), new("dmm", lifetime)]
+        };
+        return new TestProgram(env, new("测量", [], [ProgramStep.Call("sample", "采集", "Sense")], [], []), [item]).Apply(basis);
+    }
+
     internal static VisualProject Panel() => new("DcPanel",
     [
         PanelActions.Make("launch", PanelOperation.Launch),

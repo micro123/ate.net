@@ -1,4 +1,5 @@
 using Ate.Devices;
+using Ate.DeviceSdk;
 using Ate.Extensions;
 using Ate.Instruments;
 using Ate.Power;
@@ -51,10 +52,18 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
         ScpiSource.Requirement, ["JavaScript"], ["tcp", "uart"], ["none", "identity", "late", "disconnect", "malformed"],
         [new("测量输出电压", DcMultimeter.Contract.Methods[0], "voltage"),
             new("测量输出电流", DcMultimeter.Contract.Methods[1], "current")])
-    { SupportsShortLease = d=>d == Driver(d.Domain,"JavaScript"), IndependentSimulationChannels=2 };
+    { ApproveLeases = PassiveSimulator(new(DeviceLeaseScope.Operation | DeviceLeaseScope.Item,
+        [DcMultimeter.Voltage, DcMultimeter.Current], IndependentChannels: 2)) };
     internal static readonly DeviceDomain Temperature = new("温度采集", new TemperatureProbe(), TemperatureProbe.Contract,
         TemperatureProbe.Requirement, ["JavaScript"], ["uart"], ["none", "crc", "short"],
-        [new("读取温度", TemperatureProbe.Contract.Methods[0], "temperature")]);
+        [new("读取温度", TemperatureProbe.Contract.Methods[0], "temperature")])
+    { ApproveLeases = PassiveSimulator(new(DeviceLeaseScope.Operation | DeviceLeaseScope.Item, ["readTemperature"])) };
+
+    private static Func<DeviceDriver, SimulationLink, DeviceLeaseCapabilities?> PassiveSimulator(DeviceLeaseCapabilities grant)
+    {
+        grant.Validate();
+        return (driver, link) => link.Model == null && driver == Driver(driver.Domain, "JavaScript") ? grant : null;
+    }
 
     internal static readonly DeviceDomain[] Domains = [Source, Load, Meter, Temperature, ..StandardDomains.All, ..FrameDomains.All];
 
