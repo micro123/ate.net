@@ -9,8 +9,10 @@ internal static partial class VisualChecks
     internal static void TestData(string root)
     {
         Directory.CreateDirectory(root);
-        var free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!).AvailableFreeSpace;
-        using (StorageBudget.Reserve(root,free-1024*1024,default))
+        // The test directory can be on a separate mount (for example tmpfs).
+        // Leave headroom for other writes while keeping less than a copy needs.
+        var free = new DriveInfo(RunnerPaths.Canonical(root)).AvailableFreeSpace;
+        using (StorageBudget.Reserve(root, free - (64L << 20), default))
         {
             try { using var second = StorageBudget.Copy(Path.Combine(root,"other"),default); throw new Exception("overcommitted"); }
             catch (IOException) { }
