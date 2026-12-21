@@ -247,7 +247,7 @@ internal sealed partial class StudioShare : IDisposable
                 if (_data != null) return ReadData(name,args);
                 if (Driver != null && name == "ate_read" && Fields("version"))
                     return Ok(new { version=_version, Driver.Method, Driver.Signature, expected=Driver.Expected,
-                        source=Driver.Original, service=Simulation.DriverDraft.ServiceHelp(Driver.Draft.Domain) });
+                        source=Driver.Original, service=Driver.Service });
                 var project = Snapshot!;
                 if (name == "ate_catalog" && Fields("version")) return Ok(FlowEdits.Catalog(project,_flow));
                 if (name == "ate_evidence" && _evidence && Fields("version","operation","offset","count"))
@@ -483,7 +483,8 @@ internal sealed partial class StudioShare : IDisposable
             if (_auditFailed) throw new IOException("无法记录协作审计。");
             _running = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             Set(id,"RUNNING");
-            var input = new SimulationWorker.SimulationInput(_trial, Station ?? "A", _probe,_evidence);
+            var input = new SimulationWorker.SimulationInput(_trial, Station ?? "A", _probe,_evidence,
+                _probe == null ? null : SimulationWorker.Approval.Freeze(_version, _probe));
             var token = _running.Token;
             Worker = Task.Run(async () =>
             {

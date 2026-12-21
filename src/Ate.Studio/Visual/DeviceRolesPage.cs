@@ -55,7 +55,9 @@ public sealed partial class VisualDesk
             return;
         }
         tools.Add(Section("添加模拟设备"));
-        foreach (var item in SimulationRuntime.Domains)
+        var domains = catalog.Available(DeviceAudience.Studio).Where(d => d.Definition != null)
+            .DistinctBy(d => d.Interface).Select(d => d.Domain).Concat(SimulationRuntime.Domains).ToArray();
+        foreach (var item in domains)
         {
             var first = DeviceAuthor.Drivers(catalog, item).FirstOrDefault();
             if (first == null) continue;
@@ -70,7 +72,7 @@ public sealed partial class VisualDesk
             body.Add(new TextBlock { Text = "定义设备角色", FontSize = 23 },
                 Hint("在左侧添加模拟设备，然后为角色选择驱动。回到测试序列后，工具箱会列出这个角色支持的步骤。"),
                 Section("可用的设备接口"));
-            foreach (var item in SimulationRuntime.Domains)
+            foreach (var item in domains)
             {
                 var choices = DeviceAuthor.Drivers(catalog, item);
                 if (choices.Length == 0) continue;
@@ -136,8 +138,9 @@ public sealed partial class VisualDesk
             transport.SelectedIndex >= 0 && domain.Transports[transport.SelectedIndex] == "uart";
         transport.SelectionChanged += (_, _) => TransportChanged();
         TransportChanged();
-        var end = domain.Service == TemperatureProbe.Requirement ? null :
-            Options(props, "结束符", ["LF", "CRLF"], link.Terminator.ToUpperInvariant());
+        var end = domain.Definition == null && domain.Service == TemperatureProbe.Requirement ? null :
+            Options(props, "结束符", domain.Definition == null ? ["LF", "CRLF"] : ["LF"], link.Terminator.ToUpperInvariant());
+        if (end != null && domain.Definition != null) end.IsEnabled = false;
         var fault = Options(props, "模拟故障", domain.Faults.Select(DriverWorkspace.Fault).ToArray(), DriverWorkspace.Fault(link.Fault));
         fault.Name = "RoleFault";
 
@@ -182,7 +185,8 @@ public sealed partial class VisualDesk
         UpdateSelection();
         if (selected != null)
             props.Add(Row("移除角色", () => Guard(() => Change(null))));
-        props.Add(Hint("工位配置可覆盖默认传输与故障。回环 TCP 自动分配端口。"));
+        props.Add(Hint(domain.Definition == null ? "工位配置可覆盖默认传输与故障。回环 TCP 自动分配端口。" :
+            "虚拟 UART，固定 LF。可在工位与仪器中安排每站独立或整机共用。"));
         if (Stations?.Mappings.FirstOrDefault(m => m.Role == selected?.Id && m.Ports.ContainsKey(Station)) is { } mapping)
         {
             var effective = mapping.Connection ?? current.Link;

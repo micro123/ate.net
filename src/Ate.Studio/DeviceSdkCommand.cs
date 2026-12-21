@@ -6,7 +6,7 @@ using SimpleSharp.TestEngine.CodeGen;
 
 namespace Ate;
 
-/// <summary>Generates declarations from installed built-in descriptors without executing drivers.</summary>
+/// <summary>Generates declarations from a template or local device definition without executing drivers.</summary>
 internal static class DeviceSdkCommand
 {
     internal static int Run(string[] args)
@@ -20,9 +20,11 @@ internal static class DeviceSdkCommand
                 return 0;
             }
             if (args is not [var template, var destination] || string.IsNullOrWhiteSpace(destination))
-                throw new ArgumentException("用法  --device-sdk <模板> <新目录>");
-            var domain = SimulationRuntime.Domains.SingleOrDefault(d => SimulationRuntime.Template(d) == template)
-                ?? throw new InvalidDataException("未知设备模板。运行 --device-sdk 查看清单。");
+                throw new ArgumentException("用法  --device-sdk <模板或 .atedevice 文件> <新目录>");
+            var domain = template.EndsWith(".atedevice", StringComparison.OrdinalIgnoreCase)
+                ? LineDefinition.Import(RunPackage.ReadSnapshot(template, LineDefinition.MaxBytes, default)).Domain
+                : SimulationRuntime.Domains.SingleOrDefault(d => SimulationRuntime.Template(d) == template)
+                    ?? throw new InvalidDataException("未知设备模板。运行 --device-sdk 查看清单。");
             string path = Path.GetFullPath(destination);
             Export(domain, path);
             Console.WriteLine(path);
@@ -46,7 +48,7 @@ internal static class DeviceSdkCommand
             Contract = domain.Contract.Identity,
             Operations = domain.Primitives.Select(p => new
             {
-                Method = p.Method.Name, p.Title, p.Minimum, p.Maximum, p.Default,
+                Method = p.Method.Name, p.Title, p.Minimum, p.Maximum, p.Default, p.DecimalPlaces,
                 Fields = p.Form?.Fields.Select(f => new { f.Path, f.Title, f.Integer, f.Default })
             })
         }, new JsonSerializerOptions { WriteIndented = true });

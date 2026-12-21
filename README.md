@@ -10,6 +10,8 @@
 
 [模拟设备工程上手](docs/device-projects.md)介绍如何在 Studio 调试 JavaScript 驱动、配置设备角色、搭建直流模块测试，再用同一运行包切换桌面和无界面 Runner 的模拟台架。可直接从「产品模板 → 直流模块 · 四设备负载扫描」开始。
 
+[非标准设备上手](docs/custom-devices.md)介绍如何在「驱动开发」中用动作表定义设备、生成驱动、安装授权并在多工位测试中使用。附[指示灯检测盒](examples/devices/lamp.atedevice)和[FY3900 信号源](examples/devices/fy3900.atedevice)两份可导入的虚拟 UART 示例。
+
 [标准仪器与帧协议仿真](docs/standard-instruments.md)提供八仪器电阻与纹波联测、Modbus RTU/TCP、CAN 数据帧及自定义串行采集示例，涵盖结构化参数编辑、波形回放和故障验证。
 
 [直流监视器与仪器联合仿真](docs/panel-simulation.md)把 GUI 操作和设备测量放进同一运行。Studio 的「产品模板 → 联合仿真 · 直流监视器与万用表」可离线编辑。拾取控件、查找可见候选和运行时需要在本机显式启用 Windows 模拟面板。

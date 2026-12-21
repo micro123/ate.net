@@ -12,6 +12,14 @@ internal sealed partial class DriverWorkspace
     private DriverDraft? _beforeProposal, _afterProposal;
     private string _priorWatches = "";
     private int[] _priorPoints = [];
+    private bool _applyingEdit;
+
+    private void InvalidateShare()
+    {
+        if (_loading || _applyingEdit || _session == null) return;
+        StopSharing();
+        Status("草稿已变化，旧提案和试跑授权已失效。");
+    }
 
     internal void StopSharing()
     {
@@ -57,13 +65,15 @@ internal sealed partial class DriverWorkspace
                 }),driver:new DriverEdit(draft,draft.Method,shareMethod));
                 Review();
             }
-            page.Title("scripts","共享当前方法","仅对万用表开放虚拟 UART 探测，每次须单独批准。");
+            page.Title("scripts","共享当前方法","万用表和非标准行协议设备可申请虚拟 UART 探测，每次须单独批准。");
             page.Choice("new","允许提案补齐    "+Selected.Method.Name,
                 "共享方法签名和服务说明，保留现有实现。",()=>Run(()=>Start(false)));
             page.Choice("compare","共享并允许替换    "+Selected.Method.Name,
                 "共享所选方法的完整源码，包括方法内注释和常量。请在批准连接前核对源码。",()=>Run(()=>Start(true)));
             page.Title("inspection","服务说明");
             panel.Add(StudioUi.Text(_services.Text,14,StudioUi.Muted));
+            if (_domain.Definition is { } spec)
+                panel.Add(StudioUi.Text($"将共享所选动作的命令映射    {LineDefinition.Parse(spec).Method(Selected.Method.Name).Command}"));
             return;
         }
         var edit = session.Driver!;
@@ -94,7 +104,9 @@ internal sealed partial class DriverWorkspace
                         _beforeProposal = edit.Draft;
                         _priorPoints = [.._points];
                         _priorWatches = _watches.Text;
-                        _editor.Text = next.Source;
+                        _applyingEdit = true;
+                        try { _editor.Text = next.Source; }
+                        finally { _applyingEdit = false; }
                         _points.Clear();
                         _afterProposal = Snapshot();
                         Refresh();

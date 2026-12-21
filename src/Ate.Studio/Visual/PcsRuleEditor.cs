@@ -9,10 +9,6 @@ namespace Ate;
 public sealed partial class VisualDesk
 {
     private PcsRule? _rule;
-    private sealed class EditableRows : Panel
-    {
-        internal void Remove(Control row) => RemoveChild(row);
-    }
 
     private void PcsRuleEditor(PcsPlan plan, PcsCase c, Panel list, Panel props)
     {

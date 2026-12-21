@@ -158,6 +158,20 @@ public sealed partial class VisualDesk
         if (catalog.Available(DeviceAudience.Studio).Contains(current))
             props.Add(Key("在工程中添加角色", () => Guard(() => ManageRoles(driver:current))));
         body.Add(StudioUi.Text($"{domain.Title}     {current.Interface.Id} v{current.Interface.Version}     {current.Language}",15));
+        if (current.Definition is { } text)
+        {
+            var spec = LineDefinition.Parse(text);
+            Group(body,"instrument","非标准设备 · 虚拟 UART");
+            foreach (var field in spec.Registers)
+                body.Add(Hint(FormattableString.Invariant(
+                    $"{field.Name}    {field.Minimum} 至 {field.Maximum} {field.Unit}    初值 {field.Initial}    小数位 {field.Decimals}    回读整数位 {field.ReadDigits}")));
+            foreach (var method in spec.Actions)
+                body.Add(Hint($"{method.Title}    {method.Name}    {method.Kind}    {method.Command}    {method.Register}"));
+            if (spec.Sine is { } sine)
+                body.Add(Hint($"正弦仿真    频率 {sine.Frequency}    峰峰值 {sine.PeakToPeak}"));
+            if (spec.Find("on") != null)
+                body.Add(Hint($"关闭码 {spec.OffCode}    开启码 {spec.OnCode}    退出时自动关闭并回读，使用整机独占。"));
+        }
         Group(body,"inspection","驱动内容摘要");
         body.Add(StudioUi.Text(current.Digest,13,StudioUi.Muted));
         Group(body,"branch","依赖与授权");

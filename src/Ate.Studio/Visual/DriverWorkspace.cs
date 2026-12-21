@@ -11,7 +11,7 @@ using SimpleSharp.TestEngine;
 
 namespace Ate.Views;
 
-internal enum DriverFile { Open, Save, Pack }
+internal enum DriverFile { Open, Save, Pack, ImportType, ExportType }
 
 internal sealed partial class DriverWorkspace
 {
@@ -31,6 +31,8 @@ internal sealed partial class DriverWorkspace
     private readonly Button _template = Command("恢复模板", "DriverTemplate"), _cancel = Command("取消", "StopMethod"),
         _step = Command("单步", "StepMethod"), _continue = Command("继续", "ResumeMethod");
     private readonly Dictionary<DeviceDomain, DriverDraft> _drafts = [];
+    private readonly List<DeviceDomain> _interfaces = [..SimulationRuntime.Domains];
+    private readonly Border _typeEditor = new() { Visible = false, BackgroundColor = StudioUi.Canvas };
     private readonly string _storage;
     private readonly IUiDispatcher _dispatcher;
     private readonly HashSet<int> _points = [];
@@ -85,6 +87,14 @@ internal sealed partial class DriverWorkspace
         void Row(string label,Control field,TextBlock? title=null) => StudioUi.Field(_settings,label,field,title);
         StudioUi.Section(_settings,"instrument","设备接口");
         Row("模拟设备", _contract);
+        _settings.Add(StudioUi.Columns("*,*",
+            ActionButton("定义类型", "DefineType", () => EditType(choose)),
+            ActionButton("导入类型", "ImportType", () =>
+            {
+                if (choose(DriverFile.ImportType, "") is not { } file) return;
+                var spec = LineDefinition.Import(RunPackage.ReadSnapshot(file, LineDefinition.MaxBytes, default));
+                EditType(choose, spec);
+            })));
         Row("驱动标识", _id);
         Row("版本", _version);
         StudioUi.Section(_settings,"into","方法调试");
@@ -109,6 +119,10 @@ internal sealed partial class DriverWorkspace
         _caption.FontSize=15;
         _caption.Foreground=StudioUi.Ink;
         _caption.VerticalAlignment=Alignment.Center;
+        _caption.Observe(Control.BoundsProperty, e =>
+        {
+            if (e.NewValue.Width != e.OldValue.Width) UpdateCaption();
+        });
         var commands=StudioUi.Bar(6);
         _view.Width = 119;
         _view.ToolTipText = "仅本次显示模拟通信帧，结束后恢复脱敏。原始帧不写入归档。";
@@ -120,7 +134,12 @@ internal sealed partial class DriverWorkspace
         _status.Name="MethodStatus";
         var editor=new ScrollViewer {Content=_editor,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};
         var root=StudioUi.Workbench(header,_settings,_caption,editorBar,editor,_traceTitle,commands,_log,_status);
-        Content=new Grid().Add(root,_review);
+        Content=new Grid().Add(root,_review,_typeEditor);
+        _editor.DocumentChanged += InvalidateShare;
+        foreach (var box in new[] { _id, _version, _argument, _baud, _timeout })
+            box.Observe(TextBox.TextProperty, _ => InvalidateShare());
+        foreach (var combo in new[] { _method, _fault, _transport, _end })
+            combo.SelectionChanged += (_,_) => InvalidateShare();
         _contract.SelectionChanged += (_, _) => Switch();
         _method.SelectionChanged += (_, _) =>
         {
@@ -150,7 +169,7 @@ internal sealed partial class DriverWorkspace
     {
         int index = _contract.SelectedIndex;
         if (_loading || index < 0 || Busy) return;
-        var next = SimulationRuntime.Domains[index];
+        var next = _interfaces[index];
         if (next == _domain) return;
         try
         {
@@ -159,7 +178,7 @@ internal sealed partial class DriverWorkspace
         }
         catch (Exception error)
         {
-            _dispatcher.TryPost(() => _contract.SelectedIndex = Array.IndexOf(SimulationRuntime.Domains, _domain));
+            _dispatcher.TryPost(() => _contract.SelectedIndex = _interfaces.IndexOf(_domain));
             Status(error.Message, false);
         }
     }
@@ -178,20 +197,31 @@ internal sealed partial class DriverWorkspace
         _loading = true;
         try
         {
-            _domain = draft.Domain;
-            int index = Array.IndexOf(SimulationRuntime.Domains, _domain);
+            var domain = draft.Domain;
+            int index = _interfaces.FindIndex(item => item == domain ||
+                domain.Definition != null && item.Definition == domain.Definition);
+            if (index < 0)
+            {
+                index = _interfaces.Count;
+                _interfaces.Add(domain);
+                _contract.Items = _interfaces.Select(d => d.Definition == null ? d.Title :
+                    d.Title + " · v" + d.Contract.Identity.Version).ToArray();
+            }
+            _domain = _interfaces[index];
             if (_contract.SelectedIndex != index) _contract.SelectedIndex = index;
             _id.Text = draft.Id;
             _version.Text = draft.Release;
             _method.Items = _domain.Primitives.Select(p => p.Title + "    " + p.Method.Name).ToArray();
-            _method.SelectedIndex = Array.IndexOf(_domain.Primitives, draft.Primitive);
+            _method.SelectedIndex = Array.FindIndex(_domain.Primitives, m => m.Method.Name == draft.Method);
             _transport.Items = _domain.Transports.Select(VisualDesk.TransportTitle).ToArray();
             _transport.SelectedIndex = Array.IndexOf(_domain.Transports, draft.Link.Transport);
             _fault.Items = _domain.Faults.Select(Fault).ToArray();
             _fault.SelectedIndex = Array.IndexOf(_domain.Faults, draft.Link.Fault);
             _timeout.Text = draft.Link.TimeoutMs.ToString(CultureInfo.InvariantCulture);
             _baud.Text = draft.Link.Baud.ToString(CultureInfo.InvariantCulture);
+            _end.Items = domain.Definition == null ? ["LF", "CRLF"] : ["LF"];
             _end.SelectedIndex = draft.Link.Terminator == "crlf" ? 1 : 0;
+            _end.IsEnabled = domain.Definition == null;
             _editor.Text = draft.Source;
             _undo = null;
             _points.Clear();
@@ -199,13 +229,20 @@ internal sealed partial class DriverWorkspace
             _view.SelectedIndex = 0;
             _traceTitle.Text = "调试与通信";
             _services.Text = DriverDraft.ServiceHelp(_domain);
-            _caption.Text = draft.Entry + "    /    " + _domain.Service!.Alias + "    v" + _domain.Service.Contract.Version;
+            _caption.ToolTipText = draft.Entry + "    /    " + _domain.Service!.Alias + "    v" + _domain.Service.Contract.Version;
+            UpdateCaption();
             _log.Text = "单击行号设置断点。按 Ctrl+空格查看服务和方法签名。\n每次调试使用独立模拟仪器，调用结束后验证关断并断开。";
             Status("执行方法或验证连接前，请核对脚本来源。");
             UpdateMethod(draft.Input, draft.Settings);
         }
         finally { _loading = false; }
         Refresh();
+    }
+
+    private void UpdateCaption()
+    {
+        var name = SimulationRuntime.Template(_domain) + ".js";
+        _caption.Text = _caption.Bounds.Width is > 0 and < 320 ? name : _caption.ToolTipText ?? name;
     }
 
     private void UpdateMethod(double input, TestValue? settings = null)
@@ -234,7 +271,8 @@ internal sealed partial class DriverWorkspace
         var link = new SimulationLink(transport, Number(_timeout), Number(_baud),
             _end.SelectedIndex == 0 ? "lf" : "crlf", _domain.Faults[_fault.SelectedIndex]);
         return new(_domain.ReaderVersion - 1, _id.Text, _version.Text, _domain.Contract.Identity, link, _editor.Text, Selected.Method.Name,
-            Selected.Input == null ? 0 : VisualDesk.Number(_argument)) { Settings = _readFields?.Invoke() };
+            Selected.Input == null ? 0 : VisualDesk.Number(_argument))
+            { Settings = _readFields?.Invoke(), Definition = _domain.Definition };
     }
 
     private void Guard(Action action)
@@ -252,7 +290,7 @@ internal sealed partial class DriverWorkspace
     private void Refresh()
     {
         _baud.Parent!.Visible = _domain.Transports[_transport.SelectedIndex] == "uart";
-        _end.Parent!.Visible = _domain.Service != TemperatureProbe.Requirement;
+        _end.Parent!.Visible = _domain.Definition != null || _domain.Service != TemperatureProbe.Requirement;
         _settings.IsEnabled = _view.IsEnabled = !Busy;
         foreach (var button in _idle) button.IsEnabled = !Busy;
         _run.Foreground = Busy ? Color.FromRgb(0x425A72) : Color.White;

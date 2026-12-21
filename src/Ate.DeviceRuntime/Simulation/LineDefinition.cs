@@ -13,8 +13,17 @@ namespace Ate.Simulation;
 
 // This is data, not a provider selected by name from an assembly. The only transport is virtual UART.
 internal sealed record LineRegister(string Name, string Unit, double Minimum, double Maximum,
-    double Initial, int Decimals = 0)
+    double Initial, int Decimals = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ReadDigits = 0)
 {
+    internal string FormatReply(double value)
+    {
+        string text = Format(value);
+        int sign = text.StartsWith('-') ? 1 : 0;
+        int digits = text.Length - sign - (Decimals > 0 ? Decimals + 1 : 0);
+        return ReadDigits <= digits ? text : text.Insert(sign, new string('0', ReadDigits - digits));
+    }
+
     internal string Format(double value)
     {
         if (!double.IsFinite(value) || value < Minimum || value > Maximum)
@@ -32,7 +41,7 @@ internal sealed record SineModel(string Frequency, string PeakToPeak);
 internal sealed record LineDefinition(string Id, int Version, string Title, LineRegister[] Registers,
     LineAction[] Actions, SineModel? Sine = null, string OffCode = "0", string OnCode = "1")
 {
-    private const int MaxBytes = 32768;
+    internal const int MaxBytes = 32768;
     private static readonly JsonSerializerOptions Json = new(RunPackage.Strict)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
@@ -86,7 +95,8 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
         {
             if (r == null || !Identifier(r.Name) || !registers.Add(r.Name) ||
                 r.Unit is not ("V" or "A" or "s" or "ms" or "us" or "Hz" or "kHz" or "W" or "Ohm" or "%" or "dB" or "degC" or "m" or "count") ||
-                r.Decimals is < 0 or > 6 || !(r.Minimum >= -1e8 && r.Maximum <= 1e8 && r.Minimum <= r.Maximum))
+                r.Decimals is < 0 or > 6 || r.ReadDigits is < 0 or > 9 ||
+                !(r.Minimum >= -1e8 && r.Maximum <= 1e8 && r.Minimum <= r.Maximum))
                 throw new InvalidDataException($"数值字段 {r?.Name} 的名称、单位、范围或精度无效。");
             r.Format(r.Minimum);
             r.Format(r.Maximum);
@@ -97,7 +107,7 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
         var commands = new HashSet<string>(StringComparer.Ordinal);
         foreach (var a in Actions)
         {
-            if (a == null || !Identifier(a.Name) || !names.Add(a.Name) || !Label(a.Title) || !labels.Add(a.Title) ||
+            if (a == null || !Identifier(a.Name) || a.Name == "selftest" || !names.Add(a.Name) || !Label(a.Title) || !labels.Add(a.Title) ||
                 a.Kind is not ("write" or "fixed" or "read" or "on" or "off" or "status"))
                 throw new InvalidDataException($"动作 {a?.Name} 无效或重名。");
             if (a.Command is not { Length: > 0 and <= 32 } || a.Command.Trim() != a.Command ||

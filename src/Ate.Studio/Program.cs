@@ -148,6 +148,11 @@ return DesktopThread.Run(() =>
         {
             if (kind == DriverFile.Open)
                 return platform.Files.OpenFile(window, new() { Title = "打开驱动草稿", Filters = [new("驱动草稿", "*.atebench")] }).Paths.FirstOrDefault();
+            if (kind == DriverFile.ImportType)
+                return platform.Files.OpenFile(window, new() { Title = "导入设备类型", Filters = [new("设备类型", "*.atedevice")] }).Paths.FirstOrDefault();
+            if (kind == DriverFile.ExportType)
+                return platform.Files.SaveFile(window, new() { Title = "另存设备类型", DefaultName = name + ".atedevice",
+                    DefaultExtension = "atedevice", Filters = [new("设备类型", "*.atedevice")] }).Paths.FirstOrDefault();
             var extension = kind == DriverFile.Pack ? "ateext" : "atebench";
             var label = kind == DriverFile.Pack ? "驱动扩展包" : "驱动草稿";
             return platform.Files.SaveFile(window, new() { Title = "另存" + label, DefaultName = name + "." + extension,

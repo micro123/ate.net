@@ -20,6 +20,25 @@ internal sealed record DriverEdit(DriverDraft Draft,string Method,bool ShareMeth
     }
 
     internal string Signature => DriverDraft.Signature(Draft.Domain.Contract.Methods.Single(m => m.Name == Method));
+    internal string Service
+    {
+        get
+        {
+            string description = DriverDraft.ServiceHelp(Draft.Domain);
+            if (Draft.Definition == null) return description;
+            var type = LineDefinition.Parse(Draft.Definition);
+            var action = type.Method(Method);
+            string mapping = $"{action.Kind}    {JsonSerializer.Serialize(action.Command)}";
+            if (action.Register != null)
+            {
+                var r = type.Register(action.Register);
+                mapping += FormattableString.Invariant($"    {r.Name}  {r.Minimum}..{r.Maximum} {r.Unit}  小数位 {r.Decimals}");
+                if (action.Kind == "read" && r.ReadDigits > 0) mapping += $"    回读整数位 {r.ReadDigits}";
+            }
+            if (action.Kind == "status") mapping += $"    关闭 {type.OffCode}  开启 {type.OnCode}";
+            return description + "\n" + mapping;
+        }
+    }
     private Property? Locate(ObjectExpression table)
     {
         Property? match = null;
@@ -93,15 +112,22 @@ internal sealed partial class StudioShare
             _proposal = operation;
         }
         else if (name == "ate_driver_probe" && fields == 6 && _nextDriver != null &&
-            args.GetProperty("proposal").GetString() == _proposal && _nextDriver.Domain == SimulationRuntime.Meter)
+            args.GetProperty("proposal").GetString() == _proposal &&
+            (_nextDriver.Domain == SimulationRuntime.Meter || _nextDriver.Definition != null))
         {
             if (JobState is "LOCAL_REVIEW_REQUIRED" or "RUNNING" or "STOPPING") return Error("WORKSPACE_BUSY");
             string? fault = args.GetProperty("fault").GetString();
             int timeout = args.GetProperty("timeoutMs").GetInt32();
             if (fault is not ("none" or "late") || timeout is < 100 or > 2000) return Error("OUT_OF_SCOPE");
-            _probe = _nextDriver with { Method=Driver.Method, Link=new("uart",timeout,Fault:fault), Input=0, Settings=null };
-            _probe.Check();
+            var probe = _nextDriver with { Method=Driver.Method,
+                Link=new("uart",timeout,_nextDriver.Link.Baud,Fault:fault),
+                Input=_nextDriver.Definition == null ? 0 : _nextDriver.Input, Settings=null };
+            probe.Check();
+            _probe = probe;
             ProbeDescription = $"虚拟 UART    {Driver.Method}    {fault}    {timeout} ms";
+            if (probe.Definition != null)
+                ProbeDescription += $"    {probe.Link.Baud} baud · LF    {LineDefinition.Parse(probe.Definition).Method(Driver.Method).Command}" +
+                    (probe.Primitive.Input == null ? "" : $"    {probe.Input:R} {probe.Primitive.Unit}");
             _job = operation;
         }
         else return Error("INVALID_EDIT");

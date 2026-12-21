@@ -9,7 +9,8 @@
       "Minimum": 0.000001,
       "Maximum": 100000,
       "Initial": 1000,
-      "Decimals": 6
+      "Decimals": 6,
+      "ReadDigits": 8
     },
     {
       "Name": "amplitude",

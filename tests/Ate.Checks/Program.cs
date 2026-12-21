@@ -30,6 +30,8 @@ return DesktopThread.Run(() =>
         if (args.Contains("--remote-debug")) { StationChecks.DebugRemote(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--remote")) { StationChecks.Remote(root).GetAwaiter().GetResult(); return 0; }
         if (args is ["--studio-mcp",var adapter]) { VisualChecks.StudioMcp(root,adapter).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--custom-mcp-http",var deviceAdapter])
+        { VisualChecks.CustomMethod(root,deviceAdapter,true).GetAwaiter().GetResult(); return 0; }
         if (args is ["--studio-mcp-http",var httpAdapter])
         { VisualChecks.StudioMcpHttp(root,httpAdapter).GetAwaiter().GetResult(); return 0; }
         if (args is ["--studio-mcp-http-ui",..])
@@ -61,6 +63,7 @@ return DesktopThread.Run(() =>
         if (args.Contains("--test-data")) { VisualChecks.TestData(root); return 0; }
         if (args.Contains("--runner-core")) { StationChecks.Core(root); return 0; }
         if (args.Contains("--device-project")) { StationChecks.DeviceProject(root).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--custom-device-desktop")) { StationChecks.CustomDeviceDesktop(root,args); return 0; }
         if (args.Contains("--custom-devices")) { StationChecks.CustomDevices(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--device-module")) { StationChecks.DeviceModule(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--standard-instruments")) { StationChecks.StandardInstruments(root).GetAwaiter().GetResult(); return 0; }

@@ -41,9 +41,7 @@ internal static class SimulationWorker
             if (snapshot.Driver is { } driver)
             {
                 SimulationRuntime.Install();
-                if (snapshot.Project != null || driver.Domain != SimulationRuntime.Meter ||
-                    driver.Link.Transport != "uart" || driver.Link.Fault is not ("none" or "late") ||
-                    driver.Link.TimeoutMs is < 100 or > 2000) return 3;
+                if (!snapshot.ApprovedProbe()) return 3;
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
                 deadline.CancelAfter(TimeSpan.FromSeconds(25));
                 var report = await new DriverProbe(driver).RunAsync(Environment.CurrentDirectory,false,deadline.Token);
@@ -72,12 +70,34 @@ internal static class SimulationWorker
         catch { return 3; }
     }
 
-    internal sealed record SimulationInput(VisualProject? Project,string Station,DriverDraft? Driver,bool Evidence);
+    internal sealed record Approval(string Revision, string Digest, string Method, double Value, string Fault, int Timeout)
+    {
+        internal static Approval Freeze(string revision, DriverDraft draft) =>
+            new(revision,PluginPackage.Hash(new { revision, draft }),draft.Method,draft.Input,draft.Link.Fault,draft.Link.TimeoutMs);
+    }
+
+    internal sealed record SimulationInput(VisualProject? Project,string Station,DriverDraft? Driver,bool Evidence,Approval? Grant = null)
+    {
+        internal bool ApprovedProbe()
+        {
+            try
+            {
+                if (Project != null || Evidence || Driver == null || Grant == null || !Guid.TryParseExact(Grant.Revision,"N",out _) ||
+                    Driver.Link is not { Transport:"uart",Terminator:"lf",Fault:"none" or "late",TimeoutMs:>=100 and <=2000 } ||
+                    Driver.Settings != null || (Driver.Definition == null && Driver.Domain != SimulationRuntime.Meter) ||
+                    Approval.Freeze(Grant.Revision,Driver) != Grant) return false;
+                Driver.Check();
+                return true;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { return false; }
+        }
+    }
     internal sealed record Outcome(string State,TrialEvidence? Details = null);
 
     internal static async Task<Outcome> Run(SimulationInput snapshot,CancellationToken token)
     {
-        if (snapshot.Driver == null && (snapshot.Project == null || !Allowed(snapshot.Project))) return new("UNSUPPORTED_RUN");
+        if (snapshot.Driver == null ? snapshot.Project == null || !Allowed(snapshot.Project) : !snapshot.ApprovedProbe())
+            return new("UNSUPPORTED_RUN");
         string root = Path.Combine(Path.GetTempPath(),"Ate.Studio.Simulations");
         string directory = Path.Combine(root,Guid.NewGuid().ToString("N"));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);

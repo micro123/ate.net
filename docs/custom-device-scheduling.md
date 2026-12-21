@@ -1,6 +1,6 @@
 # 自定义设备在测试中的使用与调度
 
-**讨论稿 · 待独立评审**。沿用[设备工程](device-project-design.md)和[动态工位](dynamic-stations.md)。下文的非标准设备定义、“使用设备”块及通道共享属于拟议功能，首轮只做仿真。
+**D1、D2 已通过[独立设计评审](design-review-cycle.md#非标准设备独立评审)**。沿用[设备工程](device-project-design.md)和[动态工位](dynamic-stations.md)。当前的仿真入口及限制见[非标准设备上手](custom-devices.md)。下文的“使用设备”块及通道共享仍为拟议功能。
 
 阶段定义、包格式和独立验收条件见[非标准设备设计](custom-device-design.md)。D1、D2 沿用整程独占，文中的分段和通道功能分别属于 D3、D4。以下操作是目标交互，实际支持情况以分期验收为准。
 

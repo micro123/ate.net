@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ate;
 using Ate.Collaboration;
 using Ate.DataFiles;
+using Ate.Simulation;
 using Ate.Visual;
 
 internal static partial class VisualChecks
@@ -27,7 +28,6 @@ internal static partial class VisualChecks
         Check(nodes.GetArrayLength() == 8, "frozen project");
         var change = new { version,operation="proposal",node="test",low=4.9,high=5.05 };
         const string propose = "ate_test_propose";
-        string State(JsonElement result) => result.GetProperty("state").GetString()!;
         Check(State(await client.Call(propose,change)) == "LOCAL_REVIEW_REQUIRED" &&
             State(await client.Call(propose,change)) == "LOCAL_REVIEW_REQUIRED" && session.Description.Contains("放宽"),"review and retry");
         Check((await client.Call(propose,change with { low=4.8 })).GetProperty("code").GetString() == "OPERATION_CONFLICT","operation conflict");
@@ -137,7 +137,65 @@ internal static partial class VisualChecks
         Ate.Simulation.DriverDraft? replaced = null;
         replace.DecideDriver("replace",true,draft => replaced=draft);
         Check(replaced==existing with {Source=existing.Source.Replace(member,code,StringComparison.Ordinal)},"only selected method changed");
+        await CustomMethod(root,adapter);
         Console.WriteLine("Studio MCP stdio, local review, retries, isolated simulation, cancellation, versioned data sharing passed");
+    }
+
+    private static string State(JsonElement result) => result.GetProperty("state").GetString()!;
+
+    internal static async Task CustomMethod(string root,string adapter,bool http=false)
+    {
+        var spec = LineDefinition.Import(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"Fixtures","Devices","fy3900.atedevice")));
+        var draft = DriverDraft.New(spec.Domain) with { Method="setFrequency", Input=2000 };
+        using var share = new StudioShare(root,()=>{},driver:new DriverEdit(draft,draft.Method,true));
+        IToolCaller client;
+        if (http)
+        {
+            var (url,token) = await StartHttp(share,adapter);
+            var peer = new HttpPeer(url,token);
+            client = peer;
+            Check((await ApproveHttp(share,peer)).Contains("ate_driver_probe"),"selected method over HTTP");
+        }
+        else
+        {
+            var stdio = new Adapter(adapter,share);
+            client = stdio;
+            await stdio.Initialize();
+            share.Approve();
+        }
+        using var connection = client;
+        var version = (await client.Call("ate_context",new {})).GetProperty("version").GetString()!;
+        var selection = await client.Call("ate_read",new {version});
+        Check(selection.GetProperty("service").GetString()!.Contains("WMF") &&
+            !selection.GetRawText().Contains("WMN") && !selection.GetRawText().Contains("setAmplitude"), "single mapping only");
+        var proposal = new { version, operation="custom",method=draft.Method,
+            expected=selection.GetProperty("expected").GetString(),
+            source="setFrequency(input) { transport.exchange('WMF' + input.frequency.toFixed(6)); return {}; }" };
+        Check(State(await client.Call("ate_driver_propose",proposal))=="LOCAL_REVIEW_REQUIRED", "custom method proposal");
+        var probe = new { version,operation="test",method=draft.Method,proposal="custom",fault="none",timeoutMs=1750 };
+        Check((await client.Call("ate_driver_probe",probe with {method="enable"})).GetProperty("code").GetString()=="OUT_OF_SCOPE",
+            "not authorized for another action");
+        Check(State(await client.Call("ate_driver_probe",probe))=="LOCAL_REVIEW_REQUIRED" &&
+            share.ProbeDescription!.Contains("2000 Hz") && share.ProbeDescription.Contains("WMF"),"nonzero approved argument");
+        share.DecideJob("test",true);
+        await share.Worker.WaitAsync(TimeSpan.FromSeconds(40));
+        Check(share.JobState=="PASS","typed candidate simulation "+share.JobState);
+        var frozen = new SimulationWorker.SimulationInput(null,"A",draft,false,SimulationWorker.Approval.Freeze(version,draft));
+        Check(frozen.ApprovedProbe(),"exact approval");
+        foreach (var changed in new[] { draft with { Input=1 }, draft with { Source=draft.Source+" " },
+            draft with { Method="enable" }, draft with { Link=new("uart",500,Fault:"late") },
+            draft with { Definition=draft.Definition!.Replace("WMF","ABC") } })
+            Check(!(frozen with { Driver=changed }).ApprovedProbe(),"stale approval");
+        DriverDraft? applied = null;
+        share.DecideDriver("custom",true,d=>applied=d);
+        Check(applied == draft with { Source=draft.Source.Replace(selection.GetProperty("source").GetString()!,proposal.source) },
+            "only selected method applied");
+        if (http)
+        {
+            share.Dispose();
+            await share.Completion.WaitAsync(TimeSpan.FromSeconds(6));
+        }
+        Console.WriteLine($"MCP {(http ? "HTTP" : "stdio")} · selected custom method, mapping, nonzero input, isolated probe, stale approvals and apply passed");
     }
 
     private sealed class Adapter : IToolCaller

@@ -6,6 +6,11 @@ using SimpleSharp.Gui.Rendering;
 
 namespace Ate;
 
+internal sealed class EditableRows : Panel
+{
+    internal void Remove(Control row) => RemoveChild(row);
+}
+
 // Shared appearance for native Studio controls created outside the .gui layouts.
 internal static class StudioUi
 {

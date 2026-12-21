@@ -68,7 +68,7 @@ internal sealed class LineSimulator
     internal int ReplyLength(LineAction action) => Payload(action).Length + 1;
     private string Payload(LineAction a) => a.Kind switch
     {
-        "read" => Definition.Register(a.Register!).Format(_values[a.Register!]),
+        "read" => Definition.Register(a.Register!).FormatReply(_values[a.Register!]),
         "status" => Enabled ? Definition.OnCode : Definition.OffCode,
         _ => ""
     };
@@ -164,7 +164,7 @@ internal sealed class LinePolicy(IByteExchangeService wire, LineSimulator simula
                     var field = _definition.Register(action.Register!);
                     var value = double.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
                         CultureInfo.InvariantCulture);
-                    if (field.Format(value) != text) throw new IOException("读数精度不符。");
+                    if (field.FormatReply(value) != text) throw new IOException("读数格式与声明不符。");
                     result.Add(field.Name, TestValue.Numeric(value, field.Unit));
                     break;
                 case "status":
