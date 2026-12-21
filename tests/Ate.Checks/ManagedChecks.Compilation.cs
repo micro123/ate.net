@@ -67,6 +67,7 @@ internal static partial class ManagedChecks
             Flow = edited.Flow.Replace("bench.SetVoltage", "bench.Main_rail.SetVoltage").Replace("bench.Measure", "bench.Dmm2.Measure"),
             Items = edited.Items.Replace("CheckOutputAsync", "CheckDc_12Async")
         };
+        CheckEditorSession(source, edited);
         var derived = ManagedCompiler.Build(edited, default);
         Check(derived.Sdk.DllHash != image.Sdk.DllHash && derived.BindingHash != image.BindingHash &&
             derived.SdkSource.Contains("IMultimeter Dmm2") && derived.SdkSource.Contains("CheckDc_12Async"), "SDK regeneration");

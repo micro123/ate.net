@@ -22,6 +22,7 @@ internal static partial class ManagedChecks
     internal static void Run(string root, string output, string[] args)
     {
         var source = Templates.Managed();
+        if (args.Contains("--editor-performance")) { EditorPerformance(source); return; }
         var image = ManagedCompiler.Build(source, default);
         Check(image == ManagedCompiler.Build(source, default), "non-deterministic build");
         Check(image.SdkSource.Contains("IVoltageSource Supply") && image.SdkSource.Contains("CheckOutputAsync") &&

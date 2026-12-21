@@ -11,6 +11,7 @@ public sealed partial class ConsoleViewModel
     [Observable] private int _diagnosticId;
     public ManagedDiagnostic[] ManagedDiagnostics { get; private set; } = [];
     private ScriptProject? _managedDraft;
+    private ManagedCompiler.EditorSession? _managedEditor;
     private CancellationTokenSource? _liveCheck;
     public string ScriptLanguage => ManagedProject ? "仅仿真    /    C# 12" : "仅仿真    /    JavaScript";
     public string CheckCaption => ManagedProject ? "编译" : "检查";
@@ -19,13 +20,13 @@ public sealed partial class ConsoleViewModel
         : "支持 js、json、txt 与 csv。目录以 / 结尾时保留原文件名。";
 
     internal string[] CompleteManaged(int index, string prefix, int start) =>
-        ManagedCompiler.Complete(_scripts!, index, start, prefix);
+        ManagedCompiler.Complete(_scripts!, index, start, prefix, _managedEditor);
 
     [Command] private void GoToDefinition() => EditorRequested?.Invoke("definition");
     [Command] private void ShowSignature() => EditorRequested?.Invoke("signature");
     internal ManagedCompiler.SymbolTarget? InspectManaged(int position) =>
         ManagedProject && _scripts != null && IsScript(DocumentName)
-            ? ManagedCompiler.Inspect(_scripts, _scriptIndex, position) : null;
+            ? ManagedCompiler.Inspect(_scripts, _scriptIndex, position, _managedEditor) : null;
 
     private static string ManagedHelp(int index) => index switch
     {
@@ -89,6 +90,7 @@ public sealed partial class ConsoleViewModel
         bool change = _managedDraft?.CSharp != _scripts?.CSharp;
         bool binding = change || _managedDraft?.Lab != _scripts?.Lab;
         _managedDraft = _scripts;
+        if (binding) _managedEditor = _scripts?.CSharp == true ? new() : null;
         if (change)
         {
             OnPropertyChanged(nameof(ScriptLanguage));
@@ -104,6 +106,7 @@ public sealed partial class ConsoleViewModel
         }
         SetManagedDiagnostics([]);
         var draft = _scripts;
+        var editor = _managedEditor;
         if (binding)
         {
             try { ManagedSdkSource = ManagedSdk.Generate(ManagedContract.Bind(LabPlan.Parse(draft.Lab!))); }
@@ -119,7 +122,7 @@ public sealed partial class ConsoleViewModel
             try
             {
                 await Task.Delay(450, token);
-                ManagedCompiler.Diagnose(draft, token);
+                ManagedCompiler.Diagnose(draft, token, editor);
                 rows = [];
             }
             catch (OperationCanceledException) { return; }

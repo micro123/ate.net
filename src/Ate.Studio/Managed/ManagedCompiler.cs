@@ -27,7 +27,7 @@ internal sealed class ManagedCompileError(ManagedDiagnostic[] rows) : Exception(
     internal ManagedDiagnostic[] Diagnostics => rows;
 }
 
-internal static class ManagedCompiler
+internal static partial class ManagedCompiler
 {
     private static readonly CSharpModuleOptions Options = new()
     {
@@ -39,7 +39,7 @@ internal static class ManagedCompiler
         PreserveInputOrder = true
     };
     private static readonly Lazy<(ImmutableArray<CSharpReference> References, string Digest)> Platform = new(ReadReferences);
-    private sealed record Sdk(string Code, ManagedBinary Binary, ImmutableArray<CSharpReference> References, CSharpCompilation Compilation);
+    internal sealed record Sdk(string Code, ManagedBinary Binary, ImmutableArray<CSharpReference> References, CSharpCompilation Compilation);
     private static Sdk? _sdk;
 
     private static (ImmutableArray<CSharpReference>, string) ReadReferences()
@@ -71,9 +71,22 @@ internal static class ManagedCompiler
         return sdk;
     }
 
-    private static CSharpCompilation Compile(ScriptProject source, bool driver, Sdk sdk, CancellationToken token) =>
-        CSharpCompiler.Analyze(Options with { AssemblyName = driver ? "Meter" : "LoadSweep" },
-            ManagedImage.Sources(source, driver).Select(p => new CSharpSource(p.Key, p.Value)).ToArray(), sdk.References, token);
+    private static CSharpModuleOptions Profile(bool driver) =>
+        Options with { AssemblyName = driver ? "Meter" : "LoadSweep" };
+
+    private static CSharpSource[] Files(ScriptProject source, bool driver) =>
+        ManagedImage.Sources(source, driver).Select(p => new CSharpSource(p.Key, p.Value)).ToArray();
+
+    private static CSharpCompilation Compile(ScriptProject source, bool driver, Sdk sdk, CancellationToken token,
+        EditorSession? editor) => editor == null
+            ? CSharpCompiler.Analyze(Profile(driver), Files(source, driver), sdk.References, token)
+            : editor.Update(source, driver, sdk, token);
+
+    private static (ManagedContract Contract, Sdk Sdk) Bind(string lab, bool instrument, CancellationToken token)
+    {
+        var contract = ManagedContract.Bind(LabPlan.Parse(lab));
+        return (contract, Generate(contract, instrument, token));
+    }
 
     private static IEnumerable<ManagedDiagnostic> Problems(IEnumerable<Diagnostic> diagnostics)
     {
@@ -184,19 +197,18 @@ internal static class ManagedCompiler
         }
     }
 
-    internal static void Diagnose(ScriptProject source, CancellationToken token) => Analyze(source, token, false);
+    internal static void Diagnose(ScriptProject source, CancellationToken token, EditorSession? editor = null) =>
+        Analyze(source, token, false, editor);
 
     private static (ManagedContract Contract, Sdk Sdk, CSharpCompilation Driver, CSharpCompilation Procedure, string Meter, string Flow)
-        Analyze(ScriptProject source, CancellationToken token, bool instrument)
+        Analyze(ScriptProject source, CancellationToken token, bool instrument, EditorSession? editor = null)
     {
         token.ThrowIfCancellationRequested();
         if (!source.CSharp) throw new InvalidDataException("请先选择 C# 工程。");
         source.CheckSize();
-        var lab = LabPlan.Parse(source.Lab!);
-        var contract = ManagedContract.Bind(lab);
-        var sdk = Generate(contract, instrument, token);
-        var driver = Compile(source, true, sdk, token);
-        var procedure = Compile(source, false, sdk, token);
+        var (contract, sdk) = editor?.Binding(source.Lab!, token) ?? Bind(source.Lab!, instrument, token);
+        var driver = Compile(source, true, sdk, token, editor);
+        var procedure = Compile(source, false, sdk, token, editor);
         ThrowErrors(Problems(driver.GetDiagnostics(token)).Concat(Problems(procedure.GetDiagnostics(token))));
         ThrowErrors(Rules(driver, token).Concat(Rules(procedure, token)));
         var meter = Entry(driver, "IMeterDriver", token);
@@ -221,16 +233,15 @@ internal static class ManagedCompiler
         return image;
     }
 
-    private static SemanticModel EditorModel(ScriptProject source, int index, out Sdk sdk)
+    private static SemanticModel EditorModel(ScriptProject source, int index, EditorSession? editor, out Sdk sdk)
     {
         source.CheckSize();
-        var contract = ManagedContract.Bind(LabPlan.Parse(source.Lab!));
-        sdk = Generate(contract, false, default);
+        sdk = (editor?.Binding(source.Lab!, default) ?? Bind(source.Lab!, false, default)).Sdk;
         string path = source.FileName(index);
         bool driver = index == 0 || path.StartsWith("drivers/", StringComparison.Ordinal);
-        var compilation = Compile(source, driver, sdk, default);
+        var compilation = Compile(source, driver, sdk, default, editor);
         var tree = compilation.SyntaxTrees.Single(t => t.FilePath == path);
-        return compilation.GetSemanticModel(tree);
+        return editor?.Model(compilation, tree) ?? compilation.GetSemanticModel(tree);
     }
 
     internal sealed record SymbolTarget(string Signature, string? File, int Offset, int Length);
@@ -242,15 +253,15 @@ internal static class ManagedCompiler
             new(signature, location.SourceTree!.FilePath, location.SourceSpan.Start, location.SourceSpan.Length);
     }
 
-    internal static SymbolTarget? EntrySource(ScriptProject source, bool driver, string entry)
+    internal static SymbolTarget? EntrySource(ScriptProject source, bool driver, string entry, EditorSession? editor = null)
     {
-        var assembly = EditorModel(source, driver ? 0 : 2, out _).Compilation.Assembly;
+        var assembly = EditorModel(source, driver ? 0 : 2, editor, out _).Compilation.Assembly;
         return assembly.GetTypeByMetadataName(entry) is { } symbol ? SourceTarget(symbol, entry) : null;
     }
 
-    internal static SymbolTarget? Inspect(ScriptProject source, int index, int position)
+    internal static SymbolTarget? Inspect(ScriptProject source, int index, int position, EditorSession? editor = null)
     {
-        var model = EditorModel(source, index, out var sdk);
+        var model = EditorModel(source, index, editor, out var sdk);
         var root = model.SyntaxTree.GetRoot();
         var token = root.FindToken(Math.Clamp(position, 0, root.FullSpan.End));
         if (!token.IsKind(CsKind.IdentifierToken) && position > 0)
@@ -272,9 +283,9 @@ internal static class ManagedCompiler
         return SourceTarget(symbol, signature);
     }
 
-    internal static string[] Complete(ScriptProject source, int index, int position, string prefix)
+    internal static string[] Complete(ScriptProject source, int index, int position, string prefix, EditorSession? editor = null)
     {
-        var model = EditorModel(source, index, out _);
+        var model = EditorModel(source, index, editor, out _);
         var tree = model.SyntaxTree;
         var token = tree.GetRoot().FindToken(Math.Max(0, position - 1));
         var access = token.Parent?.AncestorsAndSelf().OfType<MemberAccessExpressionSyntax>()

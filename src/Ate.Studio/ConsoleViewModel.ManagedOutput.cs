@@ -49,7 +49,7 @@ public sealed partial class ConsoleViewModel
         else if (SelectedOutput is 2 or 3) StudioAction(() =>
         {
             var row = ManagedOutputRows[SelectedOutput - 1];
-            var target = ManagedCompiler.EntrySource(_scripts, SelectedOutput == 2, row.Entry);
+            var target = ManagedCompiler.EntrySource(_scripts, SelectedOutput == 2, row.Entry, _managedEditor);
             int index = target?.File == null ? -1 : FileIndex(target.File);
             if (target == null || index < 0)
                 throw new InvalidDataException("当前工程中找不到入口 " + row.Entry);

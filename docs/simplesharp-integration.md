@@ -2,6 +2,22 @@
 
 本文记录[迁移前评估](simplesharp-extraction-assessment.md)后完成的六个阶段。框架仓库的使用说明见 `docs/code-editor.md`、`docs/csharp-scripting.md` 和 `docs/measurement-and-test-components.md`。两个仓库需要配套构建。部署时用同一次发布的完整目录，保持托管程序集和原生 ABI 一致。
 
+## 本轮性能复验
+
+Windows x64、.NET 10、Release 下，Studio 为每个编辑会话分别保留驱动与测试过程的语义快照。台架绑定变化时更新引用。正式构建和调试插桩保持独立。运行以下命令可对照同一进程内每次重新分析与复用会话的开销。
+
+```powershell
+$env:DOTNET_TieredCompilation = "0"
+dotnet run --project tests/Ate.Checks -c Release -- --managed --editor-performance
+Remove-Item Env:DOTNET_TieredCompilation
+```
+
+过程侧 16 个文件，交替执行两条路径。预热两批后取九批平均单次耗时的中位数。本机一次对照中，补全 757 → 8.8 µs，签名查询 766 → 4.9 µs，编辑后诊断及规则检查 3.86 → 2.69 ms。未计入输入防抖和 UI 调度。另一次 `--monitor` 观察到离屏 200 万点跳转及 12 次缩放共 15.8 ms。原始输出和测试文件未提交。
+
+- 已检查并发查询与后台诊断、切换台架、取消、调试及编译产物一致性。16 份设备模板导出内容摘要一致。配套框架的对照数据见 SimpleSharp 仓库 `docs/component-performance.md`。
+- **未处理项**包括首次全量编译、跨文件语义检查剩余开销、真实子进程启动和往返延迟。Studio 仍执行每文件 64 KiB 的产品限制。
+- **本轮未测试**包括最终修订的全套应用回归、重新打包后的独立安装和版本升级回滚、跨平台与 ARM64、真实仪器和串口、GPU、系统输入法、长时间运行以及冷启动分位数。下文既有部署记录仅代表此前对应版本。
+
 ## 从设备契约导出声明
 
 在 Windows 的 Studio 目录运行以下命令。命令行不需要连接仪器。第二、三条命令示例要求输出子目录尚不存在。
