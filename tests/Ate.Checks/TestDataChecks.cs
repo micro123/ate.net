@@ -6,6 +6,31 @@ using Ate.Visual;
 
 internal static partial class VisualChecks
 {
+    // Read an independent Runner installation's one-batch result on the test host.
+    internal static async Task VerifyBatch(string storage)
+    {
+        var archive = new RunArchive(storage);
+        var index = await archive.SearchAsync("");
+        using var data = new PortableData(Directory.EnumerateFiles(storage, "*.atedata", SearchOption.AllDirectories).Single());
+        data.Verify(default);
+        Check(index.Rows.Length > 0 && index.Unavailable == 0 && data.Stations.Length == index.Rows.Length,
+            "portable data and local history have the same completed stations");
+        foreach (var row in index.Rows)
+        {
+            var station = data.Stations.Single(s => s.Summary.Key == row.Key);
+            var record = await archive.ReadAsync(row.Key);
+            Check(row is { Complete: true, Simulation: true } && record.ReportVerified && record.IntegrityVerified &&
+                station.ReportVerified && station.Summary.Station == row.Station && station.Summary.Serial == row.Serial &&
+                station.Summary.Verdict == row.Verdict, "station result and report " + row.Station);
+            Check(station.Log.Complete && station.Log.Kept > 0 && station.Series.Sum(series => series.Count) > 0,
+                "complete event log and measurements " + row.Station);
+        }
+        int events = data.Timeline().Count();
+        Check(events == data.Stations.Sum(s => s.Log.Kept), "combined log count");
+        Console.WriteLine($"Verified {index.Rows.Length} stations, {events} events and " +
+            $"{data.Stations.Sum(s => s.Series.Sum(series => series.Count))} samples from the installed Runner.");
+    }
+
     internal static void TestData(string root)
     {
         Directory.CreateDirectory(root);

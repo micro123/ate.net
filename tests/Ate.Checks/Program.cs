@@ -53,6 +53,11 @@ return DesktopThread.Run(() =>
                 VisualChecks.TemperaturePreview(root,templateFile,args.Contains("--capture"));
             return 0;
         }
+        if (args is ["--verify-batch", var batchStorage])
+        {
+            VisualChecks.VerifyBatch(batchStorage).GetAwaiter().GetResult();
+            return 0;
+        }
         if (args.Contains("--test-data")) { VisualChecks.TestData(root); return 0; }
         if (args.Contains("--runner-core")) { StationChecks.Core(root); return 0; }
         if (args.Contains("--device-project")) { StationChecks.DeviceProject(root).GetAwaiter().GetResult(); return 0; }
