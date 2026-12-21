@@ -123,6 +123,8 @@ $runner = python3 tools/deploy.py locate ./build/validation/runner-home
 
 以 Git 提交号作为版本时，`--check-revision` 会在写入两个 ZIP 前核对应用和托管依赖的 Windows 产品版本。正式交付前先提交宿主源码，再构建和发布。若本地验收包含未提交改动，使用 `--version "$(git rev-parse --short HEAD)-local" --check-revision`。此时提交号只标识构建基线，以实际 ZIP 的 SHA-256 区分各次产物。使用其他自定义版本标签时省略此选项。
 
+需要缩短 Studio 首次编译 C# 的等待时间时，可在带目标 RID 的 Studio 发布命令后加 `-p:SimpleSharpPrecompileRoslyn=true`。这会使用 ReadyToRun 预编译两个 Roslyn 程序集，需要相应的运行时包和交叉编译工具，分发包会增大。默认关闭。Runner 不需要这些编译器程序集。实测与复现命令见[组件复验](docs/simplesharp-integration.md)。
+
 默认发布目录被占用时，可复用原编译输出，把 `dotnet publish` 的输出单独放在 `<publish-root>/Ate.Studio/release_win-x64` 与 `<publish-root>/Ate.Runner/release`。用 `pack --publish-root <publish-root> --output <zip-directory>` 分别指定发布文件和压缩包根目录，替换尖括号中的占位符。运行带 `--published` 的专项测试时，将环境变量 `ATE_RUNNER_EXE` 设为该目录下 Runner 可执行文件的完整路径。部署复验可传 `--deployment --win32 --distribution=<zip-directory> --previous=<previous-zips> --legacy=<old-run-package>`，后两项分别指定旧版归档目录和对应旧版运行包。
 
 首次安装使用空目录，后续安装同一产品时复用该目录。工具在切换前校验全部文件并更新 active.json。使用 locate 给出的可执行文件启动，在下次启动时生效。安装另一版本后可用 `python3 tools/deploy.py rollback ./build/validation/runner-home` 切回上一版，再次 locate。Studio 用其自己的目录。该流程不改变运行包、已启动的进程和用户数据。回退应用前应保留匹配的工程和运行包，旧应用不保证支持新增字段。

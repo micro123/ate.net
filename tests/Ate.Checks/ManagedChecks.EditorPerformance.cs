@@ -3,6 +3,52 @@ using System.Diagnostics;
 
 internal static partial class ManagedChecks
 {
+    // One fresh build and one real Studio worker per invocation. The built-in
+    // sweep exchanges only simulated values. No device, project or disk cache.
+    private static async Task StartupPerformance(ScriptProject source)
+    {
+        long start = Stopwatch.GetTimestamp();
+        var image = ManagedCompiler.Build(source, default);
+        var build = Stopwatch.GetElapsedTime(start);
+        const int warmup = 4, points = 64;
+        var run = new ManagedStart(image, "A", "PERF", 5, Enumerable.Repeat(0.5, warmup + points).ToArray(), null);
+        var times = new double[points * 4];
+        long stopping;
+        TimeSpan ready;
+        start = Stopwatch.GetTimestamp();
+        await using (var worker = new ManagedWorker(null))
+        {
+            var call = await worker.Next(run, 0, default);
+            ready = Stopwatch.GetElapsedTime(start);
+            Check(call is { Kind: "supply", Values: [5] }, "initial supply request");
+            for (int i = -warmup; i < points; ++i)
+            {
+                async Task<ManagedCall> Reply(int offset, double value)
+                {
+                    long begin = Stopwatch.GetTimestamp();
+                    var next = await worker.Next(null, value, default);
+                    if (i >= 0) times[i * 4 + offset] = Stopwatch.GetElapsedTime(begin).TotalMicroseconds;
+                    return next;
+                }
+                Check(await Reply(0, i == -warmup ? 0 : 1) is { Kind: "load", Values: [0.5] }, "load request");
+                Check((await Reply(1, 0)).Kind == "query:MEAS:VOLT?", "voltage query");
+                Check((await Reply(2, 5)).Kind == "query:MEAS:CURR?", "current query");
+                Check(await Reply(3, 0.5) is { Kind: "check:Output", Values: [5, 0.5, 2.5] }, "power check");
+            }
+            Check((await worker.Next(null, 1, default)).Kind == "done", "worker did not finish");
+            stopping = Stopwatch.GetTimestamp();
+        }
+        var stop = Stopwatch.GetElapsedTime(stopping);
+        Array.Sort(times);
+        using var process = Process.GetCurrentProcess();
+        Console.WriteLine(FormattableString.Invariant($"build_ms\t{build.TotalMilliseconds:F3}\t{image.Procedure.DllHash}\t{image.Procedure.PdbHash}"));
+        Console.WriteLine(FormattableString.Invariant($"ready_ms\t{ready.TotalMilliseconds:F3}"));
+        Console.WriteLine(FormattableString.Invariant($"reply_p50_us\t{times[times.Length / 2]:F2}"));
+        Console.WriteLine(FormattableString.Invariant($"reply_p95_us\t{times[(int)Math.Ceiling(times.Length * 0.95) - 1]:F2}"));
+        Console.WriteLine(FormattableString.Invariant($"stop_ms\t{stop.TotalMilliseconds:F3}"));
+        Console.WriteLine($"peak_bytes\t{process.PeakWorkingSet64}");
+    }
+
     private static void CheckEditorSession(ScriptProject source, ScriptProject rebound)
     {
         var session = new ManagedCompiler.EditorSession();
@@ -26,6 +72,7 @@ internal static partial class ManagedChecks
 
         Diagnose(original, false);
         Diagnose(broken, true);
+        CheckDiagnosticInvalidation(original, renamed, rebound, session);
         Reject<OperationCanceledException>(() => ManagedCompiler.Diagnose(original, new(true), session), "cancelled editor analysis");
         Diagnose(rebound, false);
         Diagnose(source, false);
@@ -47,6 +94,48 @@ internal static partial class ManagedChecks
         Console.WriteLine("Managed editor snapshot, rebind, cancellation, simultaneous diagnostics and symbol queries passed.");
     }
 
+    private static void CheckDiagnosticInvalidation(ScriptProject original, ScriptProject renamed,
+        ScriptProject rebound, ManagedCompiler.EditorSession session)
+    {
+        static ManagedDiagnostic[] Errors(ScriptProject project, ManagedCompiler.EditorSession? current)
+        {
+            try { ManagedCompiler.Diagnose(project, default, current); }
+            catch (ManagedCompileError error) { return error.Diagnostics; }
+            throw new InvalidOperationException("A stale editor result hid a compilation error.");
+        }
+        ManagedDiagnostic[] Compare(ScriptProject project, string? code = null)
+        {
+            var fresh = Errors(project, null);
+            Check(fresh.Length > 0 && (code == null || fresh[0].Code == code) &&
+                Errors(project, session).SequenceEqual(fresh) && Errors(project, session).SequenceEqual(fresh),
+                "editor must reproduce fresh diagnostics including their order and physical source spans");
+            return fresh;
+        }
+
+        const string caller = "public static class Caller { public static int Use() => Helper.Read(); }";
+        ManagedCompiler.Diagnose(original.AddFile("lib/Caller.cs", caller), default, session);
+        var errors = Compare(renamed.AddFile("lib/Caller.cs", caller), "CS0117");
+        Check(errors[0].File == "lib/Caller.cs", "changed dependency failed to invalidate the unedited caller");
+        ManagedCompiler.Diagnose(original, default, session);
+        var rule = original.AddFile("drivers/Rule.cs", "public class Rule { public int Count => System.Environment.ProcessorCount; }");
+        Compare(rule, "ATE1007");
+        Compare(rule with { Flow = rule.Flow.Replace("bench.Nominal", "bench.Missing") }, "CS1061");
+        Compare(original with { Driver = original.Driver.Replace("public sealed class", "internal sealed class") }, "ATE1001");
+        Compare(original with { Lab = rebound.Lab });
+        ManagedCompiler.Diagnose(original, default, session);
+        Reject<OperationCanceledException>(() => ManagedCompiler.Diagnose(original, new(true), session),
+            "cancelled request for a verified compilation");
+
+        var many = original;
+        for (int i = 0; i < 4; ++i)
+            many = many.AddFile($"lib/Part{i}.cs", $"public static class Part{i} {{" +
+                string.Join("\n", Enumerable.Range(0, 32).Select(n => $"public static int M{n}() => Helper.Read();")) + "}");
+        ManagedCompiler.Diagnose(many, default, session);
+        var limited = Compare(many.WithSource(4, renamed.Source(4)), "CS0117");
+        Check(limited.Length == 80 && limited[0].File == "lib/Part0.cs" && limited[^1].File == "lib/Part2.cs" &&
+            limited[^1].Line == 16, "stable first 80 diagnostics from unchanged callers");
+    }
+
     // Same in-memory project and SDK. Compare a fresh semantic analysis with
     // the edit session without involving UI scheduling, background debounce or IO.
     private static void EditorPerformance(ScriptProject source)
@@ -55,6 +144,7 @@ internal static partial class ManagedChecks
             source = source.AddFile($"lib/Module{i}.cs", $"public static class Module{i} {{" +
                 string.Join("\n", Enumerable.Range(0, 8).Select(m => $"public static int Read{m}(int x) => x + {m};")) + "}");
         var changed = source with { Flow = source.Flow + "\n// edit" };
+        var driverEdit = source with { Driver = source.Driver + "\n// edit" };
         var prefix = source with { Flow = source.Flow.Replace("bench.MeasureVoltageAsync", "bench.MeasureVol") };
         int at = source.Flow.IndexOf("MeasureVoltageAsync", StringComparison.Ordinal);
         Check(at >= 0, "expected editor target");
@@ -65,6 +155,10 @@ internal static partial class ManagedChecks
             Check(ManagedCompiler.Inspect(source, 2, at + 1, editor)?.Signature.Contains("MeasureVoltageAsync") == true, "signature"));
         Compare("edit+diagnose", 2, (editor, i) =>
             ManagedCompiler.Diagnose(i == 0 ? changed : source, default, editor), local: false);
+        Compare("driver+diagnose", 2, (editor, i) =>
+            ManagedCompiler.Diagnose(i == 0 ? driverEdit : source, default, editor), local: false);
+        Compare("repeat-diagnose", 2, (editor, _) =>
+            ManagedCompiler.Diagnose(source, default, editor), local: false);
 
         static void Compare(string name, int calls, Action<ManagedCompiler.EditorSession?, int> action, bool local = true)
         {

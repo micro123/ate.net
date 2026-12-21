@@ -44,4 +44,5 @@
   </Target>
   <Import Project="$(SimpleSharpRoot)/tools/SimpleSharp.Gui.DslCompiler/SimpleSharp.Gui.Dsl.targets" />
   <Import Project="$(SimpleSharpRoot)/Directory.Build.targets" />
+  <Import Project="$(SimpleSharpRoot)/src/SimpleSharp.Scripting.CSharp/SimpleSharp.Scripting.CSharp.targets" />
 </Project>

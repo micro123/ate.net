@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using SimpleSharp.Scripting.CSharp;
@@ -16,6 +17,17 @@ internal static partial class ManagedCompiler
         private Setup? _setup;
         private Part? _driver, _procedure;
         private SemanticModel? _model;
+
+        // Rules and entry points are properties of the whole compilation,
+        // including all other files and SDK references. Never retain old
+        // compilations just because a diagnostic request used them.
+        private readonly ConditionalWeakTable<CSharpCompilation, string> _verified = new();
+
+        internal string? VerifiedEntry(CSharpCompilation compilation) =>
+            _verified.TryGetValue(compilation, out var entry) ? entry : null;
+
+        internal void Remember(CSharpCompilation compilation, string entry) =>
+            _verified.AddOrUpdate(compilation, entry);
 
         internal (ManagedContract Contract, Sdk Sdk) Binding(string lab, CancellationToken token)
         {

@@ -18,4 +18,5 @@
     <Compile Include="$(SimpleSharpRoot)/src/SimpleSharp.Gui.Automation/Remote/PngImage.cs" Link="PngImage.cs" />
   </ItemGroup>
   <Import Project="$(SimpleSharpRoot)/Directory.Build.targets" />
+  <Import Project="$(SimpleSharpRoot)/src/SimpleSharp.Scripting.CSharp/SimpleSharp.Scripting.CSharp.targets" />
 </Project>

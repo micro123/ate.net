@@ -124,7 +124,8 @@ internal static partial class ManagedCompiler
         foreach (var tree in compilation.SyntaxTrees)
         {
             var model = compilation.GetSemanticModel(tree);
-            foreach (var node in tree.GetRoot(token).DescendantNodes().OfType<TypeDeclarationSyntax>())
+            foreach (var node in tree.GetRoot(token).DescendantNodes(static n =>
+                n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax).OfType<TypeDeclarationSyntax>())
             {
                 if (model.GetDeclaredSymbol(node, token) is not { } type ||
                     !type.AllInterfaces.Contains(sdk, SymbolEqualityComparer.Default)) continue;
@@ -181,9 +182,8 @@ internal static partial class ManagedCompiler
                     yield return At(node, "ATE1003", "仿真过程不能使用外部方法或 async void。");
                 if (node is not InvocationExpressionSyntax call || model.GetSymbolInfo(call, token).Symbol is not IMethodSymbol symbol)
                     continue;
-                string type = symbol.ContainingType.ToDisplayString();
-                if (type is "System.Threading.Tasks.Task" or "System.Threading.Tasks.TaskFactory" or "System.Threading.Thread" &&
-                    symbol.Name is "Run" or "Start" or "StartNew" or "WhenAll" or "WhenAny")
+                if (symbol.Name is "Run" or "Start" or "StartNew" or "WhenAll" or "WhenAny" &&
+                    symbol.ContainingType.ToDisplayString() is "System.Threading.Tasks.Task" or "System.Threading.Tasks.TaskFactory" or "System.Threading.Thread")
                     yield return At(node, "ATE1004", "仿真设备按工位顺序调用，请逐次等待异步操作。");
                 if (symbol.ContainingAssembly.Name != "BenchSdk" || !symbol.Name.EndsWith("Async", StringComparison.Ordinal)) continue;
                 if (call.Parent is not (AwaitExpressionSyntax or ReturnStatementSyntax or ArrowExpressionClauseSyntax))
@@ -209,10 +209,25 @@ internal static partial class ManagedCompiler
         var (contract, sdk) = editor?.Binding(source.Lab!, token) ?? Bind(source.Lab!, instrument, token);
         var driver = Compile(source, true, sdk, token, editor);
         var procedure = Compile(source, false, sdk, token, editor);
-        ThrowErrors(Problems(driver.GetDiagnostics(token)).Concat(Problems(procedure.GetDiagnostics(token))));
-        ThrowErrors(Rules(driver, token).Concat(Rules(procedure, token)));
-        var meter = Entry(driver, "IMeterDriver", token);
-        var flow = Entry(procedure, "IProcedure", token);
+        var meter = editor?.VerifiedEntry(driver);
+        var flow = editor?.VerifiedEntry(procedure);
+        if (meter == null || flow == null)
+        {
+            // Check errors in both assemblies before reporting any authoring
+            // rules or entry-point errors. A changed assembly is checked in full.
+            var driverErrors = meter == null ? Problems(CSharpCompiler.GetDiagnostics(driver, token)) : [];
+            var procedureErrors = flow == null ? Problems(CSharpCompiler.GetDiagnostics(procedure, token)) : [];
+            ThrowErrors(driverErrors.Concat(procedureErrors));
+            var driverRules = meter == null ? Rules(driver, token) : [];
+            var procedureRules = flow == null ? Rules(procedure, token) : [];
+            ThrowErrors(driverRules.Concat(procedureRules));
+            meter ??= Entry(driver, "IMeterDriver", token);
+            flow ??= Entry(procedure, "IProcedure", token);
+            token.ThrowIfCancellationRequested();
+            editor?.Remember(driver, meter);
+            editor?.Remember(procedure, flow);
+        }
+        token.ThrowIfCancellationRequested();
         return (contract, sdk, driver, procedure, meter, flow);
     }
 
