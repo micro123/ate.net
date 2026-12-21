@@ -22,7 +22,8 @@ public sealed class RunPackage
     private const string DeviceFormat = "ATE.NET/Visual/3";
     private const string InstrumentFormat = "ATE.NET/Visual/4";
     private const string CustomDeviceFormat = "ATE.NET/Visual/5";
-    public const int VisualReaderVersion = 5;
+    private const string SeriesFormat = "ATE.NET/Visual/6";
+    public const int VisualReaderVersion = 6;
     private sealed record VisualEnvelope(string Format, int Version, VisualProject Project, string Checksum)
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MinimumRunner { get; init; }
@@ -33,7 +34,8 @@ public sealed class RunPackage
         project.Schema == 2 ? new(ComposedFormat,version,project,"") { MinimumRunner = 2 } :
         project.Schema == 3 ? new(DeviceFormat,version,project,"") { MinimumRunner = 3 } :
         project.Schema == 4 ? new(InstrumentFormat,version,project,"") { MinimumRunner = 4 } :
-            new(CustomDeviceFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
+        project.Schema == 5 ? new(CustomDeviceFormat,version,project,"") { MinimumRunner = 5 } :
+            new(SeriesFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
     private readonly ScriptRelease? _script;
     public ScriptRelease Release => _script ?? throw new InvalidOperationException("当前运行包为可视化工程");
     internal VisualProject? Visual { get; }
@@ -151,7 +153,7 @@ public sealed class RunPackage
             PackageFormat.CheckGuiSize(bytes.Length);
             throw new GuiPackageUnsupportedException();
         }
-        if (format is VisualFormat or ComposedFormat or DeviceFormat or InstrumentFormat or CustomDeviceFormat)
+        if (format is VisualFormat or ComposedFormat or DeviceFormat or InstrumentFormat or CustomDeviceFormat or SeriesFormat)
         {
             var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
             if (visual.Project != null && bytes.Length > visual.Project.MaximumBytes + 1_000_000) throw new InvalidDataException("运行包大小无效");

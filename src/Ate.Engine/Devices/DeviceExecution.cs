@@ -1,10 +1,25 @@
 using Ate.Scripts;
+using Ate.DeviceSdk;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
 
 namespace Ate.Devices;
 
-internal sealed record BoundDevice(string Station, string Role, string Id, string Resource, DeviceDriver Driver, SimulationLink Link);
+internal sealed record DeviceExcitation(string Role, string? Model, int Slot, PeriodicWave? Wave,
+    bool Enabled, double Hz, double Peak, bool HasSlots)
+{
+    internal double Sample(int microseconds, bool ac)
+    {
+        if (!Enabled) return 0;
+        double cycles = Hz * microseconds / 1_000_000;
+        return Peak * (Wave == null ? Math.Sin(Math.Tau * cycles) : Wave.Sample(cycles) - (ac ? Wave.Mean : 0));
+    }
+}
+
+internal sealed record BoundDevice(string Station, string Role, string Id, string Resource, DeviceDriver Driver, SimulationLink Link)
+{
+    internal PeriodicWave[]? Waveforms { get; init; }
+}
 
 // Each preparation freezes a host-approved selection. Only OpenAsync may start reserving resources.
 internal sealed class DeviceExecution : IAsyncDisposable
@@ -33,6 +48,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
     {
         var result = new List<BoundDevice>();
         var assigned = new Dictionary<string, BoundDevice>(StringComparer.OrdinalIgnoreCase);
+        var checkedModels = new HashSet<(string Role, string? Model)>();
         var roles = project.DeviceRoles!.Select(r => r.Id).ToHashSet();
         var legacy = plan.Roles.Where(r => !roles.Contains(r.Id))
             .SelectMany(r => plan.Ids.Select(id => plan.Port(id, r.Id)?.Resource))
@@ -44,10 +60,20 @@ internal sealed class DeviceExecution : IAsyncDisposable
             if (port.Access != InstrumentAccess.Exclusive || port.Capacity > 1 || legacy.Contains(port.Resource))
                 throw new InvalidDataException($"设备 {port.Resource} 只支持整机独占，不可和其他仪器共用通道。");
             var link = port.Connection ?? role.Link;
-            role.Driver.Domain.Check(link);
+            try
+            {
+                role.Driver.Domain.Check(link);
+                if (checkedModels.Add((role.Id, link.Model)))
+                    DeviceSelection.CheckSteps(project, role, link);
+            }
+            catch (InvalidDataException e)
+            {
+                throw new InvalidDataException($"工位 {station} · {role.Id} · {link.Model}  {e.Message}", e);
+            }
             if (!assigned.TryGetValue(port.Resource, out var device))
             {
-                device = new(station, role.Id, "sim." + assigned.Count, port.Resource, role.Driver, link);
+                device = new(station, role.Id, "sim." + assigned.Count, port.Resource, role.Driver, link)
+                    { Waveforms = role.Waveforms };
                 assigned.Add(port.Resource, device);
             }
             else if (device.Role != role.Id || device.Driver != role.Driver || device.Link != link)
@@ -104,6 +130,8 @@ internal sealed class DeviceExecution : IAsyncDisposable
         var domain = device.Driver.Domain;
         var primitive = domain.Resolve(block.Action);
         var inputs = primitive.Arguments(argument, block.Settings);
+        var model = domain.Capabilities(device.Link);
+        model?.Check(primitive.Method.Name, primitive.Input == null ? null : argument);
         if (primitive.Input != null) evidence["deviceInput"] = TestValue.Numeric(argument);
         if (block.Settings != null) evidence["deviceArguments"] = block.Settings;
         // Device blocks are sequential. A run retains all leases through the last registered callback.
@@ -120,6 +148,8 @@ internal sealed class DeviceExecution : IAsyncDisposable
         evidence["method"] = TestValue.String(primitive.Method.Name);
         if (primitive.Acquisition == null && values.Count > 0)
             evidence["deviceReading"] = TestValue.Record(values);
+        DeviceEvidence.Record(evidence, model, primitive.WaveSlot || primitive.Acquisition != null
+            ? _batch.Excitation(device) : null);
         if (primitive.Result.Length == 0) return new(argument);
         var path = primitive.Result.Split('.');
         var value = values[path[0]];

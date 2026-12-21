@@ -28,11 +28,22 @@ internal sealed record DriverEdit(DriverDraft Draft,string Method,bool ShareMeth
             if (Draft.Definition == null) return description;
             var type = LineDefinition.Parse(Draft.Definition);
             var action = type.Method(Method);
+            var model = Draft.Domain.Capabilities(Draft.Link);
+            model?.Require(Method);
             string mapping = $"{action.Kind}    {JsonSerializer.Serialize(action.Command)}";
+            if (model != null) mapping += $"    型号 {model.Id}";
             if (action.Register != null)
             {
                 var r = type.Register(action.Register);
-                mapping += FormattableString.Invariant($"    {r.Name}  {r.Minimum}..{r.Maximum} {r.Unit}  小数位 {r.Decimals}");
+                var constraint = type.Writer(r.Name, model);
+                mapping += FormattableString.Invariant($"    {r.Name}  {constraint?.Minimum ?? r.Minimum}..{constraint?.Maximum ?? r.Maximum} {r.Unit}  小数位 {r.Decimals}");
+                if (r.Options != null)
+                {
+                    var choices = constraint == null ? r.Options : constraint.Options.ToArray();
+                    mapping += "    可选 " + string.Join("、", choices.Select(o => FormattableString.Invariant($"{o.Value}={o.Title}")));
+                }
+                if (type.IsSlot(action))
+                    mapping += $"    正弦槽 0 对应 {type.Waveform!.SineCode}，任意波槽从 1 起，首码 {type.Waveform.FirstCode}，连续编码";
                 if (action.Kind == "read" && r.ReadDigits > 0) mapping += $"    回读整数位 {r.ReadDigits}";
             }
             if (action.Kind == "status") mapping += $"    关闭 {type.OffCode}  开启 {type.OnCode}";
@@ -120,13 +131,13 @@ internal sealed partial class StudioShare
             int timeout = args.GetProperty("timeoutMs").GetInt32();
             if (fault is not ("none" or "late") || timeout is < 100 or > 2000) return Error("OUT_OF_SCOPE");
             var probe = _nextDriver with { Method=Driver.Method,
-                Link=new("uart",timeout,_nextDriver.Link.Baud,Fault:fault),
+                Link=_nextDriver.Link with { Transport="uart", TimeoutMs=timeout, Terminator="lf", Fault=fault },
                 Input=_nextDriver.Definition == null ? 0 : _nextDriver.Input, Settings=null };
             probe.Check();
             _probe = probe;
             ProbeDescription = $"虚拟 UART    {Driver.Method}    {fault}    {timeout} ms";
             if (probe.Definition != null)
-                ProbeDescription += $"    {probe.Link.Baud} baud · LF    {LineDefinition.Parse(probe.Definition).Method(Driver.Method).Command}" +
+                ProbeDescription += $"    {probe.Link.Model}    {probe.Link.Baud} baud · LF    {LineDefinition.Parse(probe.Definition).Method(Driver.Method).Command}" +
                     (probe.Primitive.Input == null ? "" : $"    {probe.Input:R} {probe.Primitive.Unit}");
             _job = operation;
         }

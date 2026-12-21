@@ -65,6 +65,7 @@ return DesktopThread.Run(() =>
         if (args.Contains("--device-project")) { StationChecks.DeviceProject(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--custom-device-desktop")) { StationChecks.CustomDeviceDesktop(root,args); return 0; }
         if (args.Contains("--custom-devices")) { StationChecks.CustomDevices(root).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--driver-series")) { StationChecks.DriverSeries(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--device-module")) { StationChecks.DeviceModule(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--standard-instruments")) { StationChecks.StandardInstruments(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--instrument-desktop")) { StationChecks.InstrumentDesktop(root, args); return 0; }

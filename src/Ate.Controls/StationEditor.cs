@@ -274,7 +274,7 @@ public sealed partial class StationEditor : ContainerControl
                 g.ToDictionary(x => x.Key.Id, x => Number(x.Value.Channel, 4096, x.Key.Id + " 通道号")))
                 { Connection = g.Key.Connection }).ToArray();
         var result = new StationProfile(_ids, (StationMode)Mode.SelectedIndex,
-            Number(ParallelInput.Text, _ids.Length, "并发上限"), mappings, mappings.Any(m => m.Connection != null) ? 2 : 1);
+            Number(ParallelInput.Text, _ids.Length, "并发上限"), mappings, StationProfile.RequiredSchema(mappings));
         result.Validate();
         _validate(result);
         return result;

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Serialization;
 using Ate.Scripts;
+using Ate.DeviceSdk;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
 
@@ -38,15 +39,23 @@ public sealed record DeviceDriver(string Id, string Version, string Language, Te
 public sealed record SimulationLink(string Transport, int TimeoutMs = 2000, int Baud = 115200, string Terminator = "lf",
     string Fault = "none")
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; init; }
+
     internal void Validate()
     {
+        if (Model != null && !DeviceFamily.ValidId(Model)) throw new InvalidDataException("设备型号标识无效。");
         if (Transport is not ("tcp" or "uart" or "memory") || TimeoutMs is < 100 or > 8000 ||
             Baud is < 1 or > 4_000_000 || Terminator is not ("lf" or "crlf") || string.IsNullOrEmpty(Fault))
             throw new InvalidDataException("模拟连接类型、通信时限、波特率或行结束符无效。");
     }
 }
 
-public sealed record DeviceRole(string Id, DeviceDriver Driver, SimulationLink Link);
+public sealed record DeviceRole(string Id, DeviceDriver Driver, SimulationLink Link)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PeriodicWave[]? Waveforms { get; init; }
+}
 public sealed record DeviceAction(string Method, string Result = "")
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -58,6 +67,8 @@ internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, st
 {
     internal DeviceForm? Form { get; init; }
     internal int? DecimalPlaces { get; init; }
+    internal bool WaveSlot { get; init; }
+    internal DeviceOption[]? Options { get; init; }
     internal Func<TestValue, DeviceSampling>? Acquisition { get; init; }
     internal TestParameter? Input => Form == null ? Method.Inputs.SingleOrDefault() : null;
     internal TestParameter? Output
@@ -89,6 +100,8 @@ internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, st
             throw new InvalidDataException($"{Title} 需要 {Minimum} 至 {Maximum} {Unit} 的有限数值。");
         if (DecimalPlaces is int digits && Math.Round(value, digits) != value)
             throw new InvalidDataException($"{Title} 最多支持 {digits} 位小数。");
+        if (Options != null && !Options.Any(o => o.Value == value))
+            throw new InvalidDataException($"{Title} 不支持选项 {value}。");
     }
 
     internal Block Block(string id, string role, string parent = "", string input = "") =>
@@ -105,6 +118,22 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
     internal string? ContractDigest { get; init; }
     internal string? TemplateName { get; init; }
     internal string? ServiceHelp { get; init; }
+    internal DeviceFamily? Family { get; init; }
+    internal int MaxWaveSlot { get; init; }
+    internal SimulationLink DefaultLink => new(Transports[0]) { Model = Family?.Models[0].Id };
+    internal ModelCapabilities? Capabilities(SimulationLink link) =>
+        Family != null ? Family.Resolve(link.Model) : link.Model == null ? null :
+            throw new InvalidDataException($"{Title} 未声明型号，不能选用 {link.Model}。");
+    internal DevicePrimitive[] Available(SimulationLink link)
+    {
+        if (Capabilities(link) is not { } selected) return Primitives;
+        return Primitives.Where(p => selected.Supports(p.Method.Name)).Select(p =>
+        {
+            var op = selected.Require(p.Method.Name);
+            return p with { Minimum = op.Minimum, Maximum = op.Maximum, Default = op.Initial ?? p.Default,
+                Options = op.Options.IsDefault ? null : op.Options.ToArray() };
+        }).ToArray();
+    }
     internal DevicePrimitive Resolve(DeviceAction? action) =>
         Primitives.SingleOrDefault(p => p.Action == action) ??
         throw new InvalidDataException($"{Title} 缺少对应的方法或输出字段。");
@@ -112,6 +141,7 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
     internal void Check(SimulationLink link)
     {
         link.Validate();
+        Capabilities(link);
         if (!Transports.Contains(link.Transport) || !Faults.Contains(link.Fault) ||
             Definition != null && link.Terminator != "lf")
             throw new InvalidDataException($"{Title} 不支持该模拟传输或故障类型。");
@@ -132,6 +162,7 @@ internal interface IDeviceBatch : IAsyncDisposable
     ITestEngineExtension[] Providers { get; }
     Task ConnectAsync(TestEngineHost host, CancellationToken token);
     void Select(BoundDevice device);
+    DeviceExcitation? Excitation(BoundDevice device);
 }
 
 internal static class DeviceHost
@@ -179,6 +210,7 @@ internal static class DeviceHost
             roles.Add(role.Id, role);
         }
         CheckContracts(drivers.Values);
+        DeviceSelection.CheckRoles(project);
         foreach (var block in project.Blocks)
         {
             if (block.Kind != BlockKind.Device)

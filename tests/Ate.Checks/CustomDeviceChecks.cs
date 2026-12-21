@@ -175,29 +175,7 @@ internal static partial class StationChecks
             }
         }
         Console.WriteLine("One Visual/5 package · two custom types + alternate implementation + standard scope · desktop and headless A/B · verified raw samples");
-        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-        var single = package.WithStations(new StationProfile(["A"], StationMode.Batch, 1, []));
-        var interrupted = (await single.RunAsync(root, [new("A","cancel-signal")], cancel.Token, reading:e =>
-        {
-            if (!e.Before && e.Block.Id == "enable") cancel.Cancel();
-        })).Results.Single();
-        Check(interrupted.State == TestRunState.Cancelled &&
-            interrupted.Operations!.Count(o => o.Operation == "enable") == 1 &&
-            interrupted.Operations!.TakeLast(2).Select(o => o.Operation).SequenceEqual(["disable","readOutput"]) &&
-            interrupted.CleanupDurability is { Count: > 0 } receipts && receipts.All(c => c.Retirement != null && !c.UndurableCleanup),
-            "cancellation after output armed " + string.Join(" ",interrupted.Errors));
-        var fault = wiring with { Schema = 2, Mappings = [wiring.Mappings[0] with { Connection = new("uart", Fault:"stuckon") }] };
-        var failed = await package.WithStations(fault).RunAsync(root, [new("A","bad1"),new("B","bad2")], default);
-        Check(failed.Results.All(r => r.State != TestRunState.Completed) &&
-            failed.Results.Sum(r => r.Operations!.Count(op => op.Operation == "enable")) == 1, "no handoff after failed shutdown");
-        var separate = fault with { Mappings = [
-            fault.Mappings[0] with { Ports = new() { ["A"] = 1 } },
-            wiring.Mappings[0] with { Resource = "G2", Ports = new() { ["B"] = 1 } }] };
-        var isolated = await package.WithStations(separate).RunAsync(root, [new("A","bad3"),new("B","good4")], default);
-        Check(isolated.Results.Single(r => r.StationId == "A").State == TestRunState.Error &&
-            isolated.Results.Single(r => r.StationId == "B") is {State:TestRunState.Completed,Verdict:TestVerdict.Pass},
-            "independent station continues after isolated output failure");
-        Console.WriteLine("Active cancellation · trusted shutdown, readback, failed sharing and unrelated station progress passed");
+        await CheckOutputHandover(root,package,wiring,"enable",new("uart"));
         var store = DeviceExtensionStore.Local;
         foreach (var device in new[] { fy, lamp, alt })
             store.Update(c => c.Disable(device.Digest).Remove(device.Digest));
@@ -216,5 +194,33 @@ internal static partial class StationChecks
             }
         }
         Console.WriteLine("Faulted handover rejected · disconnected history verified after removing all three drivers");
+    }
+
+    private static async Task CheckOutputHandover(string root, RunPackage package, StationProfile wiring,
+        string enabledStep, SimulationLink link)
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var single = package.WithStations(new StationProfile(["A"], StationMode.Batch, 1, []));
+        var interrupted = (await single.RunAsync(root, [new("A","cancel-signal")], cancel.Token, reading:e =>
+        {
+            if (!e.Before && e.Block.Id == enabledStep) cancel.Cancel();
+        })).Results.Single();
+        Check(interrupted.State == TestRunState.Cancelled &&
+            interrupted.Operations!.Count(o => o.Operation == "enable") == 1 &&
+            interrupted.Operations!.TakeLast(2).Select(o => o.Operation).SequenceEqual(["disable","readOutput"]) &&
+            interrupted.CleanupDurability is { Count: > 0 } receipts && receipts.All(c => c.Retirement != null && !c.UndurableCleanup),
+            "cancellation after output armed " + string.Join(" ",interrupted.Errors));
+        var fault = wiring with { Schema = link.Model == null ? 2 : 3, Mappings = [wiring.Mappings[0] with { Connection = link with { Fault="stuckon" } }] };
+        var failed = await package.WithStations(fault).RunAsync(root, [new("A","bad1"),new("B","bad2")], default);
+        Check(failed.Results.All(r => r.State != TestRunState.Completed) &&
+            failed.Results.Sum(r => r.Operations!.Count(op => op.Operation == "enable")) == 1, "no handoff after failed shutdown");
+        var separate = fault with { Mappings = [
+            fault.Mappings[0] with { Ports = new() { ["A"] = 1 } },
+            wiring.Mappings[0] with { Resource = "G2", Ports = new() { ["B"] = 1 } }] };
+        var isolated = await package.WithStations(separate).RunAsync(root, [new("A","bad3"),new("B","good4")], default);
+        Check(isolated.Results.Single(r => r.StationId == "A").State == TestRunState.Error &&
+            isolated.Results.Single(r => r.StationId == "B") is {State:TestRunState.Completed,Verdict:TestVerdict.Pass},
+            "independent station continues after isolated output failure");
+        Console.WriteLine("Active cancellation · trusted shutdown, readback, failed sharing and unrelated station progress passed");
     }
 }

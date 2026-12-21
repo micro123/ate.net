@@ -164,6 +164,13 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
         _stations = devices.GroupBy(d => d.Station).ToDictionary(g => g.Key, g => g.ToArray());
     }
 
+    public DeviceExcitation? Excitation(BoundDevice device)
+    {
+        if (_lines.TryGetValue(device.Id, out var line) && line.Definition.Waveform != null)
+            return line.Signal(device.Role);
+        return _scpi.TryGetValue(device.Id, out var instrument) ? instrument.Excitation : null;
+    }
+
     public void Select(BoundDevice device)
     {
         if (_lines.TryGetValue(device.Id, out var line)) line.Select(device.Station);
@@ -176,7 +183,7 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
         {
             var signal = _lines[generator.Id];
             signal.Select(device.Station);
-            _scpi[device.Id].Excitation = signal.Signal();
+            _scpi[device.Id].Excitation = signal.Signal(generator.Role);
             _scpi[device.Id].Circuit = () => (0, 0);
             return;
         }
@@ -239,7 +246,7 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
             }
             if (driver.Definition is { } text)
             {
-                var simulator = new LineSimulator(LineDefinition.Parse(text), link, batch._monitor);
+                var simulator = new LineSimulator(LineDefinition.Parse(text), link, batch._monitor, device.Waveforms);
                 batch._lines.Add(device.Id, simulator);
                 return Script(BuiltInDriver.Bind(simulator.Profile, domain.Service!),
                     r => new LinePolicy(r.Get<IByteExchangeService>("transport"), simulator));

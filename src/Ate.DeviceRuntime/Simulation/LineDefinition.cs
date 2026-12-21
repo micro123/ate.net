@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ate.Devices;
+using Ate.DeviceSdk;
 using Ate.Instruments;
 using Ate.Scripts;
 using SimpleSharp.TestEngine;
@@ -14,7 +15,8 @@ namespace Ate.Simulation;
 // This is data, not a provider selected by name from an assembly. The only transport is virtual UART.
 internal sealed record LineRegister(string Name, string Unit, double Minimum, double Maximum,
     double Initial, int Decimals = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ReadDigits = 0)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ReadDigits = 0,
+    DeviceOption[]? Options = null)
 {
     internal string FormatReply(double value)
     {
@@ -35,11 +37,13 @@ internal sealed record LineRegister(string Name, string Unit, double Minimum, do
     }
 }
 
-internal sealed record LineAction(string Name, string Title, string Kind, string Command, string? Register = null);
+internal sealed record LineAction(string Name, string Title, string Kind, string Command, string? Register = null,
+    string[]? OnlyOn = null);
 internal sealed record SineModel(string Frequency, string PeakToPeak);
 
 internal sealed record LineDefinition(string Id, int Version, string Title, LineRegister[] Registers,
-    LineAction[] Actions, SineModel? Sine = null, string OffCode = "0", string OnCode = "1")
+    LineAction[] Actions, SineModel? Sine = null, string OffCode = "0", string OnCode = "1",
+    DeviceModel[]? Models = null, WaveSlotMap? Waveform = null)
 {
     internal const int MaxBytes = 32768;
     private static readonly JsonSerializerOptions Json = new(RunPackage.Strict)
@@ -53,6 +57,9 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
     internal LineAction? Find(string kind) => Actions.SingleOrDefault(a => a.Kind == kind);
     internal LineRegister Register(string name) => Registers.Single(r => r.Name == name);
     internal LineAction Method(string name) => Actions.Single(a => a.Name == name);
+    internal bool Series => Models != null || Waveform != null || Registers.Any(r => r.Options != null);
+    internal bool IsSlot(LineAction action) => Waveform != null && action.Register == Waveform.Register;
+    internal int MaxSlot => Waveform == null ? 0 : (int)Register(Waveform.Register).Maximum;
     internal string Encode() => JsonSerializer.Serialize(this, Json);
 
     internal static LineDefinition Import(byte[] bytes)
@@ -101,6 +108,12 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
             r.Format(r.Minimum);
             r.Format(r.Maximum);
             r.Format(r.Initial);
+            if (r.Options != null)
+            {
+                var check = new DeviceOperation(r.Name, r.Minimum, r.Maximum, r.Decimals,
+                    Initial:r.Initial, Options:[..r.Options]);
+                check.Validate();
+            }
         }
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var labels = new HashSet<string>(StringComparer.Ordinal);
@@ -115,6 +128,7 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
                 throw new InvalidDataException($"{a.Name} 的命令重复或不符合 ASCII 行格式。");
             if (a.Kind is "write" or "read" ? !Registers.Any(r => r.Name == a.Register) : a.Register != null)
                 throw new InvalidDataException($"{a.Name} 的数值字段引用无效。");
+            if (a.OnlyOn != null && Models == null) throw new InvalidDataException($"{a.Name} 需要型号表。");
         }
         foreach (var prefix in Actions.Where(a => a.Kind == "write"))
             if (Actions.Any(a => a != prefix && a.Command.StartsWith(prefix.Command, StringComparison.Ordinal)))
@@ -128,8 +142,78 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
             && Actions.Any(a => a.Kind == "write" && a.Register == name);
         if (Sine != null && (Find("on") == null || !Writable(Sine.Frequency, "Hz") || !Writable(Sine.PeakToPeak, "V")))
             throw new InvalidDataException("正弦激励需要可写的非负频率 Hz、峰峰值 V 和输出开关。");
+        if (Waveform != null)
+        {
+            if (Sine == null || Register(Sine.PeakToPeak).Maximum > 31 ||
+                Registers.SingleOrDefault(r => r.Name == Waveform.Register) is not
+                    { Unit:"count", Minimum:0, Maximum:>=1 and <=64, Initial:0, Decimals:0, ReadDigits:0, Options:null } ||
+                Actions.Count(a => IsSlot(a) && a.Kind == "write") != 1 ||
+                Actions.Count(a => IsSlot(a) && a.Kind == "read") != 1)
+                throw new InvalidDataException("任意波需要正弦源、峰峰值不超过 31 V、0 至 N 的 count 槽字段及唯一的读写动作。");
+            Waveform.Validate(MaxSlot);
+        }
+        if (Models != null) _ = Family();
         if (Encoding.UTF8.GetByteCount(Encode()) > MaxBytes)
             throw new InvalidDataException("规范化的设备定义超过 32 KiB。");
+    }
+
+    private DeviceOperation Capability(LineAction a)
+    {
+        var r = a.Kind == "write" ? Register(a.Register!) : null;
+        bool required = a.Kind is "on" or "off" or "status" ||
+            Sine != null && r != null && (r.Name == Sine.Frequency || r.Name == Sine.PeakToPeak);
+        return new(a.Name,r?.Minimum,r?.Maximum,r?.Decimals,required,r?.Initial,
+            r?.Options == null ? default : [..r.Options], a.OnlyOn == null ? default : [..a.OnlyOn]);
+    }
+
+    private DeviceFamily Family()
+    {
+        var family = new DeviceFamily(Actions.Select(Capability).ToArray(), Models!);
+        foreach (var model in family.Models)
+        {
+            var enabled = Actions.Where(a => model.Supports(a.Name)).ToArray();
+            if (!enabled.Any(a => a.Kind is "read" or "status") || enabled.Count(IsSlot) == 1)
+                throw new InvalidDataException($"{model.Title} 须保留读数，且选波与回读成对可用。");
+            foreach (var group in enabled.Where(a => a.Kind == "write").GroupBy(a => a.Register))
+            {
+                var primary = model.Require(group.First().Name);
+                if (Waveform != null && group.Key == Waveform.Register &&
+                    (primary.Minimum != 0 || primary.Initial != 0 || primary.Maximum < 1))
+                    throw new InvalidDataException($"{model.Title} 的槽位必须包含默认正弦槽 0 和任意波槽。");
+                foreach (var other in group.Skip(1).Select(a => model.Require(a.Name)))
+                    if (other.Minimum != primary.Minimum || other.Maximum != primary.Maximum || other.Initial != primary.Initial ||
+                        !other.Options.AsSpan().SequenceEqual(primary.Options.AsSpan()))
+                        throw new InvalidDataException($"{model.Title} 的 {group.Key} 写方法必须共享约束和初值。");
+            }
+        }
+        return family;
+    }
+
+    internal DeviceOperation? Writer(string register, ModelCapabilities? model)
+    {
+        if (model == null) return null;
+        var writer = Actions.FirstOrDefault(a => a.Kind == "write" && a.Register == register && model.Supports(a.Name));
+        return writer == null ? null : model.Require(writer.Name);
+    }
+
+    internal string EncodeValue(LineAction action, double value, ModelCapabilities? model)
+    {
+        var field = Register(action.Register!);
+        if (action.Kind == "write") model?.Check(action.Name, value);
+        else Writer(field.Name, model)?.Check(value);
+        if (field.Options != null && !field.Options.Any(o => o.Value == value))
+            throw new InvalidDataException($"{field.Name} 不支持 {value}。");
+        string text = action.Kind == "read" ? field.FormatReply(value) : field.Format(value);
+        return IsSlot(action) ? Waveform!.Encode((int)value, MaxSlot).ToString(CultureInfo.InvariantCulture) : text;
+    }
+
+    internal double DecodeValue(LineAction action, string text, ModelCapabilities? model)
+    {
+        double value = IsSlot(action)
+            ? Waveform!.Decode(int.Parse(text, NumberStyles.None, CultureInfo.InvariantCulture), MaxSlot)
+            : double.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+        if (EncodeValue(action, value, model) != text) throw new IOException("命令或应答格式与声明不符。");
+        return value;
     }
 
     private DeviceDomain CreateDomain()
@@ -152,7 +236,8 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
                 write ? register!.Minimum : null, write ? register!.Maximum : null,
                 Protect: Find("on") != null && action.Kind is "write" or "fixed" or "on",
                 SafeCleanup: action.Kind == "off")
-                { DecimalPlaces = write ? register!.Decimals : null };
+                { DecimalPlaces = write ? register!.Decimals : null, WaveSlot = IsSlot(action),
+                    Options = write ? register!.Options : null };
         }
         var primitives = Actions.Select(Primitive).ToArray();
         var contract = new TestDeviceInterface(Identity, primitives.Select(p => p.Method).ToArray());
@@ -174,7 +259,12 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
         return new(Title, new InstrumentExtension(contract), contract, new("transport", CommunicationServices.Bytes),
             ["JavaScript"], ["uart"], ["none", "late", "malformed", "stuckon"], primitives, Find("off") != null ? Cleanup : null)
         {
-            Definition = Encode(), ContractDigest = PluginPackage.Hash(signature), ReaderVersion = 5,
+            Definition = Encode(), ReaderVersion = Series ? 6 : 5,
+            Family = Models == null ? null : Family(), MaxWaveSlot = MaxSlot,
+            ContractDigest = Waveform == null && Registers.All(r => r.Options == null) ? PluginPackage.Hash(signature) :
+                PluginPackage.Hash(new { signature, Slot = Waveform?.Register,
+                    Options = Registers.Where(r => r.Options != null).OrderBy(r => r.Name, StringComparer.Ordinal)
+                        .Select(r => new { r.Name, Values = r.Options!.OrderBy(o => o.Value) }) }),
             TemplateName = Id, ServiceHelp = "transport.exchange(command)    虚拟 UART · ASCII + LF · 每个动作一次"
         };
     }
@@ -187,12 +277,16 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
         {
             string command = JsonSerializer.Serialize(a.Command);
             bool write = a.Kind == "write";
-            if (write) command += $" + input.{a.Register}.toFixed({Register(a.Register!).Decimals})";
+            if (write && IsSlot(a))
+                command += $" + (input.{a.Register} === 0 ? {Waveform!.SineCode} : input.{a.Register} + {Waveform.FirstCode} - 1)";
+            else if (write) command += $" + input.{a.Register}.toFixed({Register(a.Register!).Decimals})";
             code.Append("    ").Append(a.Name).Append(write ? "(input)" : "()").Append(" {\n")
                 .Append("        const reply = transport.exchange(").Append(command).Append(");\n");
             string result = a.Kind switch
             {
                 "status" => $"enabled: reply === {JsonSerializer.Serialize(OnCode)}",
+                "read" when IsSlot(a) =>
+                    $"{a.Register}: Number(reply) === {Waveform!.SineCode} ? 0 : Number(reply) - {Waveform.FirstCode} + 1",
                 "read" => $"{a.Register}: Number(reply)",
                 _ => ""
             };

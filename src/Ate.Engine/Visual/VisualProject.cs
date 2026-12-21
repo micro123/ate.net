@@ -117,7 +117,9 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     internal DeviceSampling? InstrumentSampling(Block node) => node.Kind == BlockKind.Device && node.Wave
         ? DeviceRoles!.Single(r => r.Id == node.Device).Driver.Domain
             .Resolve(node.Action).Acquisition!(node.Settings!) : null;
-    private int RequiredSchema => DeviceRoles?.Any(r => r?.Driver?.Definition != null) == true ? 5 :
+    private int RequiredSchema => DeviceRoles?.Any(r => r?.Waveforms != null || r?.Link?.Model != null ||
+        r?.Driver?.Definition != null && r.Driver.Domain.ReaderVersion == 6) == true ? 6 :
+        DeviceRoles?.Any(r => r?.Driver?.Definition != null) == true ? 5 :
         HasPanel ? 4 : DeviceRoles != null
         ? DeviceRoles.Any(r => r?.Driver?.Interface != null && r.Driver.Domain.ReaderVersion >= 4) ? 4 : 3
         : RequiresNewReader ? 2 : 1;

@@ -1,0 +1,133 @@
+{
+  "Id": "gain-box",
+  "Version": 1,
+  "Title": "可编程增益盒",
+  "Registers": [
+    {
+      "Name": "gain",
+      "Unit": "count",
+      "Minimum": 1,
+      "Maximum": 8,
+      "Initial": 1,
+      "Decimals": 0,
+      "Options": [
+        {
+          "Value": 1,
+          "Title": "1 倍"
+        },
+        {
+          "Value": 2,
+          "Title": "2 倍"
+        },
+        {
+          "Value": 4,
+          "Title": "4 倍"
+        },
+        {
+          "Value": 8,
+          "Title": "8 倍"
+        }
+      ]
+    },
+    {
+      "Name": "rate",
+      "Unit": "Hz",
+      "Minimum": 10,
+      "Maximum": 100000,
+      "Initial": 1000,
+      "Decimals": 0
+    }
+  ],
+  "Actions": [
+    {
+      "Name": "setGain",
+      "Title": "选择增益",
+      "Kind": "write",
+      "Command": "GAIN=",
+      "Register": "gain"
+    },
+    {
+      "Name": "readGain",
+      "Title": "回读增益",
+      "Kind": "read",
+      "Command": "GAIN?",
+      "Register": "gain"
+    },
+    {
+      "Name": "setRate",
+      "Title": "设置采样率",
+      "Kind": "write",
+      "Command": "RATE=",
+      "Register": "rate"
+    },
+    {
+      "Name": "readRate",
+      "Title": "回读采样率",
+      "Kind": "read",
+      "Command": "RATE?",
+      "Register": "rate"
+    },
+    {
+      "Name": "diagnose",
+      "Title": "扩展诊断",
+      "Kind": "fixed",
+      "Command": "DIAG",
+      "OnlyOn": [
+        "extended"
+      ]
+    }
+  ],
+  "Models": [
+    {
+      "Id": "basic",
+      "Title": "基础仿真",
+      "Disabled": [],
+      "Limits": [
+        {
+          "Method": "setGain",
+          "Allowed": [
+            1,
+            2,
+            4
+          ]
+        },
+        {
+          "Method": "setRate",
+          "Minimum": 10,
+          "Maximum": 10000
+        }
+      ]
+    },
+    {
+      "Id": "extended",
+      "Title": "扩展仿真",
+      "Disabled": [],
+      "Limits": [
+        {
+          "Method": "setGain",
+          "Initial": 4
+        }
+      ]
+    },
+    {
+      "Id": "compact",
+      "Title": "紧凑仿真",
+      "Disabled": [],
+      "Limits": [
+        {
+          "Method": "setGain",
+          "Allowed": [
+            2,
+            4
+          ],
+          "Initial": 2
+        },
+        {
+          "Method": "setRate",
+          "Minimum": 10,
+          "Maximum": 2000
+        }
+      ]
+    }
+  ]
+}

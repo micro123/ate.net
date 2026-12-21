@@ -46,9 +46,12 @@ internal static class DeviceSdkCommand
         {
             Template = SimulationRuntime.Template(domain),
             Contract = domain.Contract.Identity,
+            Models = domain.Family?.Models,
+            Common = domain.Family?.Common,
+            domain.MaxWaveSlot,
             Operations = domain.Primitives.Select(p => new
             {
-                Method = p.Method.Name, p.Title, p.Minimum, p.Maximum, p.Default, p.DecimalPlaces,
+                Method = p.Method.Name, p.Title, p.Minimum, p.Maximum, p.Default, p.DecimalPlaces, p.Options, p.WaveSlot,
                 Fields = p.Form?.Fields.Select(f => new { f.Path, f.Title, f.Integer, f.Default })
             })
         }, new JsonSerializerOptions { WriteIndented = true });

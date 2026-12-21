@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Device family capabilities, model validation and periodic waveforms for ATE.NET drivers.</Description>
+  </PropertyGroup>
+</Project>

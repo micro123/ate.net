@@ -1,0 +1,124 @@
+{
+  "Id": "wave-generator",
+  "Version": 1,
+  "Title": "任意波信号源",
+  "Registers": [
+    {
+      "Name": "frequency",
+      "Unit": "Hz",
+      "Minimum": 0.000001,
+      "Maximum": 100000,
+      "Initial": 1000,
+      "Decimals": 6,
+      "ReadDigits": 8
+    },
+    {
+      "Name": "amplitude",
+      "Unit": "V",
+      "Minimum": 0.001,
+      "Maximum": 10,
+      "Initial": 2,
+      "Decimals": 3
+    },
+    {
+      "Name": "slot",
+      "Unit": "count",
+      "Minimum": 0,
+      "Maximum": 64,
+      "Initial": 0,
+      "Decimals": 0
+    }
+  ],
+  "Actions": [
+    {
+      "Name": "selectWave",
+      "Title": "选择波形",
+      "Kind": "write",
+      "Command": "WMW",
+      "Register": "slot",
+      "OnlyOn": [
+        "extended"
+      ]
+    },
+    {
+      "Name": "readWave",
+      "Title": "回读波形槽",
+      "Kind": "read",
+      "Command": "RMW",
+      "Register": "slot",
+      "OnlyOn": [
+        "extended"
+      ]
+    },
+    {
+      "Name": "setFrequency",
+      "Title": "设置频率",
+      "Kind": "write",
+      "Command": "WMF",
+      "Register": "frequency"
+    },
+    {
+      "Name": "setAmplitude",
+      "Title": "设置峰峰值",
+      "Kind": "write",
+      "Command": "WMA",
+      "Register": "amplitude"
+    },
+    {
+      "Name": "enable",
+      "Title": "开启输出",
+      "Kind": "on",
+      "Command": "WMN1"
+    },
+    {
+      "Name": "readFrequency",
+      "Title": "回读设定频率",
+      "Kind": "read",
+      "Command": "RMF",
+      "Register": "frequency"
+    },
+    {
+      "Name": "disable",
+      "Title": "关闭输出",
+      "Kind": "off",
+      "Command": "WMN0"
+    },
+    {
+      "Name": "readOutput",
+      "Title": "回读输出状态",
+      "Kind": "status",
+      "Command": "RMN"
+    }
+  ],
+  "Sine": {
+    "Frequency": "frequency",
+    "PeakToPeak": "amplitude"
+  },
+  "OffCode": "0",
+  "OnCode": "255",
+  "Models": [
+    {
+      "Id": "extended",
+      "Title": "扩展仿真",
+      "Disabled": [],
+      "Limits": []
+    },
+    {
+      "Id": "basic",
+      "Title": "基础仿真",
+      "Disabled": [],
+      "Limits": [
+        {
+          "Method": "setFrequency",
+          "Minimum": 0.000001,
+          "Maximum": 10000
+        }
+      ]
+    }
+  ],
+  "Waveform": {
+    "Register": "slot",
+    "SineCode": 0,
+    "FirstCode": 36
+  }
+}

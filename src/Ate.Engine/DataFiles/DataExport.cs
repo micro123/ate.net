@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.Json;
 using Ate.Components;
+using Ate.Devices;
+using Ate.Outputs;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
 using static Ate.DataFiles.DataContainer;
@@ -192,6 +194,10 @@ internal static class DataExport
             {
                 if (step.Outputs.GetValueOrDefault("node")?.Text is not string node || !nodes.TryGetValue(node, out var b)) continue;
                 Guid invocation = step.Invocation.InvocationId;
+                if (project.Schema >= 6 && b.Kind == BlockKind.Device)
+                    foreach (var (name,kind) in DeviceEvidence.Public)
+                        if (step.Outputs.TryGetValue(name, out var value))
+                            values.Project(invocation, node + "/" + name, OutputType.Basic(kind), value);
                 if (b.Kind == BlockKind.Channel)
                 {
                     var key = b.Values.Split('/');

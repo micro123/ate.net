@@ -134,13 +134,15 @@ public static class ScriptBench
 
     public static Visual.VisualProject? VerifySource(string folder, TestRunResult run)
     {
-        StationPlan.Verify(folder, run);
         if (run.PlanId == Visual.VisualRun.PlanId)
         {
             var source = Visual.VisualProject.Read(Path.Combine(folder, "source.atevis"));
             if (source.Digest() != run.Inputs["sourceHash"].Text) throw new InvalidDataException("可视化快照摘要不一致");
+            var profile = StationPlan.Verify(folder, run, source.Schema >= 6);
+            if (source.Schema >= 6) Devices.DeviceEvidence.Verify(source, profile, run);
             return source;
         }
+        StationPlan.Verify(folder, run);
         if (run.PlanId == "script-bench" && ScriptProject.Read(Path.Combine(folder, "source")).Digest() !=
             run.Inputs.GetValueOrDefault("sourceHash")?.Text)
             throw new InvalidDataException("脚本快照摘要不一致。");

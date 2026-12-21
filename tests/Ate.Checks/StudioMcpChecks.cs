@@ -145,8 +145,14 @@ internal static partial class VisualChecks
 
     internal static async Task CustomMethod(string root,string adapter,bool http=false)
     {
-        var spec = LineDefinition.Import(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"Fixtures","Devices","fy3900.atedevice")));
-        var draft = DriverDraft.New(spec.Domain) with { Method="setFrequency", Input=2000 };
+        LineDefinition Example(string id) => LineDefinition.Import(
+            File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"Fixtures","Devices",id+".atedevice")));
+        var gain = DriverDraft.New(Example("gain-box").Domain);
+        string shared = new DriverEdit(gain,gain.Method,true).Service;
+        Check(shared.Contains("4=4 倍") && !shared.Contains("8=8 倍") && !shared.Contains("extended") && !shared.Contains("DIAG"),
+            "only share allowed options for this model");
+        var spec = Example("wave-generator");
+        var draft = DriverDraft.New(spec.Domain) with { Method="setFrequency", Input=2000, Link=new("uart") { Model="basic" } };
         using var share = new StudioShare(root,()=>{},driver:new DriverEdit(draft,draft.Method,true));
         IToolCaller client;
         if (http)
@@ -166,7 +172,9 @@ internal static partial class VisualChecks
         using var connection = client;
         var version = (await client.Call("ate_context",new {})).GetProperty("version").GetString()!;
         var selection = await client.Call("ate_read",new {version});
-        Check(selection.GetProperty("service").GetString()!.Contains("WMF") &&
+        string service = selection.GetProperty("service").GetString()!;
+        Check(service.Contains("WMF") && service.Contains("basic") && service.Contains("..10000 Hz") &&
+            !service.Contains("extended") && !service.Contains("WMW") &&
             !selection.GetRawText().Contains("WMN") && !selection.GetRawText().Contains("setAmplitude"), "single mapping only");
         var proposal = new { version, operation="custom",method=draft.Method,
             expected=selection.GetProperty("expected").GetString(),
@@ -176,14 +184,16 @@ internal static partial class VisualChecks
         Check((await client.Call("ate_driver_probe",probe with {method="enable"})).GetProperty("code").GetString()=="OUT_OF_SCOPE",
             "not authorized for another action");
         Check(State(await client.Call("ate_driver_probe",probe))=="LOCAL_REVIEW_REQUIRED" &&
-            share.ProbeDescription!.Contains("2000 Hz") && share.ProbeDescription.Contains("WMF"),"nonzero approved argument");
+            share.ProbeDescription!.Contains("2000 Hz") && share.ProbeDescription.Contains("WMF") &&
+            share.ProbeDescription.Contains("basic"),"nonzero approved argument with model");
         share.DecideJob("test",true);
         await share.Worker.WaitAsync(TimeSpan.FromSeconds(40));
         Check(share.JobState=="PASS","typed candidate simulation "+share.JobState);
         var frozen = new SimulationWorker.SimulationInput(null,"A",draft,false,SimulationWorker.Approval.Freeze(version,draft));
         Check(frozen.ApprovedProbe(),"exact approval");
         foreach (var changed in new[] { draft with { Input=1 }, draft with { Source=draft.Source+" " },
-            draft with { Method="enable" }, draft with { Link=new("uart",500,Fault:"late") },
+            draft with { Method="enable" }, draft with { Link=draft.Link with { Model="extended" } },
+            draft with { Link=draft.Link with { TimeoutMs=500, Fault="late" } },
             draft with { Definition=draft.Definition!.Replace("WMF","ABC") } })
             Check(!(frozen with { Driver=changed }).ApprovedProbe(),"stale approval");
         DriverDraft? applied = null;

@@ -9,7 +9,8 @@ namespace Ate.Extensions;
 internal sealed record DriverPackage(string Format, DeviceDriver Driver, TestExtensionId[] Requires, string Checksum)
 {
     private static string FormatFor(DeviceDriver driver) =>
-        driver.Definition == null ? "ATE.NET/DeviceExtension/1" : "ATE.NET/DeviceExtension/2";
+        driver.Definition == null ? "ATE.NET/DeviceExtension/1" :
+        driver.Domain.ReaderVersion == 6 ? "ATE.NET/DeviceExtension/3" : "ATE.NET/DeviceExtension/2";
     private const int MaximumBytes = 512 * 1024;
     private string Expected() => PluginPackage.Hash(new { Format, Driver, Requires });
 

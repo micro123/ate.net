@@ -48,6 +48,8 @@ internal static class DeviceAuthor
             if (index < 0) throw new InvalidDataException("工程已更改，请重新选择角色。");
             if (replacement == null)
             {
+                if (roles[index].Waveforms != null)
+                    throw new InvalidDataException("请先在任意波编辑器中清空这个角色的波形。");
                 if (blocks.Any(b => b.Kind == BlockKind.Device && b.Device == original))
                     throw new InvalidDataException("请先删除或改绑引用此角色的步骤。");
                 roles.RemoveAt(index);
@@ -57,7 +59,7 @@ internal static class DeviceAuthor
                 if (replacement.Driver.Interface != roles[index].Driver.Interface ||
                     replacement.Driver.Domain.ContractDigest != roles[index].Driver.Domain.ContractDigest)
                     throw new InvalidDataException("驱动与原角色接口不一致。");
-                roles[index] = replacement;
+                roles[index] = replacement with { Waveforms = roles[index].Waveforms };
                 if (original != replacement.Id) blocks = blocks.Select(b => b.Kind == BlockKind.Device && b.Device == original
                     ? b with { Device = replacement.Id } : b).ToArray();
             }
@@ -83,10 +85,12 @@ internal static class DeviceAuthor
     {
         var blank = new VisualProject("DeviceCheck", []) { FaultStation = "" };
         var role = new DeviceRole(Suggest(blank, draft.Domain), draft.Check(), draft.Link);
+        if (draft.Primitive is { WaveSlot:true, Input:not null } && draft.Input != 0)
+            throw new InvalidDataException("试选槽号不包含工程波形。请先在设备角色中绑定任意波，或从正弦槽 0 开始。");
         var method = draft.Primitive.Block("invoke", role.Id) with { Value = draft.Input, Settings = draft.Settings };
         // Keep the selected operation intact. A write-only method needs a separate, real reading for a report.
         List<Block> steps = [method];
-        if (!method.HasOutput) steps.Add(draft.Domain.Primitives.First(m => m.Output != null).Block("read", role.Id));
+        if (!method.HasOutput) steps.Add(draft.Domain.Available(draft.Link).First(m => m.Output != null).Block("read", role.Id));
         if (steps[^1].Wave) steps.Add(new("rms", BlockKind.Rms, "波形有效值", Input:steps[^1].Id, Unit:steps[^1].Unit));
         var result = steps[^1];
         steps.Add(new("report", BlockKind.Report, result.Title + " · 调试记录", Input:result.Id, Unit:result.Unit));

@@ -272,7 +272,7 @@ public sealed partial class VisualDesk
         if (ChooseBenchFile?.Invoke() is not { } file) return;
         var bytes = RunPackage.ReadSnapshot(file, 512 * 1024, default);
         using var doc = System.Text.Json.JsonDocument.Parse(bytes);
-        NewDeviceProject(doc.RootElement.TryGetProperty("Version", out var version) && version.GetInt32() is 2 or 3
+        NewDeviceProject(doc.RootElement.TryGetProperty("Version", out var version) && version.GetInt32() is 2 or 3 or 4 or 5
             ? DeviceAuthor.FromDraft(DriverDraft.Open(bytes))
             : SimulationRuntime.FromBench(BenchSettings.Open(bytes)));
     }
@@ -291,6 +291,7 @@ public sealed partial class VisualDesk
     {
         next = next.Sync().WithSchema();
         next.Validate();
+        DeviceSelection.CheckRebind(Project, next);
         if ((next.HasInspectionPlan || next.Tables != null || next.Libraries != null || next.DeviceRoles != null) && next.Bytes().Length > next.MaximumBytes)
             throw new InvalidDataException($"工程超过 {next.MaximumBytes / 1_000_000} MB，修改未写入，请减少附件或按项目拆分");
         _upgrade = null;

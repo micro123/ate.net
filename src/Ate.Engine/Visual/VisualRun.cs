@@ -249,6 +249,7 @@ public static partial class VisualRun
                  new("waitMs", TestValueKind.Number, false, Unit: "ms"),
                  new("wave", TestValueKind.Artifact, false), PcsFinding.Schema, ..flows.Scalars(op),
                  ..primitive != null ? DeviceExecution.Evidence(primitive) : Array.Empty<TestParameter>(),
+                 ..primitive != null && project.Schema >= 6 ? DeviceEvidence.Ports() : Array.Empty<TestParameter>(),
                  ..op.Node.Panel != null ? PanelEvidence : Array.Empty<TestParameter>()],Create);
             if (role != null)
             {

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Ate.Instruments;
+using Ate.Devices;
 
 namespace Ate.Simulation;
 
@@ -74,7 +75,7 @@ internal sealed partial class SimulatedSource
         };
     }
 
-    internal (double Hz, double Peak)? Excitation { get; set; }
+    internal DeviceExcitation? Excitation { get; set; }
     private string Wave(string header, double voltage)
     {
         var parts = header.Split(',');
@@ -89,7 +90,7 @@ internal sealed partial class SimulatedSource
         for (int i = 0; i < count; i++)
         {
             double ripple = Excitation is { } signal
-                ? signal.Peak * Math.Sin(Math.Tau * signal.Hz * i * interval / 1_000_000)
+                ? signal.Sample(i * interval, parts[3] == "AC")
                 : voltage <= 0 ? 0 : .02 * Math.Sin(Math.Tau * 100 * i * interval / 1_000_000);
             line.Append(',').Append(((dc + ripple) * gain).ToString("F6", CultureInfo.InvariantCulture));
         }

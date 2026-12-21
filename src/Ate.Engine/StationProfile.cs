@@ -30,6 +30,9 @@ public sealed record StationProfile(string[] Stations, StationMode Mode, int Max
     private static readonly JsonSerializerOptions Format = new(RunPackage.Strict) { WriteIndented = true };
     private const int MaximumBytes = 2_000_000;
     public const int Maximum = 256;
+    internal static int RequiredSchema(InstrumentMapping[]? mappings) =>
+        mappings?.Any(m => m?.Connection?.Model != null) == true ? 3 :
+        mappings?.Any(m => m?.Connection != null) == true ? 2 : 1;
 
     // A station ID is also used as a portable report directory name.
     public static bool ValidId(string? id) => id is { Length: > 0 and <= 24 } &&
@@ -41,7 +44,7 @@ public sealed record StationProfile(string[] Stations, StationMode Mode, int Max
 
     public void Validate()
     {
-        if (Schema != (Mappings?.Any(m => m?.Connection != null) == true ? 2 : 1) || !Enum.IsDefined(Mode) || Stations is not { Length: >= 1 and <= Maximum } ||
+        if (Schema != RequiredSchema(Mappings) || !Enum.IsDefined(Mode) || Stations is not { Length: >= 1 and <= Maximum } ||
             Stations.Any(s => !ValidId(s)) || Stations.Distinct(StringComparer.OrdinalIgnoreCase).Count() != Stations.Length)
             throw new InvalidDataException("工位名称必须唯一，限 1 至 24 位英文、数字、横线或下划线，最多 256 个工位。");
         if (MaxParallel < 1 || MaxParallel > Stations.Length)
@@ -119,6 +122,7 @@ public sealed record InstrumentRole(string Id, string Title, string Resource, st
     public SimulationLink? Simulation { get; init; }
     public ImmutableArray<string> Transports { get; init; } = [];
     public ImmutableArray<string> Faults { get; init; } = [];
+    public ImmutableArray<(string Id, string Title)> Models { get; init; } = [];
 }
 internal sealed record InstrumentPort(string Resource, string Channel, InstrumentAccess Access, int Capacity = 0, SimulationLink? Connection = null)
 {
@@ -158,7 +162,8 @@ public sealed class StationPlan
         {
             var domain = role.Driver.Domain;
             yield return new(role.Id, role.Id + " · " + domain.Title, role.Id + "-{station}", "CH1")
-                { Simulation = role.Link, Transports = [..domain.Transports], Faults = [..domain.Faults] };
+                { Simulation = role.Link, Transports = [..domain.Transports], Faults = [..domain.Faults],
+                    Models = domain.Family == null ? [] : [..domain.Family.Models.Select(m => (m.Id, m.Title))] };
         }
         var devices = project.Devices.ToDictionary(d => d.Id);
         foreach (var b in project.Blocks.Where(b => b.Kind != BlockKind.Device && Role(b) != null).DistinctBy(b => (b.Device, Role(b))))
@@ -251,12 +256,16 @@ public sealed class StationPlan
         return _ports.Where(p => selected.Contains(p.Key.Station) && p.Value.DeviceLanguage != "").Select(p => p.Value);
     }
 
-    internal static void Verify(string folder, TestRunResult run)
+    internal static StationProfile? Verify(string folder, TestRunResult run, bool decode = false)
     {
-        if (run.Inputs.GetValueOrDefault("stationProfileHash")?.Text is not { } digest) return;
+        if (run.Inputs.GetValueOrDefault("stationProfileHash")?.Text is not { } digest) return null;
         using var file = File.OpenRead(Path.Combine(folder, "stations.json"));
-        if (file.Length > 2_000_000 || Convert.ToHexString(SHA256.HashData(file)) != digest)
+        if (file.Length > 2_000_000) throw new InvalidDataException("工位配置快照过大。");
+        byte[] bytes = new byte[file.Length];
+        file.ReadExactly(bytes);
+        if (Convert.ToHexString(SHA256.HashData(bytes)) != digest)
             throw new InvalidDataException("工位配置快照与原始记录不符。");
+        return decode ? StationProfile.Decode(bytes) : null;
     }
 
     internal void Save(string folder)

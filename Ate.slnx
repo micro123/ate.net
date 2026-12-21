@@ -6,6 +6,7 @@
   <Project Path="tests/Ate.Checks/Ate.Checks.csproj" />
   <Project Path="src/Ate.Engine/Ate.Engine.csproj" />
   <Project Path="src/Ate.Instruments/Ate.Instruments.csproj" />
+  <Project Path="src/Ate.DeviceSdk/Ate.DeviceSdk.csproj" />
   <Project Path="src/Ate.DeviceRuntime/Ate.DeviceRuntime.csproj" />
   <Project Path="src/Ate.GuiAutomation.Runtime/Ate.GuiAutomation.Runtime.csproj" />
   <Project Path="src/Ate.GuiAutomation.Studio/Ate.GuiAutomation.Studio.csproj" />

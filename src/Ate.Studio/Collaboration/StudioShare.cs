@@ -72,6 +72,11 @@ internal sealed partial class StudioShare : IDisposable
             allowRequirements && (workflow == null || !propose))
             throw new InvalidDataException("工作流授权与工程、驱动、数据分析分开。");
         Driver = driver;
+        if (driver?.Draft.Definition != null)
+        {
+            if (driver.Method != driver.Draft.Method) throw new InvalidDataException("只能共享当前选定的型号和方法。");
+            _ = driver.Draft.Primitive;
+        }
         if (driver != null) _ = driver.Original;
         if (new object?[] {snapshot,data,driver,workflow}.Count(x => x != null) != 1 || snapshot != null && !SimulationWorker.Allowed(snapshot))
             throw new InvalidDataException("仅支持内置负载扫描与算术工程，或单独授权的数据选区。");

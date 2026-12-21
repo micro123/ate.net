@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Ate.Devices;
+using Ate.DeviceSdk;
 using Ate.Scripts;
 using SimpleSharp.Communication.Simulation;
 using SimpleSharp.TestEngine;
@@ -13,6 +13,8 @@ namespace Ate.Simulation;
 internal sealed class LineSimulator
 {
     private readonly Dictionary<string, double> _values = new();
+    private readonly PeriodicWave[]? _waves;
+    internal ModelCapabilities? Model { get; }
     private string? _station;
     private bool _uncertain;
     internal long Generation { get; private set; }
@@ -24,9 +26,11 @@ internal sealed class LineSimulator
     internal bool Safe => !_uncertain && !Enabled;
     internal void Isolate() => _uncertain = true;
 
-    internal LineSimulator(LineDefinition definition, SimulationLink link, DriverMonitor? monitor)
+    internal LineSimulator(LineDefinition definition, SimulationLink link, DriverMonitor? monitor, PeriodicWave[]? waves)
     {
         Definition = definition;
+        Model = definition.Domain.Capabilities(link);
+        _waves = monitor == null ? waves ?? [] : null;
         Reset();
         var uart = new ByteSimulator(SimulatedRequests.EachWrite(), async (request, token) =>
         {
@@ -46,7 +50,8 @@ internal sealed class LineSimulator
 
     private void Reset()
     {
-        foreach (var field in Definition.Registers) _values[field.Name] = field.Initial;
+        foreach (var field in Definition.Registers)
+            _values[field.Name] = Definition.Writer(field.Name, Model)?.Initial ?? field.Initial;
     }
 
     internal void Select(string station)
@@ -58,17 +63,21 @@ internal sealed class LineSimulator
         _station = station;
     }
 
-    internal (double Hz, double Peak) Signal()
+    internal DeviceExcitation Signal(string role)
     {
         var model = Definition.Sine!;
-        return (_values[model.Frequency], Enabled ? _values[model.PeakToPeak] / 2 : 0);
+        var slot = Definition.Waveform == null ? 0 : (int)_values[Definition.Waveform.Register];
+        var wave = slot == 0 ? null : _waves?.SingleOrDefault(w => w.Slot == slot)
+            ?? throw new InvalidDataException($"未绑定波形槽 {slot}。");
+        return new(role, Model?.Id, slot, wave, Enabled, _values[model.Frequency], _values[model.PeakToPeak] / 2,
+            Definition.Waveform != null);
     }
 
     // IByteExchangeService uses exact byte counts. Only the simulated fixture knows its response width.
     internal int ReplyLength(LineAction action) => Payload(action).Length + 1;
     private string Payload(LineAction a) => a.Kind switch
     {
-        "read" => Definition.Register(a.Register!).FormatReply(_values[a.Register!]),
+        "read" => Definition.EncodeValue(a, _values[a.Register!], Model),
         "status" => Enabled ? Definition.OnCode : Definition.OffCode,
         _ => ""
     };
@@ -81,14 +90,16 @@ internal sealed class LineSimulator
         var action = Definition.Actions.SingleOrDefault(a => a.Kind == "write"
             ? line.StartsWith(a.Command, StringComparison.Ordinal) : line == a.Command)
             ?? throw new IOException("设备无法识别命令。");
+        Model?.Require(action.Name);
         switch (action.Kind)
         {
             case "on": Enabled = true; break;
             case "off": if (!stuck) Enabled = false; break;
             case "write":
                 string text = line[action.Command.Length..];
-                double value = double.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
-                if (Definition.Register(action.Register!).Format(value) != text) throw new IOException("模拟寄存器格式错误。");
+                double value = Definition.DecodeValue(action, text, Model);
+                if (Definition.IsSlot(action) && value != 0 && _waves != null && !_waves.Any(w => w.Slot == value))
+                    throw new IOException("波形槽未绑定。");
                 _values[action.Register!] = value;
                 break;
         }
@@ -123,9 +134,13 @@ internal sealed class LinePolicy(IByteExchangeService wire, LineSimulator simula
         return JsonSerializer.SerializeToElement(payload);
     }
 
-    private string Command(LineAction action, IReadOnlyDictionary<string, TestValue> inputs) =>
-        action.Kind == "write" ? action.Command + _definition.Register(action.Register!).Format(inputs[action.Register!].Number)
+    private string Command(LineAction action, IReadOnlyDictionary<string, TestValue> inputs)
+    {
+        simulator.Model?.Require(action.Name);
+        return action.Kind == "write"
+            ? action.Command + _definition.EncodeValue(action, inputs[action.Register!].Number, simulator.Model)
             : action.Command;
+    }
 
     public void VerifyResult(TestDeviceOperation operation, IReadOnlyDictionary<string, TestValue> result)
     {
@@ -162,9 +177,7 @@ internal sealed class LinePolicy(IByteExchangeService wire, LineSimulator simula
             {
                 case "read":
                     var field = _definition.Register(action.Register!);
-                    var value = double.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                        CultureInfo.InvariantCulture);
-                    if (field.FormatReply(value) != text) throw new IOException("读数格式与声明不符。");
+                    double value = _definition.DecodeValue(action, text, simulator.Model);
                     result.Add(field.Name, TestValue.Numeric(value, field.Unit));
                     break;
                 case "status":
