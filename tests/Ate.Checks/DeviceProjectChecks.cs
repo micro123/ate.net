@@ -22,13 +22,13 @@ internal static partial class StationChecks
     }
 
     internal static async Task<ArchivedRun[]> DeviceRunner(string program, string package, StationProfile profile,
-        string storage, int expectedExit = 0)
+        string storage, int expectedExit = 0, string? executable = null)
     {
         var wiring = storage + ".atestations";
         profile.Save(wiring);
         async Task Invoke(IEnumerable<string> arguments)
         {
-            var info = new ProcessStartInfo(Binary(program)) { UseShellExecute = false, CreateNoWindow = true,
+            var info = new ProcessStartInfo(executable ?? Binary(program)) { UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardError = true, RedirectStandardOutput = true, StandardErrorEncoding = Encoding.UTF8,
                 ArgumentList = { "--stations", wiring, "--run", package, storage } };
             foreach (var argument in arguments) info.ArgumentList.Add(argument);

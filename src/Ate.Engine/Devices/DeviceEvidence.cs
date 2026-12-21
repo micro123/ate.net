@@ -8,12 +8,13 @@ namespace Ate.Devices;
 // Only these verified public fields may leave the run folder. Inputs, driver code and slot tables stay local.
 internal static class DeviceEvidence
 {
-    internal static readonly (string Name, OutputKind Kind)[] Public =
+    private static readonly (string Name, OutputKind Kind)[] Excitation =
     [
-        ("deviceModel",OutputKind.Identifier), ("capabilitiesDigest",OutputKind.Identifier),
         ("excitationRole",OutputKind.Identifier), ("excitationModel",OutputKind.Identifier),
         ("waveSlot",OutputKind.Number), ("waveDigest",OutputKind.Identifier), ("excitationEnabled",OutputKind.Boolean)
     ];
+    internal static readonly (string Name, OutputKind Kind)[] Public =
+        [("deviceModel",OutputKind.Identifier), ("capabilitiesDigest",OutputKind.Identifier), ..Excitation];
 
     internal static IEnumerable<TestParameter> Ports() => Public.Select(p => new TestParameter(p.Name,
         p.Kind == OutputKind.Number ? TestValueKind.Number :
@@ -46,34 +47,52 @@ internal static class DeviceEvidence
         {
             var outputs = step.Outputs;
             if (outputs.GetValueOrDefault("node")?.Text is not { } id ||
-                !nodes.TryGetValue(id, out var node) || node.Kind != BlockKind.Device) continue;
+                !nodes.TryGetValue(id, out var node) || node.Kind != BlockKind.Device)
+            {
+                if (Public.Any(field => outputs.ContainsKey(field.Name)))
+                    throw new InvalidDataException("设备证据缺少对应的设备步骤。");
+                continue;
+            }
+            bool Matches(string name,string? expected) => expected == null ? !outputs.ContainsKey(name) :
+                outputs.GetValueOrDefault(name) is { Kind:TestValueKind.Text } v && v.Text == expected;
+            double Number(string name) => outputs.GetValueOrDefault(name) is { Kind:TestValueKind.Number } v ?
+                v.Number : throw new InvalidDataException($"步骤 {id} 缺少数值证据 {name}。");
             var device = roles[node.Device];
             var op = device.Driver.Domain.Resolve(node.Action);
             var model = Model(device);
             DeviceRole? source = op.WaveSlot ? device : op.Acquisition == null ? null :
                 roles.Values.SingleOrDefault(r => r.Driver.Domain.MaxWaveSlot > 0);
-            if (outputs.GetValueOrDefault("deviceModel")?.Text != model?.Id ||
-                outputs.GetValueOrDefault("capabilitiesDigest")?.Text != model?.Digest ||
-                outputs.GetValueOrDefault("driverDigest")?.Text != device.Driver.Digest ||
-                outputs.GetValueOrDefault("method")?.Text != op.Method.Name)
+            if (!Matches("deviceModel",model?.Id) || !Matches("capabilitiesDigest",model?.Digest) ||
+                !Matches("driverDigest",device.Driver.Digest) || !Matches("method",op.Method.Name))
                 throw new InvalidDataException("设备型号、方法或驱动摘要不一致。");
-            model?.Check(op.Method.Name, op.Input == null ? null : outputs["deviceInput"].Number);
+            double? input = op.Input == null ? null : Number("deviceInput");
+            if (input is double argument)
+            {
+                op.CheckValue(argument);
+                if (node.Input.Length == 0 && node.Value != argument)
+                    throw new InvalidDataException($"步骤 {id} 的固定输入与工程快照不符。");
+            }
+            model?.Check(op.Method.Name,input);
             if (source == null)
             {
-                if (Public.Skip(2).Any(field => outputs.ContainsKey(field.Name)))
+                if (Excitation.Any(field => outputs.ContainsKey(field.Name)))
                     throw new InvalidDataException("未绑定波形的动作带有激励证据。");
                 continue;
             }
-            var slot = outputs["waveSlot"].Number;
+            var slot = Number("waveSlot");
             if (!double.IsInteger(slot) || slot < 0 || slot > source.Driver.Domain.MaxWaveSlot ||
-                outputs["excitationRole"].Text != source.Id ||
-                outputs.GetValueOrDefault("excitationModel")?.Text != Model(source)?.Id ||
-                outputs["excitationEnabled"].Kind != TestValueKind.Boolean ||
-                op.WaveSlot && (op.Input == null ? outputs["value"].Number != slot : node.Value != slot) ||
-                op.Acquisition != null && outputs["wave"].Kind != TestValueKind.Artifact)
+                !Matches("excitationRole",source.Id) || !Matches("excitationModel",Model(source)?.Id) ||
+                outputs.GetValueOrDefault("excitationEnabled")?.Kind != TestValueKind.Boolean ||
+                op.WaveSlot && (input ?? Number("value")) != slot ||
+                op.Acquisition != null && outputs.GetValueOrDefault("wave")?.Kind != TestValueKind.Artifact)
                 throw new InvalidDataException("激励角色、波形槽或实际调用记录不符。");
+            if (slot != 0)
+            {
+                var writer = source.Driver.Domain.Primitives.Single(p => p.WaveSlot && p.Input != null);
+                Model(source)?.Check(writer.Method.Name,slot);
+            }
             var digest = slot == 0 ? PeriodicWave.Sine : source.Waveforms?.SingleOrDefault(w => w.Slot == slot)?.Digest;
-            if (digest == null || digest != outputs["waveDigest"].Text)
+            if (digest == null || !Matches("waveDigest",digest))
                 throw new InvalidDataException("激励波形与工程快照不符。");
         }
     }

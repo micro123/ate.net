@@ -74,6 +74,15 @@ def check(archive, root, installed):
         installed[app] = exe
         print(app, rid, "standalone script worker passed")
     if "Ate.DeviceRuntime.dll" in data:
+        if "Ate.DeviceSdk.dll" in data:
+            reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != "Ate.DeviceSdk.dll"}))
+            graph = json.loads(data[app + ".deps.json"])
+            targets = graph["targets"][graph["runtimeTarget"]["name"]]
+            engine, = [v for k, v in targets.items() if k.startswith("Ate.Engine/")]
+            engine["dependencies"].pop("Ate.DeviceSdk")
+            partial = {k: v for k, v in data.items() if k != deploy["MANIFEST"]}
+            partial[app + ".deps.json"] = json.dumps(graph).encode()
+            reject(lambda: deploy["host_checklist"](partial, app, meta["version"], rid))
         for required in ("Ate.DeviceRuntime.dll", "Ate.Power.dll", "SimpleSharp.TestEngine.Communication.dll"):
             reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != required}))
         if "Ate.Instruments.dll" in data:
@@ -273,6 +282,8 @@ def check_managed(installed, root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device-system", action="store_true", help="exercise all three native hosts with a simulated DC module")
+    parser.add_argument("--driver-series", type=Path, metavar="CHECKS_DLL",
+                        help="exercise model-specific steps and waveform packages in both installed Runners")
     parser.add_argument("--managed", action="store_true", help="compile a C# project and run frozen packages in both installed Runners")
     parser.add_argument("archives", type=Path, nargs="+")
     args = parser.parse_args()
@@ -284,6 +295,11 @@ def main():
             check(archive.resolve(), Path(root), installed)
         if args.device_system:
             check_device_system(installed, Path(root))
+        if args.driver_series:
+            env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY", "SIMPLESHARP_NATIVE_DIR"}}
+            subprocess.run(["dotnet", args.driver_series.resolve(), "--driver-series",
+                            installed["Ate.Runner"], installed["Ate.Runner.Headless"]],
+                           cwd=HERE.parent, env=env, check=True, timeout=360)
         if args.managed:
             check_managed(installed, Path(root))
 

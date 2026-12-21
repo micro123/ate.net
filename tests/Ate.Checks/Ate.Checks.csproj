@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="../../examples/devices/*.atedevice" Link="Fixtures/Devices/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/devices/triangle.csv" Link="Fixtures/Devices/triangle.csv" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/Gui/MusicSearch/music-search.testplan.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/Power/VoltageSource/*" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/Ate.Power/Ate.Power.csproj" />

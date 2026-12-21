@@ -112,9 +112,10 @@ public sealed partial class StationEditor : ContainerControl
 
         Role.ToolTipText = role.Title;
         bool simulated = role.Simulation != null;
+        bool hasModels = role.Models.Length != 0;
         WiringHeader.ColumnSpec = simulated ? "*,2*,132,76,116" : "*,2*,126,66,70";
         DeviceHeading.Text = simulated ? "模拟资源名" : "实际仪器名";
-        AccessHeading.Text = simulated ? "传输" : "共享方式";
+        AccessHeading.Text = hasModels ? "型号" : simulated ? "传输" : "共享方式";
         CapacityHeading.Text = simulated ? "超时 ms" : "总通道";
         ChannelHeading.Text = simulated ? "故障注入" : "通道号";
         Access.IsEnabled = Capacity.IsEnabled = !simulated;
@@ -129,6 +130,7 @@ public sealed partial class StationEditor : ContainerControl
         Same.IsEnabled = Access.SelectedIndex == 0 || _ids.Length == 1;
         Capacity.Text = simulated ? "1" : first?.Capacity ?? _ids.Length.ToString();
         if (simulated) RoleHint.ToolTipText = RoleHint.Text = $"仿真 · 整机独占\n同名资源在各工位间分时使用。\n导出配置可切换传输和注入故障。";
+        if (hasModels) RoleHint.ToolTipText = RoleHint.Text = "虚拟 UART · 整机独占\n同名资源必须使用相同的型号与连接。";
 
         var table = new Grid { RowSpec = string.Join(",", _ids.Select(_ => "38")), RowSpacing = 6 };
         var resources=new List<TextBox>();
@@ -161,16 +163,21 @@ public sealed partial class StationEditor : ContainerControl
             if (role.Simulation != null)
             {
                 var link = item?.Connection ?? role.Simulation;
-                var transport = new ComboBox { AccessibleName = id + " 模拟传输",
-                    Items = role.Transports.Select(v => v switch { "tcp" => "回环 TCP", "uart" => "虚拟 UART", _ => "内存" }).ToArray(),
-                    SelectedIndex = role.Transports.IndexOf(link.Transport) };
+                // Series definitions currently use a fixed virtual UART.
+                var selector = hasModels ? new ComboBox { Name = "StationModel." + id, AccessibleName = id + " 设备型号",
+                    Items = role.Models.Select(m => m.Title).ToArray(),
+                    SelectedIndex = Array.FindIndex(role.Models.ToArray(), m => m.Id == link.Model) }
+                    : new ComboBox { AccessibleName = id + " 模拟传输",
+                        Items = role.Transports.Select(v => v switch { "tcp" => "回环 TCP", "uart" => "虚拟 UART", _ => "内存" }).ToArray(),
+                        SelectedIndex = role.Transports.IndexOf(link.Transport) };
                 var timeout = Box("通信超时", link.TimeoutMs.ToString());
                 var fault = new ComboBox { AccessibleName = id + " 故障注入", Items = role.Faults.Select(FaultLabel).ToArray(),
                     SelectedIndex = role.Faults.IndexOf(link.Fault) };
-                Cells(transport, timeout, fault);
+                Cells(selector, timeout, fault);
                 _rows.Add(id, () =>
                 {
-                    var next = link with { Transport = role.Transports.ElementAtOrDefault(transport.SelectedIndex) ?? link.Transport,
+                    var next = link with { Transport = hasModels ? link.Transport : role.Transports.ElementAtOrDefault(selector.SelectedIndex) ?? link.Transport,
+                        Model = hasModels ? role.Models.ElementAtOrDefault(selector.SelectedIndex).Id : link.Model,
                         Fault = role.Faults.ElementAtOrDefault(fault.SelectedIndex) ?? link.Fault,
                         TimeoutMs = int.TryParse(timeout.Text, out int n) ? n : -1 };
                     return new(resource.Text.Trim(), 0, "1", "1", item?.Connection == null && next == role.Simulation ? null : next);

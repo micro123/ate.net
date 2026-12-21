@@ -39,10 +39,11 @@ public sealed partial class VisualDesk
         current.TryRestoreViewState(view with { SelectedNodeId = block.Id, SelectedNodeIds = [block.Id], SelectedEdgeId = null });
     }
 
-    private static bool HasInputPort(Block node) => node.Kind switch
+    private bool HasInputPort(Block node) => node.Kind switch
     {
         BlockKind.Panel => node.Panel?.Operation == PanelOperation.Enter,
-        BlockKind.Device => node.Action is { Result: "" } && node.Settings == null && node.Unit != "",
+        BlockKind.Device => node.Action is { Result: "" } && node.Settings == null && node.Unit != "" &&
+            !Project.DeviceRoles!.Single(r => r.Id == node.Device).Driver.Domain.Resolve(node.Action).WaveSlot,
         _ => Signals.HasInput(node.Kind)
     };
 

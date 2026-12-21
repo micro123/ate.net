@@ -121,6 +121,8 @@ public sealed class ModelCapabilities
 /// <summary>Shared by the authoring tools, preflight, driver and simulator. No IO or registration.</summary>
 public sealed class DeviceFamily
 {
+    /// <summary>Full declared contract, retaining explicit ownership of model-specific operations.</summary>
+    public ImmutableArray<DeviceOperation> Operations { get; }
     public ImmutableArray<ModelCapabilities> Models { get; }
     public ImmutableArray<DeviceOperation> Common { get; }
 
@@ -146,6 +148,7 @@ public sealed class DeviceFamily
                 throw new InvalidDataException($"专属动作 {op.Method} 的型号名单无效，受保护的动作不能裁减。");
         }
 
+        Operations = [..operations];
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var titles = new HashSet<string>(StringComparer.Ordinal);
         var compiled = ImmutableArray.CreateBuilder<ModelCapabilities>(models.Count);
@@ -169,14 +172,15 @@ public sealed class DeviceFamily
                 if (limit?.Method == null || !enabled.TryGetValue(limit.Method, out var op) ||
                     !limited.Add(limit.Method))
                     throw new InvalidDataException($"型号 {model.Id} 的动作限制 {limit?.Method} 无效或重复。");
-                enabled[limit.Method] = op.Restrict(limit);
+                try { enabled[limit.Method] = op.Restrict(limit); }
+                catch (InvalidDataException e) { throw new InvalidDataException($"型号 {model.Id} · {e.Message}",e); }
             }
             if (enabled.Count == 0) throw new InvalidDataException($"型号 {model.Id} 没有可用动作。");
             compiled.Add(new(model, [..enabled.Values]));
         }
         Models = compiled.MoveToImmutable();
         var shared = ImmutableArray.CreateBuilder<DeviceOperation>();
-        foreach (var op in operations)
+        foreach (var op in Operations)
         {
             if (!Models.Any(m => m.Supports(op.Method))) throw new InvalidDataException($"没有型号支持 {op.Method}。");
             if (!Models.All(m => m.Supports(op.Method))) continue;

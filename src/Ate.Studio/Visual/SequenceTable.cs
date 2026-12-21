@@ -11,7 +11,16 @@ public sealed partial class VisualDesk
     {
         var role = Project.DeviceRoles!.Single(r => r.Id == block.Device);
         var method = role.Driver.Domain.Resolve(block.Action);
-        return block.Device + " · " + method.Form!.Describe(block.Settings!);
+        if (block.Settings != null) return block.Device + " · " + method.Form!.Describe(block.Settings);
+        if (method.WaveSlot && method.Input != null)
+        {
+            string? wave = block.Value == 0 ? "正弦" : role.Waveforms?.FirstOrDefault(w => w.Slot == block.Value)?.Name;
+            return $"{block.Device} · 槽 {block.Value} · {wave}";
+        }
+        if (block.Input == "" && method.Options?.FirstOrDefault(o => o.Value == block.Value) is { } option)
+            return $"{block.Device} · {option.Title} ({N(option.Value)})";
+        return block.Device + (block.Unit.Length == 0 ? "" :
+            block.HasOutput ? "  →  " + block.Unit : "  ·  " + (block.Input == "" ? N(block.Value) : block.Input) + " " + block.Unit);
     }
 
     internal string Summary(Block b) => b.Kind switch
@@ -20,9 +29,7 @@ public sealed partial class VisualDesk
         BlockKind.Script => b.Code,
         BlockKind.Component => $"{b.Component!.Package} / {b.Component.Node}",
         BlockKind.Panel => PanelSummary(b),
-        BlockKind.Device when b.Settings != null => MethodSummary(b),
-        BlockKind.Device => b.Device + (b.Unit.Length == 0 ? "" :
-            b.HasOutput ? "  →  " + b.Unit : "  ·  " + (b.Input == "" ? N(b.Value) : b.Input) + " " + b.Unit),
+        BlockKind.Device => MethodSummary(b),
         BlockKind.Report => "仅记录   " + b.Unit,
         _ when ScalarMath.Binary(b.Kind) => ScalarMath.Formula(b.Kind) + (b.Input == "" || b.InputB == null ? "   未连接" : "   " + b.Unit),
         BlockKind.Absolute => "|A|   " + b.Unit,

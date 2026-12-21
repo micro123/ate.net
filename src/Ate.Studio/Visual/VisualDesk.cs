@@ -522,7 +522,8 @@ public sealed partial class VisualDesk
         }
         var role = b.Action == null ? null : Project.DeviceRoles!.Single(r => r.Id == b.Device);
         var domain = role == null ? null : role.Driver.Domain;
-        var primitive = domain?.Resolve(b.Action);
+        var available = domain?.Available(role!.Link).FirstOrDefault(p => p.Action == b.Action);
+        var primitive = available ?? domain?.Resolve(b.Action);
         var devices = role == null
             ? new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray()
             : Project.DeviceRoles!.Where(r => r.Driver.Interface == role.Driver.Interface).Select(r => r.Id).ToArray();
@@ -533,7 +534,8 @@ public sealed partial class VisualDesk
         if (role != null)
         {
             device!.AccessibleName = "设备角色";
-            panel.Add(Hint($"{role.Driver.Id}  v{role.Driver.Version}\n{DriverDraft.Signature(primitive!.Method)}"));
+            panel.Add(Hint($"{role.Driver.Id}  v{role.Driver.Version}  {role.Link.Model}\n{DriverDraft.Signature(primitive!.Method)}"));
+            if (available == null) panel.Add(Hint("此型号不支持该步骤，请先改绑再启用。"));
             if (primitive.Protect) panel.Add(Hint("宿主会登记关断，并在结束时核验。"));
             panel.Add(Row("编辑设备角色…", () => Guard(() => ManageRoles(role.Id))),
                 Row("工位与仪器…", () => Guard(ConfigureStations)));
@@ -557,7 +559,32 @@ public sealed partial class VisualDesk
         var formula = binary ? new TextBlock { Text = Expression(b), Wrap = true, Foreground = Color.FromRgb(0x075FAB) } : null;
         if (formula != null) panel.Add(formula);
         string SourceId() => input is { SelectedIndex: > 0 } ? prior[input.SelectedIndex - 1].Id : "";
-        var value = primitive?.Input != null ? Field(panel, $"固定值 · {primitive.Minimum} 至 {primitive.Maximum} {primitive.Unit}", N(b.Value)) :
+        ComboBox? option = null;
+        List<(double Value, string Text)> choices = [];
+        if (primitive is { Input:not null } && (primitive.WaveSlot || primitive.Options != null))
+        {
+            if (primitive.WaveSlot)
+            {
+                choices.Add((0, "0 · 内置正弦"));
+                foreach (var wave in (role!.Waveforms ?? []).OrderBy(w => w.Slot))
+                    if (wave.Slot <= primitive.Maximum) choices.Add((wave.Slot, $"{wave.Slot} · {wave.Name}"));
+                panel.Add(Row("编辑任意波…", () => Guard(() =>
+                {
+                    var current = Project.Blocks.Single(s => s.Id == b.Id);
+                    EditWaves(current.Device,(int)current.Value);
+                })));
+            }
+            else choices.AddRange(primitive.Options!.Select(o => (o.Value, $"{o.Title} · {N(o.Value)}")));
+            option = Options(panel,primitive.WaveSlot ? "选择波形槽" : "固定选项",choices.Select(c => c.Text).ToArray(),"");
+            option.Name = primitive.WaveSlot ? "StepWave" : "StepOption";
+            option.SelectedIndex = choices.FindIndex(c => c.Value == b.Value);
+            if (input != null)
+            {
+                option.IsEnabled = SourceId() == "";
+                input.SelectionChanged += (_,_) => option.IsEnabled = SourceId() == "";
+            }
+        }
+        var value = primitive?.Input != null && option == null ? Field(panel, $"固定值 · {primitive.Minimum} 至 {primitive.Maximum} {primitive.Unit}", N(b.Value)) :
             b.Panel?.Operation == PanelOperation.Enter ? Field(panel, "固定值 · 0 至 30 V", N(b.Value)) :
             b.Kind == BlockKind.Repeat ? Field(panel, "重复次数", N(b.Value)) :
             b.Kind == BlockKind.Constant ? Field(panel, "常量值", N(b.Value)) :
@@ -615,7 +642,8 @@ public sealed partial class VisualDesk
             Spec = binding is { SelectedIndex: > 0 } ? specs[binding.SelectedIndex] : "",
             Device = device is { SelectedIndex: >= 0 } && (role != null || device.SelectedIndex > 0) ? devices[device.SelectedIndex] : "",
             Title = binary && title.Text == Label(b.Kind) ? Label(Operator()) : title.Text,
-            Value = value == null || b.Panel?.Operation == PanelOperation.Enter && SourceId() != "" ? b.Value : Number(value),
+            Value = option is { SelectedIndex: >= 0, IsEnabled:true } ? choices[option.SelectedIndex].Value :
+                value == null || b.Panel?.Operation == PanelOperation.Enter && SourceId() != "" ? b.Value : Number(value),
             Unit = channel is { SelectedIndex: > 0 } ? channels[channel.SelectedIndex - 1].Unit : OutputUnit(),
             Low = low == null ? b.Low : Number(low), High = high == null ? b.High : Number(high),
             Values = channel == null ? points?.Text ?? b.Values : channel.SelectedIndex > 0 ? channels[channel.SelectedIndex - 1].Key : ""

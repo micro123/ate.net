@@ -151,6 +151,9 @@ def host_checklist(data, app, version, rid):
             expected.add("Ate.Instruments")
     # Hosts with the extracted components use one complete profile. Keep older
     # Host/3 archives installable without accepting mixed or partial sets.
+    if "Ate.DeviceSdk.dll" in data:
+        require("SimpleSharp.TestEngine.Results.dll" in data, "driver SDK requires the current device host")
+        expected.add("Ate.DeviceSdk")
     if "SimpleSharp.TestEngine.Results.dll" in data:
         expected.update(SHARED_RESULTS | {"Ate.DeviceRuntime", "Ate.Instruments"})
         if app != HEADLESS:
@@ -215,6 +218,11 @@ def runtime_checklist(data, app, version, rid, expected, native, other, virtual)
     deps = sorted(graph["libraries"])
     require({d.split("/")[0] for d in deps} == expected | virtual and len(deps) == len(expected | virtual)
             and sorted(graph["targets"][target]) == deps, "dependency mismatch")
+    if "Ate.Engine" in expected:
+        engine = next(key for key in deps if key.startswith("Ate.Engine/"))
+        sdk = graph["targets"][target][engine].get("dependencies", {}).get("Ate.DeviceSdk")
+        require((sdk is None and "Ate.DeviceSdk" not in expected) or
+                (isinstance(sdk, str) and f"Ate.DeviceSdk/{sdk}" in deps), "driver SDK dependency differs from the engine")
     if ROSLYN <= expected:
         require({d for d in deps if d.split("/")[0] in ROSLYN} == {d + "/5.6.0" for d in ROSLYN},
                 "unexpected Studio compiler version")
@@ -262,7 +270,8 @@ def verify(data):
 
 def read_archive(path):
     with zipfile.ZipFile(path) as z:
-        largest = files(APPS[0]) | {MANIFEST, "Ate.Remote.dll", "Ate.DeviceRuntime.dll", "Ate.Power.dll", "Ate.Instruments.dll"}
+        largest = files(APPS[0]) | {MANIFEST, "Ate.Remote.dll", "Ate.DeviceRuntime.dll", "Ate.DeviceSdk.dll",
+                                    "Ate.Power.dll", "Ate.Instruments.dll"}
         largest |= {ASSEMBLIES.get(name, name) + ".dll" for name in ROSLYN | SHARED_RESULTS | MEASUREMENT | AUTHORING}
         require(len(z.infolist()) <= len(largest) and sum(i.file_size for i in z.infolist()) <= STUDIO_MAX, "oversize archive")
         require(len(z.namelist()) == len(set(z.namelist())), "duplicate filenames")

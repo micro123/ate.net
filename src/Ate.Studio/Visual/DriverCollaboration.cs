@@ -71,9 +71,8 @@ internal sealed partial class DriverWorkspace
             page.Choice("compare","共享并允许替换    "+Selected.Method.Name,
                 "共享所选方法的完整源码，包括方法内注释和常量。请在批准连接前核对源码。",()=>Run(()=>Start(true)));
             page.Title("inspection","服务说明");
-            panel.Add(StudioUi.Text(_services.Text,14,StudioUi.Muted));
-            if (_domain.Definition is { } spec)
-                panel.Add(StudioUi.Text($"将共享所选动作的命令映射    {LineDefinition.Parse(spec).Method(Selected.Method.Name).Command}"));
+            var service = _domain.Definition == null ? _services.Text : new DriverEdit(Snapshot(),Selected.Method.Name).Service;
+            panel.Add(StudioUi.Text(service,14,StudioUi.Muted));
             return;
         }
         var edit = session.Driver!;

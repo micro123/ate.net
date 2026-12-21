@@ -14,12 +14,15 @@ internal static class DeviceSelection
     internal static void CheckRebind(VisualProject previous, VisualProject next)
     {
         if (previous.DeviceRoles == null || !previous.DeviceRoles.Any(r => r.Waveforms != null)) return;
+        var banks = previous.DeviceRoles.Where(r => r.Waveforms != null).ToDictionary(r => r.Id);
         var targets = next.Blocks.Where(b => b.Kind == BlockKind.Device).ToDictionary(b => b.Id);
-        foreach (var role in previous.DeviceRoles.Where(r => r.Waveforms != null))
-        foreach (var wave in role.Waveforms!)
-        foreach (var source in References(previous, role, wave.Slot))
+        foreach (var source in previous.Blocks)
         {
-            if (!targets.TryGetValue(source.Id, out var step) || step.Device == role.Id) continue;
+            if (source.Kind != BlockKind.Device || source.Value == 0 ||
+                !targets.TryGetValue(source.Id, out var step) || step.Device == source.Device ||
+                !banks.TryGetValue(source.Device,out var role) ||
+                role.Driver.Domain.Resolve(source.Action) is not { WaveSlot:true, Input:not null }) continue;
+            var wave = role.Waveforms!.Single(w => w.Slot == source.Value);
             var other = next.DeviceRoles?.FirstOrDefault(r => r.Id == step.Device);
             if (step.Value != wave.Slot || other?.Waveforms?.FirstOrDefault(w => w.Slot == wave.Slot)?.Digest != wave.Digest)
                 throw new InvalidDataException($"步骤 {step.Id} 的槽 {wave.Slot} 在目标角色中缺失或内容不同，请先切回正弦再改绑。");

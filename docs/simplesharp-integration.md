@@ -108,7 +108,7 @@ Remove-Item Env:DOTNET_TieredCompilation
 ./Ate.Studio.exe --device-sdk scope ./scope-sdk
 ```
 
-在源码仓库中可用 `dotnet build/managed/bin/Ate.Studio/release/Ate.Studio.dll` 替换 `./Ate.Studio.exe`。`--device-sdk` 单独使用会列出模板、协议 ID 和版本。[导出入口](../src/Ate.Studio/DeviceSdkCommand.cs)使用内置定义，不启动驱动。未知模板、无效参数或已存在的输出目录会返回退出码 2。
+在源码仓库中可用 `dotnet build/managed/bin/Ate.Studio/release/Ate.Studio.dll` 替换 `./Ate.Studio.exe`。`--device-sdk` 单独使用会列出模板、协议 ID 和版本。[导出入口](../src/Ate.Studio/DeviceSdkCommand.cs)接受内置模板名或本地 `.atedevice` 定义路径，不启动驱动。未知模板、无效参数或已存在的输出目录会返回退出码 2。
 
 | 文件 | 使用方式 |
 | --- | --- |
@@ -116,7 +116,7 @@ Remove-Item Env:DOTNET_TieredCompilation
 | `contract.pyi` | Python 3.11 以上的类型存根，使用 Protocol、TypedDict、Literal 和 NewType。 |
 | `contract.d.ts`、`contract.js` | 同目录使用，提供 TypeScript 声明及 JavaScript 的 `defineImplementation` 类型提示。 |
 | `contract.md`、`contract.json` | 供人阅读的字段表和可机读契约，保留协议 ID 及语言别名。 |
-| `ate-template.json` | 当前 ATE 模板的量程、默认值、表单字段等附加信息。 |
+| `ate-template.json` | 当前模板的量程、默认值、表单字段等附加信息。[系列驱动](driver-families.md)还提供型号表、专属方法、共同动作和参数交集。 |
 
 例如 `meter` 的 `measureVoltage` 和 `measureCurrent` 返回不同单位，`scope` 的 `capture` 规定通道、时基和电压数组。接口的调用、消息编解码和驱动实现由使用方提供。导出类型声明不会安装驱动，也不改变 Studio 当前支持的工程语言或 [DC/1 仿真台架](managed-scripting.md)。在运行时，设备表单和驱动草稿仍按原始契约、所选实现以及工位规则校验。
 

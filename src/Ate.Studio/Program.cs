@@ -203,6 +203,8 @@ return DesktopThread.Run(() =>
         desk.ChooseWorkflowExport = (template,name) => template
             ? PickVisualFile("导出工作流模板",name+".json","json","工作流模板")
             : PickVisualFile("导出独立工程与条款索引",name+".zip","zip","工作流工程集");
+        desk.ChooseWaveCsv = () => platform.Files.OpenFile(window, new() { Title = "导入单周期任意波",
+            Filters = [new("归一化采样值", "*.csv")] }).Paths.FirstOrDefault();
         desk.ChooseDeviceExtension = () => platform.Files.OpenFile(window, new() { Title = "安装本机设备驱动",
             Filters = [new("设备驱动扩展", "*.ateext")] }).Paths.FirstOrDefault();
         desk.ChooseBenchFile = () => platform.Files.OpenFile(window, new() { Title = "从调试配置新建设备工程",

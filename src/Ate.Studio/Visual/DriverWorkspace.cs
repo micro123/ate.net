@@ -18,6 +18,7 @@ internal sealed partial class DriverWorkspace
     private readonly TextBox _id = Field("驱动标识"), _version = Field("驱动版本"), _argument = Field("方法参数"),
         _baud = Field("波特率"), _timeout = Field("通信超时"), _watches = Field("监视表达式");
     private readonly ComboBox _contract = Select("设备接口", SimulationRuntime.Domains.Select(d => d.Title).ToArray()),
+        _model = Select("设备型号"), _option = Select("参数选项"),
         _method = Select("调试方法"), _transport = Select("通信方式"), _fault = Select("模拟故障"),
         _end = Select("结束符", "LF", "CRLF"), _view = Select("显示方式", "脱敏", "模拟文本", "十六进制");
     private readonly TextBlock _signature = Hint(), _inputTitle = Hint(), _services = Hint(), _caption = Hint(),
@@ -37,6 +38,7 @@ internal sealed partial class DriverWorkspace
     private readonly IUiDispatcher _dispatcher;
     private readonly HashSet<int> _points = [];
     private DeviceDomain _domain = SimulationRuntime.Source;
+    private DevicePrimitive[] _available = [];
     private string? _undo;
     private bool _loading;
     internal Control Content { get; }
@@ -74,8 +76,8 @@ internal sealed partial class DriverWorkspace
         {
             var draft = Snapshot();
             draft.Check();
-            _log.Text = string.Join("\n", _domain.Contract.Methods.Select(m => "✓    " + DriverDraft.Signature(m)));
-            Status($"静态检查通过    {_domain.Contract.Methods.Count} 个方法    执行时核对返回类型和通信结果");
+            _log.Text = string.Join("\n", _available.Select(m => "✓    " + DriverDraft.Signature(m.Method)));
+            Status($"静态检查通过    当前可用 {_available.Length} 个方法    执行时核对返回类型和通信结果");
         }), ActionButton("打包…", "PackDriver", () =>
         {
             var package = DriverPackage.Create(Snapshot().Check());
@@ -98,10 +100,12 @@ internal sealed partial class DriverWorkspace
         Row("驱动标识", _id);
         Row("版本", _version);
         StudioUi.Section(_settings,"into","方法调试");
+        Row("型号", _model);
         _signature.FontSize=13;
         _signature.Foreground=StudioUi.Accent;
         _settings.Add(_method,StudioUi.Surface(_signature,8,StudioUi.Tint,false));
         Row("设定值", _argument, _inputTitle);
+        Row("可选值", _option);
         _settings.Add(_fields);
         Row("监视", _watches);
         _watches.ToolTipText = "多个变量或表达式用逗号分隔。单击行号或按 F9 设置断点。";
@@ -138,9 +142,23 @@ internal sealed partial class DriverWorkspace
         _editor.DocumentChanged += InvalidateShare;
         foreach (var box in new[] { _id, _version, _argument, _baud, _timeout })
             box.Observe(TextBox.TextProperty, _ => InvalidateShare());
-        foreach (var combo in new[] { _method, _fault, _transport, _end })
+        foreach (var combo in new[] { _method, _option, _fault, _transport, _end })
             combo.SelectionChanged += (_,_) => InvalidateShare();
         _contract.SelectionChanged += (_, _) => Switch();
+        _model.SelectionChanged += (_, _) =>
+        {
+            if (_loading || _model.SelectedIndex < 0) return;
+            InvalidateShare();
+            _loading = true;
+            try
+            {
+                PopulateMethods(_domain.DefaultLink with { Model = Model }, Selected.Method.Name);
+                UpdateMethod(Selected.Default);
+                _log.Text = $"当前型号 {Model}    可用 {_available.Length} 个方法。上次试跑结果已清除。";
+                Status($"已切换至 {Model}，试跑参数已重置为当前型号初值。");
+            }
+            finally { _loading = false; }
+        };
         _method.SelectionChanged += (_, _) =>
         {
             if (!_loading && _method.SelectedIndex >= 0) UpdateMethod(Selected.Default);
@@ -163,7 +181,15 @@ internal sealed partial class DriverWorkspace
         Load(DriverDraft.New(_domain));
     }
 
-    private DevicePrimitive Selected => _domain.Primitives[_method.SelectedIndex];
+    private string? Model => _domain.Family?.Models[_model.SelectedIndex].Id;
+    private DevicePrimitive Selected => _available[_method.SelectedIndex];
+
+    private void PopulateMethods(SimulationLink link, string method)
+    {
+        _available = _domain.Available(link);
+        _method.Items = _available.Select(p => p.Title + "    " + p.Method.Name).ToArray();
+        _method.SelectedIndex = Math.Max(0, Array.FindIndex(_available, p => p.Method.Name == method));
+    }
 
     private void Switch()
     {
@@ -211,8 +237,10 @@ internal sealed partial class DriverWorkspace
             if (_contract.SelectedIndex != index) _contract.SelectedIndex = index;
             _id.Text = draft.Id;
             _version.Text = draft.Release;
-            _method.Items = _domain.Primitives.Select(p => p.Title + "    " + p.Method.Name).ToArray();
-            _method.SelectedIndex = Array.FindIndex(_domain.Primitives, m => m.Method.Name == draft.Method);
+            _model.Parent!.Visible = _domain.Family != null;
+            _model.Items = _domain.Family?.Models.Select(m => $"{m.Title} · {m.Id}").ToArray() ?? [];
+            _model.SelectedIndex = _domain.Family is { } family ? family.Models.IndexOf(family.Resolve(draft.Link.Model)) : -1;
+            PopulateMethods(draft.Link, draft.Method);
             _transport.Items = _domain.Transports.Select(VisualDesk.TransportTitle).ToArray();
             _transport.SelectedIndex = Array.IndexOf(_domain.Transports, draft.Link.Transport);
             _fault.Items = _domain.Faults.Select(Fault).ToArray();
@@ -248,10 +276,19 @@ internal sealed partial class DriverWorkspace
     private void UpdateMethod(double input, TestValue? settings = null)
     {
         _signature.Text = DriverDraft.Signature(Selected.Method);
-        _argument.Parent!.Visible = Selected.Input != null;
+        _argument.Parent!.Visible = Selected.Input != null && Selected.Options == null;
+        _option.Parent!.Visible = Selected.Input != null && Selected.Options != null;
+        if (Selected.Options is { } choices && Selected.Input != null)
+        {
+            _option.Items = choices.Select(o => FormattableString.Invariant($"{o.Title} · {o.Value}")).ToArray();
+            _option.SelectedIndex = Array.FindIndex(choices, o => o.Value == input);
+        }
         _argument.Text = input.ToString("R", CultureInfo.InvariantCulture);
         _inputTitle.Text = "设定 (" + Selected.Unit + ")";
         _argument.ToolTipText = $"{Selected.Minimum} 至 {Selected.Maximum} {Selected.Unit}";
+        if (_domain.Definition != null && Selected.Input != null)
+            _signature.Text += Selected.WaveSlot ? $"\n槽号 0 至 {Selected.Maximum} · 只验证协议映射" :
+                Selected.Options == null ? "\n" + _argument.ToolTipText : $"\n可选 {Selected.Options.Length} 档";
         _fields.Visible = Selected.Form != null;
         _readFields = null;
         _fields.Child = null;
@@ -269,9 +306,11 @@ internal sealed partial class DriverWorkspace
             ? value : throw new InvalidDataException(field.AccessibleName + "应为整数。");
         var transport = _domain.Transports[_transport.SelectedIndex];
         var link = new SimulationLink(transport, Number(_timeout), Number(_baud),
-            _end.SelectedIndex == 0 ? "lf" : "crlf", _domain.Faults[_fault.SelectedIndex]);
+            _end.SelectedIndex == 0 ? "lf" : "crlf", _domain.Faults[_fault.SelectedIndex]) { Model = Model };
+        double input = Selected.Input == null ? 0 : Selected.Options == null ? VisualDesk.Number(_argument) :
+            _option.SelectedIndex < 0 ? throw new InvalidDataException("请选择当前型号的有效档位。") : Selected.Options[_option.SelectedIndex].Value;
         return new(_domain.ReaderVersion - 1, _id.Text, _version.Text, _domain.Contract.Identity, link, _editor.Text, Selected.Method.Name,
-            Selected.Input == null ? 0 : VisualDesk.Number(_argument))
+            input)
             { Settings = _readFields?.Invoke(), Definition = _domain.Definition };
     }
 

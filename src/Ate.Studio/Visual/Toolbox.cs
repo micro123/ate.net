@@ -40,7 +40,7 @@ public sealed partial class VisualDesk
         {
             var role = Project.DeviceRoles!.Single(r => r.Id == item.Package);
             var domain = role.Driver.Domain;
-            var method = domain.Primitives.Single(m => m.Method.Name == item.Key);
+            var method = domain.Available(role.Link).Single(m => m.Method.Name == item.Key);
             return method.Block(block.Id, role.Id);
         }
         if (item.Kind != BlockKind.Component) return block;
@@ -164,7 +164,7 @@ public sealed partial class VisualDesk
                     continue;
                 }
                 Group(domain.Title + " · " + role.Id, "instrument", []);
-                foreach (var primitive in domain.Primitives)
+                foreach (var primitive in domain.Available(role.Link))
                 {
                     var item = new PaletteEntry(BlockKind.Device, role.Id, primitive.Method.Name);
                     var button = Row(primitive.Title, () => Guard(() => AddTool(item)));

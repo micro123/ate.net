@@ -77,7 +77,7 @@ public sealed partial class VisualDesk
                 var choices = DeviceAuthor.Drivers(catalog, item);
                 if (choices.Length == 0) continue;
                 body.Add(Row(item.Title + "    " + item.Contract.Identity.Id, () => Guard(() => ManageRoles(driver:choices[0]))),
-                    Hint(string.Join("    ·    ", item.Primitives.Select(m => m.Title))));
+                    Hint(string.Join("    ·    ", item.Available(item.DefaultLink).Select(m => m.Title))));
             }
             props.Add(Section("驱动来源"), Hint("可用内置模拟驱动，或从设备扩展管理安装、核对并启用本机驱动。"),
                 Key("管理设备扩展", () => Guard(OpenExtensions)));
@@ -86,7 +86,7 @@ public sealed partial class VisualDesk
 
         var driver = selected?.Driver ?? _newRole!;
         var domain = driver.Domain;
-        var current = selected ?? new DeviceRole(DeviceAuthor.Suggest(Project, domain), driver, new(domain.Transports[0]));
+        var current = selected ?? new DeviceRole(DeviceAuthor.Suggest(Project, domain), driver, domain.DefaultLink);
         var link = current.Link;
         var choicesForRole = DeviceAuthor.Drivers(catalog, domain);
         var choicesWithPin = choicesForRole.Contains(driver) ? choicesForRole : [driver, ..choicesForRole];
@@ -111,21 +111,32 @@ public sealed partial class VisualDesk
             availability.Text = errors.Length == 0 ? "本机 Studio 与 Runner 均可用。" : string.Join("\n", errors);
             availability.Foreground = Color.FromRgb(errors.Length == 0 ? 0x11644Cu : 0x9D412Bu);
         }
-        body.Add(Section("接口方法"));
-        foreach (var primitive in domain.Primitives)
-            body.Add(Hint(primitive.Title + "     " + DriverDraft.Signature(primitive.Method)));
+        var modelTitle = new TextBlock { Text = "默认型号" };
+        var model = new ComboBox { Name = "RoleModel", AccessibleName = "默认型号", Height = 34 };
+        var methods = Hint("");
+        var methodCount = Section("可用方法");
+        body.Add(methodCount,methods);
+        string? SelectedModel(DeviceDomain d) => d.Family == null ? null : model.SelectedIndex < 0 ?
+            throw new InvalidDataException("请选择默认型号。") : d.Family.Models[model.SelectedIndex].Id;
+        void PreviewMethods()
+        {
+            if (choice.SelectedIndex < 0) return;
+            var d = choicesWithPin[choice.SelectedIndex].Domain;
+            if (d.Family != null && model.SelectedIndex < 0) return;
+            var enabled = d.Available(d.DefaultLink with { Model = SelectedModel(d) });
+            methodCount.Text = $"可用方法 · {enabled.Length} / {d.Primitives.Length}";
+            methods.Text = string.Join("\n",enabled.Select(p => p.Title + "    " + DriverDraft.Signature(p.Method) +
+                (p.Input == null ? "" : p.Options == null ? $"    {p.Minimum} … {p.Maximum} {p.Unit}" :
+                    "    " + string.Join("、",p.Options.Select(a => a.Title)))));
+        }
+        bool switching = false;
+        model.SelectionChanged += (_,_) => { if (!switching) PreviewMethods(); };
         if (domain.Cleanup != null)
             body.Add(Hint("写入或开启前登记清理。退出时由宿主关闭并核验状态。"));
-        if (selected != null)
-        {
-            var uses = Project.Blocks.Where(b => b.Kind == BlockKind.Device && b.Device == selected.Id).ToArray();
-            body.Add(Section($"已引用的步骤 · {uses.Length}"));
-            foreach (var block in uses)
-                body.Add(Row(block.Title + "    " + block.Id, () => Guard(() => LocateStep(block.Id))));
-        }
         props.Add(Section("角色与默认连接"));
         var id = Field(props, "角色标识", current.Id);
         id.Name = "RoleId";
+        props.Add(modelTitle,model);
         var transport = Options(props, "模拟传输", domain.Transports.Select(TransportTitle).ToArray(), TransportTitle(link.Transport));
         transport.Name = "RoleTransport";
         var timeout = Field(props, "超时 (ms)", link.TimeoutMs.ToString(CultureInfo.InvariantCulture));
@@ -155,15 +166,44 @@ public sealed partial class VisualDesk
             Edit(next);
             Status = updated == null ? "角色已移除。" : "已绑定 " + updated.Id + "。回到测试序列可从工具箱添加步骤。";
         }
-        void ApplyRole(bool updateReferences)
+        DeviceRole ReadRole()
         {
             int Integer(TextBox field) => int.TryParse(field.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int result)
                 ? result : throw new InvalidDataException("通信超时和波特率需要填写整数。");
             var pick = choicesWithPin[choice.SelectedIndex];
-            DeviceExtensionStore.Local.Read().Authorize(pick, DeviceAudience.Studio);
             var updated = new SimulationLink(domain.Transports[transport.SelectedIndex], Integer(timeout),
-                baud.Visible ? Integer(baud) : link.Baud, end?.SelectedIndex == 1 ? "crlf" : "lf", domain.Faults[fault.SelectedIndex]);
-            Change(new(id.Text.Trim(), pick, updated), updateReferences);
+                baud.Visible ? Integer(baud) : link.Baud, end?.SelectedIndex == 1 ? "crlf" : "lf", domain.Faults[fault.SelectedIndex])
+                { Model = SelectedModel(pick.Domain) };
+            return new(id.Text.Trim(), pick, updated) { Waveforms = current.Waveforms };
+        }
+        void ApplyRole(bool updateReferences)
+        {
+            var updated = ReadRole();
+            DeviceExtensionStore.Local.Read().Authorize(updated.Driver,DeviceAudience.Studio);
+            Change(updated, updateReferences);
+        }
+        if (selected != null)
+        {
+            if (domain.MaxWaveSlot > 0)
+            {
+                void OpenWaves(int slot)
+                {
+                    if (ReadRole() != selected)
+                        throw new InvalidDataException("请先应用设备角色更改，再管理波形。");
+                    EditWaves(selected.Id,slot);
+                }
+                var waves = selected.Waveforms ?? [];
+                var editWaves = Key("管理任意波…", () => Guard(() => OpenWaves(0)));
+                editWaves.Name = "ManageWaves";
+                body.Add(Section($"工程任意波 · {waves.Length} / {domain.MaxWaveSlot}"),editWaves);
+                foreach (var wave in waves.OrderBy(w => w.Slot))
+                    body.Add(Row($"槽 {wave.Slot}   {wave.Name}   ·   {wave.Samples.Length} 点",
+                        () => Guard(() => OpenWaves(wave.Slot))));
+            }
+            var uses = Project.Blocks.Where(b => b.Kind == BlockKind.Device && b.Device == selected.Id).ToArray();
+            body.Add(Section($"已引用的步骤 · {uses.Length}"));
+            foreach (var block in uses)
+                body.Add(Row(block.Title + "    " + block.Id, () => Guard(() => LocateStep(block.Id))));
         }
         var apply = Key(selected == null ? "添加角色" : "应用更改", () => Guard(() => ApplyRole(false)));
         var synchronize = Key("应用并同步更新其他角色", () => Guard(() => ApplyRole(true)));
@@ -173,6 +213,18 @@ public sealed partial class VisualDesk
             PreviewDriver();
             if (choice.SelectedIndex < 0) return;
             var pick = choicesWithPin[choice.SelectedIndex];
+            var family = pick.Domain.Family;
+            switching = true;
+            modelTitle.Visible = model.Visible = family != null;
+            model.Items = family?.Models.Select(m => m.Title + " · " + m.Id).ToArray() ?? [];
+            model.SelectedIndex = family == null ? -1 : selected == null ? 0 : Array.FindIndex(family.Models.ToArray(),m => m.Id == link.Model);
+            switching = false;
+            if (family != null && model.SelectedIndex < 0)
+            {
+                methodCount.Text = "请选择型号";
+                methods.Text = "现有型号不在新驱动中，请在默认型号列表中明确选择。";
+            }
+            PreviewMethods();
             var other = roles.Where(r => r.Id != selected?.Id && r.Driver.Id == pick.Id && r.Driver != pick)
                 .Select(r => r.Id).ToArray();
             synchronize.Visible = affected.Visible = other.Length != 0;
@@ -190,7 +242,7 @@ public sealed partial class VisualDesk
         if (Stations?.Mappings.FirstOrDefault(m => m.Role == selected?.Id && m.Ports.ContainsKey(Station)) is { } mapping)
         {
             var effective = mapping.Connection ?? current.Link;
-            props.Add(Hint($"工位 {Station}  ·  {mapping.Resource}\n{TransportTitle(effective.Transport)}   {effective.TimeoutMs} ms   {DriverWorkspace.Fault(effective.Fault)}"));
+            props.Add(Hint($"工位 {Station}  ·  {mapping.Resource}  {effective.Model}\n{TransportTitle(effective.Transport)}   {effective.TimeoutMs} ms   {DriverWorkspace.Fault(effective.Fault)}"));
         }
     }
 

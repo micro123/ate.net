@@ -12,6 +12,8 @@
 
 [非标准设备上手](docs/custom-devices.md)介绍如何在「驱动开发」中用动作表定义设备、生成驱动、安装授权并在多工位测试中使用。附[指示灯检测盒](examples/devices/lamp.atedevice)和[FY3900 信号源](examples/devices/fy3900.atedevice)两份可导入的虚拟 UART 示例。
 
+[系列驱动和任意波实操](docs/driver-families.md)演示如何用一份驱动定义多种型号、专属命令和参数档位，按工位分配型号，导入 CSV、绘制周期并用示波器仿真核对。
+
 [标准仪器与帧协议仿真](docs/standard-instruments.md)提供八仪器电阻与纹波联测、Modbus RTU/TCP、CAN 数据帧及自定义串行采集示例，涵盖结构化参数编辑、波形回放和故障验证。
 
 [直流监视器与仪器联合仿真](docs/panel-simulation.md)把 GUI 操作和设备测量放进同一运行。Studio 的「产品模板 → 联合仿真 · 直流监视器与万用表」可离线编辑。拾取控件、查找可见候选和运行时需要在本机显式启用 Windows 模拟面板。

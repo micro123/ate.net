@@ -166,7 +166,18 @@ public sealed partial class VisualDesk
                 body.Add(Hint(FormattableString.Invariant(
                     $"{field.Name}    {field.Minimum} 至 {field.Maximum} {field.Unit}    初值 {field.Initial}    小数位 {field.Decimals}    回读整数位 {field.ReadDigits}")));
             foreach (var method in spec.Actions)
-                body.Add(Hint($"{method.Title}    {method.Name}    {method.Kind}    {method.Command}    {method.Register}"));
+                body.Add(Hint($"{method.Title}    {method.Name}    {method.Kind}    {method.Command}    {method.Register}" +
+                    (method.OnlyOn == null ? "" : "    专属 · " + string.Join("、",method.OnlyOn))));
+            if (domain.Family is { } family)
+            {
+                Group(body,"instrument","系列型号与有效方法");
+                foreach (var model in family.Models)
+                    body.Add(Hint($"{model.Title} · {model.Id}\n" + string.Join("    ",model.Operations.Select(m =>
+                        m.Method + (m.Minimum == null ? "" : m.Options.IsDefault ? $" ({m.Minimum} … {m.Maximum})" :
+                            " (" + string.Join("、",m.Options.Select(o => o.Title)) + ")")))));
+            }
+            if (spec.Waveform is { } wave)
+                body.Add(Hint($"任意波仿真    槽 1 至 {spec.MaxSlot}    正弦码 {wave.SineCode}    首槽码 {wave.FirstCode}"));
             if (spec.Sine is { } sine)
                 body.Add(Hint($"正弦仿真    频率 {sine.Frequency}    峰峰值 {sine.PeakToPeak}"));
             if (spec.Find("on") != null)

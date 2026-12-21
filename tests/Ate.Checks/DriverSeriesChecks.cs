@@ -23,6 +23,9 @@ internal static partial class StationChecks
         var b = new DeviceModel("high","扩展",[],[new("gain",Allowed:[2,4],Initial:4)]);
         DeviceFamily Make(DeviceModel first) => new([gain, only, stop], [first,b]);
         var family = Make(a);
+        Check(family.Operations.Single(op => op.Method=="diagnose").OnlyOn.SequenceEqual(["high"]) &&
+            family.Models[1].Supports("diagnose") && !family.Common.Any(op => op.Method=="diagnose"),
+            "declared ownership and model-independent actions");
         Check(family.Common[0] is { Initial:null, Options:[{ Value:2 }] } &&
             family.Models[0].Supports("stop") && !family.Models[0].Supports("diagnose"), "true capability intersection");
         Reject(() => family.Resolve(null));
@@ -36,6 +39,7 @@ internal static partial class StationChecks
         }) Reject(() => Make(a with { Limits=[bad] }));
         Reject(() => Make(a with { Disabled = ["stop"] }));
         Reject(() => Make(a with { Disabled = ["diagnose"] }));
+        Reject(() => Make(a with { Limits = [new("diagnose",1,2)] }));
         Reject(() => Make(a with { Id="high" }));
         var disjoint = Make(a with { Limits = [new("gain",1,1)] });
         Check(!disjoint.Common.Any(o => o.Method == "gain"),"disjoint choices");
@@ -57,11 +61,23 @@ internal static partial class StationChecks
         Console.WriteLine("Driver SDK · variant capabilities, conflicting defaults, discrete intersections and immutable snapshots passed");
     }
 
-    internal static async Task DriverSeries(string root)
+    internal static async Task DriverSeries(string root,string[] executables)
     {
+        var hosts = new[] { "Ate.Runner", "Ate.Runner.Headless" };
+        if (executables.Length != 0 && (executables.Length != hosts.Length ||
+            !executables.Select(Path.GetFileName).SequenceEqual(hosts.Select(h => Path.GetFileName(Binary(h)))) ||
+            !executables.All(p => Path.IsPathFullyQualified(p) && File.Exists(p))))
+            throw new ArgumentException("--driver-series accepts an optional pair of installed Runner and Headless paths.");
+        var runners = hosts.ToDictionary(h => h, h => executables.Length == 0 ? Binary(h) : executables[Array.IndexOf(hosts,h)]);
         Directory.CreateDirectory(root);
         FamilyRules();
         var def = ExampleType("gain-box");
+        var one = def with { Models=null, Actions=def.Actions.Where(a => a.OnlyOn==null).ToArray() };
+        one.Validate();
+        var standalone = DriverDraft.New(one.Domain);
+        Check(standalone.Version==5 && standalone.Link.Model == null && standalone.Primitive.Options?.Length==4,"discrete field without a model table");
+        Reject(() => (standalone with { Input=3 }).Check());
+        Reject(() => (standalone with { Link=standalone.Link with { Model="extended" } }).Check());
         var domain = def.Domain;
         var draft = DriverDraft.New(domain);
         Check(draft.Version==5 && draft.Link.Model=="basic" && draft.Method=="setGain","first supported model method");
@@ -112,9 +128,10 @@ internal static partial class StationChecks
         sweep.Validate();
         Reject(() => StationPlan.For(sweep,wiring));
         var path = RunPackage.Publish(root, serial);
-        var batch = await RunPackage.Open(path).WithStations(wiring).RunAsync(root,[new("A","g1"),new("B","g2")],default);
-        foreach (var run in batch.Results)
+        foreach (var (runner,exe) in runners)
+        foreach (var record in await DeviceRunner(runner,path,wiring,Path.Combine(root,"gain-"+runner),executable:exe))
         {
+            var run = record.Run;
             bool basic = run.StationId == "A";
             Check(run.State==TestRunState.Completed && run.Verdict==TestVerdict.Pass &&
                 Output(run,"before")["value"].Number==(basic?1:4) &&
@@ -126,10 +143,10 @@ internal static partial class StationChecks
         var wrong = await new DriverProbe(attack).RunAsync(Path.Combine(root,"probes"),false,default,DriverView.Text);
         Check(!wrong.Passed && !wrong.Log.Contains("TX  DIAG"),"alternate command cannot reach the wire");
         Console.WriteLine("Gain family · distinct model defaults, shared binding, preflight, protected optional command and approved station runs passed");
-        await WaveDelivery(root);
+        await WaveDelivery(root,runners);
     }
 
-    private static async Task WaveDelivery(string root)
+    private static async Task WaveDelivery(string root,IReadOnlyDictionary<string,string> runners)
     {
         var spec = ExampleType("wave-generator");
         var draft = DriverDraft.New(spec.Domain);
@@ -148,7 +165,35 @@ internal static partial class StationChecks
         }
         var read = await new DriverProbe(draft with { Method="readWave" }).RunAsync(Path.Combine(root,"probes"), false, default, DriverView.Text);
         Check(read.Passed && read.Log.Contains(@"RMW\x0A") && read.Log.Contains(@"RX  0\x0A"), "read slot fixture "+read.Log);
-        var triangle = new PeriodicWave(64,"三角",[0,1,0,-1]);
+        var forged = draft with { Method="readWave", Source=draft.Source.Replace("slot: Number(reply) === 0 ? 0","slot: Number(reply) === 0 ? 1") };
+        var falseRead = await new DriverProbe(forged).RunAsync(Path.Combine(root,"probes"),false,default,DriverView.Text);
+        Check(forged.Source != draft.Source && !falseRead.Passed && falseRead.Log.Contains(@"RX  0\x0A"),"script cannot report another slot");
+        var alternate = spec with
+        {
+            Waveform = spec.Waveform! with { FirstCode=35 },
+            Actions = spec.Actions.Select(a => a.Command switch
+            {
+                "WMW" => a with { Command="WFW" }, "RMW" => a with { Command="RFW" }, _ => a
+            }).ToArray()
+        };
+        alternate.Validate();
+        foreach (var (input,command) in new[] { (0,"WFW0"),(1,"WFW35"),(64,"WFW98") })
+        {
+            var probe = await new DriverProbe(DriverDraft.New(alternate.Domain) with { Input=input })
+                .RunAsync(Path.Combine(root,"probes"),false,default,DriverView.Text);
+            Check(probe.Passed && probe.Log.Contains("TX  "+command+@"\x0A"),"second slot mapping "+probe.Log);
+        }
+        var reduced = spec with { Models = [spec.Models![0] with { Limits=[new("selectWave",0,8)] },spec.Models[1]] };
+        reduced.Validate();
+        var limited = DriverDraft.New(reduced.Domain);
+        (limited with { Input=8 }).Check();
+        Reject(() => (limited with { Input=9 }).Check());
+        Reject(() => (reduced with { Models=[reduced.Models![0] with { Limits=[new("selectWave",1,8,Initial:1)] },reduced.Models[1]] }).Validate());
+        Reject(() => (reduced with { Models=[reduced.Models![0],reduced.Models[1] with { Limits=[new("selectWave",0,8)] }] }).Validate());
+        string source = Path.Combine(root,"triangle.csv");
+        File.Copy(Path.Combine(AppContext.BaseDirectory,"Fixtures","Devices","triangle.csv"),source);
+        var triangle = new PeriodicWave(64,"三角",[..WaveCsv.Read(source)]);
+        File.Delete(source);
         var pulse = new PeriodicWave(1,"不对称",[0,1,0,0]);
         var scope = StandardDomains.Scope;
         var stim = new DeviceRole("stim",driver,draft.Link) { Waveforms=[triangle,pulse] };
@@ -192,11 +237,11 @@ internal static partial class StationChecks
             wiring.Mappings[0] with { Ports=new() { ["A"]=1 } },
             wiring.Mappings[0] with { Ports=new() { ["B"]=1 },Resource="other",Connection=draft.Link with { Model="basic" } }] };
         Reject(() => package.WithStations(denied));
-        foreach (var program in new[] { "Ate.Runner", "Ate.Runner.Headless" })
+        foreach (var (program,exe) in runners)
         {
             string storage = Path.Combine(root,program);
-            await RejectWaveModel(program, path, denied, storage+"-bad");
-            var saved = await DeviceRunner(program,path,wiring,storage);
+            await RejectWaveModel(exe,path,denied,storage+"-bad");
+            var saved = await DeviceRunner(program,path,wiring,storage,executable:exe);
             foreach (var item in saved)
             {
                 var run=item.Run;
@@ -218,12 +263,27 @@ internal static partial class StationChecks
                 Expect("pulse",pulse.Digest,true,[0,.5,1,.5,0,0,0,0]);
                 Expect("ac",pulse.Digest,true,[-.25,.25,.75,.25,-.25,-.25,-.25,-.25]);
                 Expect("closed",pulse.Digest,false,[0]);
+                void Corrupt(string node,string key,TestValue? value)
+                {
+                    var original = run.Steps.Single(s => s.Outputs.GetValueOrDefault("node")?.Text==node);
+                    var fields = original.Outputs.ToDictionary();
+                    Check(fields.Remove(key),key);
+                    if (value != null) fields[key] = value;
+                    var tampered = run with { Steps=run.Steps.Select(s => s==original ? original with { Outputs=fields } : s).ToArray() };
+                    Reject(() => DeviceEvidence.Verify(project,wiring,tampered));
+                }
+                Corrupt("triangle","waveDigest",TestValue.String(pulse.Digest));
+                Corrupt("triangle","waveSlot",null);
+                Corrupt("triangle","excitationEnabled",TestValue.String("true"));
+                Corrupt("triangle","excitationModel",TestValue.String("basic"));
+                Corrupt("choose","deviceInput",TestValue.Numeric(0));
+                Corrupt("choose","capabilitiesDigest",TestValue.String("changed"));
             }
         }
         Console.WriteLine("Arbitrary wave · CH1 codes, live slot changes, cyclic interpolation, AC/DC and shared reset across both Runners passed");
         await CheckOutputHandover(root,package,wiring,"on",draft.Link);
         DeviceExtensionStore.Local.Update(c=>c.Disable(driver.Digest).Remove(driver.Digest));
-        foreach (var program in new[] { "Ate.Runner", "Ate.Runner.Headless" })
+        foreach (var program in runners.Keys)
         {
             string storage = Path.Combine(root,program);
             await VisualChecks.VerifyBatch(storage);
@@ -244,7 +304,7 @@ internal static partial class StationChecks
     {
         var file = storage + ".atestations";
         profile.Save(file);
-        var info = new ProcessStartInfo(Binary(program)) { UseShellExecute=false, CreateNoWindow=true,
+        var info = new ProcessStartInfo(program) { UseShellExecute=false, CreateNoWindow=true,
             RedirectStandardError=true, RedirectStandardOutput=true,
             ArgumentList={ "--stations",file,"--run",package,storage,"deniedA","deniedB" } };
         using var process = Process.Start(info)!;

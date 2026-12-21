@@ -41,10 +41,21 @@ internal static class DeviceSdkCommand
     {
         if (Directory.Exists(directory) || File.Exists(directory)) throw new IOException("导出目录已存在。");
         var sources = ContractSdk.FromDevice(domain.Contract).Generate();
-        // Supplemental constraints are specific to the ATE template. They are not part of the versioned wire contract.
-        string settings = JsonSerializer.Serialize(new
+        var declarations = domain.Family?.Operations.ToDictionary(op => op.Method);
+        // Keep the previous descriptor intact for built-in templates and Visual/5 devices.
+        string template = SimulationRuntime.Template(domain);
+        object metadata = domain.ReaderVersion < 6 ? new
         {
-            Template = SimulationRuntime.Template(domain),
+            Template = template,
+            Contract = domain.Contract.Identity,
+            Operations = domain.Primitives.Select(p => new
+            {
+                Method = p.Method.Name, p.Title, p.Minimum, p.Maximum, p.Default, p.DecimalPlaces,
+                Fields = p.Form?.Fields.Select(f => new { f.Path, f.Title, f.Integer, f.Default })
+            })
+        } : new
+        {
+            Template = template,
             Contract = domain.Contract.Identity,
             Models = domain.Family?.Models,
             Common = domain.Family?.Common,
@@ -52,9 +63,12 @@ internal static class DeviceSdkCommand
             Operations = domain.Primitives.Select(p => new
             {
                 Method = p.Method.Name, p.Title, p.Minimum, p.Maximum, p.Default, p.DecimalPlaces, p.Options, p.WaveSlot,
+                Required = declarations?[p.Method.Name].Required,
+                OnlyOn = declarations?[p.Method.Name].OnlyOn is { IsDefault:false } ids ? ids.ToArray() : null,
                 Fields = p.Form?.Fields.Select(f => new { f.Path, f.Title, f.Integer, f.Default })
             })
-        }, new JsonSerializerOptions { WriteIndented = true });
+        };
+        string settings = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
         Directory.CreateDirectory(directory);
         void Write(string name, string content)
         {

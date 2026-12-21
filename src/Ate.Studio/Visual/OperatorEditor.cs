@@ -7,16 +7,18 @@ namespace Ate;
 
 public sealed partial class VisualDesk
 {
-    private void ConfigureStations()
+    private void ShowSettings(Control? content)
     {
         var host = Shell.Find<Border>("StationSettings");
-        void Show(bool editing)
-        {
-            Shell.Find<MenuBar>("Menus").IsEnabled = Shell.Find<Toolbar>("MainBar").IsEnabled =
-                Shell.Find<DockLayout>("Workspace").IsEnabled = !editing;
-            host.Visible = editing;
-        }
-        host.Child = new StationEditor(StationPlan.For(Project), Stations, ChooseStations,
+        Shell.Find<MenuBar>("Menus").IsEnabled = Shell.Find<Toolbar>("MainBar").IsEnabled =
+            Shell.Find<DockLayout>("Workspace").IsEnabled = content == null;
+        host.Child = content;
+        host.Visible = content != null;
+    }
+
+    private void ConfigureStations()
+    {
+        ShowSettings(new StationEditor(StationPlan.For(Project), Stations, ChooseStations,
             profile => StationPlan.For(Project, profile), profile =>
             {
                 Stations = profile;
@@ -24,12 +26,7 @@ public sealed partial class VisualDesk
                 Refresh();
                 Status = Stations == null ? "已恢复程序默认工位。" :
                     $"当前工程使用 {StationIds.Length} 个仿真工位。工位配置请单独导出，切换工程后恢复默认。";
-            }, () =>
-            {
-                host.Child = null;
-                Show(false);
-            });
-        Show(true);
+            }, () => ShowSettings(null)));
     }
 
     private void OperatorEditor(Panel tools, ScrollViewer board, Panel props)

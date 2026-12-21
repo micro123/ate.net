@@ -113,7 +113,7 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
             voltage || load || Present(CurrentSource.Contract.Identity) || Present(Relay.Contract.Identity) ||
             Present(SwitchMatrix.Contract.Identity) || roles.Any(r => active.Contains(r.Id) &&
                 StandardDomains.ReadsCircuit(r.Driver.Interface) && r.Driver.Interface != StandardDomains.Scope.Contract.Identity)))
-            throw new InvalidDataException("正弦仿真需要一个启用的激励源和示波器，不支持混接其他测量电路。");
+            throw new InvalidDataException("信号源仿真需要一个启用的激励源和示波器，不支持混接其他测量电路。");
         if (Present(CurrentSource.Contract.Identity) && (voltage || load))
             throw new InvalidDataException("模拟电流源使用固定 10 Ω 电阻，不能同时接电压源或电子负载。");
         Present(Relay.Contract.Identity);

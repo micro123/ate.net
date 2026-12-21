@@ -1,4 +1,4 @@
-"""Verify the built-in Studio SDK exports using Python 3.11+, Node and TypeScript 5."""
+"""Verify Studio SDK exports for built-in templates and local series with Python 3.11+, Node and TypeScript 5."""
 import argparse
 import ast
 import json
@@ -25,16 +25,41 @@ def run(*args, source=None, expected=0):
     return result.stdout
 
 
+def check_family(template, extra):
+    declared = {op["Method"]: op for op in extra["Operations"]}
+    models = {model["Id"]: {op["Method"]: op for op in model["Operations"]} for model in extra["Models"]}
+    common = {op["Method"]: op for op in extra["Common"]}
+    for method, op in declared.items():
+        if op["OnlyOn"] is not None:
+            require(set(op["OnlyOn"]) == {m for m in models if method in models[m]}, f"{template} / {method} ownership")
+    if template == "gain-box":
+        def gains(commands):
+            return [item["Value"] for item in commands["setGain"]["Options"]]
+        require(gains(common) == [2, 4] and common["setGain"]["Initial"] is None, "Common options and initial")
+        require(common["setRate"]["Maximum"] == 2000 and models["basic"]["setRate"]["Maximum"] == 10000,
+                "Rate ranges")
+        require(gains(models["extended"]) == [1, 2, 4, 8] and models["extended"]["setGain"]["Initial"] == 4,
+                "Extended gain options")
+        require(declared["diagnose"]["OnlyOn"] == ["extended"] and "diagnose" not in common, "Dedicated diagnostic")
+    else:
+        require(extra["MaxWaveSlot"] == 64 and common["disable"]["Required"], "Slot count and shutdown")
+        for action in ("selectWave", "readWave"):
+            require(declared[action]["WaveSlot"] and declared[action]["OnlyOn"] == ["extended"] and
+                    action not in common, f"Wave operation {action}")
+
+
 def verify(studio, tsc, folder):
     lines = run(*studio).splitlines()
     require(len(lines) == 16, "Expected 16 built-in templates")
     exports = []
     count = 0
-    for line in lines:
-        template, contract, version = line.split()
-        require(template.isascii() and template.isalnum(), "Unexpected template ID")
+    templates = [line.split() for line in lines]
+    families = ["gain-box", "wave-generator"]
+    for template, contract, version in templates + [(name, "custom." + name, "v1") for name in families]:
+        series = template in families
+        require(series or template.isascii() and template.isalnum(), "Unexpected template ID")
         target = folder / template
-        run(*studio, template, target)
+        run(*studio, ROOT / "examples/devices" / (template + ".atedevice") if series else template, target)
         require({p.name for p in target.iterdir()} == FILES, f"{template} output files")
         schema = json.loads((target / "contract.json").read_text(encoding="utf-8"))
         extra = json.loads((target / "ate-template.json").read_text(encoding="utf-8"))
@@ -42,7 +67,13 @@ def verify(studio, tsc, folder):
         require(schema["Identity"] == extra["Contract"] == identity and extra["Template"] == template,
                 f"{template} contract identity")
         methods = schema["Methods"]
-        count += len(methods)
+        if series:
+            check_family(template, extra)
+        else:
+            require(set(extra) == {"Template", "Contract", "Operations"} and
+                    all(set(m) == {"Method", "Title", "Minimum", "Maximum", "Default", "DecimalPlaces", "Fields"}
+                        for m in extra["Operations"]), f"{template} legacy descriptor")
+            count += len(methods)
         require({m["WireName"] for m in methods} == {m["Method"] for m in extra["Operations"]},
                 f"{template} operation IDs")
         py = (target / "contract.pyi").read_text(encoding="utf-8")
@@ -79,7 +110,7 @@ const interval: typeof base.interval = base.count;
 """, encoding="utf-8")
     run(*tsc, "--noEmit", "--strict", "--allowJs", "--checkJs", "--target", "es2022",
         "--module", "esnext", "--moduleResolution", "bundler", consumer, *exports)
-    print(f"PASS {len(lines)} SDKs, {count} methods, Python stubs, JS, TypeScript units and channels")
+    print(f"PASS {len(lines)} built-in SDKs ({count} methods), {len(families)} device families, Python stubs, JS, TypeScript units and channels")
 
 
 def main():

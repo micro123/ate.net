@@ -33,6 +33,11 @@ public sealed partial class VisualDesk
         {
             var role = Project.DeviceRoles!.Single(r => r.Id == next.Device);
             role.Driver.Domain.Resolve(next.Action).CheckValue(next.Value);
+            if (role.Driver.Domain.ReaderVersion >= 6 && !Project.DisabledSteps().Contains(next.Id))
+            {
+                var action = role.Driver.Domain.Capabilities(role.Link)?.Require(next.Action.Method);
+                if (next.Input == "" && action?.Minimum != null) action.Check(next.Value);
+            }
         }
         return next;
     }

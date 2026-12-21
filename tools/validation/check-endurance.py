@@ -106,6 +106,8 @@ def check_application(directory, app, installed=None):
             # and authoring tools remain exclusive to Studio. Check the set independently of pack.
             runtime |= {"Ate.Remote", "Ate.DeviceRuntime", "Ate.Instruments", "Ate.Power", "SimpleSharp.Values",
                         "SimpleSharp.Communication", "SimpleSharp.TestEngine.Communication"}
+            if "Ate.DeviceSdk" in libraries:
+                runtime.add("Ate.DeviceSdk")
             if app == "Ate.Runner":
                 runtime.add("Ate.Runner.Core")
             if "SimpleSharp.TestEngine.Results" in libraries:
