@@ -18,6 +18,40 @@ internal static partial class StationChecks
         new("end", BlockKind.Note, "全部完成")
     ]);
 
+    internal static VisualProject FixedSettings() => new("FixedSettings",
+    [
+        new("supply", BlockKind.Supply, "电源设定", Value:5.01, Unit:"V"),
+        new("delay", BlockKind.Wait, "等待", Value:20, Unit:"ms"),
+        new("load", BlockKind.Load, "负载设定", Value:0.75, Unit:"A"),
+        new("read", BlockKind.Read, "读取电压", Unit:"V"),
+        new("report", BlockKind.Report, "记录", Input:"read", Unit:"V")
+    ]);
+
+    private static async Task RemoteFixedSettings(string root, RemoteClient client)
+    {
+        string file = RunPackage.Publish(root,FixedSettings());
+        var package = await client.Upload(File.ReadAllBytes(file),RunPackage.Open(file).FormatName);
+        var state = await Snapshot(client);
+        var lease = await Take(client,state);
+        var plan = new DebugPlan(lease.LeaseEpoch,lease.Revision,state.StationProfileHash,package.PackageId,
+            "A",[new("supply",1,5.01)],[]);
+        await Error("DebugPlanInvalid", () => client.Call<DebugState>("StartDebug",
+            plan with { Breakpoints = [new("read",1,0)] }));
+        var start = await client.Call<DebugState>("StartDebug",plan);
+        var first = await WaitDebug(client,start.DebugId,s => s.Pause != null);
+        Check(first.Pause is { Node:"supply", Input:5.01, Location.Reason:"condition" }, "remote fixed voltage");
+        var settings = new DebugSettings([new("delay",2,20),new("load",3,0.75)],[]);
+        await client.Call<DebugState>("Continue",
+            new DebugAction(lease.LeaseEpoch,first.DebugId,first.Pause!.PauseId,settings));
+        var next = await WaitDebug(client,start.DebugId,s => s.Pause != null && s.Pause.PauseId != first.Pause.PauseId);
+        Check(next.Pause is { Node:"delay", Input:20, Location.Reason:"condition" }, "remote fixed delay");
+        await Signal(client,lease,next,"Continue");
+        var end = await WaitDebug(client,start.DebugId,s => s.Phase == "completed" ||
+            s.Pause != null && s.Pause.PauseId != next.Pause!.PauseId);
+        Check(end.Phase == "completed", "strict comparison skips equal fixed load");
+        Console.WriteLine("Remote fixed settings: supply, live wait condition, strict load comparison and unsupported read passed");
+    }
+
     private static async Task RemoteFlowSteps(string root, RemoteClient client, int port)
     {
         string file = RunPackage.Publish(root,NestedCalls());

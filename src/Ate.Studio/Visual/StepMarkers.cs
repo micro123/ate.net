@@ -29,11 +29,11 @@ public sealed partial class VisualDesk
             Add(Point,Title);
         }
 
-        internal void Show(bool current, VisualBreakpoint? point, bool editable)
+        internal void Show(bool current, VisualBreakpoint? point, string rule, bool editable)
         {
             Point.IsEnabled = editable;
-            Point.AccessibleName = point == null ? "设置断点" : "移除断点    " + Describe(point);
-            Point.ToolTipText = point == null ? "设置断点  F9" : Describe(point) + "    移除 F9    编辑 Ctrl+F9";
+            Point.AccessibleName = point == null ? "设置断点" : "移除断点    " + rule;
+            Point.ToolTipText = point == null ? "设置断点  F9" : rule + "    移除 F9    编辑 Ctrl+F9";
             Point.Stop = point;
             Point.InvalidateVisual();
             if (_current == current) return;

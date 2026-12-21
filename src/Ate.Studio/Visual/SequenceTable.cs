@@ -104,7 +104,7 @@ public sealed partial class VisualDesk
         {
             var step = (StepRow)row;
             step.EndRename();
-            step.Id = b.Id;
+            step.Node = b;
             step.RefreshMarker();
             void Cell(int i, string value) => ((TextBlock)row.Children[i]).Text = value;
             step.NameCell.Title.Text = numbers[b.Id] + "   " + (disabled.Contains(b.Id) ? "[停用] " : "") + b.Title;
@@ -120,8 +120,11 @@ public sealed partial class VisualDesk
         }
         _treeBinding = tree.Connect(children[""], b => b.Id, b => children[b.Id], b =>
         {
-            var row = new StepRow(this, tree);
-            row.NameCell.Point.Click += (_, _) => ToggleBreakpoint(row.Id);
+            var row = new StepRow(this, tree, b);
+            row.NameCell.Point.Click += (_, _) =>
+            {
+                if (row.SelectForCommand()) ToggleBreakpoint(row.Id);
+            };
             row.Add(row.NameCell);
             for (int i = 1; i < 4; i++)
                 row.Add(new TextBlock { Wrap = false, ScrollOnOverflow = true, VerticalAlignment = Alignment.Center });

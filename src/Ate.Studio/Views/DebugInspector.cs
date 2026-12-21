@@ -74,7 +74,7 @@ internal sealed partial class DebugInspector : ContainerControl
 
     internal void AllowChanges(bool allowed, string selected)
     {
-        EditPoint.IsEnabled = allowed && _blocks.TryGetValue(selected, out var block) && VisualBreakpoint.HasScalarInput(block);
+        EditPoint.IsEnabled = allowed && _blocks.ContainsKey(selected);
         if (_canEdit == allowed) return;
         _canEdit = allowed;
         RuleView.IsEnabled = allowed;
@@ -119,6 +119,7 @@ internal sealed partial class DebugInspector : ContainerControl
     internal void OpenRule(Panel editor)
     {
         RuleView.Content = editor;
+        RuleView.VerticalOffset = 0;
         Summary.Visible = false;
         RulePane.Visible = true;
     }

@@ -39,12 +39,13 @@ internal sealed class DebugSession
 
     private static void ValidateSettings(RunPackage package, DebugSettings settings)
     {
-        var nodes = package.Visual!.Blocks.ToDictionary(b => b.Id);
+        var project = package.Visual!;
+        var nodes = project.Blocks.ToDictionary(b => b.Id);
         Require(settings.Breakpoints.Length <= 64 && settings.Watches.Length <= 32, "DebugPlanInvalid");
         var ids = new HashSet<string>();
         foreach (var point in settings.Breakpoints)
             Require(point != null && ids.Add(point.Node) && nodes.TryGetValue(point.Node, out var block) &&
-                new VisualBreakpoint(point.Comparison, point.Threshold).Valid(block), "DebugPlanInvalid");
+                new VisualBreakpoint(point.Comparison, point.Threshold).Valid(project, block), "DebugPlanInvalid");
         Require(settings.Watches.Distinct().Count() == settings.Watches.Length && settings.Watches.All(id =>
             id != null && nodes.TryGetValue(id, out var block) && block.HasOutput && !block.Wave), "DebugPlanInvalid");
     }

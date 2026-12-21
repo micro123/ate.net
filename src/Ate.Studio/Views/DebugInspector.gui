@@ -33,7 +33,7 @@ layout for DebugInspector {
                 Grid {
                     ColumnSpec: "*,88"
                     TextBlock PointCount { VerticalAlignment: Center; Wrap: false }
-                    Button EditPoint { Grid.Column: 1; Text: "编辑条件"; FontSize: 13; ToolTipText: "编辑所选步骤的断点条件  Ctrl+F9" }
+                    Button EditPoint { Grid.Column: 1; Text: "编辑断点"; FontSize: 13; ToolTipText: "编辑所选步骤的断点条件  Ctrl+F9" }
                 }
             }
             ScrollViewer PointsView { Grid.Row: 5; HorizontalScrollBarVisibility: Disabled; AutoHideScrollBars: true }

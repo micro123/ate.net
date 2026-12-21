@@ -25,7 +25,7 @@ public sealed partial class VisualDesk
         var blocks = Project.Blocks.ToDictionary(b => b.Id);
         _watched.RemoveWhere(id => !blocks.TryGetValue(id, out var b) || !b.HasOutput || b.Wave);
         foreach (var (id, stop) in _breakpoints)
-            if (!blocks.TryGetValue(id, out var b) || !stop.Valid(b))
+            if (!blocks.TryGetValue(id, out var b) || !stop.Valid(Project, b))
                 _breakpoints.Remove(id);
     }
 
@@ -48,7 +48,7 @@ public sealed partial class VisualDesk
         Command("StepOver", () => Advance(VisualStep.Over));
         Command("StepOut", () => Advance(VisualStep.Out));
         Shell.Find<MenuItem>("TogglePointMenu").Click += (_, _) => ToggleBreakpoint(Selected);
-        Shell.Find<MenuItem>("EditPointMenu").Click += (_, _) => FocusBreakpoint();
+        Shell.Find<MenuItem>("EditPointMenu").Click += (_, _) => OpenBreakpointEditor();
         Shell.Find<Button>("DebugLocate").Click += (_, _) => ShowDebugPage("测试序列", _currentStep);
         Shell.Find<Button>("DebugView").Click += (_, _) => ShowDebugPage(Page == "数值监视" ? "测试序列" : "数值监视", _currentStep);
     }

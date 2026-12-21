@@ -8,11 +8,24 @@ internal sealed record VisualBreakpoint(int Comparison, double Threshold)
         4 => value < Threshold, _ => false
     };
 
-    internal static bool HasScalarInput(Block block) => block.Loop ||
-        block.Input != "" && !Signals.WaveInput(block.Kind) && block.Kind != BlockKind.Call;
+    // NativeStep reports a loop point, a connected value or the instruction's
+    // argument before execution. Only expose arguments used as numeric settings.
+    internal static bool HasScalarInput(VisualProject project, Block block)
+    {
+        if (block.Loop) return true;
+        if (block.Input != "") return !Signals.WaveInput(block.Kind) && block.Kind != BlockKind.Call;
+        return block.Kind switch
+        {
+            BlockKind.Supply or BlockKind.Load or BlockKind.Wait or BlockKind.Constant or BlockKind.Note => true,
+            BlockKind.Panel => block.Panel?.Operation == PanelOperation.Enter,
+            BlockKind.Device => project.DeviceRoles!.Single(r => r.Id == block.Device)
+                .Driver.Domain.Resolve(block.Action).Input != null,
+            _ => false
+        };
+    }
 
-    internal bool Valid(Block block) => Comparison is >= 0 and <= 4 && double.IsFinite(Threshold) &&
-        (Comparison == 0 || HasScalarInput(block));
+    internal bool Valid(VisualProject project, Block block) => Comparison is >= 0 and <= 4 && double.IsFinite(Threshold) &&
+        (Comparison == 0 || HasScalarInput(project, block));
 }
 
 internal sealed record PublishedDebug(Guid Batch, Guid DebugId, string PackageId);

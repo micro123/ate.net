@@ -54,7 +54,7 @@ public sealed partial class VisualDesk
     {
         if (InDebugLayout) return;
         _parallel = Project.Blocks.Any(b => b.Kind == BlockKind.Parallel);
-        DebugPanel = new DebugInspector(Project, _watched, id => ShowDebugPage("测试序列",id), ToggleWatch, FocusBreakpoint);
+        DebugPanel = new DebugInspector(Project, _watched, id => ShowDebugPage("测试序列",id), ToggleWatch, OpenBreakpointEditor);
         Shell.Find<Border>("DebugHost").Child = DebugPanel;
         foreach (var (id,value) in _variables) DebugPanel.SetReading(id,value);
         ShowPoints();
@@ -144,9 +144,8 @@ public sealed partial class VisualDesk
             "disconnected" => "断连暂停", _ => "已暂停"
         };
         string path = string.Join(" › ", _callers.Select(IdTitle).Append(node.Title));
-        bool scalar = VisualBreakpoint.HasScalarInput(node);
-        string unit = node.Loop ? node.Unit : Project.Blocks.FirstOrDefault(b => b.Id == node.Input)?.Unit ?? "";
-        string value = scalar ? $"输入 {input:G7} {unit}".TrimEnd() : "";
+        string value = VisualBreakpoint.HasScalarInput(Project, node)
+            ? $"{BreakpointSource(node)} {input:G7} {BreakpointUnit(node)}".TrimEnd() : "";
         Shell.Find<TextBlock>("DebugState").Text = $"工位 {DisplayStation}    {title}";
         var heading = Shell.Find<TextBlock>("DebugPath");
         heading.ToolTipText = heading.Text = path;
@@ -203,7 +202,7 @@ public sealed partial class VisualDesk
         {
             var point = _breakpoints[b.Id];
             var title = StudioUi.Text(b.Title,14,StudioUi.Body,false);
-            var rule = StudioUi.Text(Describe(point),14,StudioUi.Danger,false);
+            var rule = StudioUi.Text(Describe(b, point),14,StudioUi.Danger,false);
             title.ScrollOnOverflow = rule.ScrollOnOverflow = true;
             var cells = StudioUi.Columns("*,*",title,rule);
             cells.Padding = new(10,0);

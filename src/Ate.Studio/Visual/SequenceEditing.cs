@@ -130,7 +130,7 @@ public sealed partial class VisualDesk
         tree.ContextMenu = new([
             new MenuAction("重命名    F2", () => Guard(Rename)),
             new MenuAction("切换断点    F9", () => ToggleBreakpoint(Selected)),
-            new MenuAction("编辑断点条件    Ctrl+F9", FocusBreakpoint),
+            new MenuAction("编辑断点条件    Ctrl+F9", OpenBreakpointEditor),
             new MenuSeparator(),
             new MenuAction("提取为组合节点", () => Guard(ExtractSelected)),
             new MenuAction("复制所选及子步骤    Ctrl+C", () => Guard(CopySteps)),
@@ -202,12 +202,28 @@ public sealed partial class VisualDesk
         }
     }
 
-    private sealed class StepRow(VisualDesk desk, TreeDataGrid<string> tree) : DataGridRow
+    private sealed class StepRow(VisualDesk desk, TreeDataGrid<string> tree, Block node) : DataGridRow
     {
-        internal string Id = "";
+        internal Block Node = node;
+        internal string Id => Node.Id;
         internal readonly StepName NameCell = new();
-        internal void RefreshMarker() => NameCell.Show(Id == desk._currentStep,
-            desk._breakpoints.GetValueOrDefault(Id), desk.EditStops);
+        internal bool SelectForCommand()
+        {
+            string id = Id;
+            if (tree.SelectedKey != id)
+            {
+                var selection = tree.SelectedKeys;
+                if (selection.Contains(id)) tree.SelectKeys(selection.Prepend(id));
+                else tree.SelectedKey = id;
+            }
+            // A pending invalid property edit can veto the selection change.
+            return desk.Selected == id;
+        }
+        internal void RefreshMarker()
+        {
+            var point = desk._breakpoints.GetValueOrDefault(Id);
+            NameCell.Show(Id == desk._currentStep, point, point == null ? "" : desk.Describe(Node, point), desk.EditStops);
+        }
         private StepName? _label;
         internal void EndRename()
         {
@@ -281,7 +297,7 @@ public sealed partial class VisualDesk
 
         protected override void OnContextMenuRequested(ContextMenuRequestEventArgs e)
         {
-            if (e.Trigger == ContextMenuTrigger.Pointer && !tree.SelectedKeys.Contains(Id)) tree.SelectedKey = Id;
+            if (e.Trigger == ContextMenuTrigger.Pointer && !SelectForCommand()) { e.Handled = true; return; }
             base.OnContextMenuRequested(e);
         }
     }

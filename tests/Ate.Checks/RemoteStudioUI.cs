@@ -229,9 +229,17 @@ internal static partial class StationChecks
                 Check(!Key("Run").IsEnabled && !Key("Step").IsEnabled,"changed name must not debug another package");
                 name.Text = saved;
                 Check(Key("Run").IsEnabled && Key("Step").IsEnabled,"restored name");
+                desk.Select("supply");
+                var supply = Props().Children.OfType<Grid>().Single();
+                ((ComboBox)supply.Children[0]).SelectedIndex = 1;
+                ((TextBox)supply.Children[1]).Text = "5.01";
+                Inspect("设置断点");
             }
-            Click(ui,Key("Step"));
+            Click(ui,Key(local == null ? "Step" : "Run"));
             Pause("supply");
+            if (local != null)
+                Check(panel.Session?.Pause is { Location.Reason:"condition", Input:5.01 } &&
+                    desk.Shell.Find<TextBlock>("DebugInput").Text == "设定值 5.01 V", "remote fixed voltage in Studio");
             Click(ui,Key("Stop"));
             Wait(() => !desk.Busy,"stop");
             Check(panel.Session?.Phase == "cancelled","stopped " + desk.Status);

@@ -7,6 +7,7 @@ namespace Ate;
 public sealed partial class VisualDesk
 {
     // Mount may dispose the component before our Closed handler runs.
+    private GuiWindow? _window;
     private bool _windowClosed;
     private bool ViewClosed => _windowClosed || Shell.IsDisposed;
     private bool _closePrompting;
@@ -15,6 +16,7 @@ public sealed partial class VisualDesk
 
     internal void AttachWindow(GuiWindow window)
     {
+        _window = window;
         Shell.Find<MenuItem>("ExitMenu").Click += (_, _) => window.RequestClose();
         window.CloseRequested += request => ValueTask.FromResult(PrepareClose(request));
         window.Closed += (_, _) =>

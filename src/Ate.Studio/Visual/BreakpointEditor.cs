@@ -2,16 +2,33 @@ using System.Globalization;
 using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
-using SimpleSharp.Gui.Dsl;
 
 namespace Ate;
 
 public sealed partial class VisualDesk
 {
-    private static readonly string[] Comparisons = ["始终暂停", "输入 ≥", "输入 ≤", "输入 >", "输入 <"];
+    private static readonly string[] Operators = ["", "≥", "≤", ">", "<"];
 
-    private static string Describe(VisualBreakpoint point) => point.Comparison == 0 ? Comparisons[0] :
-        $"{Comparisons[point.Comparison]} {N(point.Threshold)}";
+    private static string BreakpointSource(Block b) => b.Loop ? "遍历点" : b.Input == "" ? "设定值" : "输入";
+
+    private string BreakpointUnit(Block b) => b.Kind == BlockKind.Wait ? "ms" : b.Input == "" ? b.Unit :
+        Project.Blocks.FirstOrDefault(n => n.Id == b.Input)?.Unit ?? "";
+
+    private static string Comparison(Block b, int op) => op == 0 ? "始终暂停" : $"{BreakpointSource(b)} {Operators[op]}";
+
+    private string Describe(Block b, VisualBreakpoint point) => point.Comparison == 0 ? "始终暂停" :
+        $"{Comparison(b, point.Comparison)} {N(point.Threshold)} {BreakpointUnit(b)}".TrimEnd();
+
+    private string BreakpointHint(Block b, bool scalar)
+    {
+        if (!scalar) return b.Kind is BlockKind.Read or BlockKind.Retest
+            ? "本次读数在执行后产生。要按读数暂停，请在使用它的后续步骤设置条件。"
+            : "此步骤执行前没有可比较的数值，只能设置普通断点。";
+        var unit = BreakpointUnit(b);
+        if (b.Loop) return $"执行前比较当前遍历点  {unit}".TrimEnd();
+        if (b.Input != "") return $"执行前比较输入  {b.Input}  {unit}".TrimEnd();
+        return $"执行前比较设定值  {N(b.Value)} {unit}".TrimEnd();
+    }
 
     private void ChangeStop(Action change)
     {
@@ -39,34 +56,36 @@ public sealed partial class VisualDesk
         if (!_breakpoints.Remove(id)) SetBreakpoint(id, new(0,0));
     });
 
-    private void FocusBreakpoint()
+    private void OpenBreakpointEditor()
     {
-        if (!EditStops) return;
+        if (!EditStops) { Status = "请在空闲或暂停时编辑断点。"; return; }
         if (DebugPanel is { } inspector)
         {
-            if (Project.Blocks.FirstOrDefault(b => b.Id == Selected) is not { } target ||
-                !VisualBreakpoint.HasScalarInput(target))
+            if (inspector.RulePane.Visible)
             {
-                Status = "此步骤没有可比较的标量输入，请用 F9 切换普通断点。";
+                Status = "请先提交或取消正在编辑的断点。";
                 return;
             }
-            if (!inspector.RulePane.Visible)
-            {
-                var form = new Panel { Padding = new(12), Spacing = 10 };
-                form.Add(StudioUi.Text("断点条件",17), StudioUi.Text($"{target.Title}    ·    {target.Id}"),
-                    Hint("在步骤执行前比较输入值或当前遍历点。"));
-                BreakpointEditor(form, target, inspector.CloseRule);
-                form.Add(StudioUi.Command("取消", inspector.CloseRule));
-                inspector.OpenRule(form);
-            }
+            var target = Project.Blocks.Single(b => b.Id == Selected);
+            var form = new Panel { Padding = new(12), Spacing = 10 };
+            var field = BreakpointEditor(form, target, inspector.CloseRule);
+            inspector.OpenRule(form);
+            field?.Context?.TryFocus(field);
+            return;
         }
-        var view = DebugPanel?.RuleView ?? Shell.Find<ScrollViewer>("Inspector");
-        if (view.Content is not Panel panel) return;
-        var field = panel.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<ComboBox>())
-            .FirstOrDefault(c => c.Items == Comparisons);
-        if (field == null) { Status = "此步骤没有可比较的标量输入，请用 F9 切换普通断点。"; return; }
-        view.BringIntoView(field);
-        field.Context?.TryFocus(field);
+        Guard(() =>
+        {
+            if (_window == null || Project.Blocks.FirstOrDefault(b => b.Id == Selected) is not { } target) return;
+            var form = new Panel { Spacing = 12 };
+            var dialog = new ContentDialog
+            {
+                AccessibleName = "编辑断点", CornerRadius = 8, PrimaryButtonText = "", SecondaryButtonText = "",
+                PreferredSize = new(428, 240), Content = form
+            };
+            var field = BreakpointEditor(form, target, dialog.Dismiss);
+            _ = dialog.ShowOverlayAsync(_window);
+            if (field != null) _window.Context.TryFocus(field);
+        });
     }
 
     private void DebugProperties(Panel panel, Block b)
@@ -88,22 +107,35 @@ public sealed partial class VisualDesk
         else ChangeStop(Toggle);
     }
 
-    private void BreakpointEditor(Panel panel, Block b, Action? close = null)
+    private Control? BreakpointEditor(Panel panel, Block b, Action? close = null)
     {
         bool enabled = _breakpoints.TryGetValue(b.Id, out var stop);
-        bool scalar = VisualBreakpoint.HasScalarInput(b);
+        bool scalar = VisualBreakpoint.HasScalarInput(Project, b);
+        string hint = BreakpointHint(b, scalar);
+        var message = StudioUi.Text(hint, 14, StudioUi.Muted);
+        if (close != null)
+        {
+            var name = StudioUi.Text($"{b.Title}    ·    {b.Id}", 16, StudioUi.Ink, false);
+            name.ToolTipText = name.Text;
+            name.ScrollOnOverflow = true;
+            panel.Add(StudioUi.Text("编辑断点", 18, StudioUi.Ink), name);
+        }
+        panel.Add(message);
         var comparison = new ComboBox
         {
-            Items = Comparisons, SelectedIndex = stop?.Comparison ?? 0, ToolTipText = "执行前比较输入值或当前遍历点"
+            Items = Operators.Select((_, i) => Comparison(b, i)).ToArray(),
+            SelectedIndex = stop?.Comparison ?? 0, ToolTipText = hint, AccessibleName = "断点条件"
         };
-        var threshold = new TextBox { Text = N(stop?.Threshold ?? 0),
-            IsEnabled = comparison.SelectedIndex > 0, ToolTipText = "断点阈值" };
+        double initial = stop is { Comparison: > 0 } ? stop.Threshold : b.Input == "" && !b.Loop ? b.Value : 0;
+        var threshold = new TextBox { Text = N(initial),
+            IsEnabled = comparison.SelectedIndex > 0, ToolTipText = "断点阈值", AccessibleName = "断点阈值" };
         if (scalar)
         {
-            var rule = new Grid { ColumnSpec = "*,*", ColumnSpacing = 4, Height = 32 };
-            Grid.SetColumn(threshold, 1);
-            rule.Add(comparison, threshold);
-            comparison.SelectionChanged += (_, _) => threshold.IsEnabled = comparison.SelectedIndex > 0;
+            var rule = StudioUi.Columns("*,*", comparison, threshold);
+            rule.Height = 32;
+            void ClearError() { message.Text = hint; message.Foreground = StudioUi.Muted; }
+            comparison.SelectionChanged += (_, _) => { threshold.IsEnabled = comparison.SelectedIndex > 0; ClearError(); };
+            threshold.Observe(TextBox.TextProperty, _ => ClearError());
             panel.Add(rule);
         }
         void Apply()
@@ -113,25 +145,57 @@ public sealed partial class VisualDesk
             if (op > 0 && (!double.TryParse(threshold.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out limit) ||
                 !double.IsFinite(limit)))
             {
-                Status = "请输入有限的断点阈值";
+                message.Text = "请输入有限的断点阈值";
+                message.Foreground = StudioUi.Danger;
                 threshold.Context?.TryFocus(threshold);
                 return;
             }
-            ChangeStop(() => SetBreakpoint(b.Id, new(op, limit)));
-            if (_breakpoints.ContainsKey(b.Id)) close?.Invoke();
+            ChangeStop(() =>
+            {
+                SetBreakpoint(b.Id, new(op, limit));
+                if (_breakpoints.ContainsKey(b.Id)) close?.Invoke();
+                else { message.Text = Status; message.Foreground = StudioUi.Danger; }
+            });
         }
-        if (!enabled || scalar)
+        void Remove() => ChangeStop(() =>
         {
-            string label = enabled ? "更新断点条件" : "设置断点";
-            panel.Add(close == null ? Row(label, Apply) : StudioUi.Command(label, Apply, true));
-        }
-        if (enabled)
+            _breakpoints.Remove(b.Id);
+            close?.Invoke();
+        });
+        string label = enabled ? "更新断点条件" : "设置断点";
+        if (close == null)
         {
-            void Remove() { ChangeStop(() => _breakpoints.Remove(b.Id)); close?.Invoke(); }
-            panel.Add(close == null ? Row("移除断点", Remove) : StudioUi.Command("移除断点", Remove));
+            if (!enabled || scalar) panel.Add(Row(label, Apply));
+            if (enabled) panel.Add(Row("移除断点", Remove));
+            if (!b.Wave && b.HasOutput)
+                panel.Add(Row(_watched.Contains(b.Id) ? "移除监视" : "监视变量", () => ToggleWatch(b.Id)));
+            return null;
         }
-        if (close == null && !b.Wave && b.HasOutput)
-            panel.Add(Row(_watched.Contains(b.Id) ? "移除监视" : "监视变量", () => ToggleWatch(b.Id)));
+        threshold.KeyDown += (_, e) =>
+        {
+            if (!e.Handled && e.IsDown && e.Key == (int)SimpleSharp.Gui.Key.Enter && threshold.PreeditText.Length == 0)
+            { e.Handled = true; Apply(); }
+        };
+        var save = StudioUi.Command(label, Apply, true);
+        var remove = StudioUi.Command("移除断点", Remove);
+        remove.Foreground = StudioUi.Danger;
+        var cancel = StudioUi.Command("取消", close);
+        if (DebugPanel == null)
+        {
+            var actions = StudioUi.Bar(8);
+            actions.HorizontalAlignment = Alignment.End;
+            if (enabled) actions.Add(remove);
+            actions.Add(cancel);
+            if (!enabled || scalar) actions.Add(save);
+            panel.Add(actions);
+        }
+        else
+        {
+            if (!enabled || scalar) panel.Add(save);
+            if (enabled) panel.Add(remove);
+            panel.Add(cancel);
+        }
+        return scalar ? comparison : enabled ? cancel : save;
     }
 
     private void WatchValues(Panel panel)
