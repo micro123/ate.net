@@ -11,7 +11,10 @@ internal sealed class ValueSpace
 {
     private readonly TestProgram _program;
     private readonly Dictionary<string,ProgramValue> _types;
+    // Built-in station metadata, returned ports and immutable invocation arguments.
     private readonly Dictionary<string,object> _values=new(), _locals=new();
+    private TestVariableScope _stationValues = new([]);
+    private TestVariableScope _localValues = new([]);
     private readonly Dictionary<string,ProgramOp> _ops;
     private readonly CancellationToken _cancel;
     private readonly string _station;
@@ -23,7 +26,7 @@ internal sealed class ValueSpace
     private bool _entered, _done, _failed;
     private Guid _invocation;
     private string? _error;
-    private EnvironmentSession.Usage? _run, _item;
+    private IAsyncDisposable? _run, _item;
     private readonly List<string> _changes=[];
     internal bool Stopped {get;private set;}
     internal CancellationToken Token {get;}
@@ -47,7 +50,31 @@ internal sealed class ValueSpace
         Token=session.Register(_station,cancel);
     }
 
-    internal static void Init(ProgramValue[] defs,string prefix,Dictionary<string,object> dest,Func<string,object> external)
+    private static TestValue Typed(object value, ProgramValue d) => value switch
+    {
+        double n => TestValue.Numeric(n, d.Unit == "" ? null : d.Unit),
+        bool b => TestValue.Bool(b),
+        string s => TestValue.String(s),
+        _ => throw new InvalidDataException(d.Id + " 类型无效")
+    };
+
+    private static object Scalar(TestValue value) => value.Kind switch
+    {
+        TestValueKind.Number => value.Number,
+        TestValueKind.Boolean => value.Boolean,
+        TestValueKind.Text => value.Text!,
+        _ => throw new InvalidDataException("需要标量变量")
+    };
+
+    private TestVariableScope Scope(string key) => key[..2] switch
+    {
+        "G." => _session.Globals,
+        "S." => _stationValues,
+        "L." => _localValues,
+        _ => throw new InvalidOperationException("未知变量作用域 " + key)
+    };
+
+    internal static TestVariableScope Init(ProgramValue[] defs,string prefix,Dictionary<string,object> dest,Func<string,object> external)
     {
         object Read(string key)
         {
@@ -60,6 +87,14 @@ internal sealed class ValueSpace
             return dest[key]=value;
         }
         foreach(var d in defs) if(d.Initial!="") Read(prefix+d.Id);
+        return new TestVariableScope(defs.Select(d =>
+        {
+            var key = prefix + d.Id;
+            var schema = new TestParameter(key, Typed(d.Sample, d).Kind, Required: false,
+                Unit: d.Unit == "" ? null : d.Unit, Minimum: d.Min, Maximum: d.Max, Sensitive: d.Sensitive);
+            return new TestVariable(schema, dest.TryGetValue(key, out var value) ? Typed(value, d) : null,
+                ReadOnly: d.Access != ValueAccess.Variable);
+        }));
     }
 
     private object Read(string key) => ReadValue(key,true);
@@ -73,7 +108,8 @@ internal sealed class ValueSpace
         }
         if(_locals.TryGetValue(key,out var value)) return value;
         if(mapped) key=_active?.Resolve(key)??key;
-        if(_values.TryGetValue(key,out value) || _session.Globals.TryGetValue(key,out value)) return value;
+        if (_values.TryGetValue(key,out value)) return value;
+        if (key[..2] is "G." or "S." or "L." && Scope(key).TryRead(key, out var stored)) return Scalar(stored!);
         throw new InvalidDataException("本次没有有效值 "+key);
     }
     private object Eval(string expr,ProgramValue target)
@@ -84,18 +120,34 @@ internal sealed class ValueSpace
     }
     private static string Format(object? value,ProgramValue d) => d.Sensitive?"••••":
         value==null?"未赋值":Convert.ToString(value,CultureInfo.InvariantCulture)!;
-    private void Set(string key,object value)
+    private TestVariableWrite Write(string key, object value, ProgramStep? step = null)
     {
-        var d=ProgramRules.Find(_types,key);
-        if(d.Access!=ValueAccess.Variable || key.StartsWith("G.")&&!d.Writable) throw new InvalidOperationException("禁止写入 "+key);
-        d.Check(value);
-        var dest=key.StartsWith("G.")?_session.Globals:key.StartsWith("L.")?_locals:_values;
-        var old=dest.GetValueOrDefault(key);
-        string entry=$"{++_session.Sequence} {key} {Format(old,d)} → {Format(value,d)}";
-        _session.Event(entry,_station,generation:_invocation);
-        _changes.Add(entry);
-        dest[key]=value;
+        var d = ProgramRules.Find(_types, key);
+        if (d.Access != ValueAccess.Variable || key.StartsWith("G.") && !d.Writable)
+            throw new InvalidOperationException("禁止写入 " + key);
+        var operation = step?.Update switch
+        {
+            null or ValueUpdate.Set => TestVariableOperation.Set,
+            ValueUpdate.Add => TestVariableOperation.Add,
+            ValueUpdate.Min => TestVariableOperation.Min,
+            ValueUpdate.Max => TestVariableOperation.Max,
+            ValueUpdate.CompareExchange => TestVariableOperation.CompareExchange,
+            _ => throw new InvalidOperationException("未知变量操作")
+        };
+        if (operation is TestVariableOperation.Set or TestVariableOperation.CompareExchange) d.Check(value);
+        return new(key, Typed(value, d), operation,
+            operation == TestVariableOperation.CompareExchange ? Typed(Eval(step!.Expected, d), d) : null);
     }
+
+    private void Record(TestVariableChange change)
+    {
+        var d = _types[change.Name];
+        var old = change.Before == null ? null : Scalar(change.Before);
+        var entry = $"{++_session.Sequence} {change.Name} {Format(old,d)} → {Format(Scalar(change.After),d)}";
+        _session.Event(entry, _station, generation: _invocation);
+        _changes.Add(entry);
+    }
+
     private void CheckConstraints()
     {
         foreach(var rule in _program.Environment.Constraints)
@@ -130,8 +182,8 @@ internal sealed class ValueSpace
             _failed=false;
             _invocation=invocation;
             foreach(var d in method.Locals) _types["L."+d.Id]=d;
-            Init(method.Locals,"L.",_locals,Read);
-            foreach(var d in method.Locals) _changes.Add("L."+d.Id+" = "+Format(_locals.GetValueOrDefault("L."+d.Id),d));
+            _localValues = Init(method.Locals,"L.",[],Read);
+            foreach(var d in method.Locals) _changes.Add("L."+d.Id+" = "+Format(_localValues.TryRead("L."+d.Id, out var local) ? Scalar(local!) : null,d));
         }
         if(!_whole)
         {
@@ -173,8 +225,9 @@ internal sealed class ValueSpace
             lock(_session.ValuesGate)
             {
                 CheckConstraints();
-                foreach(var (port,dest) in call.Results??[]) _types[dest].Check(result[port]);
-                foreach(var (port,dest) in call.Results??[]) Set(dest,result[port]);
+                var writes = (call.Results ?? []).Select(p => Write(p.Value, result[p.Key])).ToArray();
+                foreach (var group in writes.GroupBy(w => Scope(w.Name)))
+                    foreach (var change in group.Key.Commit(group)) Record(change);
                 foreach(var d in method.Outputs)
                 {
                     string key="R."+call.Node.Id+"."+d.Id;
@@ -189,6 +242,7 @@ internal sealed class ValueSpace
         {
             _active=null;
             _locals.Clear();
+            _localValues = new([]);
             _item=null;
         }
     }
@@ -213,7 +267,7 @@ internal sealed class ValueSpace
             _entered=true;
             lock(_session.ValuesGate)
             {
-                Init(_program.Environment.Station,"S.",_values,Read);
+                _stationValues = Init(_program.Environment.Station,"S.",new(_values),Read);
                 _changes.Add(Snapshot());
             }
         }
@@ -242,7 +296,7 @@ internal sealed class ValueSpace
         if(_ops[block.Id] is not { Edge:Boundary.None, Step: { Expression.Length:>0 } step } || step.Target!="") return input;
         lock(_session.ValuesGate) return (double)new Formula(step.Expression,Read,true).Evaluate("number");
     }
-    internal async Task<EnvironmentSession.Usage?> Operation(Block b,CancellationToken token)
+    internal async Task<IAsyncDisposable?> Operation(Block b,CancellationToken token)
     {
         var route=_routes.SingleOrDefault(r=>r.Rule.Role==StationPlan.Role(b));
         if(route==null || _whole || _item!=null) return null;
@@ -264,19 +318,7 @@ internal sealed class ValueSpace
                 var key=op.Resolve(step.Target);
                 var d=_types[key];
                 var value=new Formula(step.Expression,Read,true).Evaluate(d.Type);
-                if(step.Update!=ValueUpdate.Set)
-                {
-                    var old=Read(step.Target);
-                    value=step.Update switch
-                    {
-                        ValueUpdate.Add=>(double)old+(double)value,
-                        ValueUpdate.Max=>Math.Max((double)old,(double)value),
-                        ValueUpdate.Min=>Math.Min((double)old,(double)value),
-                        ValueUpdate.CompareExchange when Equals(old,Eval(step.Expected,d))=>value,
-                        _=>throw new InvalidOperationException("变量条件更新冲突 "+key)
-                    };
-                }
-                Set(key,value);
+                Record(Scope(key).Update(Write(key, value, step)));
             }
             if(!Cleaning(b.Id)) CheckConstraints();
             if(op.Edge!=Boundary.None || _changes.Count>0 || op.Phase==ProgramPhase.Fault)
@@ -291,8 +333,13 @@ internal sealed class ValueSpace
     }
     internal string Snapshot()
     {
-        lock(_session.ValuesGate) return string.Join("  ",_session.Globals.Concat(_values).Concat(_locals)
-            .Select(pair=>pair.Key+"="+Format(pair.Value,_types[pair.Key])));
+        lock (_session.ValuesGate)
+        {
+            var variables = _session.Globals.Snapshot().Concat(_stationValues.Snapshot()).Concat(_localValues.Snapshot())
+                .Select(p => KeyValuePair.Create(p.Key, Scalar(p.Value)));
+            return string.Join("  ", variables.Concat(_values).Concat(_locals)
+                .Select(pair => pair.Key + "=" + Format(pair.Value, _types[pair.Key])));
+        }
     }
     private async Task Release()
     {

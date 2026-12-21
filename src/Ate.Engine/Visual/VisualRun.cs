@@ -354,6 +354,7 @@ public static partial class VisualRun
             Inputs = parameters.ToArray(),
             RunTimeout = timeout,
             RetainResourcesForRun = project.DeviceRoles != null,
+            CleanupCondition = project.Program == null ? TestCleanupCondition.Automatic : TestCleanupCondition.AfterSetupEntry,
             Setup = new() { Id="setup",Kind=TestNodeKind.Sequence,Children=[..setup] },
             Main = new() { Id = "main", Kind = TestNodeKind.Sequence, Children = children },
             Cleanup = new() { Id = "cleanup", Kind = TestNodeKind.Sequence, Children = cleanup }

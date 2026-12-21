@@ -175,6 +175,15 @@ internal static class ProgramModelChecks
         Rejected(()=>(intent with {Generation=Guid.NewGuid()}).Review(dir,"test"));
         intent.Review(dir,"confirmed in simulation");
         Check(ResourceIntent.Pending(dir).Length==0,"review");
+        // An installed Visual/7 release wrote these files before the shared engine owned them.
+        var legacy=new ResourceIntent("PS","PS",Guid.NewGuid(),Guid.NewGuid(),DateTimeOffset.UtcNow);
+        var key=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("PS"u8));
+        var file=Path.Combine(ResourceIntent.Root(dir), key+".hold");
+        File.WriteAllBytes(file,System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(legacy));
+        Rejected(()=>new EnvironmentOwner().Get(dir,p,StationPlan.For(p,profile)));
+        Check(ResourceIntent.Pending(dir).Single()==legacy,"read pre-migration Visual/7 hold");
+        legacy.Review(dir,"simulated readback");
+        Check(!File.Exists(file),"retired old hold");
         string malformed=Path.Combine(ResourceIntent.Root(dir),"broken.hold");
         File.WriteAllText(malformed,"{}");
         Rejected(()=>new EnvironmentOwner().Get(dir,p,StationPlan.For(p,profile)));

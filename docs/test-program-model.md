@@ -16,6 +16,13 @@
 
 底层 SimpleSharp.TestEngine 已有 TestPlanDefinition 的 Setup、Main、Cleanup、TestNodeKind.Subflow、TestBinding、TestExport，以及可引用动作或子流程的版本化 TestItemCatalog。优先复用这些能力。OnError 控制出错后是否继续，不能直接表示自定义异常处理步骤。
 
+## 与 SimpleSharp.TestEngine 的分工
+
+- 每个已激活的 Visual/7 环境维护一个 `TestEnvironmentSession`，其内部通过 `TestResourceBroker` 协调整组申请、共享状态、末位交接和排队取消。批次继续各自创建 `TestEngineHost`。Runner 的装载与换台、设备角色解析、固定设定和回读、手动调试互斥以及事件展示仍由 ATE 管理。
+- `TestHardwareLedger` 在运行数据根的 `.environment/` 下管理占用记录，与各批次的运行账本分开。已有 Visual/7 的 `.hold` 和 `.review` 格式保持兼容。每台设备的 `.owner` 是独占句柄对应的文件，不能根据文件是否存在来判断设备是否空闲。
+- 本机 Runner 关闭后，用 `--resource-holds <data-root>` 查看未确认代次。核验模拟设备状态后，用 `--review-resource <data-root> <generation> "<reason>"` 记录复核凭据。将占位符替换为运行目录、所列代次和实际核验说明。当前有占用、记录损坏或代次不符时拒绝复核。重新启动不会自动重放测试。
+- `TestVariableScope` 保存全局、工位和局部声明值，提供同一作用域内的批量写入、原子更新和脱敏快照。变量映射、公式、只读调用参数、返回端口和跨作用域提交顺序由 `ValueSpace` 管理。Visual/7 使用 `AfterSetupEntry`，并继续检查工位是否真的拿到了设备。旧版工程沿用默认清理规则。
+
 ## 三个工程对象
 
 1. **测试环境**声明逻辑角色、接口和能力、驱动约束、全局及工位变量、运行约束。部署时按“工位 × 角色”解析到实际设备。Studio 在同一页展示工程声明和当前台架的生效值，分别保存到 `.atevis` 和 `.atestations`。保留现有默认模拟接线。环境定义随程序冻结，运行值留在运行实例。
