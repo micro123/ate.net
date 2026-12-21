@@ -36,6 +36,7 @@ internal sealed record DeviceCatalog(DriverInstall[] Installed, DriverSelection[
             if (!versions.Add((entry.Driver.Id, entry.Driver.Version)))
                 throw new InvalidDataException("设备扩展存在重复版本。");
         }
+        DeviceHost.CheckContracts(Installed.Select(i => i.Driver));
         var ids = new HashSet<string>();
         foreach (var item in Selected)
             if (item == null || !ids.Add(item.Id) || Find(item.Active).Driver.Id != item.Id ||
@@ -74,6 +75,7 @@ internal sealed record DeviceCatalog(DriverInstall[] Installed, DriverSelection[
             if (prior.Driver != driver) throw new InvalidDataException("相同驱动版本的内容不同，请使用新版本号。");
             return this;
         }
+        DeviceHost.CheckContracts(Installed.Select(i => i.Driver).Append(driver));
         return this with { Installed = [..Installed, new(package, DeviceAudience.None)] };
     }
 

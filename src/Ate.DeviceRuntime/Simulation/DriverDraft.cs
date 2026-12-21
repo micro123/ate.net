@@ -14,7 +14,9 @@ internal sealed record DriverDraft(int Version, string Id, string Release, TestC
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestValue? Settings { get; init; }
-    internal DeviceDomain Domain => DeviceHost.Current.Describe(Interface);
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Definition { get; init; }
+    internal DeviceDomain Domain => DeviceHost.Current.Describe(Interface, Definition);
     internal DevicePrimitive Primitive => Domain.Primitives.SingleOrDefault(p => p.Method.Name == Method)
         ?? throw new InvalidDataException("请选择一个接口方法。");
     internal string Entry => SimulationRuntime.Template(Domain) + ".js";
@@ -33,7 +35,8 @@ internal sealed record DriverDraft(int Version, string Id, string Release, TestC
         var template = SimulationRuntime.Template(domain);
         var first = domain.Primitives[0];
         return new(domain.ReaderVersion - 1, "lab-" + template, "1.0.0", domain.Contract.Identity, new(domain.Transports[0]),
-            BuiltInDriver.Read(template).ReplaceLineEndings("\n"), first.Method.Name, first.Default) { Settings = first.Form?.Default };
+            SimulationRuntime.SourceFor(domain), first.Method.Name, first.Default)
+            { Settings = first.Form?.Default, Definition = domain.Definition };
     }
 
     private void Validate()

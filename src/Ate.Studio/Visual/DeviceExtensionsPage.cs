@@ -154,7 +154,7 @@ public sealed partial class VisualDesk
         var selection = catalog.Selection(current.Id);
         bool active = catalog.Active(current);
         Heading(current.Id+"   "+current.Version,Grant(selected.Grant),active?"当前版本":"已安装",active);
-        var domain = DeviceHost.Current.Describe(current.Interface);
+        var domain = current.Domain;
         if (catalog.Available(DeviceAudience.Studio).Contains(current))
             props.Add(Key("在工程中添加角色", () => Guard(() => ManageRoles(driver:current))));
         body.Add(StudioUi.Text($"{domain.Title}     {current.Interface.Id} v{current.Interface.Version}     {current.Language}",15));

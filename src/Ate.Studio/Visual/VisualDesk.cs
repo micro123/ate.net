@@ -520,7 +520,7 @@ public sealed partial class VisualDesk
             })));
         }
         var role = b.Action == null ? null : Project.DeviceRoles!.Single(r => r.Id == b.Device);
-        var domain = role == null ? null : DeviceHost.Current.Describe(role.Driver.Interface);
+        var domain = role == null ? null : role.Driver.Domain;
         var primitive = domain?.Resolve(b.Action);
         var devices = role == null
             ? new[] { "内置模拟" }.Concat(Project.Devices.Where(d => d.Kind == SimDriver.Role(b.Kind)).Select(d => d.Id)).ToArray()

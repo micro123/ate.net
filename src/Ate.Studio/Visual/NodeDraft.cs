@@ -32,7 +32,7 @@ public sealed partial class VisualDesk
         if (next.Action != null)
         {
             var role = Project.DeviceRoles!.Single(r => r.Id == next.Device);
-            Devices.DeviceHost.Current.Describe(role.Driver.Interface).Resolve(next.Action).CheckValue(next.Value);
+            role.Driver.Domain.Resolve(next.Action).CheckValue(next.Value);
         }
         return next;
     }

@@ -119,7 +119,8 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
                     throw new InvalidDataException("设备驱动初始化未完成，请在驱动工作区核对脚本。");
                 }
                 return new ServiceSession(new Session(definition.Id, model, contract, worker), scope, policy,
-                    identity with { Model = identity.Model + "/" + model }, grant.Diagnostic);
+                    identity with { Model = identity.Model + "/" + model }, grant.Diagnostic,
+                    token => new Session(definition.Id, model, contract, ScriptWorker.OpenDevice(project, token, policy.Methods, grant.Debug)));
             }
             catch (Exception opening)
             {
@@ -140,9 +141,11 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
         }
     }
 
-    private sealed class ServiceSession(Session driver, TestServiceScope scope, IScriptDevicePolicy policy,
-        TestDeviceIdentity identity, Action<Exception>? diagnostic) : ITestScopedDeviceSession
+    private sealed class ServiceSession(Session initial, TestServiceScope scope, IScriptDevicePolicy policy,
+        TestDeviceIdentity identity, Action<Exception>? diagnostic, Func<CancellationToken, Session> reopen) : ITestScopedDeviceSession
     {
+        private Session? _driver = initial;
+        private long _generation = (policy as IScriptSessionGeneration)?.Generation ?? 0;
         public TestDeviceIdentity Identity => identity;
         private bool _failed;
         private readonly SemaphoreSlim _gate = new(1, 1);
@@ -158,7 +161,15 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
                 context.CheckDispatch();
                 if (context.Cleanup) return await policy.CleanupAsync(context, operation, inputs, token).ConfigureAwait(false);
                 if (_failed) throw new TestStepException("ScriptRetired", "设备脚本已退场。", stateKnown: false);
-                var result = await driver.CallAsync(operation, inputs, token, new(context, policy)).ConfigureAwait(false);
+                if (policy is IScriptSessionGeneration current && current.Generation != _generation)
+                {
+                    var previous = _driver!;
+                    _driver = null;
+                    await previous.DisposeAsync().ConfigureAwait(false);
+                    _driver = reopen(token);
+                    _generation = current.Generation;
+                }
+                var result = await _driver!.CallAsync(operation, inputs, token, new(context, policy)).ConfigureAwait(false);
                 policy.VerifyResult(context, result);
                 return result;
             }
@@ -174,7 +185,7 @@ public sealed class ScriptDeviceExtension : ITestEngineExtension
         public async ValueTask DisposeAsync()
         {
             _gate.Dispose();
-            try { await driver.DisposeAsync().ConfigureAwait(false); }
+            try { if (_driver != null) await _driver.DisposeAsync().ConfigureAwait(false); }
             finally { await scope.DisposeAsync().ConfigureAwait(false); }
         }
     }

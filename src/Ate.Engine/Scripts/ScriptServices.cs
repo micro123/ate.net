@@ -25,6 +25,11 @@ public interface IScriptDevicePolicy
         IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token);
 }
 
+internal interface IScriptSessionGeneration
+{
+    long Generation { get; }
+}
+
 internal sealed record ServiceCall(Guid Id, int Sequence, string Alias, string Method, string Arguments);
 internal sealed record ServiceResult(Guid Id, int Sequence, JsonElement Value);
 

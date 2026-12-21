@@ -1,0 +1,24 @@
+{
+  "Id": "lamp-detector",
+  "Version": 1,
+  "Title": "指示灯检测盒",
+  "Registers": [
+    {
+      "Name": "rate",
+      "Unit": "Hz",
+      "Minimum": 0,
+      "Maximum": 100,
+      "Initial": 2.5,
+      "Decimals": 2
+    }
+  ],
+  "Actions": [
+    {
+      "Name": "readFlash",
+      "Title": "测量闪烁频率",
+      "Kind": "read",
+      "Command": "FLASH?",
+      "Register": "rate"
+    }
+  ]
+}

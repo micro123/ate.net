@@ -61,18 +61,28 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
         domain == Meter ? "meter" : domain == Temperature ? "temperature" :
         domain.TemplateName ?? throw new InvalidDataException("未知驱动模板。");
 
-    public DeviceDomain Describe(TestContractId id) => Domains.SingleOrDefault(d => d.Contract.Identity == id)
-        ?? throw new InvalidDataException($"本机未提供设备接口 {id.Id} v{id.Version}。");
+    public DeviceDomain Describe(TestContractId id, string? definition = null)
+    {
+        if (definition == null) return Domains.SingleOrDefault(d => d.Contract.Identity == id)
+            ?? throw new InvalidDataException($"本机未提供设备接口 {id.Id} v{id.Version}。");
+        var spec = LineDefinition.Parse(definition);
+        if (spec.Identity != id || Domains.Any(d => d.Contract.Identity == id))
+            throw new InvalidDataException("自定义设备类型与接口声明不符或占用内置标识。");
+        return spec.Domain;
+    }
+
+    internal static string SourceFor(DeviceDomain domain) => domain.Definition is { } text
+        ? LineDefinition.Parse(text).Generate() : BuiltInDriver.Read(Template(domain)).ReplaceLineEndings("\n");
 
     internal static DeviceDriver Driver(DeviceDomain domain, string language, string? source = null,
         string? id = null, string version = "1.0.0")
     {
         var name = Template(domain);
-        var template = language == "C#" ? "" : BuiltInDriver.Read(name).ReplaceLineEndings("\n");
+        var template = language == "C#" ? "" : SourceFor(domain);
         var code = language == "C#" ? "" : source?.ReplaceLineEndings("\n") ?? template;
         id ??= (language == "C#" ? "managed-" : code == template ? "sim-" : "custom-") + name;
         return new DeviceDriver(id, version, language, domain.Extension.Identity, domain.Contract.Identity,
-            domain.Service, code, "").Seal();
+            domain.Service, code, "") { Definition = domain.Definition }.Seal();
     }
 
     public void Authorize(IReadOnlyList<DeviceDriver> drivers)
@@ -98,6 +108,12 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
         }
         bool voltage = Present(VoltageSource.Contract.Identity);
         bool load = Present(ElectronicLoad.Contract.Identity);
+        var generators = roles.Where(r => SimulationBatch.IsSine(r.Driver)).ToArray();
+        if (generators.Length != 0 && (generators.Length != 1 || !active.Contains(generators[0].Id) ||
+            voltage || load || Present(CurrentSource.Contract.Identity) || Present(Relay.Contract.Identity) ||
+            Present(SwitchMatrix.Contract.Identity) || roles.Any(r => active.Contains(r.Id) &&
+                StandardDomains.ReadsCircuit(r.Driver.Interface) && r.Driver.Interface != StandardDomains.Scope.Contract.Identity)))
+            throw new InvalidDataException("正弦仿真需要一个启用的激励源和示波器，不支持混接其他测量电路。");
         if (Present(CurrentSource.Contract.Identity) && (voltage || load))
             throw new InvalidDataException("模拟电流源使用固定 10 Ω 电阻，不能同时接电压源或电子负载。");
         Present(Relay.Contract.Identity);
@@ -131,12 +147,15 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
     private readonly BoundDevice[] _unique;
     private readonly List<IAsyncDisposable> _instruments = [];
     private readonly Dictionary<string, SimulatedSource> _scpi = [];
+    private readonly Dictionary<string, LineSimulator> _lines = [];
     private readonly Dictionary<string, BoundDevice[]> _stations;
     public TestExtensionId Identity => new("ate.simulation", 1);
     public ITestEngineExtension[] Providers => [this];
 
     private readonly DriverMonitor? _monitor;
-    internal bool AnyEnabled => _scpi.Values.Any(s => s.Enabled);
+    internal bool AnyEnabled => _scpi.Values.Any(s => s.Enabled) || _lines.Values.Any(s => s.Enabled);
+    internal static bool IsSine(DeviceDriver driver) =>
+        driver.Definition is { } text && LineDefinition.Parse(text).Sine != null;
 
     internal SimulationBatch(IReadOnlyList<BoundDevice> devices, DriverMonitor? monitor = null)
     {
@@ -147,10 +166,21 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
 
     public void Select(BoundDevice device)
     {
+        if (_lines.TryGetValue(device.Id, out var line)) line.Select(device.Station);
         if (!StandardDomains.ReadsCircuit(device.Driver.Interface)) return;
         // The engine holds all station devices for this run. A shared meter can only change
         // circuits after the preceding station has finished, including registered shutdown.
         var roles = _stations[device.Station];
+        var generator = roles.SingleOrDefault(d => IsSine(d.Driver));
+        if (generator != null)
+        {
+            var signal = _lines[generator.Id];
+            signal.Select(device.Station);
+            _scpi[device.Id].Excitation = signal.Signal();
+            _scpi[device.Id].Circuit = () => (0, 0);
+            return;
+        }
+        _scpi[device.Id].Excitation = null;
         SimulatedSource? Find(TestContractId id) => roles.SingleOrDefault(d => d.Driver.Interface == id) is { } binding
             ? _scpi[binding.Id] : null;
         var source = Find(VoltageSource.Contract.Identity);
@@ -171,7 +201,7 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
     {
         foreach (var device in _unique)
         {
-            var domain = DeviceHost.Current.Describe(device.Driver.Interface);
+            var domain = device.Driver.Domain;
             builder.ImplementDeviceInterface(device.Id, 1, domain.Contract.Identity,
                 domain.Contract.Methods.Select(m => m.Name), contract => new Provider(this, device, contract));
         }
@@ -196,7 +226,7 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
             var driver = device.Driver;
             if (definition.Id != device.Id || definition.Configuration.Count != 0 || driver.Interface != contract.Identity)
                 throw new InvalidDataException("设备身份或配置与冻结的工位不一致。");
-            var domain = DeviceHost.Current.Describe(driver.Interface);
+            var domain = driver.Domain;
             Task<ITestDeviceSession> Script(TestServicePlan services, Func<ITestServiceResolver, IScriptDevicePolicy> create)
             {
                 var plugins = BuiltInDriver.Create(SimulationRuntime.Template(domain), driver.Source, contract,
@@ -206,6 +236,13 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
                     grant = grant with { Debug = monitor.Debug, Diagnostic = monitor.Diagnose };
                 var extension = new ScriptDeviceExtension(plugins, driver.Id, driver.Interface, grant);
                 return extension.CreateProvider(contract).OpenAsync(definition, token);
+            }
+            if (driver.Definition is { } text)
+            {
+                var simulator = new LineSimulator(LineDefinition.Parse(text), link, batch._monitor);
+                batch._lines.Add(device.Id, simulator);
+                return Script(BuiltInDriver.Bind(simulator.Profile, domain.Service!),
+                    r => new LinePolicy(r.Get<IByteExchangeService>("transport"), simulator));
             }
             if (domain == SimulationRuntime.Temperature)
             {

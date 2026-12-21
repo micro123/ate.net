@@ -115,10 +115,11 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public VisualProject WithDisplay(ViewDesign? design) => (this with { Display = design }).WithSchema();
     internal VisualProject WithSchema() => this with { Schema = RequiredSchema };
     internal DeviceSampling? InstrumentSampling(Block node) => node.Kind == BlockKind.Device && node.Wave
-        ? DeviceHost.Current.Describe(DeviceRoles!.Single(r => r.Id == node.Device).Driver.Interface)
+        ? DeviceRoles!.Single(r => r.Id == node.Device).Driver.Domain
             .Resolve(node.Action).Acquisition!(node.Settings!) : null;
-    private int RequiredSchema => HasPanel ? 4 : DeviceRoles != null
-        ? DeviceRoles.Any(r => r?.Driver?.Interface != null && DeviceHost.Current.Describe(r.Driver.Interface).ReaderVersion >= 4) ? 4 : 3
+    private int RequiredSchema => DeviceRoles?.Any(r => r?.Driver?.Definition != null) == true ? 5 :
+        HasPanel ? 4 : DeviceRoles != null
+        ? DeviceRoles.Any(r => r?.Driver?.Interface != null && r.Driver.Domain.ReaderVersion >= 4) ? 4 : 3
         : RequiresNewReader ? 2 : 1;
     private bool RequiresNewReader => Inspections != null || Display != null || Libraries != null || Tables != null || Blocks?.Any(b => b?.Sampling != null || b?.Component != null) == true;
     internal int MaximumBytes => Pcs != null || Tables != null || Inspections != null ? 64_000_000 : Libraries == null ? 4_000_000 : 12_000_000;

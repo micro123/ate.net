@@ -19,7 +19,7 @@ internal static class DeviceAuthor
 
     internal static DeviceDriver[] Drivers(DeviceCatalog catalog, DeviceDomain domain)
     {
-        var embedded = domain.Languages.Select(language => SimulationRuntime.Driver(domain, language))
+        var embedded = domain.Languages.Where(_ => domain.Definition == null).Select(language => SimulationRuntime.Driver(domain, language))
             .Where(d => !DeviceModules.Dependencies(d).Any(catalog.Disabled.Contains));
         return [..embedded, ..catalog.Available(DeviceAudience.Studio).Where(d => d.Interface == domain.Contract.Identity)];
     }
@@ -54,7 +54,8 @@ internal static class DeviceAuthor
             }
             else
             {
-                if (replacement.Driver.Interface != roles[index].Driver.Interface)
+                if (replacement.Driver.Interface != roles[index].Driver.Interface ||
+                    replacement.Driver.Domain.ContractDigest != roles[index].Driver.Domain.ContractDigest)
                     throw new InvalidDataException("驱动与原角色接口不一致。");
                 roles[index] = replacement;
                 if (original != replacement.Id) blocks = blocks.Select(b => b.Kind == BlockKind.Device && b.Device == original
@@ -67,7 +68,8 @@ internal static class DeviceAuthor
             {
                 var role = roles[i];
                 if (role.Driver.Id != replacement.Driver.Id) continue;
-                if (role.Driver.Interface != replacement.Driver.Interface)
+                if (role.Driver.Interface != replacement.Driver.Interface ||
+                    role.Driver.Domain.ContractDigest != replacement.Driver.Domain.ContractDigest)
                     throw new InvalidDataException("同名驱动版本的接口不同，请先核对使用该驱动的角色。");
                 roles[i] = role with { Driver = replacement.Driver };
             }

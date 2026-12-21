@@ -42,7 +42,7 @@ public sealed partial class VisualDesk
         tools.Add(Key("返回测试序列", () => Guard(Back)), Section($"工程角色 · {roles.Length}"));
         foreach (var item in roles)
         {
-            var roleDomain = DeviceHost.Current.Describe(item.Driver.Interface);
+            var roleDomain = item.Driver.Domain;
             var button = Row(item.Id + "  ·  " + roleDomain.Title, () => Guard(() => ManageRoles(item.Id)), selected == item);
             button.ToolTipText = item.Driver.Id + "@" + item.Driver.Version;
             tools.Add(button);
@@ -83,7 +83,7 @@ public sealed partial class VisualDesk
         }
 
         var driver = selected?.Driver ?? _newRole!;
-        var domain = DeviceHost.Current.Describe(driver.Interface);
+        var domain = driver.Domain;
         var current = selected ?? new DeviceRole(DeviceAuthor.Suggest(Project, domain), driver, new(domain.Transports[0]));
         var link = current.Link;
         var choicesForRole = DeviceAuthor.Drivers(catalog, domain);

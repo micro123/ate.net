@@ -240,7 +240,7 @@ public static partial class VisualRun
             flows.Units(flows.Scalars(op));
             string type = $"visual.{index}";
             var role = op.Node.Kind == BlockKind.Device ? project.DeviceRoles!.Single(r => r.Id == op.Node.Device) : null;
-            var primitive = role == null ? null : DeviceHost.Current.Describe(role.Driver.Interface).Resolve(op.Node.Action);
+            var primitive = role == null ? null : role.Driver.Domain.Resolve(op.Node.Action);
             var registration = new TestStepRegistration(type, 1, [],
                 [new("node", TestValueKind.Text, false), new("title", TestValueKind.Text, false), new("value", TestValueKind.Number, false),
                  new("label", TestValueKind.Text, false), new("record", TestValueKind.Text, false), new("unit", TestValueKind.Text, false),

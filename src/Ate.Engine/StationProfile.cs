@@ -156,7 +156,7 @@ public sealed class StationPlan
     {
         foreach (var role in project.DeviceRoles ?? [])
         {
-            var domain = DeviceHost.Current.Describe(role.Driver.Interface);
+            var domain = role.Driver.Domain;
             yield return new(role.Id, role.Id + " · " + domain.Title, role.Id + "-{station}", "CH1")
                 { Simulation = role.Link, Transports = [..domain.Transports], Faults = [..domain.Faults] };
         }

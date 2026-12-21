@@ -74,7 +74,8 @@ internal sealed partial class SimulatedSource
         };
     }
 
-    private static string Wave(string header, double voltage)
+    internal (double Hz, double Peak)? Excitation { get; set; }
+    private string Wave(string header, double voltage)
     {
         var parts = header.Split(',');
         if (parts.Length != 4 || parts[0] is not ("CH1" or "CH2") || !int.TryParse(parts[1], out var count) ||
@@ -87,7 +88,9 @@ internal sealed partial class SimulatedSource
         var line = new StringBuilder(header);
         for (int i = 0; i < count; i++)
         {
-            double ripple = voltage <= 0 ? 0 : .02 * Math.Sin(Math.Tau * 100 * i * interval / 1_000_000);
+            double ripple = Excitation is { } signal
+                ? signal.Peak * Math.Sin(Math.Tau * signal.Hz * i * interval / 1_000_000)
+                : voltage <= 0 ? 0 : .02 * Math.Sin(Math.Tau * 100 * i * interval / 1_000_000);
             line.Append(',').Append(((dc + ripple) * gain).ToString("F6", CultureInfo.InvariantCulture));
         }
         return line.ToString();

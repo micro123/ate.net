@@ -1,0 +1,182 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Ate.Devices;
+using Ate.Scripts;
+using SimpleSharp.Communication.Simulation;
+using SimpleSharp.TestEngine;
+using SimpleSharp.TestEngine.Communication;
+
+namespace Ate.Simulation;
+
+// One physical simulation per bound resource. Selection happens under the station's whole-run lease.
+internal sealed class LineSimulator
+{
+    private readonly Dictionary<string, double> _values = new();
+    private string? _station;
+    private bool _uncertain;
+    internal long Generation { get; private set; }
+    internal bool Enabled { get; private set; }
+    internal string Id { get; } = "line-" + Guid.NewGuid().ToString("N");
+    internal CommunicationServiceProfile Profile { get; }
+    internal LineDefinition Definition { get; }
+    internal bool Isolated => _uncertain;
+    internal bool Safe => !_uncertain && !Enabled;
+    internal void Isolate() => _uncertain = true;
+
+    internal LineSimulator(LineDefinition definition, SimulationLink link, DriverMonitor? monitor)
+    {
+        Definition = definition;
+        Reset();
+        var uart = new ByteSimulator(SimulatedRequests.EachWrite(), async (request, token) =>
+        {
+            async Task<byte[]> Answer()
+            {
+                token.ThrowIfCancellationRequested();
+                var actual = Execute(request, link.Fault == "stuckon");
+                if (link.Fault == "late") await Task.Delay(500, token);
+                if (link.Fault == "malformed") actual[^1] = (byte)'?';
+                return actual;
+            }
+            return new(await (monitor == null ? Answer() : monitor.Exchange(request, Answer)));
+        });
+        Profile = CommunicationServiceProfile.VirtualUart("line.uart", Id, () => uart.CreateStream(),
+            false, link.TimeoutMs, baudRate: link.Baud);
+    }
+
+    private void Reset()
+    {
+        foreach (var field in Definition.Registers) _values[field.Name] = field.Initial;
+    }
+
+    internal void Select(string station)
+    {
+        if (_uncertain) throw new InvalidDataException("模拟设备状态未确认，无法继续。");
+        if (_station == station) return;
+        if (!Safe) throw new InvalidDataException("模拟设备未关闭，禁止换站。");
+        if (_station != null) { Reset(); Generation++; }
+        _station = station;
+    }
+
+    internal (double Hz, double Peak) Signal()
+    {
+        var model = Definition.Sine!;
+        return (_values[model.Frequency], Enabled ? _values[model.PeakToPeak] / 2 : 0);
+    }
+
+    // IByteExchangeService uses exact byte counts. Only the simulated fixture knows its response width.
+    internal int ReplyLength(LineAction action) => Payload(action).Length + 1;
+    private string Payload(LineAction a) => a.Kind switch
+    {
+        "read" => Definition.Register(a.Register!).Format(_values[a.Register!]),
+        "status" => Enabled ? Definition.OnCode : Definition.OffCode,
+        _ => ""
+    };
+
+    private byte[] Execute(byte[] request, bool stuck)
+    {
+        if (request.Length is < 2 or > 64 || request[^1] != '\n' || request[..^1].Any(b => b is < 32 or > 126))
+            throw new IOException("虚拟设备仅接受单行 ASCII 命令。");
+        var line = Encoding.ASCII.GetString(request, 0, request.Length - 1);
+        var action = Definition.Actions.SingleOrDefault(a => a.Kind == "write"
+            ? line.StartsWith(a.Command, StringComparison.Ordinal) : line == a.Command)
+            ?? throw new IOException("设备无法识别命令。");
+        switch (action.Kind)
+        {
+            case "on": Enabled = true; break;
+            case "off": if (!stuck) Enabled = false; break;
+            case "write":
+                string text = line[action.Command.Length..];
+                double value = double.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+                if (Definition.Register(action.Register!).Format(value) != text) throw new IOException("模拟寄存器格式错误。");
+                _values[action.Register!] = value;
+                break;
+        }
+        return Encoding.ASCII.GetBytes(Payload(action) + "\n");
+    }
+}
+
+// No endpoints or arbitrary byte stream are exposed to the worker. Host cleanup uses the same mapping.
+internal sealed class LinePolicy(IByteExchangeService wire, LineSimulator simulator) : IScriptDevicePolicy, IScriptSessionGeneration
+{
+    private readonly LineDefinition _definition = simulator.Definition;
+    private Guid _last;
+    private TestValue? _observed;
+    public long Generation => simulator.Generation;
+    public IReadOnlyDictionary<string, string[]> Methods { get; } =
+        new Dictionary<string, string[]> { ["transport"] = ["exchange"] };
+    public Task<TestDeviceIdentity> IdentifyAsync(CancellationToken token) => Task.FromResult(
+        new TestDeviceIdentity(simulator.Id, _definition.Identity.Id, _definition.Actions.Select(a => a.Name).ToHashSet(), true));
+    public Task<bool> VerifySafeStateAsync(CancellationToken token) => Task.FromResult(simulator.Safe);
+
+    public async Task<JsonElement> InvokeAsync(TestDeviceOperation op, int sequence, string alias, string method,
+        JsonElement arguments, CancellationToken token)
+    {
+        _observed = null;
+        var action = _definition.Method(op.Method);
+        if (sequence != 1 || alias != "transport" || method != "exchange" || arguments.GetArrayLength() != 1 ||
+            arguments[0].ValueKind != JsonValueKind.String || arguments[0].GetString() != Command(action, op.Inputs))
+            throw new InvalidDataException("命令与本次方法或参数不符。");
+        var (payload, values) = await Send(op, action, op.Inputs, token);
+        _last = op.Id;
+        _observed = TestValue.Record(values);
+        return JsonSerializer.SerializeToElement(payload);
+    }
+
+    private string Command(LineAction action, IReadOnlyDictionary<string, TestValue> inputs) =>
+        action.Kind == "write" ? action.Command + _definition.Register(action.Register!).Format(inputs[action.Register!].Number)
+            : action.Command;
+
+    public void VerifyResult(TestDeviceOperation operation, IReadOnlyDictionary<string, TestValue> result)
+    {
+        if (_last != operation.Id || _observed == null || !_observed.Equals(TestValue.Record(result)))
+            throw new InvalidDataException("设备返回结果与本次通信不符。");
+    }
+
+    public async Task<IReadOnlyDictionary<string, TestValue>> CleanupAsync(TestDeviceOperation op, string method,
+        IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token)
+    {
+        var action = _definition.Method(method);
+        if (action.Kind is not ("off" or "status") || op.Method != method || inputs.Count != 0)
+            throw new InvalidDataException("清理只允许关闭和状态回读。");
+        var (_, result) = await Send(op, action, inputs, token);
+        if (action.Kind == "status" && result["enabled"].Boolean) simulator.Isolate();
+        return result;
+    }
+
+    private async Task<(string, Dictionary<string, TestValue>)> Send(TestDeviceOperation op, LineAction action,
+        IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token)
+    {
+        if (simulator.Isolated) throw new IOException("通信已失步，不能继续发送命令。");
+        var bytes = Encoding.ASCII.GetBytes(Command(action, inputs) + "\n");
+        int length = simulator.ReplyLength(action);
+        op.CheckDispatch();
+        try
+        {
+            var reply = await wire.ExchangeAsync(bytes, length, token);
+            if (reply.Length != length || reply[^1] != 10 || reply[..^1].Any(b => b is < 32 or > 126))
+                throw new IOException("行应答格式错误。");
+            string text = Encoding.ASCII.GetString(reply, 0, reply.Length - 1);
+            var result = new Dictionary<string, TestValue>();
+            switch (action.Kind)
+            {
+                case "read":
+                    var field = _definition.Register(action.Register!);
+                    var value = double.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                        CultureInfo.InvariantCulture);
+                    if (field.Format(value) != text) throw new IOException("读数精度不符。");
+                    result.Add(field.Name, TestValue.Numeric(value, field.Unit));
+                    break;
+                case "status":
+                    if (text != _definition.OnCode && text != _definition.OffCode) throw new IOException("未识别的状态码。");
+                    result.Add("enabled", TestValue.Bool(text == _definition.OnCode));
+                    break;
+                default:
+                    if (text.Length != 0) throw new IOException("模拟设备未确认写入。");
+                    break;
+            }
+            return (text, result);
+        }
+        catch { simulator.Isolate(); throw; }
+    }
+}

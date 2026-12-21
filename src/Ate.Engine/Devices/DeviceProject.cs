@@ -10,6 +10,11 @@ namespace Ate.Devices;
 public sealed record DeviceDriver(string Id, string Version, string Language, TestExtensionId Extension,
     TestContractId Interface, TestServiceRequirement? Service, string Source, string Digest)
 {
+    // The canonical declaration is a value, independent of which version happens to be installed.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Definition { get; init; }
+    internal DeviceDomain Domain => DeviceHost.Current.Describe(Interface, Definition);
+
     internal DeviceDriver Seal() => this with { Digest = PluginPackage.Hash(this with { Digest = "" }) };
 
     internal void Validate()
@@ -18,7 +23,7 @@ public sealed record DeviceDriver(string Id, string Version, string Language, Te
             Language is not ("C#" or "JavaScript") || Source == null || Encoding.UTF8.GetByteCount(Source) > 65536 ||
             (Language == "C#" ? Source.Length != 0 : string.IsNullOrWhiteSpace(Source)) || Digest != Seal().Digest)
             throw new InvalidDataException("设备驱动标识、版本、源代码或内容摘要无效。");
-        var domain = DeviceHost.Current.Describe(Interface);
+        var domain = Domain;
         if (domain.Extension.Identity != Extension || domain.Service != Service || !domain.Languages.Contains(Language))
             throw new InvalidDataException($"驱动 {Id} 的扩展、协议或接口版本与宿主不匹配。");
         if (Language == "JavaScript")
@@ -52,6 +57,7 @@ internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, st
     double Default = 0, double? Minimum = null, double? Maximum = null, bool Protect = false, bool SafeCleanup = false)
 {
     internal DeviceForm? Form { get; init; }
+    internal int? DecimalPlaces { get; init; }
     internal Func<TestValue, DeviceSampling>? Acquisition { get; init; }
     internal TestParameter? Input => Form == null ? Method.Inputs.SingleOrDefault() : null;
     internal TestParameter? Output
@@ -81,6 +87,8 @@ internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, st
     {
         if (!double.IsFinite(value) || value < Minimum || value > Maximum)
             throw new InvalidDataException($"{Title} 需要 {Minimum} 至 {Maximum} {Unit} 的有限数值。");
+        if (DecimalPlaces is int digits && Math.Round(value, digits) != value)
+            throw new InvalidDataException($"{Title} 最多支持 {digits} 位小数。");
     }
 
     internal Block Block(string id, string role, string parent = "", string input = "") =>
@@ -93,6 +101,8 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
     Func<string, TestStepContext, CancellationToken, Task>? Cleanup = null)
 {
     internal int ReaderVersion { get; init; } = 3;
+    internal string? Definition { get; init; }
+    internal string? ContractDigest { get; init; }
     internal string? TemplateName { get; init; }
     internal string? ServiceHelp { get; init; }
     internal DevicePrimitive Resolve(DeviceAction? action) =>
@@ -102,7 +112,8 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
     internal void Check(SimulationLink link)
     {
         link.Validate();
-        if (!Transports.Contains(link.Transport) || !Faults.Contains(link.Fault))
+        if (!Transports.Contains(link.Transport) || !Faults.Contains(link.Fault) ||
+            Definition != null && link.Terminator != "lf")
             throw new InvalidDataException($"{Title} 不支持该模拟传输或故障类型。");
     }
 }
@@ -110,7 +121,7 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
 // The composition root is fixed by the application, never by a project, station profile or script.
 internal interface IDeviceRuntime
 {
-    DeviceDomain Describe(TestContractId id);
+    DeviceDomain Describe(TestContractId id, string? definition = null);
     void CheckBindings(IReadOnlyList<DeviceRole> roles, IReadOnlySet<string> active);
     void Authorize(IReadOnlyList<DeviceDriver> drivers);
     IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices);
@@ -133,6 +144,17 @@ internal static class DeviceHost
             throw new InvalidOperationException("设备运行组件已经安装。");
     }
 
+    internal static void CheckContracts(IEnumerable<DeviceDriver> drivers)
+    {
+        var definitions = new Dictionary<TestContractId, string>();
+        foreach (var driver in drivers.Where(d => d.Definition != null))
+        {
+            var digest = driver.Domain.ContractDigest!;
+            if (!definitions.TryAdd(driver.Interface, digest) && definitions[driver.Interface] != digest)
+                throw new InvalidDataException($"设备接口 {driver.Interface.Id} v{driver.Interface.Version} 定义冲突。请升级接口版本。");
+        }
+    }
+
     internal static void Validate(VisualProject project)
     {
         if (project.DeviceRoles == null)
@@ -153,9 +175,10 @@ internal static class DeviceHost
             role.Driver.Validate();
             if (!drivers.TryAdd(role.Driver.Id, role.Driver) && drivers[role.Driver.Id] != role.Driver)
                 throw new InvalidDataException($"同一驱动 {role.Driver.Id} 只能锁定一个版本及摘要。");
-            Current.Describe(role.Driver.Interface).Check(role.Link);
+            role.Driver.Domain.Check(role.Link);
             roles.Add(role.Id, role);
         }
+        CheckContracts(drivers.Values);
         foreach (var block in project.Blocks)
         {
             if (block.Kind != BlockKind.Device)
@@ -164,7 +187,7 @@ internal static class DeviceHost
                 continue;
             }
             if (!roles.TryGetValue(block.Device, out var role)) throw new InvalidDataException($"{block.Title} 设备角色缺失。");
-            var primitive = Current.Describe(role.Driver.Interface).Resolve(block.Action);
+            var primitive = role.Driver.Domain.Resolve(block.Action);
             if (block.Unit != primitive.Unit || primitive.Input == null && (block.Input.Length != 0 || block.Value != 0) ||
                 block.InputB != null || block.Code.Length != 0 || block.Values.Length != 0)
                 throw new InvalidDataException($"{block.Title} 的输入、单位或输出不符合设备接口。");

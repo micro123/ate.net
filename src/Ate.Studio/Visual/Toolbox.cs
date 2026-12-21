@@ -39,7 +39,7 @@ public sealed partial class VisualDesk
         if (item.Kind == BlockKind.Device)
         {
             var role = Project.DeviceRoles!.Single(r => r.Id == item.Package);
-            var domain = DeviceHost.Current.Describe(role.Driver.Interface);
+            var domain = role.Driver.Domain;
             var method = domain.Primitives.Single(m => m.Method.Name == item.Key);
             return method.Block(block.Id, role.Id);
         }
@@ -156,7 +156,7 @@ public sealed partial class VisualDesk
             foreach (var role in roles)
             {
                 if (catalog == null) break;
-                var domain = DeviceHost.Current.Describe(role.Driver.Interface);
+                var domain = role.Driver.Domain;
                 try { catalog.Authorize(role.Driver, DeviceAudience.Studio); }
                 catch (InvalidDataException)
                 {

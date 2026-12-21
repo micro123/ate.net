@@ -10,7 +10,7 @@ public sealed partial class VisualDesk
     private string MethodSummary(Block block)
     {
         var role = Project.DeviceRoles!.Single(r => r.Id == block.Device);
-        var method = Devices.DeviceHost.Current.Describe(role.Driver.Interface).Resolve(block.Action);
+        var method = role.Driver.Domain.Resolve(block.Action);
         return block.Device + " · " + method.Form!.Describe(block.Settings!);
     }
 

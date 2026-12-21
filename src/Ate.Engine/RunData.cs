@@ -140,7 +140,7 @@ internal static class RunData
             if (block is { Kind:Visual.BlockKind.Device, Wave:true })
             {
                 var role = snapshot!.DeviceRoles!.Single(r => r.Id == block.Device);
-                var primitive = DeviceHost.Current.Describe(role.Driver.Interface).Resolve(block.Action);
+                var primitive = role.Driver.Domain.Resolve(block.Action);
                 if (!Guid.TryParse(raw?.Text, out var id) || raw.Kind != TestValueKind.Artifact ||
                     !block.Settings!.Equals(step.Outputs.GetValueOrDefault("deviceArguments")) ||
                     step.Outputs.GetValueOrDefault("driverDigest")?.Text != role.Driver.Digest ||

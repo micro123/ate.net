@@ -156,7 +156,7 @@ public static partial class VisualRun
                     throw new InvalidDataException("异常收尾必须放在主序列末尾");
                 foreach (var b in groups[step.Id])
                     if (b.Kind == BlockKind.Device
-                        ? !Devices.DeviceHost.Current.Describe(project.DeviceRoles!.Single(r => r.Id == b.Device).Driver.Interface).Resolve(b.Action).SafeCleanup
+                        ? !project.DeviceRoles!.Single(r => r.Id == b.Device).Driver.Domain.Resolve(b.Action).SafeCleanup
                         : b.Kind is not (BlockKind.Supply or BlockKind.Load or BlockKind.Note or BlockKind.Read) || b.Input != "")
                         throw new InvalidDataException("收尾仅支持独立的模拟电源、负载、读取和常量记录");
             }

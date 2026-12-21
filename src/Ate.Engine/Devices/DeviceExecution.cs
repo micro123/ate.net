@@ -24,7 +24,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
     internal static TestRegistry Registry(VisualProject project, ITestEngineExtension[] providers)
     {
         if (project.DeviceRoles == null) return new TestRegistry();
-        var extensions = project.DeviceRoles.Select(r => DeviceHost.Current.Describe(r.Driver.Interface).Extension)
+        var extensions = project.DeviceRoles.Select(r => r.Driver.Domain.Extension)
             .DistinctBy(e => e.Identity);
         return TestRegistry.Create([..extensions, ..providers]);
     }
@@ -44,7 +44,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
             if (port.Access != InstrumentAccess.Exclusive || port.Capacity > 1 || legacy.Contains(port.Resource))
                 throw new InvalidDataException($"设备 {port.Resource} 只支持整机独占，不可和其他仪器共用通道。");
             var link = port.Connection ?? role.Link;
-            DeviceHost.Current.Describe(role.Driver.Interface).Check(link);
+            role.Driver.Domain.Check(link);
             if (!assigned.TryGetValue(port.Resource, out var device))
             {
                 device = new(station, role.Id, "sim." + assigned.Count, port.Resource, role.Driver, link);
@@ -101,7 +101,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
         HashSet<string> protectedRoles, Dictionary<string, TestValue> evidence, CancellationToken token)
     {
         var device = _map[(context.Invocation.StationId, block.Device)];
-        var domain = DeviceHost.Current.Describe(device.Driver.Interface);
+        var domain = device.Driver.Domain;
         var primitive = domain.Resolve(block.Action);
         var inputs = primitive.Arguments(argument, block.Settings);
         if (primitive.Input != null) evidence["deviceInput"] = TestValue.Numeric(argument);

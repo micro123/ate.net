@@ -20,6 +20,7 @@ internal static class DeviceModules
     private static readonly TestExtensionId Worker = new("ate.script-worker", 1);
     private static readonly TestExtensionId Channel = new("ate.communication", 1);
     private static readonly TestExtensionId Scpi = new("ate.scpi", 1);
+    private static readonly TestExtensionId Line = new("ate.line-device", 1);
 
     internal static readonly DeviceModule[] All =
     [
@@ -27,6 +28,7 @@ internal static class DeviceModules
         new(Worker, "JavaScript 驱动", [Host], ["隔离脚本进程", "按方法授权"]),
         new(Channel, "模拟通信", [Host], ["回环 TCP", "虚拟 UART", "内存帧", CommunicationServices.Bytes.Id]),
         new(Scpi, "SCPI 仪器命令", [Channel], [CommunicationServices.Scpi.Id]),
+        new(Line, "自定义行协议设备", [Host, Channel], ["声明式设备类型", "虚拟 UART 行交换"]),
         ..SimulationRuntime.Domains.GroupBy(d => d.Extension.Identity).Select(group =>
             new DeviceModule(group.Key, string.Join("、", group.Select(d => d.Title)), [Host],
                 [..group.SelectMany(d => new[] { d.Contract.Identity.Id }.Concat(d.Primitives.Select(p => p.Title)))]))
@@ -34,7 +36,7 @@ internal static class DeviceModules
 
     internal static TestExtensionId[] Dependencies(DeviceDriver driver)
     {
-        var roots = new List<TestExtensionId> { driver.Extension };
+        var roots = new List<TestExtensionId> { driver.Definition == null ? driver.Extension : Line };
         if (driver.Language == "JavaScript") roots.Add(Worker);
         if (driver.Service != null)
             roots.Add(driver.Service.Contract == CommunicationServices.Scpi ? Scpi :
@@ -65,7 +67,7 @@ internal static class DeviceModules
     }
 
     internal static bool BuiltIn(DeviceDriver driver) =>
-        SimulationRuntime.Driver(DeviceHost.Current.Describe(driver.Interface), driver.Language) == driver;
+        driver.Definition == null && SimulationRuntime.Driver(driver.Domain, driver.Language) == driver;
 
     internal static void CheckScript(DeviceDriver driver)
     {
@@ -73,7 +75,7 @@ internal static class DeviceModules
         if (driver.Language != "JavaScript" ||
             SimulationRuntime.Domains.Any(d => d.Languages.Any(l => SimulationRuntime.Driver(d, l).Id == driver.Id)))
             throw new InvalidDataException("只能安装自定义 JavaScript 驱动，驱动标识不能与宿主内置驱动相同。");
-        var domain = DeviceHost.Current.Describe(driver.Interface);
+        var domain = driver.Domain;
         var name = SimulationRuntime.Template(domain);
         // The workbench template exports a literal table. Inspect it without running top-level code.
         // Worker startup and each device call still validate the actual exports and typed values.
