@@ -23,6 +23,18 @@ internal static class RunnerCommand
         try
         {
             if (args is ["--domains"]) return DomainCatalog.ListCommand();
+            if (args is ["--resource-holds",var location])
+            {
+                using var locked=new RunnerInstance(location);
+                Console.WriteLine(JsonSerializer.Serialize(Visual.ResourceIntent.Pending(locked.Storage)));
+                return 0;
+            }
+            if (args is ["--review-resource",var directoryName,var generation,var reason])
+            {
+                using var locked=new RunnerInstance(directoryName);
+                Visual.ResourceIntent.Pending(locked.Storage).Single(h=>h.Generation==Guid.Parse(generation)).Review(locked.Storage,reason);
+                return 0;
+            }
             if (args is ["--device-extensions", ..]) return Extensions.DeviceCommands.Run(args[1..]);
             if (args is ["--run-gui" or "--gui-preview" or "--gui-recover" or "--gui-initialize" or "--gui-pack", ..])
                 return await RunGui(args, GuiAutomationHost.Current);
@@ -163,6 +175,7 @@ internal static class RunnerCommand
         await ledger.Recover(new RunnerBench(action => action(), instance.Storage, ledger));
         if (ledger.HasPending || ledger.Blocked) throw new InvalidOperationException("存在未交接批次，请使用本机操作台复核。");
         if (profile != null) plan = plan.WithStations(profile);
+        using var environment=plan;
         PackageLibrary.CheckRuntime(plan);
         if (plan.Operation.Review || plan.Operation.Checks.Length != 0)
             throw new InvalidOperationException("需要逐项确认或结果签收，请使用窗口或 --session。");

@@ -105,6 +105,7 @@ internal sealed class OperatorSession(RunnerHost host)
             Order = bench.Profile == null ? bench.Operation.Order : null, bench.Operation.Layout, bench.Operation.Prefix, bench.Operation.Unique,
             Digest = package?.Digest, PackageId = package?.PackageId, StationProfileHash = bench.ProfileHash,
             Mode = bench.Independent ? "Independent" : "Batch",
+            Resources = package?.Resources,
             StationIds = bench.Ids, bench.ScanOrder, Station = bench.Independent ? _selected : null,
             MaxParallel = package?.Stations.MaxParallel, bench.AnyRunning, bench.AnyReceipt,
             Serials = bench.Ids.Select(id => bench[id].Serial),

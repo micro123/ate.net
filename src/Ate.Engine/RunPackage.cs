@@ -8,8 +8,11 @@ using Ate.Devices;
 namespace Ate;
 
 // Self-contained snapshot. Reading a package never executes project code.
-public sealed class RunPackage
+public sealed class RunPackage : IDisposable
 {
+    private EnvironmentOwner? _environment;
+    public ResourceView[] Resources => _environment?.Snapshot()??[];
+    public void Dispose() => _environment?.Dispose();
     internal const string Format = "ATE.NET/Simulation/1";
     internal sealed record Envelope(string Format, ScriptRelease Release, string Checksum);
     internal static readonly JsonSerializerOptions Strict = new()
@@ -23,7 +26,8 @@ public sealed class RunPackage
     private const string InstrumentFormat = "ATE.NET/Visual/4";
     private const string CustomDeviceFormat = "ATE.NET/Visual/5";
     private const string SeriesFormat = "ATE.NET/Visual/6";
-    public const int VisualReaderVersion = 6;
+    private const string ProgramFormat = "ATE.NET/Visual/7";
+    public const int VisualReaderVersion = 7;
     private sealed record VisualEnvelope(string Format, int Version, VisualProject Project, string Checksum)
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MinimumRunner { get; init; }
@@ -35,7 +39,8 @@ public sealed class RunPackage
         project.Schema == 3 ? new(DeviceFormat,version,project,"") { MinimumRunner = 3 } :
         project.Schema == 4 ? new(InstrumentFormat,version,project,"") { MinimumRunner = 4 } :
         project.Schema == 5 ? new(CustomDeviceFormat,version,project,"") { MinimumRunner = 5 } :
-            new(SeriesFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
+        project.Schema == 6 ? new(SeriesFormat,version,project,"") { MinimumRunner = 6 } :
+            new(ProgramFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
     private readonly ScriptRelease? _script;
     public ScriptRelease Release => _script ?? throw new InvalidOperationException("当前运行包为可视化工程");
     internal VisualProject? Visual { get; }
@@ -52,6 +57,7 @@ public sealed class RunPackage
     private RunPackage(VisualEnvelope file)
     {
         Visual = file.Project;
+        if (Visual.Program != null) _environment=new();
         Operation = Visual.Operation;
         Stations = StationPlan.For(Visual);
         Version = file.Version;
@@ -96,6 +102,7 @@ public sealed class RunPackage
     public RunPackage WithStations(StationProfile? profile)
     {
         var bound = (RunPackage)MemberwiseClone();
+        if(Visual?.Program!=null) bound._environment=new();
         bound.Stations = new(Operation, Visual, _script?.Source.DevicePlan(), profile);
         return bound;
     }
@@ -153,7 +160,7 @@ public sealed class RunPackage
             PackageFormat.CheckGuiSize(bytes.Length);
             throw new GuiPackageUnsupportedException();
         }
-        if (format is VisualFormat or ComposedFormat or DeviceFormat or InstrumentFormat or CustomDeviceFormat or SeriesFormat)
+        if (format is VisualFormat or ComposedFormat or DeviceFormat or InstrumentFormat or CustomDeviceFormat or SeriesFormat or ProgramFormat)
         {
             var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
             if (visual.Project != null && bytes.Length > visual.Project.MaximumBytes + 1_000_000) throw new InvalidDataException("运行包大小无效");
@@ -244,16 +251,16 @@ public sealed class RunPackage
         if (devices != null) return RunDevices();
         async Task<BatchResult> RunDevices()
         {
-            using var reservation = new BenchReservation(Stations, snapshot);
+            using var reservation = _environment==null?new BenchReservation(Stations, snapshot):null;
             token.ThrowIfCancellationRequested();
             return await VisualRun.Execute(storage, Visual!, snapshot, token, Version, completed, admission: admit(),
                 reading: reading, approved: approved, stationsPlan: Stations, devices: devices, registered: registered,
-                packageId: PackageId, preparedPanel: panel).ConfigureAwait(false);
+                packageId: PackageId, preparedPanel: panel,environment:_environment).ConfigureAwait(false);
         }
         token.ThrowIfCancellationRequested();
         var admission = admit();
         if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed,
-            admission: admission, reading: reading, approved: approved, stationsPlan: Stations, registered:registered, packageId:PackageId);
+            admission: admission, reading: reading, approved: approved, stationsPlan: Stations, registered:registered, packageId:PackageId,environment:_environment);
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,
             completed ?? (_ => { }), Release.Name, admission: admission, stationsPlan: Stations, registered:registered,
             packageId: Release.Managed == null ? null : PackageId);

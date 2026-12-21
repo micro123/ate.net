@@ -38,7 +38,8 @@ internal static class DeviceEvidence
     internal static void Verify(VisualProject project, StationProfile? profile, TestRunResult run)
     {
         var plan = StationPlan.For(project, profile);
-        var roles = project.DeviceRoles!.ToDictionary(r => r.Id);
+        var roles = (project.DeviceRoles??[]).ToDictionary(r => r.Id);
+        var layout = project.Program?.Expand();
         if (!plan.Ids.Contains(run.StationId)) throw new InvalidDataException("运行工位不在配置中。");
         ModelCapabilities? Model(DeviceRole role) => role.Driver.Domain.Capabilities(
             plan.Port(run.StationId, role.Id)?.Connection ?? role.Link);
@@ -69,7 +70,7 @@ internal static class DeviceEvidence
             if (input is double argument)
             {
                 op.CheckValue(argument);
-                if (node.Input.Length == 0 && node.Value != argument)
+                if (node.Input.Length == 0 && layout?.Operations[id].Step?.Expression is not { Length:>0 } && node.Value != argument)
                     throw new InvalidDataException($"步骤 {id} 的固定输入与工程快照不符。");
             }
             model?.Check(op.Method.Name,input);

@@ -103,6 +103,11 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
     internal void Install(RunPackage? package, StationProfile? profile, string? file, string? error = null,
         byte[]? bytes = null)
     {
+        if (!ReferenceEquals(Package,package))
+        {
+            try { Package?.Dispose(); }
+            catch(Exception ex) { SetBlocked("原环境未确认退出，需本机复核。"+ex.Message); throw; }
+        }
         foreach (var job in Jobs.Where(j => j.Finished)) job.Handoff();
         Revision++;
         BlockReason = null;

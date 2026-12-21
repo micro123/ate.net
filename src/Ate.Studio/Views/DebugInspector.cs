@@ -14,6 +14,7 @@ internal sealed partial class DebugInspector : ContainerControl
     private readonly TextBlock _empty;
     private readonly Action<string> _visit;
     private bool _canEdit;
+    internal readonly TextBlock ProgramValues = new() { Wrap=true,Margin=new(10,6) };
 
     internal DebugInspector(VisualProject project, IReadOnlySet<string> watches, Action<string> visit,
         Action<string> watch, Action edit)
@@ -22,6 +23,7 @@ internal sealed partial class DebugInspector : ContainerControl
         _blocks = project.Blocks.ToDictionary(b => b.Id);
         _visit = visit;
         Depth.Text = "等待暂停";
+        if(project.Program!=null) Variables.Add(ProgramValues);
         EditPoint.Click += (_, _) => edit();
         foreach (var b in project.Blocks.Where(b => b.HasOutput && !b.Wave))
         {

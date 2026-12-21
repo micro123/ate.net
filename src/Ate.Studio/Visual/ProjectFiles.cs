@@ -116,6 +116,7 @@ public sealed partial class VisualDesk
     {
         var snapshot = Project with { Name = Name.Text.Trim() };
         var path = publish ? SavePath(snapshot) : null;
+        var activeProfile=Stations;
         var overwrite = path == _path;
         var saved = _saved;
         var directory = Path.Combine(Folder, "packages");
@@ -130,6 +131,7 @@ public sealed partial class VisualDesk
                 int records = (snapshot.Tables ?? []).Sum(t => t.Records.Length) +
                     (snapshot.Pcs?.Cases ?? []).Count(c => c.Capture != null);
                 VisualRun.Check(snapshot, token, PcsProgress(token, "正在检查记录", records));
+                if(snapshot.Program!=null) _=StationPlan.For(snapshot,activeProfile);
                 if (path != null)
                 {
                     _dispatcher.TryPost(() =>

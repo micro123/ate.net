@@ -74,6 +74,7 @@ public static class ScriptBench
         using var reservation = stationsPlan == null
             ? new BenchReservation(project.DevicePlan(), inputs.Select(s => s.Id), manual: false)
             : new BenchReservation(stationsPlan, inputs);
+        reservation.CheckAvailable(storage);
         var submissions = inputs.ToDictionary(input => input.Id, _ => new StationSubmission());
         // A cancelled admission must not start a script worker.
         var sequences = inputs.ToDictionary(s => s.Id, s => new StationScript(startToken =>

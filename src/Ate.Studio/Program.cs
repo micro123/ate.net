@@ -27,7 +27,7 @@ if (args is ["--pack-plugin", var folder, var destination])
 }
 if (args.Contains("--pack-plugin")) return 2;
 
-if (args is ["--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example", var example])
+if (args is ["--create-program-example" or "--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example", var example])
 {
     try
     {
@@ -35,6 +35,7 @@ if (args is ["--create-device-example" or "--create-instrument-example" or "--cr
             throw new InvalidDataException("模拟设备示例需要 .atevis 工程文件名。");
         var project = args[0] switch
         {
+            "--create-program-example" => Ate.Visual.ProgramExamples.DcModule(),
             "--create-instrument-example" => Ate.Simulation.InstrumentExamples.Circuit(),
             "--create-protocol-example" => Ate.Simulation.InstrumentExamples.Frames(),
             "--create-panel-example" => Ate.Simulation.ModuleExample.Panel(),

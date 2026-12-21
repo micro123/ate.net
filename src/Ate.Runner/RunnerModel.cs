@@ -214,6 +214,9 @@ public sealed partial class RunnerModel : ObservableObject
         Prompt = job?.Prompt ?? "";
         CanReport = job?.CanReport == true;
         Details = job?.Details ?? "";
+        if(Package?.Resources is { Length:>0 } resources)
+            Details="设备监视    资源 / 状态 / 使用者 / 等待 / 最近事件\n"+
+                string.Join("\n",resources.Select(r=>$"{r.Resource}   {r.State}   {string.Join(',',r.Users)}   {string.Join(',',r.Waiting)}   {r.LastEvent}"))+"\n\n"+Details;
         StartText = Independent ? $"启动 {Selected}" : !Single && Operation.StartLabel == OperatorPlan.Default.StartLabel && Package?.Stations.Digest != null
             ? $"启动整批 · {Ids.Length} 件" : Operation.StartLabel;
         if (job != null) Status = (Independent ? $"工位 {Selected}    " : "") +

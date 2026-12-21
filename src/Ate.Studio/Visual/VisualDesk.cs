@@ -244,6 +244,8 @@ public sealed partial class VisualDesk
         _roleSelection = null;
         _browseRoles = false;
         _newRole = null;
+        _programKey = _itemId = "";
+        _programView = "主测试";
         _channelIndex = 0;
         _upgrade = null;
         _pcsPage = "项目清单";
@@ -260,7 +262,7 @@ public sealed partial class VisualDesk
         ResetLibraries();
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
-        Page = "测试序列";
+        Page = project.Program==null ? "测试序列" : "测试流程";
         RestoreDocument();
         foreach (string area in new[] { "Tools", "Board", "Inspector" })
             Shell.Find<ScrollViewer>(area).Content = null;
@@ -434,6 +436,7 @@ public sealed partial class VisualDesk
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         if (Page == "使用引导") { Guide(tools,board,props); return; }
         if (Page == "工程引用") { LibrariesPage(tools,board,props); return; }
+        if (Page is "测试环境" or "测试流程" or "测试项库") { ProgramPage(tools, board, props); return; }
         if (Page == "设备扩展") { DeviceExtensionsPage(tools, board, props); return; }
         if (Page == "设备角色") { DeviceRolesPage(tools, board, props); return; }
         if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
@@ -452,6 +455,7 @@ public sealed partial class VisualDesk
             var joint = Row("联合仿真 · 直流监视器与万用表", () => Guard(() => NewDeviceProject(ModuleExample.Panel())));
             Decorate(joint, "dc-panel");
             list.Add(Section("设备工程"),
+                Row("直流模块 · 环境与参数化测试项",()=>Guard(LoadProgramExample)),
                 Row("直流模块 · 四设备负载扫描", () => Guard(() => NewDeviceProject(ModuleExample.Create()))),
                 joint,
                 Row("空白设备工程", () => Guard(() =>
@@ -486,6 +490,19 @@ public sealed partial class VisualDesk
 
     private void Flow(Panel tools, ScrollViewer board, Panel props)
     {
+        if(Project.Program!=null)
+        {
+            tools.Add(Section("执行展开预览"),Hint("在流程中编辑调用，在测试项库编辑方法。"),
+                Row("打开测试流程",()=>Guard(()=>ProgramGo("测试流程"))),
+                Row("打开测试项库",()=>Guard(()=>ProgramGo("测试项库"))));
+            board.VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
+            board.Content=Page switch
+            {
+                "流程图"=>FlowGraph(tools),"数据流"=>FlowGraph(tools,true),_=>SequenceTable()
+            };
+            if(Project.Blocks.FirstOrDefault(n=>n.Id==Selected) is {} active) Properties(props,active);
+            return;
+        }
         Border? overview = null;
         if (Page is "流程图" or "数据流" && Project.Blocks.Length > 1)
             tools.Add(overview = new Border { Height = 94 });
@@ -534,6 +551,15 @@ public sealed partial class VisualDesk
     {
         panel.Add(new TextBlock { Text = b.Title, FontSize = 19 }, new TextBlock { Text = "常规    " + Label(b.Kind) + "  ·  " + b.Id, Foreground = Color.FromRgb(0x456280) });
         WatchValues(panel);
+        if(Project.Program is {} program)
+        {
+            var op=program.Expand().Operations[b.Id];
+            panel.Add(Section("执行展开预览"),Hint(Summary(b)));
+            if(op.Item!=null) panel.Add(Row("编辑测试项 · "+op.Item.Title,()=>Guard(()=>ProgramGo("测试项库",op.Item.Id,op.Step!.Node.Id))));
+            panel.Add(Row("编辑测试流程",()=>Guard(()=>ProgramGo("测试流程",key:op.Call?.Node.Id??b.Id))));
+            DebugProperties(panel,b);
+            return null;
+        }
         var title = Field(panel, "显示名称", b.Title);
         if (b.Component != null) return ComponentProperties(panel,b,title);
         var readPanel = b.Panel == null ? null : PanelFields(panel, b);
@@ -731,6 +757,7 @@ public sealed partial class VisualDesk
         if (Components.ComponentRules.Supported(b.Kind))
             panel.Add(Row("提取为组合节点",() => Guard(ExtractSelected)));
         panel.Add(Section("调试"));
+        if(!Project.HasInspectionPlan && !Project.HasPanel) panel.Add(Row("提取为测试项…",()=>Guard(PreviewItem)));
         DebugProperties(panel, b);
         if (Page != "积木") return null;
         if (low != null && high != null) return BrickFields((window ? "起点" : "下限", low), (window ? "终点" : "上限", high));
@@ -890,6 +917,7 @@ public sealed partial class VisualDesk
         _dispatcher.TryPost(() =>
         {
             var b = e.Block;
+            if(e.Variables!=null) Log.Write("变量",e.Variables,e.Station,b);
             MonitorReading(e);
             if (b.HasOutput && !b.Wave) SetReading(b.Id,e.Value);
             Log.WriteFindings(e);

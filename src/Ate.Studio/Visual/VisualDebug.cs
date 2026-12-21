@@ -115,6 +115,7 @@ public sealed partial class VisualDesk
                 _pause = false;
                 _next = null;
                 ShowPause(e.Block, e.Value, position.Parents, reason);
+                if(e.Variables!=null) DebugPanel!.ProgramValues.Text=e.Variables;
             })) gate.TrySetCanceled();
             await gate.Task.WaitAsync(token);
         }

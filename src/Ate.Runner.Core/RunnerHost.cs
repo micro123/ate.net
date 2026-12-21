@@ -76,6 +76,7 @@ internal sealed partial class RunnerHost : IDisposable
             Address = Access.Endpoint?.ToString(), Access.Connections, Access.Controller, Access.Discovery,
             Debug = Access.ActiveDebug, Access.AllowActivate, Access.AllowHistory, Access.AuditFailed, Bench.BlockReason,
             Bench.AnyRunning, Bench.AnyReceipt, Bench.Revision, Bench.LocalAllowed, Bench.Recovering, Ledger.Holds,
+            Resources = Bench.Package?.Resources,
             Stations = Bench.Ids.Select(id => new { Id = id, Bench[id].State, Bench[id].Job.BatchId, Bench[id].Job.Phase, Bench[id].Job.ReceiptPending })
         });
     }
@@ -92,5 +93,6 @@ internal sealed partial class RunnerHost : IDisposable
     {
         Access.Disable();
         _control?.Dispose();
+        Bench.Package?.Dispose();
     }
 }

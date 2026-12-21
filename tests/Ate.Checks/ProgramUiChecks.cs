@@ -1,0 +1,55 @@
+using Ate;
+using Ate.Visual;
+using SimpleSharp.Gui.Controls;
+
+internal static partial class VisualChecks
+{
+    internal static void ProgramUi(string root,string[] args)
+    {
+        using var app=new PcsWorkspace(root);
+        var desk=app.Desk;
+        app.Page("测试环境");
+        app.Choose("Board","打开直流模块 · 环境与参数化测试项示例");
+        Check(desk.Project.Program!=null && desk.Page=="测试流程","new program "+desk.Status);
+        if(args.Contains("--capture")) app.Capture("program-flow");
+        var fields=app.Panel("Inspector").Children.OfType<TextBox>().ToArray();
+        fields[2].Text="0.25";
+        app.Choose("Inspector","应用调用");
+        Check(desk.Project.Program!.Flow.Main[0].Arguments?["current"]=="0.25","edit call "+desk.Status);
+        app.Page("测试项库");
+        if(args.Contains("--capture")) app.Capture("program-item");
+        var trial=app.Panel("Board").Children.OfType<Grid>().SelectMany(g=>g.Children)
+            .OfType<Button>().Single(b=>b.Text=="引用与试跑");
+        app.Click(trial);
+        app.Choose("Board","试跑测试项");
+        Check(desk.Pending.Wait(30000),"trial timeout");
+        app.Ui.WaitForIdle();
+        Check(desk.Status.Contains("Pass"),"trial "+desk.Status);
+        app.Page("测试环境");
+        app.Choose("Tools","设备与接线");
+        if(args.Contains("--capture")) app.Capture("program-devices");
+        app.Page("测试序列");
+        app.Page("测试流程");
+        app.Button("Save");
+        var file=Directory.GetFiles(Path.Combine(root,"visual"),"*.atevis").Single();
+        app.Open(file);
+        Check(desk.Project.Program!.Flow.Main[0].Arguments?["current"]=="0.25","reopen");
+        app.Button("Publish");
+        Check(desk.Pending.Wait(30000),"publish timeout");
+        app.Ui.WaitForIdle();
+        Check(desk.LastPackage!=null,"publish "+desk.Status);
+        var profile=new StationProfile(["A","B"],StationMode.Batch,2,[]);
+        foreach(var runner in new[]{"Ate.Runner","Ate.Runner.Headless"})
+        {
+            var results=StationChecks.DeviceRunner(runner,desk.LastPackage!,profile,Path.Combine(root,runner)).GetAwaiter().GetResult();
+            foreach(var result in results)
+            {
+                var calls=result.Run.Steps.Select(s=>s.Outputs.GetValueOrDefault("program")?.Text??"").ToArray();
+                Check(calls.Count(s=>s.Contains("R.light.voltage"))==1 && calls.Count(s=>s.Contains("R.full.voltage"))==1,runner+" call path");
+                Check(result.Run.Steps.Single(s=>s.Outputs.GetValueOrDefault("node")?.Text=="p__5_light_load")
+                    .Outputs["value"].Number==0.25,runner+" parameter");
+            }
+        }
+        Console.WriteLine("Studio program workspace and both Runner processes passed.");
+    }
+}

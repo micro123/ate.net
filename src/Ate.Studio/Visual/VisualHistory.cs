@@ -240,6 +240,13 @@ public sealed partial class VisualDesk
                     if (frozen.Display?.Pages.Length > 0) lines.Add(Row("回放冻结页面",() => Replay(false)));
                     lines.Add(Row("查看原始结果",() => Replay(true)));
                 }
+                if(record.IntegrityVerified && record.Snapshot?.Program!=null)
+                {
+                    lines.Add(Section("调用与变量提交"));
+                    foreach(var step in record.Run.Steps)
+                        if(step.Outputs.GetValueOrDefault("program")?.Text is { } change)
+                            lines.Add(Hint(step.Outputs.GetValueOrDefault("title")?.Text+"    "+change));
+                }
                 lines.Add(Row("查看过程记录", () => Guard(() => { LeaveDesigner(); ShowJournal(board, record); })));
                 if (record.IntegrityVerified && record.Run.PlanId == VisualRun.PlanId && record.Run.State == TestRunState.Completed)
                 {

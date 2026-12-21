@@ -246,6 +246,7 @@ public sealed class StationPlan
                 _ports[key] = _ports[key] with { DeviceLanguage = active.Contains(device.Role) ? device.Driver.Language : "" };
             }
         }
+        if (project?.Program is { } program) ProgramRules.Bind(program, project, this);
     }
 
     internal InstrumentPort? Port(string station, string? role) =>

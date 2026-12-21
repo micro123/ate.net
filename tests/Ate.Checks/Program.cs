@@ -23,6 +23,8 @@ return DesktopThread.Run(() =>
     Environment.SetEnvironmentVariable("ATE_DEVICE_EXTENSION_ROOT", Path.Combine(root, "device-extensions"));
     try
     {
+        if (args.Contains("--test-program")) { ProgramModelChecks.Run(root).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--program-ui")) { VisualChecks.ProgramUi(root,args); return 0; }
         if (args is ["--remote-desktop",var bind,var port,var target])
         { StationChecks.DesktopPeer(root,bind,int.Parse(port),target); return 0; }
         if (args is ["--remote-studio-ui" or "--remote-peer", ..]) { StationChecks.RemoteStudioUI(root, output, args); return 0; }

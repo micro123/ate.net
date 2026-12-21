@@ -13,7 +13,18 @@ internal sealed class BenchReservation : IDisposable
     private bool _disposed;
     internal static int InUse { get { lock (Owners) return Owners.Count; } }
 
-    internal BenchReservation(StationPlan plan, StationInput[] inputs) : this(plan.Ports(inputs), false) { }
+    internal BenchReservation(StationPlan plan, StationInput[] inputs, bool environment=false) : this(plan.Ports(inputs), environment) { }
+
+    internal void CheckAvailable(string storage) => Visual.ResourceIntent.CheckAvailable(storage,_needs.Select(p=>p.Resource));
+
+    internal static void Idle(string resource, Action review)
+    {
+        lock(Owners)
+        {
+            if(Owners.ContainsKey(resource)) throw new InvalidOperationException("仍有活动的设备会话");
+            review();
+        }
+    }
 
     internal BenchReservation(LabPlan? lab, IEnumerable<string> stations, bool manual)
         : this(stations.SelectMany(id => lab == null ? [new InstrumentPort("bench-" + id, "", InstrumentAccess.Exclusive)] :

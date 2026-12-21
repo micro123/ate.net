@@ -18,10 +18,10 @@ internal sealed class Formula(string source, Func<string, object> lookup, bool p
         string => "text", bool => "boolean", double => "number", _ => throw new InvalidDataException("不支持的类型。")
     };
 
-    internal object Evaluate(string? expected = null)
+    internal object Evaluate(string? expected = null, bool validateOnly = false)
     {
         if (string.IsNullOrWhiteSpace(source) || source.Length > 256) throw Error("表达式为空或超过 256 字符");
-        object value = Expression(0, true, 0);
+        object value = Expression(0, !validateOnly, 0);
         Skip();
         if (_offset != source.Length) throw Error("运算符或字符无效");
         if (expected != null && expected != TypeName(value))

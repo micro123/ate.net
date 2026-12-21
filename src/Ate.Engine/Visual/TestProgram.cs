@@ -1,0 +1,143 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Ate.Scripts;
+
+namespace Ate.Visual;
+
+[JsonConverter(typeof(JsonStringEnumConverter<ValueAccess>))]
+public enum ValueAccess { Variable, Constant, ReadOnly }
+
+[JsonConverter(typeof(JsonStringEnumConverter<ValueUpdate>))]
+public enum ValueUpdate { Set, Add, Max, Min, CompareExchange }
+
+public sealed record ProgramValue(string Id, string Type = "number", string Unit = "", string Initial = "",
+    ValueAccess Access = ValueAccess.Variable, double? Min = null, double? Max = null, bool Writable = false,
+    bool Sensitive = false)
+{
+    internal object Sample => Type switch { "number" => 1d, "boolean" => true, "text" => "", _ => throw new InvalidDataException(Id + " 类型无效") };
+    internal void Check(object value)
+    {
+        if (Formula.TypeName(value) != Type || value is double n && (!double.IsFinite(n) || n < Min || n > Max) ||
+            value is string { Length: >256 }) throw new InvalidDataException(Id + " 类型、范围或长度无效");
+    }
+}
+
+public sealed record ProgramStep(Block Node, string Expression = "", string Target = "", ValueUpdate Update = ValueUpdate.Set,
+    string Method = "", Dictionary<string,string>? Arguments = null, Dictionary<string,string>? Results = null,
+    Dictionary<string,string>? Roles = null, bool StopOnFail = false, string Expected = "", string Specification = "",
+    int Revision = 1, Dictionary<string,string>? Variables = null)
+{
+    public static ProgramStep Call(string id, string title, string method, Dictionary<string,string>? args = null) =>
+        new(new(id,BlockKind.Group,title), Method:method, Arguments:args);
+}
+
+public sealed record ItemMethod(string Id, string Title, ProgramStep[] Body, ProgramValue[] Inputs,
+    ProgramValue[] Outputs, ProgramValue[] Locals, string[] Reads, string[] Writes, string[] Cleanup, int Version = 1);
+
+public sealed record ProgramConstraint(string Title, string Condition, bool Environment = false);
+public sealed record TestEnvironment(ProgramValue[] Globals, ProgramValue[] Station, ResourceRule[] Resources,
+    string[] Initialize, string[] Fault, string[] Close, ProgramConstraint[] Constraints)
+{
+    public static TestEnvironment Empty => new([],[],[],[],[],[],[]);
+}
+public sealed record ProductFlow(string Title, ProgramStep[] Setup, ProgramStep[] Main, Block[] Fault, Block[] Cleanup);
+public sealed record TestProgram(TestEnvironment Environment, ProductFlow Flow, ItemMethod[] Items)
+{
+    public VisualProject Apply(VisualProject basis)
+    {
+        var result = basis with { Program = this, Blocks = Expand().Blocks, Schema = 7 };
+        result.Validate();
+        return result;
+    }
+
+    public static TestProgram Import(VisualProject project)
+    {
+        if (project.Program != null) return project.Program;
+        var end = project.Blocks.FirstOrDefault(b => b.Kind == BlockKind.Cleanup);
+        if (end?.Disabled == true) throw new InvalidDataException("请先移除或启用禁用的收尾");
+        return new(TestEnvironment.Empty,new(project.Name,[],
+            [..project.Blocks.TakeWhile(b => b != end).Select(b => new ProgramStep(b))],[],
+            end == null ? [] : [..project.Blocks.Where(b => b.Parent == end.Id).Select(b => b with { Parent="" })]),[]);
+    }
+
+    internal ProgramLayout Expand()
+    {
+        if (Environment == null || Flow == null || Items is not { Length: <=64 } ||
+            Flow.Setup == null || Flow.Main == null || Flow.Cleanup == null || Flow.Fault == null ||
+            string.IsNullOrWhiteSpace(Flow.Title) || Flow.Title.Length > 64)
+            throw new InvalidDataException("测试程序结构无效");
+        var map = new Dictionary<string,ProgramOp>();
+        var blocks = new List<Block>();
+        void Add(Block b, ProgramOp op)
+        {
+            if (blocks.Count >= 512 || !map.TryAdd(b.Id, op))
+                throw new InvalidDataException("展开超过 512 步或步骤编号重复 " + b.Id);
+            blocks.Add(b);
+        }
+        var methods = new Dictionary<string,ItemMethod>();
+        foreach (var item in Items)
+            if (item == null || !Formula.Identifier(item.Id) || !methods.TryAdd(item.Id,item) || item.Version < 1 ||
+                string.IsNullOrWhiteSpace(item.Title) || item.Title.Length > 64 || item.Body == null ||
+                item.Inputs == null || item.Outputs == null || item.Locals == null || item.Reads == null ||
+                item.Writes == null || item.Cleanup == null)
+                throw new InvalidDataException("测试项定义无效或编号重复");
+        void Emit(ProgramStep[] steps, ProgramPhase phase)
+        {
+            foreach (var step in steps)
+            {
+                var b = step?.Node ?? throw new InvalidDataException("测试步骤缺失");
+                if (b.Id == null || b.Id.StartsWith("p__",StringComparison.Ordinal) || b.Kind == BlockKind.Cleanup)
+                    throw new InvalidDataException("保留步骤编号或非法收尾");
+                if (step!.Method == "") { Add(b,new(phase,step)); continue; }
+                if (step.Method == null || !methods.TryGetValue(step.Method,out var item) ||
+                    b.Kind != BlockKind.Group || step.Revision != item.Version || b.Id.Length > 20 || !Formula.Identifier(b.Id))
+                    throw new InvalidDataException(b.Title + " 测试项、版本或调用编号无效");
+                string Id(string s) => s == "" ? "" : $"p__{b.Id.Length}_{b.Id}_{s}";
+                Add(b,new(phase,step,item,step,Boundary.Enter));
+                foreach (var part in item.Body)
+                {
+                    if (part?.Node is not { } child || part.Method != "" || child.Kind is BlockKind.Cleanup or BlockKind.Parallel ||
+                        child.Id == null || !Formula.Identifier(child.Id) || child.Id == "_return")
+                        throw new InvalidDataException(item.Title + " 方法体步骤无效，不允许嵌套调用或并行");
+                    var clone = child with { Id=Id(child.Id), Parent=child.Parent=="" ? b.Id : Id(child.Parent),
+                        Input=Id(child.Input), InputB=child.InputB == null ? null : Id(child.InputB),
+                        Device=step.Roles?.GetValueOrDefault(child.Device,child.Device) ?? child.Device,
+                        Spec=child.Judge && step.Specification != "" ? step.Specification : child.Spec };
+                    if (child.Component is { } component)
+                        clone = clone with { Component = component with
+                        { Inputs = [..component.Inputs.Select(c => c with { Source=Id(c.Source) })] } };
+                    Add(clone,new(phase,part,item,step));
+                }
+                Add(new(Id("_return"),BlockKind.Note,"返回 · " + b.Title[..Math.Min(55,b.Title.Length)],b.Id),
+                    new(phase,step,item,step,Boundary.Return));
+            }
+        }
+        Add(new("p__enter",BlockKind.Note,"进入测试准备"),new(ProgramPhase.Setup,Edge:Boundary.Start));
+        Emit(Flow.Setup,ProgramPhase.Setup);
+        Emit(Flow.Main,ProgramPhase.Main);
+        Add(new("p__done",BlockKind.Note,"主测试完成"),new(ProgramPhase.Main,Edge:Boundary.Done));
+        Add(new("p__cleanup",BlockKind.Cleanup,"退出与清理"),new(ProgramPhase.Cleanup,Edge:Boundary.Exit));
+        foreach (var b in Flow.Fault) Add(b with { Parent="p__cleanup" },new(ProgramPhase.Fault));
+        foreach (var b in Flow.Cleanup) Add(b with { Parent="p__cleanup" },new(ProgramPhase.Cleanup));
+        Add(new("p__final",BlockKind.Note,"核对工位清理","p__cleanup"),new(ProgramPhase.Cleanup,Edge:Boundary.Final));
+        return new([..blocks],map);
+    }
+
+    internal void Validate(VisualProject project)
+    {
+        var layout = Expand();
+        if (!JsonSerializer.SerializeToUtf8Bytes(layout.Blocks,VisualProject.Json).AsSpan().SequenceEqual(
+                JsonSerializer.SerializeToUtf8Bytes(project.Blocks,VisualProject.Json)))
+            throw new InvalidDataException("步骤与测试程序定义不一致。请在测试流程或测试项库编辑。");
+        ProgramRules.Check(this,project,layout);
+    }
+}
+
+internal enum ProgramPhase { Setup, Main, Fault, Cleanup }
+internal enum Boundary { None, Start, Enter, Return, Done, Exit, Final }
+internal sealed record ProgramOp(ProgramPhase Phase, ProgramStep? Step=null, ItemMethod? Item=null,
+    ProgramStep? Call=null, Boundary Edge=Boundary.None)
+{
+    internal string Resolve(string key) => Call?.Variables?.GetValueOrDefault(key,key) ?? key;
+}
+internal sealed record ProgramLayout(Block[] Blocks, Dictionary<string,ProgramOp> Operations);
