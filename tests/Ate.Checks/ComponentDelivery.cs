@@ -44,7 +44,7 @@ internal static partial class VisualChecks
         string packages = Path.Combine(root,"离线发布");
         string Install(string home, bool extensions, bool valid=true)
         {
-            string zip = Path.Combine(distribution,(home == studioHome ? "Ate.Studio" : "Ate.Runner")+"-win-x64.zip");
+            string zip = Path.Combine(distribution, (home == studioHome ? "Ate.Studio" : "Ate.Runner") + $"-{DeploymentChecks.HostRid}.zip");
             string[] options = extensions ? ["--extensions",registrations] : [];
             return DeploymentChecks.Tool(valid,["install",zip,home,..options]);
         }

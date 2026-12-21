@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text;
 using Ate;
 using Ate.Scripts;
@@ -107,21 +108,39 @@ internal static class DeploymentChecks
         Console.WriteLine($"{prefix} {loaded.Title} {loaded.Digest![..12]} 4/4 verified in {before.ElapsedMilliseconds} ms");
     }
 
+    // Desktop distribution tests execute the installed hosts directly.
+    internal static string HostRid => RuntimeInformation.ProcessArchitecture switch
+    {
+        Architecture.X64 when OperatingSystem.IsLinux() => "linux-x64",
+        Architecture.X64 when OperatingSystem.IsWindows() => "win-x64",
+        _ => throw new PlatformNotSupportedException("Desktop distribution tests require Linux or Windows x64.")
+    };
+
+    private static void Pack(string version, string output)
+    {
+        if (HostRid == "win-x64")
+        {
+            Console.WriteLine(Tool(true, "pack", "--version", version, "--output", output));
+            return;
+        }
+        foreach (string app in new[] { "Ate.Studio", "Ate.Runner", "Ate.Runner.Headless" })
+            Console.WriteLine(Tool(true, "pack", "--app", app, "--rid", HostRid, "--version", version, "--output", output));
+    }
+
     public static void Run(string root, string[] args)
     {
         Directory.CreateDirectory(root);
         string? Param(string key) => args.FirstOrDefault(v => v.StartsWith(key + "="))?[(key.Length+1)..];
         string legacy = Path.GetFullPath(Param("--legacy") ?? PluginChecks.Fixture + "/legacy-run.json");
         string previous = Param("--previous") ?? Path.Combine(root, "previous");
-        if (Param("--previous") == null) Tool(true, "pack", "--version", "previous", "--output", previous);
+        if (Param("--previous") == null) Pack("previous", previous);
         string release = Param("--distribution") ?? Path.Combine(root, "release");
-        if (Param("--distribution") == null)
-            Console.WriteLine(Tool(true, "pack", "--version", "candidate", "--output", release));
+        if (Param("--distribution") == null) Pack("candidate", release);
         string studioHome = Path.Combine(root, "Studio 安装");
         string runnerHome = Path.Combine(root, "Runner 安装");
         string storage = Path.Combine(root, "data");
-        string RunnerZip(string path) => Path.Combine(path, "Ate.Runner-win-x64.zip");
-        string StudioZip(string path) => Path.Combine(path, "Ate.Studio-win-x64.zip");
+        string RunnerZip(string path) => Path.Combine(path, $"Ate.Runner-{HostRid}.zip");
+        string StudioZip(string path) => Path.Combine(path, $"Ate.Studio-{HostRid}.zip");
         string Install(string zip, string home) => Tool(true, "install", zip, home);
         var oldRunner = Install(RunnerZip(previous), runnerHome);
         var oldStudio = Install(StudioZip(previous), studioHome);
@@ -161,6 +180,20 @@ internal static class DeploymentChecks
         File.AppendAllText(Path.Combine(Path.GetDirectoryName(runner)!, "SimpleSharp.Gui.Pinyin-LICENSE.txt"), "\ndamage");
         Tool(false, "rollback", runnerHome);
         Check(Tool(true, "locate", runnerHome) == oldRunner, "damaged previous changed active version");
-        Console.WriteLine("Independent install, corruption, GUI option, older package execution and rollback passed.");
+        if (HostRid == "linux-x64")
+        {
+            string headlessHome = Path.Combine(root, "Headless 安装");
+            string data = Path.Combine(root, "service-data");
+            string Headless(string folder) => Path.Combine(folder, $"Ate.Runner.Headless-{HostRid}.zip");
+            string oldService = Install(Headless(previous), headlessHome);
+            LegacyBatch(oldService, data, legacy, "SVC-OLD-");
+            string service = Install(Headless(release), headlessHome);
+            Check(service != oldService, "headless generation unchanged");
+            LegacyBatch(service, data, legacy, "SVC-NEW-");
+            Check(Tool(true, "rollback", headlessHome) == oldService, "headless rollback");
+            LegacyBatch(oldService, data, legacy, "SVC-BACK-");
+            Check(new RunArchive(data).SearchAsync("").Result.Rows.Length == 12, "headless history lost across rollback");
+        }
+        Console.WriteLine($"{HostRid} independent install, corruption rejection, older package execution and rollback passed.");
     }
 }
