@@ -110,6 +110,7 @@ public sealed partial class VisualDesk
         tools.Add(Section("测试环境"));
         foreach(string view in new[]{"变量与常量","设备与接线","环境生命周期","运行约束"})
             tools.Add(ProgramButton(view,()=>{_environmentView=view;_programKey="";Refresh();},_environmentView==view));
+        tools.Add(ProgramButton("设备需求与试配",()=>OpenComposites("设备需求")));
         foreach(string page in new[]{"设备角色","仪器","台架"})
             tools.Add(ProgramButton(page,()=>{Page=page;Refresh();}));
         if(_environmentView=="变量与常量")
@@ -149,7 +150,7 @@ public sealed partial class VisualDesk
         else
         {
             ProgramHeading(list,"设备与接线","点击角色编辑占用范围。物理接线保存在独立的工位配置。");
-            var plan=StationPlan.For(Project,Stations);
+            var plan=StationPlan.ForEditing(Project,Stations);
             foreach(var r in plan.Roles)
             {
                 var bound=plan.Ids.Select(id=>(Id:id,P:plan.Port(id,r.Id))).Where(x=>x.P!=null).ToArray();

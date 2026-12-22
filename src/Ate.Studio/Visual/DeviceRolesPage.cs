@@ -59,7 +59,7 @@ public sealed partial class VisualDesk
         }
         var browse = Row("设备目录", () => Guard(() => ManageRoles(browse:true)), selected == null && _newRole == null);
         Decorate(browse, "library");
-        tools.Add(Section("添加模拟设备"), browse);
+        tools.Add(ProgramButton("组合设备与环境需求",()=>OpenComposites("角色绑定")),Section("添加模拟设备"), browse);
         var available = new List<(DeviceDomain, DeviceDriver)>();
         var domains = catalog.Available(DeviceAudience.Studio).Where(d => d.Definition != null)
             .DistinctBy(d => d.Interface).Select(d => d.Domain).Concat(SimulationRuntime.Domains).ToArray();
@@ -164,7 +164,7 @@ public sealed partial class VisualDesk
             var next = DeviceAuthor.Change(Project, selected?.Id, updated, updateReferences);
             if (selected != null && selected.Id != updated?.Id && Stations?.Mappings.Any(m => m.Role == selected.Id) == true)
                 throw new InvalidDataException("该角色已绑定工位。请先在工位与仪器中恢复默认配置。");
-            _ = StationPlan.For(next, Stations);
+            _ = StationPlan.ForEditing(next, Stations);
             _newRole = null;
             _browseRoles = false;
             _roleSelection = updated?.Id;

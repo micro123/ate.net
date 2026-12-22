@@ -131,7 +131,8 @@ public sealed partial class VisualDesk
                 int records = (snapshot.Tables ?? []).Sum(t => t.Records.Length) +
                     (snapshot.Pcs?.Cases ?? []).Count(c => c.Capture != null);
                 VisualRun.Check(snapshot, token, PcsProgress(token, "正在检查记录", records));
-                if(snapshot.Program!=null) _=StationPlan.For(snapshot,activeProfile);
+                if(snapshot.Program!=null || snapshot.Composition!=null && activeProfile!=null)
+                    _=StationPlan.For(snapshot,activeProfile);
                 if (path != null)
                 {
                     _dispatcher.TryPost(() =>

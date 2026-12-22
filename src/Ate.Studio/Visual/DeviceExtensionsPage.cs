@@ -33,6 +33,7 @@ public sealed partial class VisualDesk
             Status = message + "。已接纳的运行继续使用原版本。";
         }
         Group(tools,"library","本机扩展");
+        tools.Add(Command("设计组合设备",()=>OpenComposites("并用组合")));
         tools.Add(Command("安装驱动包…", () =>
         {
             if (ChooseDeviceExtension?.Invoke() is not { } path) return;

@@ -244,6 +244,10 @@ return DesktopThread.Run(() =>
         desk.ChooseLibraries = () => platform.Files.OpenFile(window,new() { Title="选择组件包及依赖",AllowMultiple=true,
             Filters=[new("组件包","*.atelib")] }).Paths.ToArray();
         desk.ExportLibrary = name => PickVisualFile("导出组件包",name,"atelib","组件包");
+        desk.ChooseComposite = () => platform.Files.OpenFile(window,new() {Title="导入组合型号",
+            Filters=[new("组合型号","*.atemodel")]}).Paths.FirstOrDefault();
+        desk.ExportComposite = (name,script) => script ? PickVisualFile("导出仿真驱动模板",name,"js","JavaScript")
+            : PickVisualFile("导出组合型号",name,"atemodel","组合型号");
         desk.ChooseSavePath = name => PickVisualFile("另存为新工程", name, "atevis", "可视化工程");
         desk.ChooseRemotePackage = () => platform.Files.OpenFile(window, new()
         {

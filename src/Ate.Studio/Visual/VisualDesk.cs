@@ -242,6 +242,7 @@ public sealed partial class VisualDesk
         ResetMonitor();
         _copied = [];
         _roleSelection = null;
+        _compositeEditor = null;
         _browseRoles = false;
         _newRole = null;
         _programKey = _itemId = "";
@@ -317,6 +318,7 @@ public sealed partial class VisualDesk
         _upgrade = null;
         PreservePreview(snapshot);
         Project = snapshot with { Name = Project.Name };
+        _compositeEditor = null;
         ResetReadings();
         Checkpoint();
         if (!Project.Blocks.Any(b => b.Id == Selected)) Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
@@ -400,7 +402,7 @@ public sealed partial class VisualDesk
     private Panel NewInspector()
     {
         var inspector = Shell.Find<ScrollViewer>("Inspector");
-        if (Page is "测试序列" or "积木" or "流程图" or "数据流")
+        if (Page is "测试序列" or "积木" or "流程图" or "数据流" or "组合设备")
         {
             var fields = new EditorList(Page + "/" + Selected) { Spacing = 8, Padding = new(12) };
             fields.Show(inspector);
@@ -439,6 +441,7 @@ public sealed partial class VisualDesk
         if (Page is "测试环境" or "测试流程" or "测试项库") { ProgramPage(tools, board, props); return; }
         if (Page == "设备扩展") { DeviceExtensionsPage(tools, board, props); return; }
         if (Page == "设备角色") { DeviceRolesPage(tools, board, props); return; }
+        if (Page == "组合设备") { CompositePage(tools,board,props); return; }
         if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
         if (Page == "运行历史") { History(tools, board, props); return; }
         if (Page == "数值监视") { Monitor(tools, board, props); return; }

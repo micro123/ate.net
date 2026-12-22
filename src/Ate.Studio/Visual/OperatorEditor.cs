@@ -18,7 +18,7 @@ public sealed partial class VisualDesk
 
     private void ConfigureStations()
     {
-        ShowSettings(new StationEditor(StationPlan.For(Project), Stations, ChooseStations,
+        ShowSettings(new StationEditor(StationPlan.ForEditing(Project), Stations, ChooseStations,
             profile => StationPlan.For(Project, profile), profile =>
             {
                 Stations = profile;

@@ -2,6 +2,8 @@
 
 [Visual/8 扩展指南](docs/extension-roadmap.md)涵盖方法库、流程入口、结构化参数、分段仪表仿真、领域工作区和结果交付。
 
+[Visual/9 组合设备实操](docs/composite-devices.md)介绍如何定义设备需求，为同一台模拟仪器配置直流源、交流源、电子负载和监测角色，核对并用、交接和整机功率，再用[双工位接线](examples/stations/composite-2.atestations)运行。
+
 在 Studio 的「产品模板 → 温度与电压 · 分时采集」打开[双工位分时示例](docs/extension-roadmap.md#双工位分时示例)，配合[接线配置](examples/stations/sensors-2.atestations)试用共用温度探头和双通道万用表。
 
 自定义虚拟串口设备可参考[申请分时并核准交接](docs/custom-devices.md#申请分时并核准交接)，用可调量程采集盒验证按测试项恢复配置和回读。
