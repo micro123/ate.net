@@ -8,6 +8,7 @@ namespace Ate.Simulation;
 internal sealed partial class SimulatedSource
 {
     private int _address;
+    private double _frequency = 50;
     internal int Address => Enabled ? _address : 0;
     private static string Decimal(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
@@ -36,6 +37,16 @@ internal sealed partial class SimulatedSource
         string state = Enabled ? "1" : "0";
         switch (_model, command)
         {
+            case ("SIM-AC-SOURCE", var volts) when volts.StartsWith("VOLT ", StringComparison.Ordinal):
+                Setting(250); return null;
+            case ("SIM-AC-SOURCE", var frequency) when frequency.StartsWith("FREQ ", StringComparison.Ordinal):
+                if (!double.TryParse(frequency.AsSpan(5),NumberStyles.Float,CultureInfo.InvariantCulture,out var hz) ||
+                    !double.IsFinite(hz) || hz is <1 or >1000) throw new IOException("模拟交流频率越界。");
+                _frequency=hz; return null;
+            case ("SIM-AC-SOURCE","READ:AC?"): return Decimal(Output)+","+Decimal(_frequency)+","+state;
+            case ("SIM-AC-SOURCE","OUTP?"): return state;
+            case ("SIM-AC-SOURCE","OUTP ON"): Enable(); return null;
+            case ("SIM-AC-SOURCE","OUTP OFF"): if (Fault != SourceFault.StuckOn) Enabled=false; return null;
             case ("SIM-CURRENT", var line) when line.StartsWith("CURR ", StringComparison.Ordinal):
                 Setting(2); return null;
             case ("SIM-CONTROLLER", var line) when line.StartsWith("TEMP ", StringComparison.Ordinal):

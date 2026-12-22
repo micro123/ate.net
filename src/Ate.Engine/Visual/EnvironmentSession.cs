@@ -335,7 +335,8 @@ internal sealed class EnvironmentSession
 
     internal async Task<IAsyncDisposable?> Acquire(string station, IEnumerable<ResourceBinding> requested, CancellationToken token)
     {
-        var bindings = requested.DistinctBy(r => r.Key, StringComparer.OrdinalIgnoreCase).ToArray();
+        var routes = requested.ToArray();
+        var bindings = routes.DistinctBy(r => r.Key, StringComparer.OrdinalIgnoreCase).ToArray();
         if (bindings.Length == 0) return null;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
         var pending = _session.AcquireAsync(station, bindings.Select(b => new TestEnvironmentClaim(b.Key, State(b.Rule))), request.Token);
@@ -354,6 +355,10 @@ internal sealed class EnvironmentSession
         var lease = await pending.ConfigureAwait(false);
         try
         {
+            // Check the complete request after ownership transfers and before issuing any
+            // commands. A refused transition is a configuration error, not a failed I/O.
+            if (_env.Segmented && routes.Any(r=>r.Extension))
+                _devices?.CheckReservation(station,routes.Select(r=>r.Rule.Role).ToHashSet());
             foreach (var hold in lease.Holds)
             {
                 var rule = _bindings[hold.Key].Rule;

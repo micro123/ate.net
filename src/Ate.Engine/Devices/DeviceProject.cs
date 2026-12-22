@@ -138,7 +138,8 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
             (!available.Any(p=>p.Method.Name==state.Enable && p.Protect && p.Method.Inputs.Count==0) ||
              !available.Any(p=>p.Method.Name==state.Disable && p.SafeCleanup && p.Method.Inputs.Count==0) ||
              !available.Any(p=>p.Method.Name==state.Status && p.Output!=null && p.Method.Inputs.Count==0) ||
-             state.Setpoint!=null && !available.Any(p=>p.Method.Name==state.Setpoint && p.Protect && p.Input!=null)))
+                 new[]{state.Setpoint,state.SecondarySetpoint}.Any(name=>name!=null &&
+                    !available.Any(p=>p.Method.Name==name && p.Protect && p.Input!=null))))
             throw new InvalidDataException($"{Title} 的持续输出保护动作不完整。");
         foreach (var restore in grant.Restore)
         {
@@ -169,12 +170,15 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
         {
             var name = Resolve(step.Action).Method.Name;
             if (!grant.PassiveReads.Contains(name) && !grant.Restore.Any(r => r.Write == name) &&
-                !(grant.Output is {} state && (state.Enable==name || state.Disable==name || state.Status==name || state.Setpoint==name)))
+                !(grant.Output is {} state && (state.Enable==name || state.Disable==name || state.Status==name ||
+                    state.Setpoint==name || state.SecondarySetpoint==name)))
                 throw new InvalidDataException($"{driver.Id} 的 {step.Title} 未获准分时执行。");
         }
         return grant;
     }
     internal int ReaderVersion { get; init; } = 3;
+    // A new built-in can keep the existing driver file layout but need a newer Runner.
+    internal int MinimumRunner { get; init; }
     internal string? Definition { get; init; }
     internal string? ContractDigest { get; init; }
     internal string? TemplateName { get; init; }
@@ -212,14 +216,19 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
 // The composition root is fixed by the application, never by a project, station profile or script.
 internal interface IDeviceRuntime
 {
+    void CheckComposite(CompositeDevice device);
+    DeviceDomain CompositeDomain(string function);
+    string CompositeSource(CompositeContract api);
+    string CompositeFunction(DeviceDriver driver);
     DeviceDomain Describe(TestContractId id, string? definition = null);
-    void CheckBindings(IReadOnlyList<DeviceRole> roles, IReadOnlySet<string> active);
+    void CheckBindings(IReadOnlyList<DeviceRole> roles, IReadOnlySet<string> active, CompositeSetup? composition = null);
     void Authorize(IReadOnlyList<DeviceDriver> drivers, bool segmented = false);
     IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices, EnvironmentSession? environment = null);
 }
 
 internal interface IDeviceBatch : IAsyncDisposable
 {
+    void CheckReservation(string station, IReadOnlySet<string> roles);
     Task RestoreAsync(BoundDevice device, DeviceLeaseCapabilities grant, CancellationToken token);
     ITestEngineExtension[] Providers { get; }
     Task ConnectAsync(TestEngineHost host, CancellationToken token, IReadOnlySet<string>? stations = null);

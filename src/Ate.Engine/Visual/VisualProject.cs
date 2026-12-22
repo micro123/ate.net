@@ -84,6 +84,8 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     public Instrument[] Devices { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeviceRole[]? DeviceRoles { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CompositeSetup? Composition { get; init; }
     public Spec[] Specs { get; init; } = [];
     public string Model { get; init; } = "DC5";
     public double Nominal { get; init; } = 5.01;
@@ -119,7 +121,9 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     internal DeviceSampling? InstrumentSampling(Block node) => node.Kind == BlockKind.Device && node.Wave
         ? DeviceRoles!.Single(r => r.Id == node.Device).Driver.Domain
             .Resolve(node.Action).Acquisition!(node.Settings!) : null;
-    private int RequiredSchema => DeviceRoles?.Any(r=>r?.Driver?.RequestLeases==true)==true ||
+    private int RequiredSchema => Composition != null ||
+        DeviceRoles?.Any(r=>r?.Driver?.Interface!=null && r.Driver.Domain.MinimumRunner>=9)==true ? 9 :
+        DeviceRoles?.Any(r=>r?.Driver?.RequestLeases==true)==true ||
         Program?.Environment?.Segmented==true || Program?.UsesStructuredValues==true || Program?.OtherFlows != null || Program?.NestedCalls==true || Libraries?.Any(l=>l?.Content?.Methods!=null)==true ? 8 :
         Program != null ? 7 : DeviceRoles?.Any(r => r?.Waveforms != null || r?.Link?.Model != null ||
         r?.Driver?.Definition != null && r.Driver.Domain.ReaderVersion == 6) == true ? 6 :
@@ -255,6 +259,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
                 throw new InvalidDataException("规格名称、型号、单位或范围无效");
         foreach (var b in Blocks.Where(b => b.Spec != "")) Resolve(b);
         Program?.Validate(this);
+        Composition?.Validate(this);
     }
 
     public HashSet<string> DisabledSteps()

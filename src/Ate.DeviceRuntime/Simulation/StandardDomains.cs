@@ -1,9 +1,19 @@
 using Ate.Devices;
+using Ate.DeviceSdk;
 using Ate.Instruments;
 using Ate.Power;
 using SimpleSharp.TestEngine;
 
 namespace Ate.Simulation;
+
+internal static class SimulatorLeases
+{
+    internal static Func<DeviceDriver, SimulationLink, DeviceLeaseCapabilities?> Simulator(DeviceLeaseCapabilities grant)
+    {
+        grant.Validate();
+        return (driver, link) => link.Model == null && driver == SimulationRuntime.Driver(driver.Domain, driver.Language) ? grant : null;
+    }
+}
 
 internal static class StandardDomains
 {
@@ -44,7 +54,24 @@ internal static class StandardDomains
     internal static readonly DeviceDomain Thermostat = Controlled("温度控制器", "controller", TemperatureController.Extension,
         "设置目标温度", "启动温控", "回读控制温度", "temperature", "停止温控", 35);
     internal static readonly DeviceDomain Volts = Scpi("直流电压表", "voltmeter", Voltmeter.Extension,
-        [new("测量电压", Voltmeter.Contract.Methods[0], "voltage")]);
+        [new("测量电压", Voltmeter.Contract.Methods[0], "voltage")]) with
+    {
+        ReadsOutputCircuit = true,
+        ApproveLeases = SimulatorLeases.Simulator(new(DeviceLeaseScope.Item, ["measureVoltage"]))
+    };
+    internal static readonly DeviceDomain Ac = Scpi("交流电压源","ac-source",AcVoltageSource.Extension,
+        [new("设置交流电压",AcVoltageSource.Contract.Methods[0],Default:24,Minimum:0,Maximum:250,Protect:true),
+         new("设置交流频率",AcVoltageSource.Contract.Methods[1],Default:50,Minimum:1,Maximum:1000,Protect:true),
+         new("开启交流输出",AcVoltageSource.Contract.Methods[2],Protect:true),
+         new("回读交流电压",AcVoltageSource.Contract.Methods[4],"voltage"),
+         new("关闭交流输出",AcVoltageSource.Contract.Methods[3],SafeCleanup:true)],
+        AcVoltageSource.Disable,AcVoltageSource.Read) with
+    {
+        MinimumRunner=9,
+        ApproveLeases = SimulatorLeases.Simulator(new(DeviceLeaseScope.Item, [])
+            { Output=new(AcVoltageSource.Enable,AcVoltageSource.Disable,AcVoltageSource.Read,AcVoltageSource.Set)
+                { SecondarySetpoint=AcVoltageSource.Frequency } })
+    };
     internal static readonly DeviceDomain Amps = Scpi("直流电流表", "ammeter", Ammeter.Extension,
         [new("测量电流", Ammeter.Contract.Methods[0], "current")]);
     internal static readonly DeviceDomain Power = Scpi("直流功率分析仪", "analyzer", PowerAnalyzer.Extension,
@@ -81,7 +108,7 @@ internal static class StandardDomains
          new("回读通路地址", SwitchMatrix.Contract.Methods[2], "address"),
          new("断开全部通路", SwitchMatrix.Contract.Methods[1], SafeCleanup:true)], SwitchMatrix.Open, SwitchMatrix.Read, "closed");
 
-    internal static readonly DeviceDomain[] All = [Current, Volts, Amps, Power, Scope, Thermostat, Contact, Matrix];
+    internal static readonly DeviceDomain[] All = [Current, Volts, Amps, Power, Scope, Thermostat, Contact, Matrix, Ac];
     internal static bool ReadsCircuit(TestContractId id) => id == DcMultimeter.Contract.Identity ||
         id == Voltmeter.Contract.Identity || id == Ammeter.Contract.Identity ||
         id == PowerAnalyzer.Contract.Identity || id == Oscilloscope.Contract.Identity;

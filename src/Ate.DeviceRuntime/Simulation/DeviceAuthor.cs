@@ -76,7 +76,23 @@ internal static class DeviceAuthor
                 roles[i] = role with { Driver = replacement.Driver };
             }
         }
-        var updated = (project with { Blocks = blocks, DeviceRoles = roles.Count == 0 ? null : [..roles] }).WithSchema();
+        var setup=project.Composition;
+        if (setup!=null && original!=null && original!=replacement?.Id)
+        {
+            if (replacement==null && (setup.Find(original)!=null || setup.Requirements.Any(r=>r.Roles.Contains(original))))
+                throw new InvalidDataException("请先在组合设备中解除该角色的绑定和使用关系。");
+            setup=setup with
+            {
+                Bindings=[..setup.Bindings.Select(b=>b.Role==original ? b with {Role=replacement!.Id} : b)],
+                Requirements=[..setup.Requirements.Select(r=>r with {
+                    Roles=[..r.Roles.Select(id=>id==original ? replacement!.Id : id)] })],
+                Points=[..setup.Points.Where(p=>p.Role!=original || replacement!=null)
+                    .Select(p=>p.Role==original ? p with {Role=replacement!.Id} : p)]
+            };
+            if (setup.Models.Length+setup.Requirements.Length+setup.Points.Length==0) setup=null;
+        }
+        var updated = (project with { Blocks = blocks, DeviceRoles = roles.Count == 0 ? null : [..roles],
+            Composition=setup }).WithSchema();
         updated.Validate();
         return updated;
     }

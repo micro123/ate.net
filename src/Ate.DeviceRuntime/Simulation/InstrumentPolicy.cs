@@ -28,7 +28,7 @@ internal sealed class InstrumentPolicy(ITestServiceResolver resolver, DeviceDoma
     public async Task<bool> VerifySafeStateAsync(CancellationToken token)
     {
         if (domain.Cleanup == null) return true;
-        string query = domain == StandardDomains.Current ? "OUTP?" : domain == StandardDomains.Thermostat ? "CTRL?" :
+        string query = domain == StandardDomains.Current || domain == StandardDomains.Ac ? "OUTP?" : domain == StandardDomains.Thermostat ? "CTRL?" :
             domain == StandardDomains.Matrix ? "ROUT:ADDR?" : "RELAY?";
         return await _scpi.QueryAsync(query, token) == "0";
     }
@@ -41,6 +41,9 @@ internal sealed class InstrumentPolicy(ITestServiceResolver resolver, DeviceDoma
 
     private static string Command(TestDeviceOperation op) => op.Method switch
     {
+        AcVoltageSource.Set => "VOLT " + op.Inputs["voltage"].Number.ToString("R", CultureInfo.InvariantCulture),
+        AcVoltageSource.Frequency => "FREQ " + op.Inputs["frequency"].Number.ToString("R", CultureInfo.InvariantCulture),
+        AcVoltageSource.Read => "READ:AC?",
         CurrentSource.Set => "CURR " + op.Inputs["current"].Number.ToString("R", CultureInfo.InvariantCulture),
         CurrentSource.Enable => "OUTP ON",
         CurrentSource.Disable => "OUTP OFF",
@@ -76,6 +79,9 @@ internal sealed class InstrumentPolicy(ITestServiceResolver resolver, DeviceDoma
         var fields = reply.Split(',');
         switch (op.Method)
         {
+            case AcVoltageSource.Read when fields.Length == 3:
+                return new() { ["voltage"] = TestValue.Numeric(Number(fields[0]), "V"),
+                    ["frequency"] = TestValue.Numeric(Number(fields[1]), "Hz"), ["enabled"] = Flag(fields[2]) };
             case CurrentSource.Read when fields.Length == 2:
                 return new() { ["current"] = TestValue.Numeric(Number(fields[0]), "A"), ["enabled"] = Flag(fields[1]) };
             case TemperatureController.Read when fields.Length == 2:
@@ -132,7 +138,7 @@ internal sealed class InstrumentPolicy(ITestServiceResolver resolver, DeviceDoma
             arguments.GetArrayLength() != 1 || arguments[0].GetString() is not { } line)
             throw new InvalidDataException("未授权的仪器通信。");
         // The JavaScript and .NET spellings of a small exponent can differ. Dispatch only the canonical command.
-        if (line != expected && !(op.Method is CurrentSource.Set or TemperatureController.Set &&
+        if (line != expected && !(op.Method is CurrentSource.Set or TemperatureController.Set or AcVoltageSource.Set or AcVoltageSource.Frequency &&
             line.StartsWith(expected[..5], StringComparison.Ordinal) && Number(line[5..]) == Number(expected[5..])))
             throw new InvalidDataException("指令与本次设备方法及参数不符。");
         return JsonSerializer.SerializeToElement(await Exchange(op, expected, token));
@@ -148,7 +154,7 @@ internal sealed class InstrumentPolicy(ITestServiceResolver resolver, DeviceDoma
         IReadOnlyDictionary<string, TestValue> inputs, CancellationToken token)
     {
         if (domain.Cleanup == null || !op.Cleanup || op.Method != method || inputs.Count != 0 ||
-            method is not (CurrentSource.Disable or CurrentSource.Read or TemperatureController.Disable or
+            method is not (CurrentSource.Disable or CurrentSource.Read or AcVoltageSource.Read or TemperatureController.Disable or
                 TemperatureController.Read or Relay.Open or Relay.Read or SwitchMatrix.Open or SwitchMatrix.Read))
             throw new InvalidOperationException("清理只允许受信关断与回读。");
         await Exchange(op, Command(op), token);

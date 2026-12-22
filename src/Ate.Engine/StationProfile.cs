@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ate.Components;
 using Ate.Devices;
+using Ate.DeviceSdk;
 using Ate.Scripts;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
@@ -22,6 +23,8 @@ public sealed record InstrumentMapping(string Role, string Resource, InstrumentA
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SimulationLink? Connection { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CompositePort { get; init; }
 }
 
 public sealed record StationProfile(string[] Stations, StationMode Mode, int MaxParallel, InstrumentMapping[] Mappings,
@@ -31,6 +34,7 @@ public sealed record StationProfile(string[] Stations, StationMode Mode, int Max
     private const int MaximumBytes = 2_000_000;
     public const int Maximum = 256;
     internal static int RequiredSchema(InstrumentMapping[]? mappings) =>
+        mappings?.Any(m => m?.CompositePort != null) == true ? 4 :
         mappings?.Any(m => m?.Connection?.Model != null) == true ? 3 :
         mappings?.Any(m => m?.Connection != null) == true ? 2 : 1;
 
@@ -62,6 +66,9 @@ public sealed record StationProfile(string[] Stations, StationMode Mode, int Max
                 map.Ports is not { Count: > 0 and <= Maximum })
                 throw new InvalidDataException("仪器名、访问方式或通道数无效。");
             map.Connection?.Validate();
+            if (map.CompositePort != null && (!DeviceFamily.ValidId(map.CompositePort) ||
+                map.Access != InstrumentAccess.Exclusive || map.Capacity != 1))
+                throw new InvalidDataException($"{map.Resource} 复合端口标识或占用范围无效。");
             if (devices.TryGetValue(map.Resource, out var prior) && prior != (map.Access, map.Capacity))
                 throw new InvalidDataException($"{map.Resource} 的访问方式或通道数不一致。");
             devices[map.Resource] = (map.Access, map.Capacity);
@@ -123,6 +130,7 @@ public sealed record InstrumentRole(string Id, string Title, string Resource, st
     public ImmutableArray<string> Transports { get; init; } = [];
     public ImmutableArray<string> Faults { get; init; } = [];
     public ImmutableArray<(string Id, string Title)> Models { get; init; } = [];
+    public ImmutableArray<string> CompositePorts { get; init; } = [];
 }
 internal sealed record InstrumentPort(string Resource, string Channel, InstrumentAccess Access, int Capacity = 0, SimulationLink? Connection = null)
 {
@@ -161,8 +169,12 @@ public sealed class StationPlan
         foreach (var role in project.DeviceRoles ?? [])
         {
             var domain = role.Driver.Domain;
-            yield return new(role.Id, role.Id + " · " + domain.Title, role.Id + "-{station}", "CH1")
+            var binding = project.Composition?.Find(role.Id);
+            var model = binding == null ? null : project.Composition!.Device(binding);
+            string title = role.Id + " · " + domain.Title + (model==null ? "" : " · "+model.Model);
+            yield return new(role.Id, title, (binding?.Instrument ?? role.Id) + "-{station}", binding?.Port ?? "CH1")
                 { Simulation = role.Link, Transports = [..domain.Transports], Faults = [..domain.Faults],
+                    CompositePorts = model == null ? [] : [..model.Ports.Select(p => p.Id)],
                     Models = domain.Family == null ? [] : [..domain.Family.Models.Select(m => (m.Id, m.Title))] };
         }
         var devices = project.Devices.ToDictionary(d => d.Id);
@@ -180,7 +192,12 @@ public sealed class StationPlan
     public static StationPlan For(VisualProject project, StationProfile? profile = null) =>
         new(project.Operation, project, null, profile);
 
-    internal StationPlan(OperatorPlan operation, VisualProject? project, LabPlan? lab, StationProfile? profile)
+    // The Studio can store a requirement before all roles have physical bindings.
+    // The public factory and both Runner hosts always require a complete plan.
+    internal static StationPlan ForEditing(VisualProject project, StationProfile? profile = null) =>
+        new(project.Operation,project,null,profile,editing:true);
+
+    internal StationPlan(OperatorPlan operation, VisualProject? project, LabPlan? lab, StationProfile? profile, bool editing=false)
     {
         _snapshot = profile?.Encode();
         if (_snapshot != null)
@@ -220,10 +237,13 @@ public sealed class StationPlan
         foreach (var map in profile?.Mappings ?? [])
         {
             if (!roles.Contains(map.Role)) throw new InvalidDataException($"当前程序没有仪器或采集节点 {map.Role}。");
+            var binding = project?.Composition?.Find(map.Role);
+            if (map.CompositePort != null && binding == null)
+                throw new InvalidDataException($"{map.Role} 没有绑定复合设备。");
             if (map.Connection != null && project?.DeviceRoles?.Any(r => r.Id == map.Role) != true)
                 throw new InvalidDataException($"仅设备扩展角色允许覆写连接，{map.Role} 不支持。");
             foreach (var (id, channel) in map.Ports)
-                _ports.Add((id, map.Role), new(map.Resource, $"CH{channel}", map.Access, map.Capacity, map.Connection));
+                _ports.Add((id, map.Role), new(map.Resource, map.CompositePort ?? binding?.Port ?? $"CH{channel}", map.Access, map.Capacity, map.Connection));
         }
         var parallel = _ports.Values.Where(p => p.Access == InstrumentAccess.Channels)
             .Select(p => p.Resource).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -237,6 +257,8 @@ public sealed class StationPlan
             }
         if (project?.DeviceRoles != null)
         {
+            if (project.Composition != null)
+                foreach (var id in Ids) project.Composition.CheckStation(project, this, id, editing);
             var disabled = project.DisabledSteps();
             var active = project.Blocks.Where(b => b.Kind == BlockKind.Device && !disabled.Contains(b.Id))
                 .Select(b => b.Device).ToHashSet();

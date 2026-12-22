@@ -9,7 +9,11 @@ public enum DeviceLeaseScope { None = 0, Operation = 1, Item = 2 }
 public sealed record DeviceRegisterRestore(string Write, string Read, double Initial);
 
 /// <summary>Host-controlled output. Delivery requires independent disable and status operations.</summary>
-public sealed record DeviceOutputControl(string Enable, string Disable, string Status, string? Setpoint = null);
+public sealed record DeviceOutputControl(string Enable, string Disable, string Status, string? Setpoint = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecondarySetpoint { get; init; }
+}
 
 /// <summary>Passive reads need no reset. Writable registers require exclusive item ownership and verified restoration.
 /// The host serializes communication on the parent instrument, waits for a confirmed
@@ -36,6 +40,7 @@ public sealed record DeviceLeaseCapabilities(
         {
             string[] commands = output.Setpoint == null ? [output.Enable,output.Disable,output.Status] :
                 [output.Enable,output.Disable,output.Status,output.Setpoint];
+            if (output.SecondarySetpoint != null) commands = [..commands,output.SecondarySetpoint];
             if (Scopes != DeviceLeaseScope.Item || IndependentChannels != 0 ||
                 commands.Any(s=>string.IsNullOrWhiteSpace(s) || s.Length>128 || s.Any(char.IsControl)) ||
                 commands.Distinct().Count()!=commands.Length)

@@ -33,7 +33,7 @@ internal static partial class StationChecks
             Reject(() => (draft with { Source = "module.exports = { async " + draft.Method + "() {} }" }).Check());
             Reject(() => (draft with { Source = "module.exports = {" }).Check());
             Reject(() => (draft with { Release = "1" }).Check());
-            Reject(() => (draft with { Input = 100 }).Check());
+            Reject(() => (draft with { Input = (domain.Primitives[0].Maximum ?? 99) + 1 }).Check());
             foreach (var method in domain.Primitives)
             {
                 var declaration = sdk.Methods.Single(m => m.WireName == method.Method.Name);

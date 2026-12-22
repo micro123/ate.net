@@ -17,6 +17,7 @@ internal sealed partial class SimulatedSource : IAsyncDisposable
     private readonly string _model;
     internal double Output => Enabled ? _model == "SIM-DC" ? _setting - 0.01 : _setting : 0;
     internal Func<(double Voltage, double Current)>? Circuit { get; set; }
+    internal CompositeInstrument? Composite { get; init; }
     internal readonly string Id = Guid.NewGuid().ToString("N");
     internal volatile bool Enabled;
     internal int EnableCount;
@@ -63,6 +64,10 @@ internal sealed partial class SimulatedSource : IAsyncDisposable
         {
             case "*IDN?": reply = $"ATE,{_model}," + (Fault == SourceFault.Identity ? "unknown" : Id) + ",1"; break;
             case "*OPC?": reply = "1"; break;
+            case var line when Composite != null:
+                reply = await Composite.Respond(line, this, token);
+                Enabled = Composite.Enabled;
+                break;
             case var line when _model is not ("SIM-DC" or "SIM-LOAD" or "SIM-DMM"):
                 reply = await StandardResponse(line, token);
                 break;

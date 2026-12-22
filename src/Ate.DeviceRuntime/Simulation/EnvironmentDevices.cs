@@ -22,7 +22,7 @@ internal sealed partial class SimulationBatch
     {
         public TestDeviceIdentity Identity => physical.Identity;
         public Task<bool> VerifySafeStateAsync(CancellationToken token) =>
-            owner.VerifyConnection(device.Resource,device.Driver.Domain.Cleanup!=null,physical.VerifySafeStateAsync,token);
+            owner.VerifyConnection(device.Resource,device.Composite != null || device.Driver.Domain.Cleanup!=null,physical.VerifySafeStateAsync,token);
         public Task<IReadOnlyDictionary<string,TestValue>> ExecuteAsync(TestDeviceOperation operation,
             string method, IReadOnlyDictionary<string,TestValue> inputs, CancellationToken token) =>
             physical.ExecuteAsync(operation,method,inputs,token);
@@ -65,14 +65,27 @@ internal sealed partial class SimulationBatch
             await policy.RestoreAsync(grant,token).ConfigureAwait(false);
             return;
         }
+        if (device.Composite != null)
+        {
+            await _composites[device.Id].Reset(token);
+            return;
+        }
         var bus=_buses[device.Id];
-        bool source=device.Driver.Domain==SimulationRuntime.Source;
+        bool source=device.Driver.Domain==SimulationRuntime.Source || device.Driver.Domain==StandardDomains.Ac;
         string state=source?"OUTP":"INP", setting=source?"VOLT":"CURR";
         await bus.CommandAsync(state+" OFF",token).ConfigureAwait(false);
         if (await bus.QueryAsync("*OPC?",token).ConfigureAwait(false)!="1" ||
             await bus.QueryAsync(state+"?",token).ConfigureAwait(false)!="0")
             throw new IOException("未确认输出关闭，禁止交接。");
         await bus.CommandAsync(setting+" 0",token).ConfigureAwait(false);
+        if (device.Driver.Domain==StandardDomains.Ac)
+        {
+            await bus.CommandAsync("FREQ 50",token).ConfigureAwait(false);
+            if (await bus.QueryAsync("*OPC?",token).ConfigureAwait(false)!="1" ||
+                await bus.QueryAsync("READ:AC?",token).ConfigureAwait(false)!="0,50,0")
+                throw new IOException("交流输出未确认复位。");
+            return;
+        }
         if (await bus.QueryAsync("*OPC?",token).ConfigureAwait(false)!="1" ||
             await bus.QueryNumberAsync(setting+"?",token).ConfigureAwait(false)!=0 ||
             await bus.QueryAsync(state+"?",token).ConfigureAwait(false)!="0")

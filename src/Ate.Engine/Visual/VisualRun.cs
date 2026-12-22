@@ -151,6 +151,9 @@ public static partial class VisualRun
                     value = await frame.Panel!.ExecuteAsync(context, b.Panel!, input, output, token);
                     break;
                 case BlockKind.Device:
+                    // Reject a dynamic request before it creates a restoration obligation
+                    // or enters the communication error path.
+                    frame.Project.Composition?.Point(b.Device)?.CheckArgument(b.Action!.Method,input);
                     Task<DeviceResult> Invoke() => frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token);
                     var result=await (frame.Values?.InvokeAsync(b,context.Invocation.InvocationId,Invoke,token)??Invoke());
                     value = result.Value;
@@ -293,14 +296,16 @@ public static partial class VisualRun
                  new("waitMs", TestValueKind.Number, false, Unit: "ms"),
                  new("wave", TestValueKind.Artifact, false), PcsFinding.Schema, ..flows.Scalars(op),
                  ..primitive != null ? DeviceExecution.Evidence(primitive) : Array.Empty<TestParameter>(),
-                 ..primitive != null && project.Schema >= 6 ? DeviceEvidence.Ports() : Array.Empty<TestParameter>(),
+                 ..primitive != null && project.Schema >= 6 ? DeviceEvidence.Ports(project.Composition != null) : Array.Empty<TestParameter>(),
                  ..op.Node.Panel != null ? PanelEvidence : Array.Empty<TestParameter>(),
                  ..project.Program!=null ? new TestParameter[]{new("program",TestValueKind.Text,false)} : []],Create);
             if (role != null)
             {
+                var binding = project.Composition?.Find(role.Id);
+                var required = binding == null ? role.Driver.Interface : new TestContractId("ate.composite." + binding.Model,1);
                 registration = registration with
                 {
-                    RequiredDeviceInterfaces = new Dictionary<string, TestContractId> { [role.Id] = role.Driver.Interface }
+                    RequiredDeviceInterfaces = new Dictionary<string, TestContractId> { [role.Id] = required }
                 };
             }
             registry.Register(registration);
@@ -373,6 +378,7 @@ public static partial class VisualRun
     {
         token.ThrowIfCancellationRequested();
         Build(project, 1, [], null);
+        if (project.Composition != null) _ = StationPlan.For(project);
         ExtensionStore.Verify(project);
         project.CheckRecordings(token, progress);
     }

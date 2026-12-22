@@ -78,7 +78,8 @@ internal static class ResourceRules
             var active=project.Blocks.Where(b=>b.Kind==BlockKind.Device && !disabled.Contains(b.Id)).ToArray();
             var outputRoles=(project.DeviceRoles??[]).Where(r=>r.Driver.Domain.DrivesOutputCircuit &&
                 active.Any(b=>b.Device==r.Id)).Select(r=>r.Id).ToArray();
-            foreach(var measure in active.Where(b=>project.DeviceRoles!.Single(d=>d.Id==b.Device).Driver.Domain.ReadsOutputCircuit))
+            foreach(var measure in active.Where(b=>project.Composition?.Find(b.Device)==null &&
+                project.DeviceRoles!.Single(d=>d.Id==b.Device).Driver.Domain.ReadsOutputCircuit))
                 foreach(var role in outputRoles)
                     Require(active.Any(b=>b.Device==role && ops[b.Id].Call==ops[measure.Id].Call &&
                         ops[b.Id].Scope==ops[measure.Id].Scope),"测量电路中的电源、负载和万用表必须在同一占用范围。");
@@ -141,7 +142,9 @@ internal static class ResourceRules
                 if(port==null) return null;
                 var rule=rules.GetValueOrDefault(role)??new(role,b.Kind is BlockKind.Read or BlockKind.Retest or BlockKind.Capture
                     ? ResourceLifetime.Operation:ResourceLifetime.Run);
+                var composite = project.Composition?.Find(role);
                 return new ResourceBinding(port.LeaseKey,port,rule,b.Kind==BlockKind.Device,
+                    composite != null ? "composite:" + composite.Model :
                     b.Kind==BlockKind.Device ? role : SimDriver.Role(b.Kind));
             }).OfType<ResourceBinding>().ToArray();
     }

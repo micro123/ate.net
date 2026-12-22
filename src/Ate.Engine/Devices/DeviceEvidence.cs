@@ -14,9 +14,11 @@ internal static class DeviceEvidence
         ("waveSlot",OutputKind.Number), ("waveDigest",OutputKind.Identifier), ("excitationEnabled",OutputKind.Boolean)
     ];
     internal static readonly (string Name, OutputKind Kind)[] Public =
-        [("deviceModel",OutputKind.Identifier), ("capabilitiesDigest",OutputKind.Identifier), ..Excitation];
+        [("deviceModel",OutputKind.Identifier), ("capabilitiesDigest",OutputKind.Identifier),
+            ("compositeMethod",OutputKind.Identifier), ("compositeDriverDigest",OutputKind.Identifier), ..Excitation];
 
-    internal static IEnumerable<TestParameter> Ports() => Public.Select(p => new TestParameter(p.Name,
+    internal static IEnumerable<TestParameter> Ports(bool composite) => Public
+        .Where(p => composite || p.Name is not ("compositeMethod" or "compositeDriverDigest")).Select(p => new TestParameter(p.Name,
         p.Kind == OutputKind.Number ? TestValueKind.Number :
         p.Kind == OutputKind.Boolean ? TestValueKind.Boolean : TestValueKind.Text, false));
 
@@ -38,6 +40,7 @@ internal static class DeviceEvidence
     internal static void Verify(VisualProject project, StationProfile? profile, TestRunResult run)
     {
         var plan = StationPlan.For(project, profile);
+        var contracts = (project.Composition?.Models??[]).ToDictionary(m=>m.Model,m=>new CompositeContract(m));
         var roles = (project.DeviceRoles??[]).ToDictionary(r => r.Id);
         var layout = project.Program?.Expand();
         if (!plan.Ids.Contains(run.StationId)) throw new InvalidDataException("运行工位不在配置中。");
@@ -63,13 +66,22 @@ internal static class DeviceEvidence
             var model = Model(device);
             DeviceRole? source = op.WaveSlot ? device : op.Acquisition == null ? null :
                 roles.Values.SingleOrDefault(r => r.Driver.Domain.MaxWaveSlot > 0);
-            if (!Matches("deviceModel",model?.Id) || !Matches("capabilitiesDigest",model?.Digest) ||
+            var composite = project.Composition?.Find(device.Id);
+            var port = plan.Port(run.StationId,device.Id);
+            var compositeMethod = composite == null ? null : CompositeContract.Export(port!.Channel,
+                DeviceHost.Current.CompositeFunction(device.Driver), op.Method.Name);
+            var api = composite==null ? null : contracts[composite.Model];
+            var capabilities = api?.CapabilitiesDigest ?? model?.Digest;
+            if (composite != null && (!Matches("channel",port!.Channel) || !Matches("resource",port.Resource)) ||
+                !Matches("compositeDriverDigest",api?.DriverDigest) ||
+                !Matches("compositeMethod",compositeMethod) || !Matches("deviceModel",composite?.Model ?? model?.Id) || !Matches("capabilitiesDigest",capabilities) ||
                 !Matches("driverDigest",device.Driver.Digest) || !Matches("method",op.Method.Name))
                 throw new InvalidDataException("设备型号、方法或驱动摘要不一致。");
             double? input = op.Input == null ? null : Number("deviceInput");
             if (input is double argument)
             {
                 op.CheckValue(argument);
+                project.Composition?.Point(device.Id)?.CheckArgument(op.Method.Name,argument);
                 if (node.Input.Length == 0 && layout?.Operations[id].Step?.Expression is not { Length:>0 } && node.Value != argument)
                     throw new InvalidDataException($"步骤 {id} 的固定输入与工程快照不符。");
             }

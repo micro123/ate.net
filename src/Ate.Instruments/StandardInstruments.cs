@@ -31,6 +31,17 @@ internal static class Ports
         new(new(name, 1), Array.AsReadOnly(methods));
 }
 
+public static class AcVoltageSource
+{
+    public const string Set = "setVoltage", Frequency = "setFrequency", Enable = "enableOutput",
+        Disable = "disableOutput", Read = "readback";
+    public static readonly TestDeviceInterface Contract = Interface("power.ac.voltage-source",
+        Method(Set, [Number("voltage", "V", 0, 250)]), Method(Frequency, [Number("frequency","Hz",1,1000)]),
+        Method(Enable, []), Method(Disable, []),
+        Method(Read, [], Number("voltage","V",0,250), Number("frequency","Hz",1,1000), Flag("enabled")));
+    public static readonly InstrumentExtension Extension = new(Contract);
+}
+
 public static class CurrentSource
 {
     public const string Set = "setCurrent", Enable = "enableOutput", Disable = "disableOutput", Read = "readCurrent";

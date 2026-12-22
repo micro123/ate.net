@@ -7,11 +7,12 @@ using Ate.Scripts;
 using Ate.Visual;
 using SimpleSharp.TestEngine;
 using SimpleSharp.TestEngine.Communication;
+using static Ate.Simulation.SimulatorLeases;
 
 namespace Ate.Simulation;
 
 /// <summary>The only composition root for simulated device projects, shared by Studio and Runner.</summary>
-internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntime
+internal sealed partial class SimulationRuntime(DeviceAudience audience) : IDeviceRuntime
 {
     private static readonly SimulationRuntime Studio = new(DeviceAudience.Studio), Runner = new(DeviceAudience.Runner);
     internal static void Install(bool runner = false) => DeviceHost.Install(runner ? Runner : Studio);
@@ -61,12 +62,6 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
         [new("读取温度", TemperatureProbe.Contract.Methods[0], "temperature")])
     { ApproveLeases = Simulator(new(DeviceLeaseScope.Operation | DeviceLeaseScope.Item, ["readTemperature"])) };
 
-    private static Func<DeviceDriver, SimulationLink, DeviceLeaseCapabilities?> Simulator(DeviceLeaseCapabilities grant)
-    {
-        grant.Validate();
-        return (driver, link) => link.Model == null && driver == Driver(driver.Domain, driver.Language) ? grant : null;
-    }
-
     internal static readonly DeviceDomain[] Domains = [Source, Load, Meter, Temperature, ..StandardDomains.All, ..FrameDomains.All];
 
     internal static string Template(DeviceDomain domain) => domain == Source ? "source" : domain == Load ? "load" :
@@ -106,11 +101,11 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
     public IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices, EnvironmentSession? environment = null) =>
         new SimulationBatch(devices,environment:environment);
 
-    public void CheckBindings(IReadOnlyList<DeviceRole> roles, IReadOnlySet<string> active)
+    public void CheckBindings(IReadOnlyList<DeviceRole> roles, IReadOnlySet<string> active, CompositeSetup? composition = null)
     {
         // Independent source checks may have several unrelated rails. Only an active external
         // meter couples the roles into a single circuit, which must then have an unambiguous route.
-        if (!roles.Any(r => active.Contains(r.Id) && StandardDomains.ReadsCircuit(r.Driver.Interface))) return;
+        if (!roles.Any(r => active.Contains(r.Id) && composition?.Find(r.Id) == null && StandardDomains.ReadsCircuit(r.Driver.Interface))) return;
         bool Present(TestContractId id)
         {
             var controls = roles.Where(r => r.Driver.Interface == id).ToArray();
@@ -189,7 +184,7 @@ internal sealed partial class SimulationBatch : IDeviceBatch, ITestEngineExtensi
     public void Select(BoundDevice device)
     {
         if (_lines.TryGetValue(device.Id, out var line)) line.Select(device.Station);
-        if (!StandardDomains.ReadsCircuit(device.Driver.Interface)) return;
+        if (device.Composite != null || !StandardDomains.ReadsCircuit(device.Driver.Interface)) return;
         // The engine serializes meter calls. Segmented simulation additionally owns the
         // environment route from before circuit selection through the completed reading.
         var roles = _stations[device.Station];
@@ -205,13 +200,16 @@ internal sealed partial class SimulationBatch : IDeviceBatch, ITestEngineExtensi
         _scpi[device.Id].Excitation = null;
         SimulatedSource? Find(TestContractId id) => roles.SingleOrDefault(d => d.Driver.Interface == id) is { } binding
             ? _scpi[binding.Id] : null;
-        var source = Find(VoltageSource.Contract.Identity);
-        var load = Find(ElectronicLoad.Contract.Identity);
+        double? Output(TestContractId id) => roles.SingleOrDefault(d => d.Driver.Interface == id) is { } binding
+            ? binding.Composite is { } entry ? _scpi[binding.Id].Composite!.Output(entry.Binding.Port,entry.Function) :
+                _scpi[binding.Id].Output : null;
+        var source = Output(VoltageSource.Contract.Identity);
+        var load = Output(ElectronicLoad.Contract.Identity);
         var currentSource = Find(CurrentSource.Contract.Identity);
         var relay = Find(Relay.Contract.Identity);
         var matrix = Find(SwitchMatrix.Contract.Identity);
-        double supply = source?.Output ?? 4.99;
-        double current = supply > 0 ? load?.Output ?? (source == null ? 0.5 : 0) : 0;
+        double supply = source ?? 4.99;
+        double current = supply > 0 ? load ?? (source == null ? 0.5 : 0) : 0;
         double voltage = Math.Max(0, supply - .03 * current);
         if (currentSource != null) (voltage, current) = (10 * currentSource.Output, currentSource.Output);
         // Only input 1 to column 1 is wired to the DUT. All other routes terminate on unused contacts.
@@ -224,8 +222,9 @@ internal sealed partial class SimulationBatch : IDeviceBatch, ITestEngineExtensi
         foreach (var device in _unique)
         {
             var domain = device.Driver.Domain;
-            builder.ImplementDeviceInterface(device.Id, 1, domain.Contract.Identity,
-                domain.Contract.Methods.Select(m => m.Name), contract => new Provider(this, device, contract));
+            var api = device.Composite?.Device.Contract ?? domain.Contract;
+            builder.ImplementDeviceInterface(device.Id, 1, api.Identity,
+                api.Methods.Select(m => m.Name), contract => new Provider(this, device, contract));
         }
     }
 
@@ -252,8 +251,10 @@ internal sealed partial class SimulationBatch : IDeviceBatch, ITestEngineExtensi
             token.ThrowIfCancellationRequested();
             var link = device.Link;
             var driver = device.Driver;
-            if (definition.Id != device.Id || definition.Configuration.Count != 0 || driver.Interface != contract.Identity)
+            if (definition.Id != device.Id || definition.Configuration.Count != 0 ||
+                (device.Composite?.Device.Contract.Identity ?? driver.Interface) != contract.Identity)
                 throw new InvalidDataException("设备身份或配置与冻结的工位不一致。");
+            if (device.Composite is { } endpoint) return batch.OpenComposite(device, endpoint.Device, contract, definition, token);
             var domain = driver.Domain;
             Task<ITestDeviceSession> Script(TestServicePlan services, Func<ITestServiceResolver, IScriptDevicePolicy> create)
             {
@@ -296,7 +297,7 @@ internal sealed partial class SimulationBatch : IDeviceBatch, ITestEngineExtensi
             batch._scpi[device.Id]=instrument;
             var plan = BuiltInDriver.Bind(instrument.Profile, ScpiSource.Requirement);
             if (domain.TemplateName != null)
-                return Script(plan, r => new InstrumentPolicy(r, domain, model, instrument.Id));
+                return Script(plan, r => { Track(r); return new InstrumentPolicy(r, domain, model, instrument.Id); });
             void Track(ITestServiceResolver services) => batch._buses[device.Id] = services.Get<IScpiService>("scpi");
             if (domain != SimulationRuntime.Source)
                 return Script(plan, r => { Track(r); return new ScpiPeripheral(r, instrument.Id, load, _ => { }); });
