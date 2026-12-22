@@ -108,7 +108,7 @@ public sealed partial class VisualDesk
             var drivers = Project.DeviceRoles?.Select(r => r.Driver).Distinct().ToArray() ?? [];
             var fresh = store.Read();
             var problems = new List<string>();
-            foreach (var driver in drivers) problems.AddRange(DeviceAuthor.Errors(fresh, driver));
+            foreach (var driver in drivers) problems.AddRange(DeviceAuthor.Errors(fresh, driver, Project.Program?.Environment.Segmented == true));
             var message = drivers.Length == 0 ? "当前工程尚未引用设备驱动。" :
                 problems.Count == 0 ? $"本机 Studio 与 Runner 均可执行 {drivers.Length} 个驱动。" : string.Join("\n", problems.Distinct());
             Status = message.Split('\n')[0];
@@ -199,6 +199,19 @@ public sealed partial class VisualDesk
         props.Add(Hint("仅在核对驱动来源和内容后授权。新版启用后，引用旧版的工程需要切换或回滚。"),
             Command("授权并启用此版本", () => Update(c => c.Enable(current.Digest, scopes[grant.SelectedIndex]),
                 current.Digest, "已更新本机驱动授权"),true));
+        if (current.RequestLeases)
+        {
+            var link = current.Domain.DefaultLink;
+            props.Add(Section("分时申请 · "+Grant(selected.LeaseGrant)),
+                Hint(Ate.Components.ProgramCapabilities.DescribeLeases(new("preview",current,link),link)));
+            if (active && selected.Grant != DeviceAudience.None)
+                props.Add(Hint("选择上方本机权限后单独核准分时，不能超出已授权的运行范围。"),
+                    Command("核准所选范围分时",()=>Update(c=>c.GrantLeases(current.Digest,scopes[grant.SelectedIndex]),
+                        current.Digest,"已核准该版本的分时申请")));
+            if (selected.LeaseGrant != DeviceAudience.None)
+                props.Add(Command("撤销分时权限",()=>Update(c=>c.GrantLeases(current.Digest,DeviceAudience.None),
+                    current.Digest,"已撤销分时权限，保留运行授权")));
+        }
         if (active && selection?.Previous is { } previous)
         {
             var prior = catalog.Find(previous);

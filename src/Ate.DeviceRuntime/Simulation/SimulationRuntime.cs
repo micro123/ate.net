@@ -31,7 +31,8 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
             var values = await context.DeviceAsync(role, VoltageSource.Readback, cancellationToken: token);
             if (values["reading"].Fields["enabled"].Boolean)
                 throw new TestStepException("OutputStillEnabled", "电压源未确认关闭输出。", stateKnown: false);
-        });
+        }) { DrivesOutputCircuit=true, ApproveLeases = Simulator(new(DeviceLeaseScope.Item, [])
+            { Output=new(VoltageSource.EnableOutput,VoltageSource.DisableOutput,VoltageSource.Readback,VoltageSource.SetVoltage) }) };
 
     private static TestDeviceMethod LoadMethod(string name) => ElectronicLoad.Contract.Methods.Single(m => m.Name == name);
     internal static readonly DeviceDomain Load = new("电子负载", new ElectronicLoad(), ElectronicLoad.Contract,
@@ -47,22 +48,23 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
             var values = await context.DeviceAsync(role, ElectronicLoad.Read, cancellationToken:token);
             if (values["enabled"].Boolean || values["current"].Number != 0)
                 throw new TestStepException("LoadStillEnabled", "电子负载未确认关闭。", stateKnown:false);
-        });
+        }) { DrivesOutputCircuit=true, ApproveLeases = Simulator(new(DeviceLeaseScope.Item, [])
+            { Output=new(ElectronicLoad.Enable,ElectronicLoad.Disable,ElectronicLoad.Read,ElectronicLoad.Set) }) };
     internal static readonly DeviceDomain Meter = new("直流万用表", new DcMultimeter(), DcMultimeter.Contract,
         ScpiSource.Requirement, ["JavaScript"], ["tcp", "uart"], ["none", "identity", "late", "disconnect", "malformed"],
         [new("测量输出电压", DcMultimeter.Contract.Methods[0], "voltage"),
             new("测量输出电流", DcMultimeter.Contract.Methods[1], "current")])
-    { ApproveLeases = PassiveSimulator(new(DeviceLeaseScope.Operation | DeviceLeaseScope.Item,
+    { ReadsOutputCircuit=true, ApproveLeases = Simulator(new(DeviceLeaseScope.Operation | DeviceLeaseScope.Item,
         [DcMultimeter.Voltage, DcMultimeter.Current], IndependentChannels: 2)) };
     internal static readonly DeviceDomain Temperature = new("温度采集", new TemperatureProbe(), TemperatureProbe.Contract,
         TemperatureProbe.Requirement, ["JavaScript"], ["uart"], ["none", "crc", "short"],
         [new("读取温度", TemperatureProbe.Contract.Methods[0], "temperature")])
-    { ApproveLeases = PassiveSimulator(new(DeviceLeaseScope.Operation | DeviceLeaseScope.Item, ["readTemperature"])) };
+    { ApproveLeases = Simulator(new(DeviceLeaseScope.Operation | DeviceLeaseScope.Item, ["readTemperature"])) };
 
-    private static Func<DeviceDriver, SimulationLink, DeviceLeaseCapabilities?> PassiveSimulator(DeviceLeaseCapabilities grant)
+    private static Func<DeviceDriver, SimulationLink, DeviceLeaseCapabilities?> Simulator(DeviceLeaseCapabilities grant)
     {
         grant.Validate();
-        return (driver, link) => link.Model == null && driver == Driver(driver.Domain, "JavaScript") ? grant : null;
+        return (driver, link) => link.Model == null && driver == Driver(driver.Domain, driver.Language) ? grant : null;
     }
 
     internal static readonly DeviceDomain[] Domains = [Source, Load, Meter, Temperature, ..StandardDomains.All, ..FrameDomains.All];
@@ -95,13 +97,14 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
             domain.Service, code, "") { Definition = domain.Definition }.Seal();
     }
 
-    public void Authorize(IReadOnlyList<DeviceDriver> drivers)
+    public void Authorize(IReadOnlyList<DeviceDriver> drivers, bool segmented = false)
     {
         var catalog = DeviceExtensionStore.Local.Read();
-        foreach (var driver in drivers) catalog.Authorize(driver, audience);
+        foreach (var driver in drivers) catalog.Authorize(driver, audience, segmented);
     }
 
-    public IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices) => new SimulationBatch(devices);
+    public IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices, EnvironmentSession? environment = null) =>
+        new SimulationBatch(devices,environment:environment);
 
     public void CheckBindings(IReadOnlyList<DeviceRole> roles, IReadOnlySet<string> active)
     {
@@ -152,12 +155,13 @@ internal sealed class SimulationRuntime(DeviceAudience audience) : IDeviceRuntim
 }
 
 // Provider registration has no side effects. Every station sharing a resource uses the same catalog device.
-internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
+internal sealed partial class SimulationBatch : IDeviceBatch, ITestEngineExtension
 {
     private readonly BoundDevice[] _unique;
     private readonly List<IAsyncDisposable> _instruments = [];
-    private readonly Dictionary<string, SimulatedSource> _scpi = [];
-    private readonly Dictionary<string, LineSimulator> _lines = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SimulatedSource> _scpi = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LineSimulator> _lines = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LinePolicy> _policies = new();
     private readonly Dictionary<string, BoundDevice[]> _stations;
     public TestExtensionId Identity => new("ate.simulation", 1);
     public ITestEngineExtension[] Providers => [this];
@@ -167,8 +171,9 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
     internal static bool IsSine(DeviceDriver driver) =>
         driver.Definition is { } text && LineDefinition.Parse(text).Sine != null;
 
-    internal SimulationBatch(IReadOnlyList<BoundDevice> devices, DriverMonitor? monitor = null)
+    internal SimulationBatch(IReadOnlyList<BoundDevice> devices, DriverMonitor? monitor = null, EnvironmentSession? environment = null)
     {
+        _environment=environment;
         _monitor = monitor;
         _unique = devices.DistinctBy(d => d.Id).ToArray();
         _stations = devices.GroupBy(d => d.Station).ToDictionary(g => g.Key, g => g.ToArray());
@@ -224,10 +229,12 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
         }
     }
 
-    public async Task ConnectAsync(TestEngineHost host, CancellationToken token)
+    public async Task ConnectAsync(TestEngineHost host, CancellationToken token, IReadOnlySet<string>? stations = null)
     {
+        var selected = stations?.SelectMany(s=>_stations.GetValueOrDefault(s)??[]).Select(d=>d.Id).ToHashSet();
         foreach (var device in _unique)
         {
+            if (selected!=null && !selected.Contains(device.Id)) continue;
             token.ThrowIfCancellationRequested();
             host.Devices.Add(new(device.Id, device.Id, 1, new Dictionary<string, TestValue>()));
             await host.Devices.ConnectAsync(device.Id, token).ConfigureAwait(false);
@@ -236,7 +243,11 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
 
     private sealed class Provider(SimulationBatch batch, BoundDevice device, TestDeviceInterface contract) : ITestDeviceProvider
     {
-        public Task<ITestDeviceSession> OpenAsync(TestDeviceDefinition definition, CancellationToken token)
+        public Task<ITestDeviceSession> OpenAsync(TestDeviceDefinition definition, CancellationToken token) =>
+            batch._environment==null ? OpenPhysical(definition,token) :
+                batch.BorrowAsync(device,()=>OpenPhysical(definition,token),token);
+
+        private Task<ITestDeviceSession> OpenPhysical(TestDeviceDefinition definition, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             var link = device.Link;
@@ -257,9 +268,9 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
             if (driver.Definition is { } text)
             {
                 var simulator = new LineSimulator(LineDefinition.Parse(text), link, batch._monitor, device.Waveforms);
-                batch._lines.Add(device.Id, simulator);
+                batch._lines[device.Id]=simulator;
                 return Script(BuiltInDriver.Bind(simulator.Profile, domain.Service!),
-                    r => new LinePolicy(r.Get<IByteExchangeService>("transport"), simulator));
+                    r => batch._policies[device.Id] = new LinePolicy(r.Get<IByteExchangeService>("transport"), simulator));
             }
             if (domain == SimulationRuntime.Temperature)
             {
@@ -282,13 +293,18 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
             var instrument = new SimulatedSource(link.Transport == "tcp", link.TimeoutMs, link.Baud, link.Terminator, model:model)
                 { Fault = Enum.Parse<SourceFault>(link.Fault, ignoreCase: true), Monitor = batch._monitor };
             batch._instruments.Add(instrument);
-            batch._scpi.Add(device.Id, instrument);
+            batch._scpi[device.Id]=instrument;
             var plan = BuiltInDriver.Bind(instrument.Profile, ScpiSource.Requirement);
             if (domain.TemplateName != null)
                 return Script(plan, r => new InstrumentPolicy(r, domain, model, instrument.Id));
+            void Track(ITestServiceResolver services) => batch._buses[device.Id] = services.Get<IScpiService>("scpi");
             if (domain != SimulationRuntime.Source)
-                return Script(plan, r => new ScpiPeripheral(r, instrument.Id, load, _ => { }));
-            ScpiSource Create(ITestServiceResolver services) => new(services, instrument.Id, _ => { }, synchronizeWrites:true);
+                return Script(plan, r => { Track(r); return new ScpiPeripheral(r, instrument.Id, load, _ => { }); });
+            ScpiSource Create(ITestServiceResolver services)
+            {
+                Track(services);
+                return new(services, instrument.Id, _ => { }, synchronizeWrites:true);
+            }
             if (driver.Language == "C#") return new ManagedScpiSource(plan, Create).OpenAsync(definition, token);
             return Script(plan, Create);
         }
@@ -297,6 +313,7 @@ internal sealed class SimulationBatch : IDeviceBatch, ITestEngineExtension
     public async ValueTask DisposeAsync()
     {
         List<Exception> failures = [];
+        await CloseSessionsAsync(failures).ConfigureAwait(false);
         for (int i = _instruments.Count - 1; i >= 0; i--)
         {
             try { await _instruments[i].DisposeAsync().ConfigureAwait(false); }

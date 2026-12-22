@@ -262,6 +262,7 @@ internal static partial class VisualChecks
         await HttpLifetime(adapter,closeInput:true);
         await HttpLifetime(adapter,closeInput:false);
         await HttpScopes(root,adapter);
+        await ResourceCollaboration(root,adapter,true);
         Console.WriteLine("MCP Streamable HTTP checks passed (versions, consent, metadata, reconnect, revocation, expiry, parent exit)");
     }
 

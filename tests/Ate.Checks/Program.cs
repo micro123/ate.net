@@ -24,6 +24,8 @@ return DesktopThread.Run(() =>
     try
     {
         if (args.Contains("--extensions-program")) { ExtensionProgramChecks.Run(root).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--device-handover")) { StationChecks.DeviceHandover(root).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--output-blocks")) { StationChecks.OutputBlocks(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--test-program")) { ProgramModelChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--program-ui")) { VisualChecks.ProgramUi(root,args); return 0; }
         if (args is ["--remote-desktop",var bind,var port,var target])

@@ -8,6 +8,43 @@
 
 选择[启用本机 HTTP](studio-mcp-http.md)，按面板给出的地址和本次令牌连接。也可以让客户端以构建输出中的 `Ate.Studio.Mcp` 为 stdio 命令，参数用 `--instance <实例号> --wait-for-approval`，将占位符替换为当前窗口显示的值。两种方式使用相同工具，每次共享最长 15 分钟。回到原窗口批准连接，刷新客户端工具清单。客户端可能向外部模型提交获准的内容。
 
+## 测试程序的资源与占用块
+
+在 Studio 打开[上电与关断示例](extension-roadmap.md#设备占用块与跨批次会话)，进入「视图 → Agent 协作…」。选择「只读资源与占用块」，或在已经启用分段的程序中选择「允许设备占用块提案」。按上节方式连接 stdio 或带令牌的本机 HTTP，批准连接后刷新工具。开发模式的工作流授权不包含这两项权限。
+
+| 调用 | 参数与结果 |
+|---|---|
+| `ate_context` | 确认 `document` 为 `resources`，保存本次 `version` 并检查 `actions` |
+| `ate_program_resources` | 传 `version` 查看分段开关、显式资源规则、扩展角色、驱动支持的范围与独立通道数、恢复方法、输出控制及测试项编号。`authorizedInStudio` 仅反映当前 Studio 对该角色的本机授权，Runner 和实际接线另行检查 |
+| `ate_program_resources` | 加 `item` 查看有序步骤、角色、方法、当前入口调用映射、其他入口调用数及现有 `ranges`。可加 `proposal` 查看待审候选 |
+| `ate_check` | 传 `version`，可加 `proposal`。检查结构、展开和依赖，返回 `executed=false` |
+| `ate_device_blocks_propose` | 仅提案授权可用。指定本地测试项和完整范围清单，先验证候选，再交给本机审阅 |
+| `ate_proposal` | 仅提案授权可用。传 `operation` 查看状态 |
+
+例如要把第一次交接延后到工作点判定之后，先查看 `Cycle` 的当前步骤，再提交以下参数。将 `<version>` 换成本次版本。
+
+```json
+{
+  "version": "<version>",
+  "operation": "power_review_1",
+  "item": "Cycle",
+  "ranges": "power setV judge\ncheck supplyOff zero"
+}
+```
+
+每行依次为块编号、首步编号和末步编号。提交的内容替换该测试项的全部范围，空字符串恢复原测试项策略。范围最长 4096 字符。不能漏掉短时设备、拆分控制结构、重叠或修改锁定的库方法。相同操作号和内容重试返回已有状态，同号不同内容返回 `OPERATION_CONFLICT`。
+
+收到 `LOCAL_REVIEW_REQUIRED` 后，用 `proposal=power_review_1` 复查候选和静态检查结果。在 Studio 核对所有调用受到的影响、退出时刻和关断要求，选择「应用整组」或「拒绝提案」。应用后重新共享以取得新版本。该权限不提供脚本、参数值、测量记录或工位连接，不允许修改授权、接线或资源策略，也不能执行设备操作、试跑或发布。
+
+Windows Release 复验在仓库根目录执行以下命令。stdio 与本机 HTTP 均覆盖权限隔离、候选读取、缺失范围拒绝、幂等重试及本机应用。原始数据不随仓库保存。
+
+```powershell
+$bin = "build/managed/bin"
+$checks = "$bin/Ate.Checks/release/Ate.Checks.exe"
+& $checks --studio-mcp "$bin/Ate.Studio.Mcp/release/Ate.Studio.Mcp.dll"
+& $checks --studio-mcp-http "$bin/Ate.Studio.Mcp.Http/release/Ate.Studio.Mcp.Http.exe"
+```
+
 ## 从空白工程提交第一份候选
 
 先调用 `ate_context`，取得 `version` 并核对 `flowEdits` 与 `trialEvidence`。用此版本调用 `ate_catalog` 读取节点及其参数、工位和限制，用 `ate_read` 核对现有工程。以下是 `ate_test_propose` 的工具参数。将 `<version>` 替换为本次连接返回的版本。

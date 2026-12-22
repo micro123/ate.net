@@ -138,10 +138,71 @@ internal static partial class VisualChecks
         replace.DecideDriver("replace",true,draft => replaced=draft);
         Check(replaced==existing with {Source=existing.Source.Replace(member,code,StringComparison.Ordinal)},"only selected method changed");
         await CustomMethod(root,adapter);
+        await ResourceCollaboration(root,adapter,false);
         Console.WriteLine("Studio MCP stdio, local review, retries, isolated simulation, cancellation, versioned data sharing passed");
     }
 
     private static string State(JsonElement result) => result.GetProperty("state").GetString()!;
+
+    private static async Task ResourceCollaboration(string root,string adapter,bool http)
+    {
+        var project=ModuleExample.OutputBlocks();
+        Reject(()=>{using var invalid=new StudioShare(root,()=>{},project,simulate:true,resources:true);});
+        foreach(bool edit in new[]{false,true})
+        {
+            using var share=new StudioShare(root,()=>{},project,propose:edit,resources:true);
+            IToolCaller client;
+            string[] tools;
+            if (http)
+            {
+                var (url,token)=await StartHttp(share,adapter);
+                var peer=new HttpPeer(url,token);
+                client=peer;
+                tools=await ApproveHttp(share,peer);
+            }
+            else
+            {
+                var stdio=new Adapter(adapter,share);
+                client=stdio;
+                await stdio.Initialize();
+                share.Approve();
+                tools=await stdio.List();
+            }
+            using var connection=client;
+            Check(tools.Length==(edit?5:3) && tools.Contains("ate_program_resources") &&
+                tools.Contains("ate_device_blocks_propose")==edit && !tools.Contains("ate_read"),"resource grant");
+            var context=await client.Call("ate_context",new {});
+            var version=context.GetProperty("version").GetString()!;
+            var policy=await client.Call("ate_program_resources",new {version});
+            var item="Cycle";
+            var steps=await client.Call("ate_program_resources",new {version,item});
+            Check(context.GetProperty("document").GetString()=="resources" &&
+                policy.GetProperty("resources")[0].GetProperty("output").ValueKind==JsonValueKind.Object &&
+                policy.GetProperty("resources")[0].GetProperty("authorizedInStudio").GetBoolean() &&
+                !policy.GetRawText().Contains("Source") && !steps.GetRawText().Contains("Value") &&
+                steps.GetProperty("ranges").GetString()==project.Program!.Items[0].DeviceRanges(),"resource projection");
+            var proposal=new {version,operation="replace",item,ranges="power setV judge\ncheck supplyOff zero"};
+            async Task<JsonElement> Submit(object request)=>await client.Call("ate_device_blocks_propose",request);
+            if (!edit)
+                Check((await Submit(proposal)).GetProperty("code").GetString()=="OUT_OF_SCOPE","read only");
+            else
+            {
+                Check((await Submit(proposal with {ranges="a setV read"})).GetProperty("code").GetString()=="INVALID_EDIT","partial coverage");
+                Check(State(await Submit(proposal))=="LOCAL_REVIEW_REQUIRED" &&
+                    State(await Submit(proposal))=="LOCAL_REVIEW_REQUIRED" && share.Description.Contains("power setV read"),"review");
+                Check((await Submit(proposal with {ranges=""})).GetProperty("code").GetString()=="OPERATION_CONFLICT","conflict");
+                Check((await client.Call("ate_program_resources",new {version,item,proposal="replace"})).GetProperty("ranges").GetString()==proposal.ranges &&
+                    (await client.Call("ate_check",new {version,proposal="replace"})).GetProperty("valid").GetBoolean(),"candidate");
+                VisualProject? applied=null;
+                share.Decide("replace",true,p=>applied=p);
+                Check(applied!.Program!.Items[0].DeviceRanges()==proposal.ranges &&
+                    State(await client.Call("ate_proposal",new {operation="replace"}))=="APPLIED","apply");
+            }
+            share.Dispose();
+            await share.Completion.WaitAsync(TimeSpan.FromSeconds(6));
+        }
+        Console.WriteLine("PASS resource grants, candidate validation, retry and local apply");
+    }
 
     internal static async Task CustomMethod(string root,string adapter,bool http=false)
     {

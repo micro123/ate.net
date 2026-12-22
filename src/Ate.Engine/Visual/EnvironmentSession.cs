@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using Ate.Scripts;
+using Ate.Devices;
 using SimpleSharp.TestEngine;
 
 namespace Ate.Visual;
@@ -64,11 +65,53 @@ internal sealed class EnvironmentSession
     private readonly TestEnvironment _env;
     private readonly EnvironmentServices _services = new();
     private readonly BenchReservation _owner;
+    private readonly object _deviceGate = new();
+    private IDeviceBatch? _devices;
+    private bool _closingDevices;
+    internal IDeviceBatch Devices(BoundDevice[] bindings)
+    {
+        lock (_deviceGate)
+        {
+            ObjectDisposedException.ThrowIf(_closingDevices,this);
+            return _devices ??= DeviceHost.Current.Prepare(bindings,this);
+        }
+    }
     private readonly Dictionary<string, ResourceBinding> _bindings;
     private readonly ConcurrentDictionary<string, double> _values = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _last = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string,SemaphoreSlim> _communication=new(StringComparer.OrdinalIgnoreCase);
-    internal async Task<T> InvokeAsync<T>(ResourceBinding route,string station,Func<Task<T>> invoke,CancellationToken cancellation)
+    internal async Task<bool> VerifyConnection(string resource, bool output, Func<CancellationToken,Task<bool>> verify, CancellationToken token)
+    {
+        var gate=_communication.GetOrAdd(resource,_=>new(1,1));
+        while (true)
+        {
+            await gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                var slots=_session.Snapshot().Where(s=>_bindings[s.Key].Port.Resource.Equals(resource,StringComparison.OrdinalIgnoreCase)).ToArray();
+                if(slots.Length==0 || slots.Any(s=>s.State is TestEnvironmentResourceState.Quarantined or TestEnvironmentResourceState.Closed))
+                    return false;
+                // A simultaneous station may be holding an enabled output. Never probe or
+                // disturb it until the environment has finished the registered restoration.
+                if ((!output || !_restorations.ContainsKey(resource)) && slots.All(s=>s.State!=TestEnvironmentResourceState.Cleaning))
+                {
+                    try
+                    {
+                        if (await verify(token).ConfigureAwait(false)) return true;
+                        throw new IOException("通信会话未通过安全状态核验。");
+                    }
+                    catch { Trip("通信会话安全状态未确认",resource); throw; }
+                }
+            }
+            finally { gate.Release(); }
+            await Task.Delay(15,token).ConfigureAwait(false);
+        }
+    }
+    private sealed record Restoration(string Station, Guid Generation, Func<CancellationToken,Task<string>> Verify);
+    private readonly ConcurrentDictionary<string,Restoration> _restorations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentBag<Task> _faultCleanup = [];
+    internal async Task<T> InvokeAsync<T>(ResourceBinding route,string station,Func<Task<T>> invoke,CancellationToken cancellation,
+        Func<CancellationToken,Task<string>>? restore = null)
     {
         var resource=route.Port.Resource;
         var gate=_communication.GetOrAdd(resource,_=>new(1,1));
@@ -76,13 +119,35 @@ internal sealed class EnvironmentSession
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            if(!_session.IsHeldBy(route.Key,station) || Status(route.Key).State!=TestEnvironmentResourceState.InUse)
+            if(!_session.IsHeldBy(route.Key,station) || Status(route.Key) is not
+                { State:TestEnvironmentResourceState.InUse, Generation:{ } generation })
                 throw new InvalidOperationException("仪表调用缺少有效通道占用 "+route.Key);
-            try { return await invoke().ConfigureAwait(false); }
+            try
+            {
+                if (restore != null)
+                {
+                    var obligation = _restorations.GetOrAdd(route.Key, new Restoration(station, generation, restore));
+                    if (obligation.Generation != generation || obligation.Station != station)
+                        throw new InvalidOperationException("设备恢复义务与当前占用不一致。");
+                }
+                return await invoke().ConfigureAwait(false);
+            }
             catch
             {
+                // An interrupted output operation can leave a live instrument. Make a bounded
+                // best effort while we still own the communication gate. Never clear the hold here.
+                if (_restorations.TryRemove(route.Key,out var pending) && pending.Generation==generation)
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    try
+                    {
+                        var evidence=await pending.Verify(timeout.Token).ConfigureAwait(false);
+                        Event("异常恢复回读 "+evidence,station,route.Key,generation);
+                    }
+                    catch (Exception e) when (e is not OutOfMemoryException) { /* quarantine below */ }
+                }
                 // Quarantine the whole simulated instrument before any other channel can issue I/O.
-                Trip("测量调用未确认",resource);
+                Trip("设备调用未确认",resource);
                 throw;
             }
         }
@@ -176,8 +241,32 @@ internal sealed class EnvironmentSession
 
     internal void Trip(string reason, string? resource = null) => _session.Quarantine(reason, resource);
 
+    private async Task RecoverAsync(string key,Restoration pending)
+    {
+        var gate=_communication[_bindings[key].Port.Resource];
+        try
+        {
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await gate.WaitAsync(timeout.Token).ConfigureAwait(false);
+            try
+            {
+                var evidence=await pending.Verify(timeout.Token).ConfigureAwait(false);
+                Event("异常恢复回读 "+evidence,pending.Station,key,pending.Generation);
+            }
+            finally { gate.Release(); }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Event("异常恢复未确认",pending.Station,key,pending.Generation);
+        }
+    }
+
     private void Fault(string? resource, string reason)
     {
+        // Quarantined holds bypass normal handover. Still attempt shutdown under the same gate.
+        foreach (var key in _restorations.Keys)
+            if ((resource == null || _bindings[key].Port.Resource.Equals(resource, StringComparison.OrdinalIgnoreCase)) &&
+                _restorations.TryRemove(key,out var pending)) _faultCleanup.Add(RecoverAsync(key,pending));
         Event("环境异常 " + reason, key: resource ?? "");
         try { Actions(_env.Fault, affected: resource); }
         finally { _services.Fault(resource,reason,message=>Event(message)); }
@@ -237,7 +326,11 @@ internal sealed class EnvironmentSession
                 Event(message, lease.Station, hold.Key, hold.Generation);
             }
         }
-        finally { await lease.DisposeAsync().ConfigureAwait(false); }
+        finally
+        {
+            try { await lease.DisposeAsync().ConfigureAwait(false); }
+            finally { if (!_faultCleanup.IsEmpty) await Task.WhenAll(_faultCleanup).ConfigureAwait(false); }
+        }
     }
 
     internal async Task<IAsyncDisposable?> Acquire(string station, IEnumerable<ResourceBinding> requested, CancellationToken token)
@@ -278,11 +371,33 @@ internal sealed class EnvironmentSession
     {
         var binding = _bindings[hold.Key];
         var rule = binding.Rule;
-        bool passive = binding.Extension && _env.Segmented;
-        Event(passive ? "只读设备交接，禁止复位" : "正在确认关断", station ?? "", hold.Key, hold.Generation);
+        bool segmented = binding.Extension && _env.Segmented;
+        if (segmented && binding.Port.Access == InstrumentAccess.Exclusive)
+        {
+            // The resource stays in Cleaning until the transport confirms every register.
+            // Cancellation of the DUT must not cancel its independent cleanup budget.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var gate = _communication.GetOrAdd(binding.Port.Resource, _ => new(1,1));
+            await gate.WaitAsync(timeout.Token).ConfigureAwait(false);
+            try
+            {
+                if (Status(hold.Key).State != TestEnvironmentResourceState.Cleaning)
+                    throw new InvalidOperationException("设备已隔离，不能继续交接。");
+                if (_restorations.TryRemove(hold.Key, out var restore))
+                {
+                    if (restore.Station != station || restore.Generation != hold.Generation)
+                        throw new InvalidOperationException("恢复动作不属于当前工位和占用代次。");
+                    var verified = await restore.Verify(timeout.Token).ConfigureAwait(false);
+                    Event("恢复回读已确认 " + verified, station, hold.Key, hold.Generation);
+                }
+                else Event("未写入配置，免复位", station ?? "", hold.Key, hold.Generation);
+            }
+            finally { gate.Release(); }
+        }
+        else Event(segmented ? "未写入配置，免复位" : "正在确认关断", station ?? "", hold.Key, hold.Generation);
         if (rule.CleanupDelayMs > 0) await Task.Delay(rule.CleanupDelayMs).ConfigureAwait(false);
         if (rule.RefuseCleanup) return false;
-        if (!passive)
+        if (!segmented)
         {
             _values[hold.Key] = 0;
             if (_values[hold.Key] != 0) return false;
@@ -292,10 +407,16 @@ internal sealed class EnvironmentSession
         return true;
     }
 
-    private Task Closing()
+    private async Task Closing()
     {
-        Actions(_env.Close);
-        return Task.CompletedTask;
+        IDeviceBatch? devices;
+        lock(_deviceGate) { _closingDevices=true; devices=_devices; }
+        try
+        {
+            await Task.WhenAll(_faultCleanup).ConfigureAwait(false);
+            Actions(_env.Close);
+        }
+        finally { if (devices!=null) await devices.DisposeAsync().ConfigureAwait(false); }
     }
 
     internal void Close()

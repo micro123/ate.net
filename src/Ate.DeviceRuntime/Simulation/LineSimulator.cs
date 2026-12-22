@@ -9,7 +9,7 @@ using SimpleSharp.TestEngine.Communication;
 
 namespace Ate.Simulation;
 
-// One physical simulation per bound resource. Selection happens under the station's whole-run lease.
+// Selection and handover are serialized under the station's resource lease.
 internal sealed class LineSimulator
 {
     private readonly Dictionary<string, double> _values = new();
@@ -17,6 +17,8 @@ internal sealed class LineSimulator
     internal ModelCapabilities? Model { get; }
     private string? _station;
     private bool _uncertain;
+    private readonly bool _refuseRestore;
+    internal bool Restoring { get; set; }
     internal long Generation { get; private set; }
     internal bool Enabled { get; private set; }
     internal string Id { get; } = "line-" + Guid.NewGuid().ToString("N");
@@ -29,6 +31,7 @@ internal sealed class LineSimulator
     internal LineSimulator(LineDefinition definition, SimulationLink link, DriverMonitor? monitor, PeriodicWave[]? waves)
     {
         Definition = definition;
+        _refuseRestore = link.Fault == "restore";
         Model = definition.Domain.Capabilities(link);
         _waves = monitor == null ? waves ?? [] : null;
         Reset();
@@ -100,7 +103,7 @@ internal sealed class LineSimulator
                 double value = Definition.DecodeValue(action, text, Model);
                 if (Definition.IsSlot(action) && value != 0 && _waves != null && !_waves.Any(w => w.Slot == value))
                     throw new IOException("波形槽未绑定。");
-                _values[action.Register!] = value;
+                if (!Restoring || !_refuseRestore) _values[action.Register!] = value;
                 break;
         }
         return Encoding.ASCII.GetBytes(Payload(action) + "\n");
@@ -119,6 +122,49 @@ internal sealed class LinePolicy(IByteExchangeService wire, LineSimulator simula
     public Task<TestDeviceIdentity> IdentifyAsync(CancellationToken token) => Task.FromResult(
         new TestDeviceIdentity(simulator.Id, _definition.Identity.Id, _definition.Actions.Select(a => a.Name).ToHashSet(), true));
     public Task<bool> VerifySafeStateAsync(CancellationToken token) => Task.FromResult(simulator.Safe);
+
+    internal async Task RestoreAsync(DeviceLeaseCapabilities grant, CancellationToken token)
+    {
+        if (simulator.Isolated) throw new IOException("设备通信失步，禁止交接。");
+        var registers=grant.Restore;
+        simulator.Restoring = true;
+        try
+        {
+            async Task ConfirmOff(DeviceOutputControl output)
+            {
+                var status = _definition.Method(output.Status);
+                var reply = await wire.ExchangeAsync(Encoding.ASCII.GetBytes(status.Command+"\n"),simulator.ReplyLength(status),token);
+                if (Encoding.ASCII.GetString(reply)!=_definition.OffCode+"\n")
+                    throw new IOException("未确认设备输出关闭，禁止交接。");
+            }
+            if (grant.Output is {} control)
+            {
+                var disable=_definition.Method(control.Disable);
+                var ack=await wire.ExchangeAsync(Encoding.ASCII.GetBytes(disable.Command+"\n"),1,token);
+                if (ack.Length!=1 || ack[0]!=10) throw new IOException("关断命令未确认。");
+                await ConfirmOff(control);
+            }
+            if (!simulator.Safe) throw new IOException("设备状态未确认，禁止交接。");
+            foreach (var r in registers)
+            {
+                var write = _definition.Method(r.Write);
+                var text = write.Command + _definition.EncodeValue(write, r.Initial, simulator.Model);
+                var ack = await wire.ExchangeAsync(Encoding.ASCII.GetBytes(text + "\n"), 1, token);
+                if (ack.Length != 1 || ack[0] != 10) throw new IOException("恢复命令未确认。");
+            }
+            foreach (var r in registers)
+            {
+                var read = _definition.Method(r.Read);
+                var reply = await wire.ExchangeAsync(Encoding.ASCII.GetBytes(read.Command + "\n"), simulator.ReplyLength(read), token);
+                if (reply.Length < 2 || reply[^1] != 10 ||
+                    _definition.DecodeValue(read, Encoding.ASCII.GetString(reply, 0, reply.Length - 1), simulator.Model) != r.Initial)
+                    throw new IOException($"恢复回读不符 {r.Read}，禁止交接。");
+            }
+            if (grant.Output is {} final && !registers.IsEmpty) await ConfirmOff(final);
+        }
+        catch { simulator.Isolate(); throw; }
+        finally { simulator.Restoring = false; }
+    }
 
     public async Task<JsonElement> InvokeAsync(TestDeviceOperation op, int sequence, string alias, string method,
         JsonElement arguments, CancellationToken token)

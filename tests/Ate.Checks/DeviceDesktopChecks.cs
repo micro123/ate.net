@@ -84,6 +84,16 @@ internal static partial class StationChecks
         Use("Inspector", "启用此扩展");
         Use("Inspector", "检查当前工程");
         Check(desk.Status.Contains("均可执行"), desk.Status);
+        file = Path.Combine(root,"range.ateext");
+        var range = DriverPackage.Create(DriverDraft.New(ExampleType("range-meter").Domain).Check(), requestLeases:true);
+        range.Save(file);
+        Use("Tools", "安装驱动包…");
+        Grant(2);
+        Check(store.Read().Find(range.Driver.Digest).LeaseGrant == DeviceAudience.None,desk.Status);
+        Use("Inspector","核准所选范围分时");
+        Check(store.Read().Find(range.Driver.Digest).LeaseGrant == DeviceAudience.Both,desk.Status);
+        Use("Inspector","撤销分时权限");
+        Check(store.Read().Find(range.Driver.Digest) is { Grant: DeviceAudience.Both, LeaseGrant:DeviceAudience.None },desk.Status);
         Console.WriteLine("Studio local extension manager · install, enable, switch, rollback, revoke, remove and diagnose passed");
     }
 

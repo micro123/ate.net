@@ -2,6 +2,8 @@
 
 支持 [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) 的独立客户端可以按 URL 接入。Studio 启动并管理可选的 `Ate.Studio.Mcp.Http` 进程。默认不监听端口。客户端也可以继续用 stdio 启动 `Ate.Studio.Mcp`。两种方式共用[工具定义](../src/Ate.Studio.Mcp/StudioTools.cs)、[工作流参数](../src/Ate.Studio.Mcp/WorkflowSchema.cs)和 [Studio 授权检查](../src/Ate.Studio/Collaboration/StudioShare.cs)。
 
+查看测试程序的资源或提议调整占用块时，请从已打开的工程进入[测试程序的资源与占用块](studio-mcp-workflow.md#测试程序的资源与占用块)，使用单独授权和临时令牌。下述一键启动只开放工作流工具。
+
 ## 一键启动工作流
 
 1. 在 Studio 空白页点 **新建并启动 MCP**。工具栏的 **启动 MCP** 和「文件」菜单的「新建工作流并启动本机 MCP」也可使用。Studio 新建采用「标准与规格书」模板的空白工作流，不加载工程、来源或草稿。自选模板可在「文件」菜单的「测试工作流」中点「新建并启动 MCP」。已有工作流请点「继续工作流」，选好记录后，在「标准来源」或「MCP 工具」点「启动本机 MCP」。

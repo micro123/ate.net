@@ -257,9 +257,9 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
                 .Select(a => new { a.Name, a.Title, a.Kind, a.Register })
         };
         return new(Title, new InstrumentExtension(contract), contract, new("transport", CommunicationServices.Bytes),
-            ["JavaScript"], ["uart"], ["none", "late", "malformed", "stuckon"], primitives, Find("off") != null ? Cleanup : null)
+            ["JavaScript"], ["uart"], ["none", "late", "malformed", "stuckon", "restore"], primitives, Find("off") != null ? Cleanup : null)
         {
-            Definition = Encode(), ReaderVersion = Series ? 6 : 5,
+            Definition = Encode(), ReaderVersion = Series ? 6 : 5, ApproveLeases = LeaseContract,
             Family = Models == null ? null : Family(), MaxWaveSlot = MaxSlot,
             ContractDigest = Waveform == null && Registers.All(r => r.Options == null) ? PluginPackage.Hash(signature) :
                 PluginPackage.Hash(new { signature, Slot = Waveform?.Register,
@@ -267,6 +267,27 @@ internal sealed record LineDefinition(string Id, int Version, string Title, Line
                         .Select(r => new { r.Name, Values = r.Options!.OrderBy(o => o.Value) }) }),
             TemplateName = Id, ServiceHelp = "transport.exchange(command)    虚拟 UART · ASCII + LF · 每个动作一次"
         };
+    }
+
+    private DeviceLeaseCapabilities? LeaseContract(DeviceDriver driver, SimulationLink link)
+    {
+        // Derive the complete method set from the frozen type. The package requests review,
+        // it cannot choose a subset of the registers which the host must restore.
+        if (!driver.RequestLeases || driver.Language != "JavaScript" || driver.Definition != Encode() ||
+            Series || Sine != null || link.Model != null || Actions.Any(a => a.Kind is not ("read" or "write" or "on" or "off" or "status")) ||
+            driver.Source != Generate()) return null;
+        var writes = Actions.Where(a => a.Kind == "write").ToArray();
+        if (writes.DistinctBy(a => a.Register).Count() != writes.Length) return null;
+        var restore = new List<DeviceRegisterRestore>();
+        foreach (var write in writes)
+        {
+            var reads = Actions.Where(a => a.Kind == "read" && a.Register == write.Register).ToArray();
+            if (reads.Length != 1) return null;
+            restore.Add(new(write.Name, reads[0].Name, Register(write.Register!).Initial));
+        }
+        var output = Find("on") is {} enable ? new DeviceOutputControl(enable.Name,Find("off")!.Name,Find("status")!.Name) : null;
+        return new(restore.Count == 0 && output == null ? DeviceLeaseScope.Operation | DeviceLeaseScope.Item : DeviceLeaseScope.Item,
+            [..Actions.Where(a => a.Kind == "read").Select(a => a.Name)]) { Restore = [..restore], Output=output };
     }
 
     internal string Generate()

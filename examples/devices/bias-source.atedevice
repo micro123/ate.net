@@ -1,0 +1,17 @@
+{
+  "Id": "bias-source",
+  "Version": 1,
+  "Title": "可关断偏置源",
+  "Registers": [
+    { "Name": "bias", "Unit": "V", "Minimum": 0, "Maximum": 10, "Initial": 0 }
+  ],
+  "Actions": [
+    { "Name": "setBias", "Title": "设置偏置", "Kind": "write", "Command": "BIAS=", "Register": "bias" },
+    { "Name": "readBias", "Title": "回读偏置", "Kind": "read", "Command": "BIAS?", "Register": "bias" },
+    { "Name": "enable", "Title": "开启输出", "Kind": "on", "Command": "ON" },
+    { "Name": "disable", "Title": "关闭输出", "Kind": "off", "Command": "OFF" },
+    { "Name": "readOutput", "Title": "确认输出状态", "Kind": "status", "Command": "STATE?" }
+  ],
+  "OffCode": "0",
+  "OnCode": "1"
+}

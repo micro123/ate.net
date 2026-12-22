@@ -32,6 +32,31 @@ internal static class ModuleExample
         return new TestProgram(env, new("测量", [], [ProgramStep.Call("sample", "采集", "Sense")], [], []), [item]).Apply(basis);
     }
 
+    internal static VisualProject OutputBlocks()
+    {
+        var basis = new VisualProject("OutputBlocks",[])
+        {
+            FaultStation="", Specs=[new("工作电压","V",4.9,5.1),new("无输出","V",0,0)],
+            DeviceRoles=[Role(Source,"supply","tcp"),Role(Load,"load","uart"),Role(Meter,"dmm","tcp")]
+        };
+        var item=new ItemMethod("Cycle","上电测量与关断复核",[
+            new(Source.Primitives[0].Block("setV","supply") with { Value=5 }),
+            new(Source.Primitives[1].Block("enable","supply")),
+            new(Load.Primitives[0].Block("setI","load") with { Value=1 }),
+            new(Load.Primitives[1].Block("apply","load")),
+            new(Meter.Primitives[0].Block("read","dmm")),
+            new(new("judge",BlockKind.Check,"工作点",Input:"read",Unit:"V",Spec:"工作电压")),
+            new(Source.Primitives[2].Block("supplyOff","supply")),
+            new(Load.Primitives[2].Block("loadOff","load")),
+            new(Meter.Primitives[0].Block("zero","dmm")),
+            new(new("verify",BlockKind.Check,"关断复核",Input:"zero",Unit:"V",Spec:"无输出"))
+        ],[],[new("v",Unit:"V",Initial:"N.read")],[],[],[],[]);
+        item=item.ArrangeDevices("power setV read\ncheck supplyOff zero");
+        var env=TestEnvironment.Empty with { Segmented=true,
+            Resources=[new("supply",ResourceLifetime.Item),new("load",ResourceLifetime.Item),new("dmm",ResourceLifetime.Item)] };
+        return new TestProgram(env,new("分段测试",[],[ProgramStep.Call("cycle","上电测试","Cycle")],[],[]),[item]).Apply(basis);
+    }
+
     internal static VisualProject Panel() => new("DcPanel",
     [
         PanelActions.Make("launch", PanelOperation.Launch),

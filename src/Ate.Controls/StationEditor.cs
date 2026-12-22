@@ -201,7 +201,7 @@ public sealed partial class StationEditor : ContainerControl
     private static string FaultLabel(string fault) => fault switch
     {
         "none" => "正常", "identity" => "身份不符", "late" => "延迟应答", "disconnect" => "断开连接",
-        "malformed" => "无效读数", "stuckon" => "关断失效", "lostenable" => "开启后失联",
+        "malformed" => "无效读数", "stuckon" => "关断失效", "lostenable" => "开启后失联", "restore" => "拒绝交接恢复",
         "crc" => "校验错误", "short" => "响应截断", _ => fault
     };
 

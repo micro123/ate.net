@@ -24,6 +24,7 @@ internal sealed partial class DriverWorkspace
     private readonly TextBlock _signature = Hint(), _inputTitle = Hint(), _services = Hint(), _caption = Hint(),
         _status = Hint(), _log = Hint(), _traceTitle = Hint();
     private readonly Panel _settings = new() {Spacing=8};
+    private readonly CheckBox _leases = new() { Name = "RequestLeases", AccessibleName = "打包时申请分时", Width = 24 };
     private readonly Border _fields = new() { Visible = false };
     private Func<TestValue>? _readFields;
     private readonly ScriptEditor _editor = new() { Name = "DeviceScript", AccessibleName = "JavaScript 设备驱动" };
@@ -81,7 +82,7 @@ internal sealed partial class DriverWorkspace
             Status($"静态检查通过    当前可用 {_available.Length} 个方法    执行时核对返回类型和通信结果");
         }), ActionButton("打包…", "PackDriver", () =>
         {
-            var package = DriverPackage.Create(Snapshot().Check());
+            var package = DriverPackage.Create(Snapshot().Check(), _leases.IsChecked);
             if (choose(DriverFile.Pack, package.Driver.Id + "-" + package.Driver.Version) is not { } path) return;
             package.Save(path);
             Status("已生成 " + Path.GetFileName(path) + "    请在「设备扩展管理」安装并授权。");
@@ -99,6 +100,8 @@ internal sealed partial class DriverWorkspace
             })));
         Row("驱动标识", _id);
         Row("版本", _version);
+        _settings.Add(StudioUi.Columns("28,*", _leases, StudioUi.Text("打包时申请分时",14,StudioUi.Body)));
+        _leases.ToolTipText = "仅供生成的读写寄存器驱动。每个可写字段须有唯一回读方法，安装后需单独核准。";
         StudioUi.Section(_settings,"into","方法调试");
         Row("型号", _model);
         _signature.FontSize=13;
@@ -214,7 +217,8 @@ internal sealed partial class DriverWorkspace
         "none" => "正常", "identity" => "身份不符", "late" => "延迟 500 ms",
         "disconnect" => "测量断连", "malformed" => "无效读数", "stuckon" => "拒绝关闭",
         "lostenable" => "开启后断连", "crc" or "checksum" => "校验错误", "short" => "帧截断",
-        "length" => "长度不符", "address" => "地址不符", "transaction" => "事务号不符", _ => value
+        "length" => "长度不符", "address" => "地址不符", "transaction" => "事务号不符",
+        "restore" => "拒绝交接恢复", _ => value
     };
 
     internal void Load(DriverDraft draft)
@@ -234,6 +238,8 @@ internal sealed partial class DriverWorkspace
                     d.Title + " · v" + d.Contract.Identity.Version).ToArray();
             }
             _domain = _interfaces[index];
+            _leases.IsChecked = false;
+            _leases.IsEnabled = domain.Definition != null;
             if (_contract.SelectedIndex != index) _contract.SelectedIndex = index;
             _id.Text = draft.Id;
             _version.Text = draft.Release;

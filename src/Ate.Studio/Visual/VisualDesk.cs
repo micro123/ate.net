@@ -457,6 +457,7 @@ public sealed partial class VisualDesk
             list.Add(Section("设备工程"),
                 Row("直流模块 · 环境与参数化测试项",()=>Guard(LoadProgramExample)),
                 Row("温度与电压 · 分时采集",()=>Guard(()=>OpenProgramExample(ModuleExample.Sensors()))),
+                Row("上电与关断 · 设备占用块",()=>Guard(()=>OpenProgramExample(ModuleExample.OutputBlocks()))),
                 Row("直流模块 · 四设备负载扫描", () => Guard(() => NewDeviceProject(ModuleExample.Create()))),
                 joint,
                 Row("空白设备工程", () => Guard(() =>

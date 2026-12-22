@@ -168,7 +168,24 @@ public sealed partial class VisualDesk
                 TryItem(trial);
             }),true));
         }
-        else ProgramSteps(program,item.Body,tools,list,props,(v,key)=>Save(item with {Body=v},key),false);
+        else
+        {
+            if (item.Library==null)
+            {
+                tools.Add(ProgramButton("设备占用块…",()=>
+                {
+                    var panel=NewInspector();
+                    panel.Add(Section("连续设备占用"),Hint("启用分段后，每行填写一个占用块。系统按块整组申请，块尾关断和回读，块间可交给其他工位。"),
+                        Hint("范围要覆盖全部短时仪器，不能嵌套。清空范围可恢复按原策略申请。"));
+                    var ranges=Multi(panel,"块编号 首步编号 末步编号",item.DeviceRanges(),108);
+                    panel.Add(ProgramButton("应用占用范围",()=>Save(item.ArrangeDevices(ranges.Text),"")),
+                        Section("步骤编号 · 不含块标题"));
+                    foreach(var step in item.Body.Where(p=>!p.DeviceScope))
+                        panel.Add(Hint(step.Node.Id+"    "+step.Node.Title+"    "+step.Node.Device));
+                }));
+            }
+            ProgramSteps(program,item.Body,tools,list,props,(v,key)=>Save(item with {Body=v},key),false);
+        }
     }
     private void TryItem(VisualProject trial)
     {
@@ -241,7 +258,7 @@ public sealed partial class VisualDesk
         foreach(var step in steps)
         {
             var b=step.Node;
-            var label=(b.Disabled?"[停用] ":"")+(b.Parent==""?"":"↳ ")+b.Title;
+            var label=(b.Disabled?"[停用] ":"")+(b.Parent==""?"":"↳ ")+(step.DeviceScope?"占用 · "+b.Id:b.Title);
             string detail=step.Method=="" ? step.Target!=""?step.Target:step.Expression!=""?step.Expression:Summary(b) :
                 string.Join("  ",step.Arguments?.Select(x=>x.Key+"="+x.Value)??[]);
             var select=ProgramButton(label,()=>{_programKey=b.Id;Refresh();},_programKey==b.Id);
@@ -256,6 +273,11 @@ public sealed partial class VisualDesk
         var node=selected.Node;
         void Apply(ProgramStep update)=>save([..steps.Select((s,i)=>i==index?update:s)],update.Node.Id);
         props.Add(Section("步骤属性 · "+node.Id));
+        if(selected.DeviceScope)
+        {
+            props.Add(Hint("设备占用块在首步前申请设备，末步后自动交还。通过工具箱的「设备占用块…」调整范围或移除分组。"));
+            return;
+        }
         var title=Field(props,"名称",node.Title);
         var parent=cleanup?null:Field(props,"上级容器编号",node.Parent);
         var disabled=cleanup?null:Toggle(props,"停用本步",node.Disabled);

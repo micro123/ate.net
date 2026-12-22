@@ -28,6 +28,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
     private readonly BoundDevice[] _bindings;
     private readonly Dictionary<(string Station, string Role), BoundDevice> _map;
     private IDeviceBatch? _batch;
+    private bool _borrowed;
     internal ITestEngineExtension[] Providers => _batch?.Providers ?? [];
 
     private DeviceExecution(BoundDevice[] bindings)
@@ -103,24 +104,42 @@ internal sealed class DeviceExecution : IAsyncDisposable
         var disabled = project.DisabledSteps();
         var active = project.Blocks.Where(b => b.Kind == BlockKind.Device && !disabled.Contains(b.Id))
             .Select(b => b.Device).ToHashSet();
-        var bindings = Bind(project, plan, stations.Select(s => s.Id)).Where(b => active.Contains(b.Role)).ToArray();
+        var bindings = Bind(project, plan, project.Program?.Environment.Segmented==true ? plan.Ids : stations.Select(s => s.Id))
+            .Where(b => active.Contains(b.Role)).ToArray();
         DeviceHost.Current.CheckBindings(roles, active);
-        DeviceHost.Current.Authorize(roles.Select(r => r.Driver).Distinct().ToArray());
+        DeviceHost.Current.Authorize(roles.Select(r => r.Driver).Distinct().ToArray(), project.Program?.Environment.Segmented == true);
         return new(bindings);
     }
 
-    internal async Task OpenAsync(CancellationToken token, bool environmentLeases=false)
+    internal async Task OpenAsync(CancellationToken token, EnvironmentSession? environment=null)
     {
         // Segmented mode is reserved by the environment for its whole lifetime.
         // Per-operation and per-item grants come from that environment, including across batches.
-        if (!environmentLeases)
+        if (environment==null)
             foreach (var device in _bindings.DistinctBy(d => d.Id).OrderBy(d => d.Resource, StringComparer.OrdinalIgnoreCase))
                 _leases.Add(await VirtualLease.EnterAsync(device.Resource, token).ConfigureAwait(false));
         token.ThrowIfCancellationRequested();
-        _batch = DeviceHost.Current.Prepare(_bindings);
+        _borrowed = environment!=null;
+        _batch = environment?.Devices(_bindings) ?? DeviceHost.Current.Prepare(_bindings);
     }
 
-    internal Task ConnectAsync(TestEngineHost host, CancellationToken token) => _batch!.ConnectAsync(host, token);
+    internal Task ConnectAsync(TestEngineHost host, CancellationToken token, StationInput[] stations) =>
+        _batch!.ConnectAsync(host, token, stations.Select(s=>s.Id).ToHashSet());
+
+    internal Func<CancellationToken, Task<string>>? Restoration(string station, Block block)
+    {
+        var device = _map[(station, block.Device)];
+        var grant = device.Driver.Domain.Leases(device.Driver, device.Link)
+            ?? throw new InvalidDataException("分时交接声明缺失。");
+        if (grant.Output==null && !grant.Restore.Any(r => r.Write == block.Action!.Method)) return null;
+        return async token =>
+        {
+            await _batch!.RestoreAsync(device, grant, token).ConfigureAwait(false);
+            var result=grant.Restore.Select(r => FormattableString.Invariant($"{r.Read}={r.Initial:R}"));
+            if (grant.Output is {} output) result=result.Prepend(output.Status+"=OFF");
+            return string.Join("、",result);
+        };
+    }
 
     internal TestDeviceRole[] Station(string station) =>
         _bindings.Where(b => b.Station == station).Select(b => new TestDeviceRole(b.Role, b.Id)).ToArray();
@@ -151,8 +170,9 @@ internal sealed class DeviceExecution : IAsyncDisposable
         model?.Check(primitive.Method.Name, primitive.Input == null ? null : argument);
         if (primitive.Input != null) evidence["deviceInput"] = TestValue.Numeric(argument);
         if (block.Settings != null) evidence["deviceArguments"] = block.Settings;
-        // Device blocks are sequential. A run retains all leases through the last registered callback.
-        if (primitive.Protect && protectedRoles.Add(block.Device))
+        // Segmented programs register protection with the environment before entering this method.
+        // Whole-run protection keeps using the engine callback.
+        if (!_borrowed && primitive.Protect && protectedRoles.Add(block.Device))
             await context.RegisterCleanupAsync("safe-" + device.Id,
                 (cleanup, ct) => domain.Cleanup!(block.Device, cleanup, ct), maximumDeviceOperations: 2);
         var binding = context.DeviceBinding(block.Device);
@@ -190,7 +210,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        try { if (_batch != null) await _batch.DisposeAsync().ConfigureAwait(false); }
+        try { if (!_borrowed && _batch != null) await _batch.DisposeAsync().ConfigureAwait(false); }
         finally
         {
             for (int i = _leases.Count - 1; i >= 0; --i) _leases[i].Dispose();

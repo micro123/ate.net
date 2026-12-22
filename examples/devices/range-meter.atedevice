@@ -1,0 +1,14 @@
+{
+  "Id": "range-meter",
+  "Version": 1,
+  "Title": "可调量程采集盒",
+  "Registers": [
+    { "Name": "range", "Unit": "V", "Minimum": 1, "Maximum": 30, "Initial": 10 },
+    { "Name": "voltage", "Unit": "V", "Minimum": 0, "Maximum": 30, "Initial": 2.48, "Decimals": 2 }
+  ],
+  "Actions": [
+    { "Name": "readRange", "Title": "回读量程", "Kind": "read", "Command": "RANGE?", "Register": "range" },
+    { "Name": "setRange", "Title": "设置量程", "Kind": "write", "Command": "RANGE=", "Register": "range" },
+    { "Name": "readVoltage", "Title": "测量电压", "Kind": "read", "Command": "VOLT?", "Register": "voltage" }
+  ]
+}

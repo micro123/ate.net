@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Ate.Devices;
 using Ate.Scripts;
 using SimpleSharp.TestEngine;
@@ -7,6 +8,8 @@ namespace Ate.Extensions;
 
 internal sealed record DriverInstall(DriverPackage Package, DeviceAudience Grant)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public DeviceAudience LeaseGrant { get; init; }
     internal DeviceDriver Driver => Package.Driver;
 }
 internal sealed record DriverSelection(string Id, string Active, string? Previous);
@@ -30,7 +33,8 @@ internal sealed record DeviceCatalog(DriverInstall[] Installed, DriverSelection[
         var versions = new HashSet<(string, string)>();
         foreach (var entry in Installed)
         {
-            if (entry?.Package == null || !Enum.IsDefined(entry.Grant))
+            if (entry?.Package?.Driver == null || !Enum.IsDefined(entry.Grant) || !Enum.IsDefined(entry.LeaseGrant) ||
+                !entry.Grant.HasFlag(entry.LeaseGrant) || entry.LeaseGrant != DeviceAudience.None && !entry.Driver.RequestLeases)
                 throw new InvalidDataException("本机设备扩展记录无效。");
             entry.Package.Check();
             if (!versions.Add((entry.Driver.Id, entry.Driver.Version)))
@@ -51,7 +55,7 @@ internal sealed record DeviceCatalog(DriverInstall[] Installed, DriverSelection[
                 throw new InvalidDataException($"驱动 {driver.Id} 所需扩展 {requirement.Id} v{requirement.Version} 已停用。");
     }
 
-    internal void Authorize(DeviceDriver driver, DeviceAudience audience)
+    internal void Authorize(DeviceDriver driver, DeviceAudience audience, bool segmented = false)
     {
         driver.Validate();
         CheckModules(driver);
@@ -59,6 +63,8 @@ internal sealed record DeviceCatalog(DriverInstall[] Installed, DriverSelection[
         if (audience is not (DeviceAudience.Studio or DeviceAudience.Runner) || !Active(driver) ||
             Find(driver.Digest) is not { } installation || installation.Driver != driver || !installation.Grant.HasFlag(audience))
             throw new InvalidDataException($"本机未授权 {audience} 使用 {driver.Id}@{driver.Version} 的确切内容。");
+        if (segmented && !installation.LeaseGrant.HasFlag(audience))
+            throw new InvalidDataException($"本机未核准 {audience} 分时使用 {driver.Id}@{driver.Version}。");
     }
 
     internal DeviceDriver[] Available(DeviceAudience audience) => Installed
@@ -89,8 +95,19 @@ internal sealed record DeviceCatalog(DriverInstall[] Installed, DriverSelection[
         return this with
         {
             Selected = [..Selected.Where(s => s.Id != item.Driver.Id), selection],
-            Installed = Installed.Select(entry => entry == item ? entry with { Grant = grant } : entry).ToArray()
+            Installed = Installed.Select(entry => entry == item ? entry with
+                { Grant = grant, LeaseGrant = entry.LeaseGrant & grant } : entry).ToArray()
         };
+    }
+
+    internal DeviceCatalog GrantLeases(string digest, DeviceAudience audience)
+    {
+        var item = Find(digest);
+        if (!Enum.IsDefined(audience) || audience != DeviceAudience.None &&
+            (!Active(item.Driver) || !item.Driver.RequestLeases || !item.Grant.HasFlag(audience)))
+            throw new InvalidDataException("请先启用申请分时的确切版本，分时权限不能超出运行权限。");
+        if (audience != DeviceAudience.None) { item.Package.Check(); CheckModules(item.Driver); }
+        return this with { Installed = Installed.Select(e => e == item ? e with { LeaseGrant = audience } : e).ToArray() };
     }
 
     internal DeviceCatalog Rollback(string active)
@@ -106,7 +123,8 @@ internal sealed record DeviceCatalog(DriverInstall[] Installed, DriverSelection[
     internal DeviceCatalog Disable(string digest)
     {
         var item = Find(digest);
-        return this with { Installed = Installed.Select(e => e == item ? e with { Grant = DeviceAudience.None } : e).ToArray() };
+        return this with { Installed = Installed.Select(e => e == item ? e with
+            { Grant = DeviceAudience.None, LeaseGrant = DeviceAudience.None } : e).ToArray() };
     }
 
     internal DeviceCatalog Remove(string digest)

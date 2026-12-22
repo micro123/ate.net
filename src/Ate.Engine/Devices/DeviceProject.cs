@@ -14,6 +14,8 @@ public sealed record DeviceDriver(string Id, string Version, string Language, Te
     // The canonical declaration is a value, independent of which version happens to be installed.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Definition { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequestLeases { get; init; }
     internal DeviceDomain Domain => DeviceHost.Current.Describe(Interface, Definition);
 
     internal DeviceDriver Seal() => this with { Digest = PluginPackage.Hash(this with { Digest = "" }) };
@@ -25,6 +27,8 @@ public sealed record DeviceDriver(string Id, string Version, string Language, Te
             (Language == "C#" ? Source.Length != 0 : string.IsNullOrWhiteSpace(Source)) || Digest != Seal().Digest)
             throw new InvalidDataException("设备驱动标识、版本、源代码或内容摘要无效。");
         var domain = Domain;
+        if (RequestLeases && (Definition == null || domain.Leases(this, domain.DefaultLink) == null))
+            throw new InvalidDataException("该驱动不能申请分时占用，请检查类型、恢复动作和生成的脚本。");
         if (domain.Extension.Identity != Extension || domain.Service != Service || !domain.Languages.Contains(Language))
             throw new InvalidDataException($"驱动 {Id} 的扩展、协议或接口版本与宿主不匹配。");
         if (Language == "JavaScript")
@@ -115,6 +119,8 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
 {
     // Never deserialize authority from a driver, project or station mapping.
     internal Func<DeviceDriver, SimulationLink, DeviceLeaseCapabilities?>? ApproveLeases { get; init; }
+    internal bool ReadsOutputCircuit { get; init; }
+    internal bool DrivesOutputCircuit { get; init; }
 
     internal DeviceLeaseCapabilities? Leases(DeviceDriver driver, SimulationLink link)
     {
@@ -123,11 +129,27 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
         if (grant == null) return null;
         grant.Validate();
         var available = Available(link);
-        if (Cleanup != null || driver.Interface != Contract.Identity ||
+        if ((Cleanup != null) != (grant.Output != null) || driver.Interface != Contract.Identity ||
             grant.PassiveReads.Any(name => !available.Any(p => p.Method.Name == name) ||
                 available.Any(p => p.Method.Name == name && (p.Protect || p.SafeCleanup ||
                     p.Method.Inputs.Count != 0 || p.Method.Outputs.Count == 0))))
             throw new InvalidDataException($"{Title} 的分时声明与型号、方法或保护动作冲突。");
+        if (grant.Output is {} state &&
+            (!available.Any(p=>p.Method.Name==state.Enable && p.Protect && p.Method.Inputs.Count==0) ||
+             !available.Any(p=>p.Method.Name==state.Disable && p.SafeCleanup && p.Method.Inputs.Count==0) ||
+             !available.Any(p=>p.Method.Name==state.Status && p.Output!=null && p.Method.Inputs.Count==0) ||
+             state.Setpoint!=null && !available.Any(p=>p.Method.Name==state.Setpoint && p.Protect && p.Input!=null)))
+            throw new InvalidDataException($"{Title} 的持续输出保护动作不完整。");
+        foreach (var restore in grant.Restore)
+        {
+            var write = available.SingleOrDefault(p => p.Method.Name == restore.Write);
+            var read = available.Single(p => p.Method.Name == restore.Read);
+            if (write is not { SafeCleanup:false, Input:{ } input } || write.Protect != (grant.Output!=null) ||
+                write.Method.Outputs.Count != 0 || read.Output is not { } output ||
+                input.Name != output.Name || input.Unit != output.Unit || write.Default != restore.Initial)
+                throw new InvalidDataException($"{Title} 的恢复动作与回读字段不匹配。");
+            write.CheckValue(restore.Initial);
+        }
         return grant;
     }
 
@@ -144,8 +166,12 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
         if (grant == null || !grant.Supports(scope))
             throw new InvalidDataException($"{driver.Id} 未获宿主核准使用该分时范围。");
         foreach (var step in steps)
-            if (!grant.PassiveReads.Contains(Resolve(step.Action).Method.Name))
-                throw new InvalidDataException($"{driver.Id} 的 {step.Title} 未核准为无状态读取。");
+        {
+            var name = Resolve(step.Action).Method.Name;
+            if (!grant.PassiveReads.Contains(name) && !grant.Restore.Any(r => r.Write == name) &&
+                !(grant.Output is {} state && (state.Enable==name || state.Disable==name || state.Status==name || state.Setpoint==name)))
+                throw new InvalidDataException($"{driver.Id} 的 {step.Title} 未获准分时执行。");
+        }
         return grant;
     }
     internal int ReaderVersion { get; init; } = 3;
@@ -188,14 +214,15 @@ internal interface IDeviceRuntime
 {
     DeviceDomain Describe(TestContractId id, string? definition = null);
     void CheckBindings(IReadOnlyList<DeviceRole> roles, IReadOnlySet<string> active);
-    void Authorize(IReadOnlyList<DeviceDriver> drivers);
-    IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices);
+    void Authorize(IReadOnlyList<DeviceDriver> drivers, bool segmented = false);
+    IDeviceBatch Prepare(IReadOnlyList<BoundDevice> devices, EnvironmentSession? environment = null);
 }
 
 internal interface IDeviceBatch : IAsyncDisposable
 {
+    Task RestoreAsync(BoundDevice device, DeviceLeaseCapabilities grant, CancellationToken token);
     ITestEngineExtension[] Providers { get; }
-    Task ConnectAsync(TestEngineHost host, CancellationToken token);
+    Task ConnectAsync(TestEngineHost host, CancellationToken token, IReadOnlySet<string>? stations = null);
     void Select(BoundDevice device);
     DeviceExcitation? Excitation(BoundDevice device);
 }

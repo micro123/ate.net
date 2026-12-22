@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using Ate.Scripts;
+using Ate.Devices;
 using SimpleSharp.TestEngine;
 
 namespace Ate.Visual;
@@ -16,9 +17,12 @@ internal sealed class ValueSpace
     private TestVariableScope _stationValues = new([]);
     private TestVariableScope _localValues = new([]);
     private readonly Dictionary<string,ProgramOp> _ops;
+    private readonly ILookup<(string Call,string? Scope),string> _deviceRoles;
+    private bool _returnSupply, _returnLoad;
     private readonly CancellationToken _cancel;
     private readonly string _station;
     private readonly EnvironmentSession _session;
+    private readonly DeviceExecution? _equipment;
     private readonly ResourceBinding[] _routes;
     private readonly bool _whole;
     private readonly ResourceBinding[] _held;
@@ -41,12 +45,15 @@ internal sealed class ValueSpace
     internal bool Cleaning(string id)=>_ops[id].Phase is ProgramPhase.Cleanup or ProgramPhase.Fault;
     internal bool Setup(string id)=>_ops[id].Phase==ProgramPhase.Setup;
     internal ValueSpace(TestProgram program,ProgramLayout layout,StationInput input,StationPlan plan,
-        EnvironmentSession session,ConcurrentDictionary<string,double> numbers,CancellationToken cancel)
+        EnvironmentSession session,ConcurrentDictionary<string,double> numbers,CancellationToken cancel,DeviceExecution? equipment=null)
     {
+        _equipment=equipment;
         _session=session;
         _program=program;
         _types=ProgramRules.Symbols(program.Environment);
         _ops=layout.Operations;
+        _deviceRoles=layout.Blocks.Where(b=>_ops[b.Id] is {Edge:Boundary.None,Call:not null} && StationPlan.Role(b)!=null)
+            .ToLookup(b=>(_ops[b.Id].Call!.Node.Id,_ops[b.Id].Scope),b=>StationPlan.Role(b)!);
         _station=input.Id;
         _routes=session.Routes[_station];
         _whole=!program.Environment.Segmented && _routes.Any(r=>r.Rule.Lifetime is ResourceLifetime.Run or ResourceLifetime.Shared);
@@ -229,15 +236,19 @@ internal sealed class ValueSpace
             _localValues = Init(method.Locals,"L.",[],Read);
             foreach(var d in method.Locals) _changes.Add("L."+d.Id+" = "+Format(_localValues.TryRead("L."+d.Id, out var local) ? Scalar(local!) : null,d));
         }
-        if(!_whole)
+        if(!_whole && !method.Body.Any(p=>p.DeviceScope))
         {
-            var roles=method.Body.Select(p=>p.Node.Device!="" ? call.Roles?.GetValueOrDefault(p.Node.Device,p.Node.Device)??p.Node.Device :
-                "#p__"+id.Length+"_"+id+"_"+p.Node.Id).ToHashSet();
-            var used=_short.Where(r=>roles.Contains(r.Rule.Role)).ToArray();
-            var groups=used.Select(r=>r.Rule.Group).Where(group=>group!="").ToHashSet();
-            if(used.Any(r=>r.Rule.Lifetime==ResourceLifetime.Item) || groups.Count>0)
-                _item=await _session.Acquire(_station,_short.Where(r=>roles.Contains(r.Rule.Role)||groups.Contains(r.Rule.Group)),token);
+            await AcquireDevices(op,token);
         }
+    }
+
+    private async Task AcquireDevices(ProgramOp op,CancellationToken token)
+    {
+        var roles=_deviceRoles[(op.Call!.Node.Id,op.Scope)].ToHashSet();
+        var used=_short.Where(r=>roles.Contains(r.Rule.Role)).ToArray();
+        var groups=used.Select(r=>r.Rule.Group).Where(group=>group!="").ToHashSet();
+        if(op.Edge==Boundary.Acquire || used.Any(r=>r.Rule.Lifetime==ResourceLifetime.Item) || groups.Count>0)
+            _item=await _session.Acquire(_station,_short.Where(r=>roles.Contains(r.Rule.Role)||groups.Contains(r.Rule.Group)),token);
     }
 
     private async Task Return(bool commit,CancellationToken token)
@@ -331,6 +342,18 @@ internal sealed class ValueSpace
         }
         lock(_session.ValuesGate) CheckConstraints();
         if(op.Edge==Boundary.Enter) await Enter(op,invocation,token);
+        if(op.Edge==Boundary.Acquire)
+        {
+            if (_item!=null || _active==null) throw new InvalidOperationException("设备占用块不能嵌套。");
+            await AcquireDevices(op,token);
+            _changes.Add("进入设备占用块 "+op.Scope);
+        }
+        if(op.Edge==Boundary.Release)
+        {
+            var usage=Interlocked.Exchange(ref _item,null);
+            if(usage!=null) await usage.DisposeAsync();
+            _changes.Add("交还设备 "+op.Scope);
+        }
         if(op.Edge==Boundary.Return) await Return(true,token);
         if(op.Edge==Boundary.Done) _done=true;
         return true;
@@ -353,11 +376,22 @@ internal sealed class ValueSpace
         if(!_program.Environment.Segmented) return invoke();
         var route=_short.Single(r=>r.Extension && r.Rule.Role==block.Device);
         _invokedRoles[invocation]=route.Rule.Role;
-        return _session.InvokeAsync(route,_station,invoke,token);
+        return _session.InvokeAsync(route,_station,invoke,token,_equipment!.Restoration(_station,block));
     }
     internal void SetDevice(Block b,double value)
     {
-        if(_routes.FirstOrDefault(r=>r.Rule.Role==StationPlan.Role(b)) is { } route) _session.Set(route,_station,value);
+        if(_routes.FirstOrDefault(r=>r.Rule.Role==StationPlan.Role(b)) is not {} route) return;
+        _session.Set(route,_station,value);
+        bool temporary=_program.Environment.Segmented && route.Rule.Lifetime==ResourceLifetime.Item;
+        if (b.Kind==BlockKind.Supply) _returnSupply=temporary;
+        if (b.Kind==BlockKind.Load) _returnLoad=temporary;
+    }
+    internal void ResetReturnedOutputs(ref double supply,ref double load)
+    {
+        if(_item!=null) return;
+        if(_returnSupply) supply=0;
+        if(_returnLoad) load=0;
+        _returnSupply=_returnLoad=false;
     }
     internal string? After(Block b,TestVerdict verdict,Guid invocation)
     {
@@ -416,7 +450,7 @@ internal sealed class ValueSpace
     {
         var callbacks=run?.Callbacks?.Where(c=>c.Safety==TestCallbackSafety.Unconfirmed).ToArray()??[];
         var roles=run?.Operations?.Where(o=>o.StateKnown==false).Select(o=>o.Role).ToHashSet()??[];
-        // Only segmented, passive calls have a single known route and no deferred device cleanup.
+        // Segmented calls have a known route and environment-managed handover.
         // Missing attribution or uncertain cleanup still requires a conservative station-wide hold.
         bool all=run==null || run.CleanupDurability?.Any(d=>d.UndurableCleanup)==true;
         if (!all && callbacks.Length==0 && roles.Count==0) return;

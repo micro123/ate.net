@@ -86,6 +86,28 @@ internal static partial class VisualChecks
                 s.Outputs.GetValueOrDefault("method")?.Text=="readTemperature" &&
                 s.Outputs["deviceReading"].Fields["temperature"].Number==23.5)),runner+" passive probe evidence");
         }
+        app.Page("产品模板");
+        app.Choose("Board","上电与关断 · 设备占用块");
+        app.Page("测试项库");
+        app.Click(app.Panel("Board").Children.OfType<Grid>().SelectMany(g=>g.Children)
+            .OfType<Button>().Single(b=>b.Text=="测试步骤"));
+        app.Choose("Tools","设备占用块…");
+        var ranges=app.Panel("Inspector").Children.OfType<TextBox>().Single();
+        Check(ranges.Text.Contains("power setV read"),"original blocks");
+        ranges.Text="first setV read\nsecond supplyOff zero";
+        app.Choose("Inspector","应用占用范围");
+        Check(desk.Project.Program!.Items.Single().DeviceRanges().StartsWith("first "),"edit ranges "+desk.Status);
+        app.Button("Publish");
+        Check(desk.Pending.Wait(30000),"output publish timeout");
+        app.Ui.WaitForIdle();
+        var outputPlan=StationProfile.Read("examples/stations/output-blocks-2.atestations") with {Mode=StationMode.Batch};
+        foreach(var runner in new[]{"Ate.Runner","Ate.Runner.Headless"})
+        {
+            var results=StationChecks.DeviceRunner(runner,desk.LastPackage!,outputPlan,Path.Combine(root,"outputs-"+runner))
+                .GetAwaiter().GetResult();
+            Check(results.Length==2 && results.All(r=>r.Run.Steps.Any(s=>
+                s.Outputs.GetValueOrDefault("node")?.Text=="p__5_cycle_first")),runner+" output blocks");
+        }
         Console.WriteLine("Studio program workspace and both Runner processes passed.");
     }
 }

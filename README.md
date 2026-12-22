@@ -4,6 +4,10 @@
 
 在 Studio 的「产品模板 → 温度与电压 · 分时采集」打开[双工位分时示例](docs/extension-roadmap.md#双工位分时示例)，配合[接线配置](examples/stations/sensors-2.atestations)试用共用温度探头和双通道万用表。
 
+自定义虚拟串口设备可参考[申请分时并核准交接](docs/custom-devices.md#申请分时并核准交接)，用可调量程采集盒验证按测试项恢复配置和回读。
+
+在「产品模板 → 上电与关断 · 设备占用块」打开[分段输出示例](docs/extension-roadmap.md#设备占用块与跨批次会话)，使用[两站共用接线](examples/stations/output-blocks-2.atestations)验证自动关断、测量和提前交接。Studio 可单独授权 [MCP 查看资源与提议占用范围](docs/studio-mcp-workflow.md#测试程序的资源与占用块)。
+
 手上只有标准文档时，在空白 Studio 中点 **新建并启动 MCP**，或在工具栏点 **启动 MCP**。两者都会新建空白测试工作流，在固定地址 `http://127.0.0.1:7463/mcp` 启动本机开发服务。连接后再把标准交给 Agent。启动期间本机进程无需令牌就能访问当前工作流，用完请停止服务。已有工作流用 **继续工作流** 打开。详见[本机 HTTP 接入、Codex 配置和高级连接](docs/studio-mcp-http.md)。
 
 [标准文档与多流程 MCP 工作流](docs/workflow-tools.md)介绍从「文件 → 测试工作流」启动独立客户端协作，逐条核对条款、编辑和审核流程，再生成可视化工程。附[温度计比对模板](examples/workflows/temperature-comparison.json)和[仿真练习文档](examples/workflows/temperature-spec.txt)。原件由独立客户端自行处理，Studio 通过 MCP 接收来源信息和条款草稿，不接入外部模型。

@@ -40,14 +40,14 @@ public sealed partial class VisualDesk
             if (area.Visible) ShowCollaboration(source,from,to);
         });
         void Start(bool edit, bool simulate, bool raw, bool imageOnly=false, DataAnalysis? baseline=null, bool eventsOnly=false,
-            bool flow=false,bool evidence=false)
+            bool flow=false,bool evidence=false,bool resources=false)
         {
             if (source == null && !CanReview) throw new InvalidOperationException("请先处理未应用的输入并结束其他任务。");
             if (source == null && simulate && Stations != null)
                 throw new InvalidOperationException("试跑仅使用工程内置仿真工位，请先退出自定义工位配置。");
             StopSharing();
             _share = new(_storage, Changed, source == null ? Project : null, edit, simulate,source,raw,from,to,
-                imageOnly:imageOnly,baseline:baseline,eventsOnly:eventsOnly,flow:flow,evidence:evidence);
+                imageOnly:imageOnly,baseline:baseline,eventsOnly:eventsOnly,flow:flow,evidence:evidence,resources:resources);
         }
         if (_share is not { Closed:false } session)
         {
@@ -75,6 +75,16 @@ public sealed partial class VisualDesk
             page.Side.Add(StudioUi.Rule(), StudioUi.Heading("guide","从标准开始",16),
                 StudioUi.Text("新建独立工作流，使用固定地址连接本机客户端。",13,StudioUi.Muted),
                 StudioUi.Command("新建并启动 MCP",()=>{area.Visible=false; ShowWorkflows(startMcp:true);},true));
+            if (Project.Program is {} program)
+            {
+                page.Title("scope","测试程序与设备占用","共享资源策略、能力、Studio 授权状态、测试项与步骤编号、角色映射和动作名称。隐藏脚本、参数值和工位连接。");
+                page.Choice("inspection","只读资源与占用块","查看占用范围并静态检查，不执行设备操作。",
+                    () => Run(() => Start(false,false,false,resources:true)));
+                if (program.Environment.Segmented)
+                    page.Choice("note","允许设备占用块提案","仅调整本地测试项的占用范围，逐次审阅后应用。",
+                        () => Run(() => Start(true,false,false,resources:true)));
+                return;
+            }
             page.Title("files","工程访问","共享步骤标识、类型、连线、参数、单位和判据。修改与试跑均需本机确认。");
             page.Choice("inspection","只读共享工程结构","查看当前快照，执行静态检查。",
                 () => Run(() => Start(false,false,false)));

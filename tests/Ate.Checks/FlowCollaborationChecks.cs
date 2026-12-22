@@ -43,6 +43,27 @@ internal static partial class VisualChecks
         app.Button("Redo");
         Check(desk.Project.Blocks.Length==2,"single redo");
         app.Button("Undo");
+
+        app.Page("产品模板");
+        app.Choose("Board","上电与关断 · 设备占用块");
+        var original=desk.Project.Program!.Items.Single().DeviceRanges();
+        desk.ShowCollaboration();
+        Press("允许设备占用块提案");
+        var resources=desk._share ?? throw new Exception("resource share did not open "+desk.Status);
+        using var editor=new Adapter(adapter,resources);
+        editor.Initialize().GetAwaiter().GetResult();
+        editor.List().GetAwaiter().GetResult();
+        Press("批准本次本机连接");
+        version=editor.Call("ate_context",new {}).GetAwaiter().GetResult().GetProperty("version").GetString();
+        const string ranges="power setV judge\ncheck supplyOff zero";
+        editor.Call("ate_device_blocks_propose",new {version,operation="power_review_1",item="Cycle",ranges})
+            .GetAwaiter().GetResult();
+        Check(resources.Pending=="power_review_1" && desk.Project.Program.Items.Single().DeviceRanges()==original,"resource preview");
+        Press("应用整组");
+        Check(resources.Closed && desk.Project.Program.Items.Single().DeviceRanges()==ranges,"apply resources "+desk.Status);
+        Press("返回工作区");
+        app.Button("Undo");
+        Check(desk.Project.Program.Items.Single().DeviceRanges()==original,"undo resource proposal");
     }
 
     private static async Task FlowCollaboration(string root,string adapter)

@@ -56,8 +56,14 @@ public static class ProgramCapabilities
         if (grant.Supports(DeviceLeaseScope.Operation)) scopes.Add("单次操作");
         if (grant.Supports(DeviceLeaseScope.Item)) scopes.Add("测试项");
         string channels = grant.IndependentChannels == 0 ? "仅整机" : $"最多 {grant.IndependentChannels} 个独立通道";
-        return $"{string.Join("或", scopes)} · {channels} · 整机串行通信 · 只读免复位 · 异常隔离整机 · " +
-            string.Join("、", grant.PassiveReads);
+        string handover = grant.Restore.IsEmpty ? "只读免复位" : "交接时恢复并回读 " +
+            string.Join("、", grant.Restore.Select(r => FormattableString.Invariant($"{r.Write} → {r.Read}={r.Initial:R}")));
+        if (grant.Output is {} state)
+            handover = $"先关断 {state.Disable} 并确认 {state.Status}" +
+                (state.Setpoint!=null ? "，设定清零并复核" : grant.Restore.IsEmpty ? "" : "，"+handover);
+        var prefix = role.Driver.RequestLeases ? "申请范围（须本机核准） · " : "";
+        return prefix + $"{string.Join("或", scopes)} · {channels} · 整机串行通信 · {handover} · 异常隔离整机" +
+            (grant.PassiveReads.IsEmpty ? "" : " · "+string.Join("、", grant.PassiveReads));
     }
 
     // Static inspection never instantiates algorithms or connects devices.
@@ -85,7 +91,7 @@ public static class ProgramCapabilities
             var d=role.Driver;
             try
             {
-                DeviceHost.Current.Authorize([d]);
+                DeviceHost.Current.Authorize([d], project.Program?.Environment.Segmented == true);
                 result.Add(new("设备",role.Id,d.Id+"@"+d.Version+" · 本机已授权"));
                 result.Add(new("占用能力",role.Id,DescribeLeases(role,role.Link)));
             }

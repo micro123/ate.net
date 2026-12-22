@@ -93,6 +93,8 @@ internal sealed class StudioTools(Stream pipe, CancellationTokenSource lifetime,
             "ate_catalog" => ("List supported built-in node kinds, editable parameters, limits, tree placement and stations.","version"),
             "ate_read" => ("Read an approved snapshot or a pending flow proposal by operation ID.","version"),
             "ate_check" => ("Statically validate a shared project or pending proposal without executing it.","version"),
+            "ate_program_resources" => ("List resource policies, host capabilities and item IDs. Supply item for ordered steps, role mappings and device ranges. Optional proposal selects a pending candidate. No device access.","version"),
+            "ate_device_blocks_propose" => ("Replace all device ranges of one unlocked item. One line per range: blockId firstStepId lastStepId. Cover all short leases with disjoint, complete top-level ranges, each including an Item device. Empty string restores whole-item ownership. Outputs turn off at handover. Local review required.","version operation item ranges"),
             "ate_test_propose" => ("Propose fixed limits (node, low, high) or ordered actions and reason when flowEdits is granted. Use basedOn to revise the current proposal with a new operation ID. See ate_catalog. Local review required.","version operation"),
             "ate_domain_propose" => ("Propose extraction of one fixed check. Local review required.","version operation node"),
             "ate_driver_propose" => ("Add a missing JavaScript method or replace one explicitly shared method. Pass expected from ate_read and a single synchronous export member, up to 4096 characters.","version operation method expected source"),
@@ -111,6 +113,7 @@ internal sealed class StudioTools(Stream pipe, CancellationTokenSource lifetime,
             "ate_data_analyze" => [..required,"from","to"],
             "ate_workflow_guide" => [..required,"route"],
             "ate_simulate" or "ate_read" or "ate_check" => [..required,"proposal"],
+            "ate_program_resources" => [..required,"item","proposal"],
             "ate_evidence" => [..required,"kind","operation"],
             "ate_test_propose" => [..required,"node","low","high","actions","reason","basedOn"],
             _ => required
@@ -122,6 +125,7 @@ internal sealed class StudioTools(Stream pipe, CancellationTokenSource lifetime,
         }});
         if (keys.Contains("layout")) properties["layout"]=new {type="string",@enum=new[]{"Combined","Separate","ByGroup"}};
         if (keys.Contains("items")) properties["items"]=WorkflowSchema.Drafts(name);
+        if (keys.Contains("ranges")) properties["ranges"]=new { type="string",maxLength=4096 };
         if (name == "ate_test_propose")
         {
             var text = new { type="string" };

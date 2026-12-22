@@ -90,6 +90,15 @@ internal static partial class StationChecks
             Capture("device-draft");
             Use("PackDriver");
             Check(File.Exists(extension) && DriverPackage.Read(extension).Driver == original.Check(),Text("MethodStatus"));
+            var ordinaryFile=extension;
+            extension=Path.Combine(root,"request.ateext");
+            selectedType=Path.Combine(AppContext.BaseDirectory,"Fixtures","Devices","range-meter.atedevice");
+            Use("ImportType");
+            Use("GenerateDriver");
+            Use("RequestLeases");
+            Use("PackDriver");
+            Check(DriverPackage.Read(extension).Driver.RequestLeases,"lease request missing");
+            extension=ordinaryFile;
         }
         Console.WriteLine("Driver editor · new, invalid, type export, simulation, FY3900 import, draft and v2 packaging passed");
         if (compact) return;

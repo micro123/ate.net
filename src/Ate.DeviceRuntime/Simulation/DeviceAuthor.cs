@@ -6,12 +6,12 @@ namespace Ate.Simulation;
 
 internal static class DeviceAuthor
 {
-    internal static string[] Errors(DeviceCatalog catalog, DeviceDriver driver)
+    internal static string[] Errors(DeviceCatalog catalog, DeviceDriver driver, bool segmented = false)
     {
         var problems = new List<string>();
         foreach (var audience in new[] { DeviceAudience.Studio, DeviceAudience.Runner })
         {
-            try { catalog.Authorize(driver, audience); }
+            try { catalog.Authorize(driver, audience, segmented); }
             catch (InvalidDataException e) { problems.Add(audience + " · " + e.Message); }
         }
         return [..problems];

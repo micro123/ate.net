@@ -61,6 +61,9 @@ public sealed record ProgramStep(Block Node, string Expression = "", string Targ
     Dictionary<string,string>? Roles = null, bool StopOnFail = false, string Expected = "", string Specification = "",
     int Revision = 1, Dictionary<string,string>? Variables = null)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeviceScope { get; init; }
+
     public static ProgramStep Call(string id, string title, string method, Dictionary<string,string>? args = null) =>
         new(new(id,BlockKind.Group,title), Method:method, Arguments:args);
 }
@@ -132,6 +135,7 @@ public sealed record TestProgram(TestEnvironment Environment, ProductFlow Flow, 
             foreach (var step in steps)
             {
                 var b = step?.Node ?? throw new InvalidDataException("测试步骤缺失");
+                if (step!.DeviceScope) throw new InvalidDataException("设备占用块只允许在测试项内使用。");
                 if (b.Id == null || b.Id.StartsWith("p__",StringComparison.Ordinal) || b.Kind == BlockKind.Cleanup)
                     throw new InvalidDataException("保留步骤编号或非法收尾");
                 if (step!.Method == "") { Add(b,new(phase,step)); continue; }
@@ -140,6 +144,15 @@ public sealed record TestProgram(TestEnvironment Environment, ProductFlow Flow, 
                     throw new InvalidDataException(b.Title + " 测试项、版本或调用编号无效");
                 string Id(string s) => s == "" ? "" : $"p__{b.Id.Length}_{b.Id}_{s}";
                 Add(b,new(phase,step,item,step,Boundary.Enter));
+                var membership = DeviceBlocks.Membership(item);
+                string? scope = null;
+                void ReleaseScope()
+                {
+                    if (scope == null) return;
+                    Add(new(Id("_release"+blocks.Count),BlockKind.Note,"交还设备",b.Id),
+                        new(phase,null,item,step,Boundary.Release) { Scope=scope });
+                    scope = null;
+                }
                 foreach (var part in item.Body)
                 {
                     if (part?.Node is not { } child || part.Method != "" || child.Kind is BlockKind.Cleanup or BlockKind.Parallel ||
@@ -156,8 +169,15 @@ public sealed record TestProgram(TestEnvironment Environment, ProductFlow Flow, 
                         clone = clone with { Component = component with
                         { Inputs = [..component.Inputs.Select(c => c with { Source=Id(c.Source) })] } };
                     }
-                    Add(clone,new(phase,part,item,step));
+                    if (child.Parent=="") ReleaseScope();
+                    scope = membership.GetValueOrDefault(child.Id);
+                    // Resource ownership does not introduce a variable scope. Preserve the
+                    // original data dependencies across the two execution markers.
+                    if (part.DeviceScope) clone = new(clone.Id,BlockKind.Note,"占用设备 · "+child.Id,b.Id);
+                    else if (child.Parent==scope) clone = clone with { Parent=b.Id };
+                    Add(clone,new(phase,part,item,step,part.DeviceScope?Boundary.Acquire:Boundary.None) { Scope=scope });
                 }
+                ReleaseScope();
                 Add(new(Id("_return"),BlockKind.Note,"返回 · " + b.Title[..Math.Min(55,b.Title.Length)],b.Id),
                     new(phase,step,item,step,Boundary.Return));
             }
@@ -193,10 +213,11 @@ public sealed record TestProgram(TestEnvironment Environment, ProductFlow Flow, 
 }
 
 internal enum ProgramPhase { Setup, Main, Fault, Cleanup }
-internal enum Boundary { None, Start, Enter, Return, Done, Exit, Final }
+internal enum Boundary { None, Start, Enter, Return, Done, Exit, Final, Acquire, Release }
 internal sealed record ProgramOp(ProgramPhase Phase, ProgramStep? Step=null, ItemMethod? Item=null,
     ProgramStep? Call=null, Boundary Edge=Boundary.None)
 {
+    internal string? Scope { get; init; }
     internal string Resolve(string key) => Call?.Variables?.GetValueOrDefault(key,key) ?? key;
 }
 internal sealed record ProgramLayout(Block[] Blocks, Dictionary<string,ProgramOp> Operations);

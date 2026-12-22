@@ -68,6 +68,7 @@ public static partial class VisualRun
                     return Skipped(frame,b,scalar);
                 }
                 if(!await values.Before(b,context.Invocation.InvocationId,token)) return Skipped(frame,b,scalar);
+                values.ResetReturnedOutputs(ref frame.Supply,ref frame.Load);
                 await using var usage=await values.Operation(b,token);
                 var result=await Run(frame,context,token);
                 if(result.Values.TryGetValue("wave",out var wave)) values.Capture(b.Id,wave);
@@ -414,7 +415,7 @@ public static partial class VisualRun
         var session=owner?.Get(storage,project,stationsPlan);
         if(session==null) ResourceIntent.CheckAvailable(storage,stationsPlan.Ports(stations).Select(p=>p.Resource));
         else session.CheckExtensions(stations);
-        if (equipment != null) await equipment.OpenAsync(token,session!=null && project.Program!.Environment.Segmented);
+        if (equipment != null) await equipment.OpenAsync(token,project.Program?.Environment.Segmented==true ? session : null);
         var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions)
             { Plan = stationsPlan, Devices = equipment, Panel = panel });
         var positions = new List<DataFiles.PlannedStep>();
@@ -425,14 +426,14 @@ public static partial class VisualRun
         {
             await using var host = new TestEngineHost(registry, data, stationsPlan.Options);
             if (panel != null) host.RegisterScreenshotProvider(IPanelSession.Provider, panel);
-            if (equipment != null) await equipment.ConnectAsync(host, token);
+            if (equipment != null) await equipment.ConnectAsync(host, token, stations);
             foreach (var s in stations) host.ConfigureStation(new(s.Id, equipment?.Station(s.Id) ?? []));
             runs = await Task.WhenAll(stations.Select(async s =>
             {
                 var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 || debug != null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
                     Report: new("visual", 1, project.Name), ReportDirectory: Path.Combine(folder, "reports", s.Id), ReportRequired: true);
                 var frame=frames[s.Id];
-                if(session!=null) frame.Values=new(project.Program!,layout!,s,stationsPlan,session,frame.Numbers,token);
+                if(session!=null) frame.Values=new(project.Program!,layout!,s,stationsPlan,session,frame.Numbers,token,equipment);
                 TestRunResult? run=null;
                 try
                 {

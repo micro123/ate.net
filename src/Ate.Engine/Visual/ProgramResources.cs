@@ -19,6 +19,29 @@ internal static class ResourceRules
     {
         var env=program.Environment;
         var ops=program.Expand().Operations;
+        var disabled=project.DisabledSteps();
+        foreach (var method in program.Items.Where(m=>m.Body.Any(p=>p.DeviceScope)))
+        {
+            var membership=DeviceBlocks.Membership(method);
+            Require(env.Segmented && !method.Body.Any(p=>p.Node.Kind==BlockKind.Call) &&
+                method.Cleanup.All(a=>a!=null && a.StartsWith("log ",StringComparison.Ordinal)),
+                "设备占用块需要分段模式，不允许重复调用分组或在项尾重新操作设备。");
+            foreach(var scope in method.Body.Where(p=>p.DeviceScope))
+                Require(method.Body.Any(p=>membership.GetValueOrDefault(p.Node.Id)==scope.Node.Id &&
+                    !p.Node.Disabled && StationPlan.Role(p.Node)!=null),"设备占用块需要包含设备操作。");
+        }
+        foreach (var block in project.Blocks)
+        {
+            var op=ops[block.Id];
+            if (op.Edge==Boundary.Acquire && !disabled.Contains(block.Id))
+                Require(project.Blocks.Any(b=>!disabled.Contains(b.Id) && ops[b.Id].Call==op.Call &&
+                    ops[b.Id].Scope==op.Scope && ops[b.Id].Edge==Boundary.None &&
+                    env.Resources.Any(r=>r.Role==b.Device && r.Lifetime==ResourceLifetime.Item)),
+                    "设备占用块至少应绑定一个按测试项占用的具名设备。");
+            if (op.Item==null || op.Scope!=null || !op.Item.Body.Any(p=>p.DeviceScope) || StationPlan.Role(block) is not {} role) continue;
+            Require(env.Resources.Any(r=>r.Role==role && r.Lifetime is ResourceLifetime.Run or ResourceLifetime.Shared),
+                "启用设备占用块后，测试项内所有短时设备操作都必须在块中。");
+        }
         var rules=new HashSet<string>();
         foreach(var r in env.Resources)
         {
@@ -52,6 +75,13 @@ internal static class ResourceRules
         }
         if (env.Segmented)
         {
+            var active=project.Blocks.Where(b=>b.Kind==BlockKind.Device && !disabled.Contains(b.Id)).ToArray();
+            var outputRoles=(project.DeviceRoles??[]).Where(r=>r.Driver.Domain.DrivesOutputCircuit &&
+                active.Any(b=>b.Device==r.Id)).Select(r=>r.Id).ToArray();
+            foreach(var measure in active.Where(b=>project.DeviceRoles!.Single(d=>d.Id==b.Device).Driver.Domain.ReadsOutputCircuit))
+                foreach(var role in outputRoles)
+                    Require(active.Any(b=>b.Device==role && ops[b.Id].Call==ops[measure.Id].Call &&
+                        ops[b.Id].Scope==ops[measure.Id].Scope),"测量电路中的电源、负载和万用表必须在同一占用范围。");
             foreach(var role in project.DeviceRoles??[])
                 Require(env.Resources.Any(r=>r.Role==role.Id && r.Lifetime is ResourceLifetime.Item or ResourceLifetime.Operation),
                     "分段模式要求所有扩展角色均为核准的短时仿真仪表");
@@ -75,7 +105,7 @@ internal static class ResourceRules
                 Require(a.Length==2 && a[1].Length>0,"动作格式为 log 内容、check 角色或 reset 角色");
                 if(a[0]=="log") continue;
                 if(a[0]=="reset" && (project.DeviceRoles??[]).Any(r=>r.Id==a[1]))
-                    throw new InvalidDataException("只读仪表禁止复位");
+                    throw new InvalidDataException("扩展设备的恢复由宿主管理，不能手工复位");
                 var rule=env.Resources.SingleOrDefault(r=>r.Role==a[1]);
                 Require(rule!=null && (a[0]=="check" || !init && a[0]=="reset") &&
                     (item==null ? rule.Lifetime==ResourceLifetime.Shared : rule.Lifetime==ResourceLifetime.Item &&
@@ -93,7 +123,7 @@ internal static class ResourceRules
                 var role=action.Split(' ',2)[1];
                 var mapped=op.Call!.Roles?.GetValueOrDefault(role,role)??role;
                 if(action.StartsWith("reset ",StringComparison.Ordinal) && (project.DeviceRoles??[]).Any(r=>r.Id==mapped))
-                    throw new InvalidDataException("只读仪表禁止映射复位");
+                    throw new InvalidDataException("扩展设备的恢复由宿主管理，不能映射复位");
                 Require(env.Resources.Any(r=>r.Role==mapped && r.Lifetime==ResourceLifetime.Item),
                     "局部清理不能映射到其他占用范围 "+mapped);
             }

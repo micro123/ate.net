@@ -48,16 +48,24 @@ Visual/7 工程继续按原格式发布。引用方法库、启用分段模式�
 
 ### 设备能力声明
 
-[DeviceLeaseCapabilities](../src/Ate.DeviceSdk/DeviceLeaseCapabilities.cs) 声明允许的占用范围、只读方法和独立通道数。通道数 0 表示只允许整机分时。该契约只适用于无持续输出、无需复位的被动读取。操作与清理语义固定，宿主串行派发同一物理仪器的通信，确认读取完成后才允许交接，禁止对这些角色执行 reset。
+[DeviceLeaseCapabilities](../src/Ate.DeviceSdk/DeviceLeaseCapabilities.cs) 声明允许的占用范围、只读方法、独立通道数及可选的寄存器恢复方案。通道数 0 表示只允许整机分时。宿主串行派发同一物理仪器的通信。只读设备确认读取完成后交接，有状态设备须按项整机占用并完成恢复回读。工程不能自行对扩展角色执行 reset。
 
-| 核准的内置 JavaScript 驱动 | 读取动作 | 使用范围 | 工位接线 |
+| 核准的内置仿真驱动 | 动作 | 使用范围 | 工位接线 |
 | --- | --- | --- | --- |
 | 直流万用表 | measureVoltage、measureCurrent | 单次操作或测试项 | 整机或两个独立模拟通道 |
 | UART 温度探头 | readTemperature | 单次操作或测试项 | 仅整机 |
+| 直流电压源（JavaScript、C#） | 设置电压、开启、关闭、回读 | 测试项或项内占用块 | 仅整机 |
+| 电子负载（JavaScript） | 设置电流、开启、关闭、回读 | 测试项或项内占用块 | 仅整机 |
 
 [仿真宿主](../src/Ate.DeviceRuntime/Simulation/SimulationRuntime.cs) 按完整驱动内容核准。工程校验核对接口、动作和范围，工位绑定时按实际连接、型号和容量复查。修改脚本再计算摘要不会继承原授权。驱动的运行授权独立检查。其他驱动继续整程独占，工程、接线文件和第三方包不能自行授予分时权限。Studio 的「扩展与依赖」和 Runner 的 `--capabilities` 显示工程默认连接的能力，实际接线以工位绑定为准。
 
 测量未确认时，先隔离该物理仪器及其全部通道，再释放通信锁。分段模式可根据调用和设备角色定位故障。若缺少归属信息、清理记录不可靠或运行结果丢失，则保守隔离本站涉及的全部扩展设备。隔离持久化，其他工位不能重新连接故障设备。模拟 UART 校验错误和万用表响应格式错误均已验证，正常的另一台仪表保持可用。
+
+### 自定义驱动分时和交接
+
+符合条件的虚拟串口设备可以[随驱动包申请分时](custom-devices.md#申请分时并核准交接)。纯读设备可按操作或按项借用。含配置写入的设备必须整机按项借用。写入前按工位和资源代次登记恢复义务，最后一个持有者释放时，在清理阶段通过原串口写回初值并逐项回读。回读通过后才能交接设备和提交本次测试项输出。测试项取消时，恢复仍有独立的 5 秒预算。开始恢复、回读结果和代次写入环境事件记录。
+
+软件验收使用可调量程采集盒。两站各调用两次，每次量程从 10 V 调到 3 V，交接恢复至 10 V。排队时取消已写入配置的持有者，回读确认在后继工位取得资源之前。模拟仪器应答写入却未实际复原时，回读失败，输出未提交，下一站被阻止接手，重启前后的未确认占用须复核。验证限虚拟 UART。
 
 ### 双工位分时示例
 
@@ -77,7 +85,33 @@ dotnet $runner --stations examples/stations/sensors-2.atestations --run $package
 dotnet $runner --resource-holds "$work/run"
 ```
 
-仿真会话按批次创建，公共仲裁限同一活动环境。真实台架、任意驱动分时、任意嵌套设备块、跨进程共享、物理接线与急停均未验收。
+### 设备占用块与跨批次会话
+
+在「产品模板 → 上电与关断 · 设备占用块」打开示例，或用 `--create-output-example` 生成工程。发布后导入[双工位接线](../examples/stations/output-blocks-2.atestations)。A、B 独立启动，共用电源 PS、负载 LD、万用表 VM。选择「测试项库 → 测试步骤 → 设备占用块…」，每行填写块编号、首步编号、末步编号。示例中的两个范围为
+
+```text
+power setV read
+check supplyOff zero
+```
+
+1. 第一块整组取得三台仪器。设定 5 V、1 A 并开启输出，万用表记录工作点。宿主在设备动作前登记恢复义务，退出块时关闭输出、回读状态、将设定清零并复核。
+2. 判定步骤 `judge` 仍可读取 `read`。此时已交还仪器，另一工位可以接手。第二块重新取得三台仪器，读取电源和负载状态，再测量电压，块外核对 0 V。测试项的返回值保留首次测量值。
+3. 若要连续持有，把两行替换为 `cycleBlock setV zero`。这会改变电路行为，原来的第二次读数可能仍有电压。要保持原判据，须在测量前加入显式关断动作。清空范围恢复原测试项策略。静态检查只验证结构和绑定，不能保证修改后的测量通过。
+
+仅支持本地测试项内互不重叠的连续顶层范围。循环或分组要完整选入，范围结束步填最后一个子步骤。每块至少有一个按测试项占用的具名设备。启用后，所有短时设备操作均须放入块内。按调用点映射后的角色和资源组一起申请。同一模拟电路的电源、负载与万用表须在同一范围。禁止嵌套占用块、分组调用和项尾设备动作，局部清理仍可记录日志。库方法先复制为本地定义。修改会影响引用该定义的所有入口。
+
+同一已绑定运行包的活动分段环境按物理资源复用[通信会话](../src/Ate.DeviceRuntime/Simulation/EnvironmentDevices.cs)。首次连接时创建，每批重新核验授权，交还后仍保持连接。同台仪器的通信串行执行，安全检查等待在用输出完成交接。环境关闭时释放会话。重开运行包、重新绑定接线、另起进程或独立的 Studio 试跑均创建新环境。非分段模式沿用原来的会话生命周期。环境事件记录建立、复用、关断回读及关闭。
+
+Windows 软件复验使用 Release 构建，在仓库根目录运行
+
+```powershell
+$checks = "build/managed/bin/Ate.Checks/release/Ate.Checks.exe"
+& $checks --output-blocks
+& $checks --device-handover
+& $checks --program-ui
+```
+
+验证覆盖提前交接、不同批次的通信身份、取消后复用、关闭后重建、自定义偏置源、关断失败隔离和复核，以及 Studio 离屏编辑发布与两种 Runner。原始验证数据不随仓库保存。仿真结论不涵盖实机、现场接线、跨进程共享和急停。
 
 ## 可复现的交付
 
@@ -113,7 +147,7 @@ dotnet $runner --deliver-json "$work/run" "<batch-id>" "<run-id>" "$work/summary
 ```powershell
 dotnet build Ate.slnx -c Release
 $checks = "build/managed/bin/Ate.Checks/release/Ate.Checks.dll"
-foreach ($flag in "--extensions-program","--test-program","--program-ui","--library-ui","--components","--visual","--device-project","--custom-devices","--driver-series") {
+foreach ($flag in "--extensions-program","--device-handover","--test-program","--program-ui","--library-ui","--components","--visual","--device-project","--custom-devices","--driver-series") {
     dotnet $checks $flag
     if ($LASTEXITCODE) { throw $flag }
 }

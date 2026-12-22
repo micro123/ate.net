@@ -68,6 +68,8 @@ internal sealed partial class SimulatedSource : IAsyncDisposable
                 break;
             case "OUTP?" when _model == "SIM-DC":
             case "INP?" when _model == "SIM-LOAD": reply = Enabled ? "1" : "0"; break;
+            case "VOLT?" when _model == "SIM-DC":
+            case "CURR?" when _model == "SIM-LOAD": reply = _setting.ToString("R", CultureInfo.InvariantCulture); break;
             case "OUTP ON" when _model == "SIM-DC":
             case "INP ON" when _model == "SIM-LOAD":
                 Enabled = true;

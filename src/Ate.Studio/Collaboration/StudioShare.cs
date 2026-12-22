@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using System.Text.Json;
 using Ate.Components;
 using Ate.DataFiles;
+using Ate.Devices;
 using Ate.Visual;
 using Ate.Workflows;
 
@@ -12,7 +13,7 @@ internal sealed partial class StudioShare : IDisposable
     private readonly Lock _gate = new();
     private readonly CancellationTokenSource _stop = new(TimeSpan.FromMinutes(15));
     private readonly NamedPipeServerStream _pipe;
-    private readonly bool _propose, _simulate, _raw, _flow, _evidence;
+    private readonly bool _propose, _simulate, _raw, _flow, _evidence, _resources;
     private sealed record Trial(string Station,string? Proposal,TrialEvidence? Details = null);
     private readonly Dictionary<string,Trial> _trials = [];
     private readonly DataAnalysis? _data;
@@ -53,6 +54,7 @@ internal sealed partial class StudioShare : IDisposable
         ? $"{_data.Points.Title}   {_from:G8} 至 {_to:G8} {_data.Points.Unit}\n" +
             (_eventsOnly ? "仅关联事件" : _imageOnly ? "仅趋势图" : _baseline != null ? "两条序列的统计、原始点和差值" :
                 _raw ? "统计和原始点" : "仅区间统计")
+        : _resources ? _propose ? "资源策略与设备占用块提案" : "只读资源策略与设备占用块"
         : _flow ? _evidence ? "流程编排、仿真申请和试跑明细" : "流程编排和静态检查"
         : _simulate ? "工程提案和仿真申请" : _propose ? "工程读取和提案" : "只读工程快照";
     internal bool FlowGranted => _flow;
@@ -63,7 +65,8 @@ internal sealed partial class StudioShare : IDisposable
     internal StudioShare(string storage, Action changed, VisualProject? snapshot = null, bool propose = false,
         bool simulate = false, DataAnalysis? data = null, bool raw = false, double from = 0, double to = 0, DriverEdit? driver = null,
         bool imageOnly = false, DataAnalysis? baseline = null, bool eventsOnly = false,
-        bool flow = false, bool evidence = false, WorkflowStore? workflow = null, bool allowRequirements = false)
+        bool flow = false, bool evidence = false, WorkflowStore? workflow = null, bool allowRequirements = false,
+        bool resources = false)
     {
         Workflow = workflow;
         _sources = workflow?.Current.Sources;
@@ -78,7 +81,11 @@ internal sealed partial class StudioShare : IDisposable
             _ = driver.Draft.Primitive;
         }
         if (driver != null) _ = driver.Original;
-        if (new object?[] {snapshot,data,driver,workflow}.Count(x => x != null) != 1 || snapshot != null && !SimulationWorker.Allowed(snapshot))
+        _resources = resources;
+        if (resources && (snapshot?.Program == null || simulate || raw || flow || evidence ||
+            propose && !snapshot.Program.Environment.Segmented))
+            throw new InvalidDataException("设备占用块提案需要分段测试程序，资源共享仅允许静态检查。");
+        if (new object?[] {snapshot,data,driver,workflow}.Count(x => x != null) != 1 || snapshot != null && !resources && !SimulationWorker.Allowed(snapshot))
             throw new InvalidDataException("仅支持内置负载扫描与算术工程，或单独授权的数据选区。");
         if (data != null && data.Points.Range(from,to).First < 0) throw new InvalidDataException("没有选中数据点。");
         if ((imageOnly || eventsOnly) && (data == null || raw || imageOnly && eventsOnly) ||
@@ -119,7 +126,7 @@ internal sealed partial class StudioShare : IDisposable
             JsonSerializer.Serialize(file,new { utc=DateTimeOffset.UtcNow,instance=Instance,action=name,version=_version,
                 operation=operation == null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                     System.Text.Encoding.UTF8.GetBytes(operation))),digest,station=Station,flow=_flow,evidence=_evidence,
-                workflow=Workflow?.Current.Id,allowRequirements=_allowRequirements,
+                workflow=Workflow?.Current.Id,allowRequirements=_allowRequirements,resources=_resources,propose=_propose,
                 transport=Http!=null || name is "start-http" or "start-workflow-development" ? "http":_connected?"stdio":null });
             file.WriteByte(10);
             file.Flush(true);
@@ -206,7 +213,9 @@ internal sealed partial class StudioShare : IDisposable
         _changed();
     }
 
-    private string[] Tools => !Approved ? [] : Workflow != null ? WorkflowTools : Driver != null
+    private string[] Tools => !Approved ? [] : _resources
+        ? ["ate_context","ate_program_resources","ate_check",.._propose ? new[]{"ate_device_blocks_propose","ate_proposal"} : []]
+        : Workflow != null ? WorkflowTools : Driver != null
         ? ["ate_context","ate_read","ate_driver_propose","ate_proposal","ate_driver_probe","ate_job","ate_cancel"] : _data == null
         ? ["ate_context","ate_catalog","ate_read","ate_check",.._propose ? new[] { "ate_test_propose","ate_domain_propose","ate_proposal" } : [],
             .._simulate ? new[] { "ate_simulate","ate_job","ate_cancel" } : [],.._evidence ? new[] { "ate_evidence" } : []]
@@ -244,7 +253,7 @@ internal sealed partial class StudioShare : IDisposable
                 if (_auditFailed) return Error("AUDIT_UNAVAILABLE");
                 if (name == "ate_context" && Fields()) return Ok(new
                 {
-                    version=_version, document=Driver != null ? "driver" : _data == null ? "project" : "series",
+                    version=_version, document=_resources ? "resources" : Driver != null ? "driver" : _data == null ? "project" : "series",
                     actions=Tools, expires=Expiry, flowEdits=_flow, trialEvidence=_evidence,
                     remainingOperations=32-_operations.Count
                 });
@@ -257,14 +266,16 @@ internal sealed partial class StudioShare : IDisposable
                 if (name == "ate_catalog" && Fields("version")) return Ok(FlowEdits.Catalog(project,_flow));
                 if (name == "ate_evidence" && _evidence && Fields("version","operation","offset","count"))
                     return TrialPage(Get("operation"),args.GetProperty("offset").GetInt32(),args.GetProperty("count").GetInt32());
-                if (name is "ate_check" or "ate_read" && Snapshot != null)
+                if (name is "ate_check" or "ate_read" or "ate_program_resources" && Snapshot != null)
                 {
-                    if (Fields("version","proposal"))
+                    bool hasItem = name=="ate_program_resources" && args.TryGetProperty("item",out _);
+                    if (hasItem ? Fields("version","item","proposal") : Fields("version","proposal"))
                     {
                         if (Get("proposal") != _proposal || _candidate == null) return Error("STALE_BASE");
                         project = _candidate;
                     }
-                    else if (!Fields("version")) return Error("OUT_OF_SCOPE");
+                    else if (!(hasItem ? Fields("version","item") : Fields("version"))) return Error("OUT_OF_SCOPE");
+                    if (name=="ate_program_resources") return ReadResources(project,hasItem?Get("item"):null);
                     if (name == "ate_check")
                     {
                         try { VisualRun.Check(project); }
@@ -291,7 +302,24 @@ internal sealed partial class StudioShare : IDisposable
                 Audit("request",operation,body);
                 if (_auditFailed) return Error("AUDIT_UNAVAILABLE");
                 if (Driver != null) return DriverRequest(name,args,operation,body);
-                if (name == "ate_simulate" && (Fields("version","operation","station") || Fields("version","operation","station","proposal")))
+                if (name=="ate_device_blocks_propose")
+                {
+                    if (!Fields("version","operation","item","ranges")) return Error("OUT_OF_SCOPE");
+                    if (_proposal!=null) return Error("WORKSPACE_BUSY");
+                    var program=project.Program!;
+                    var item=program.Items.Single(i=>i.Id==Get("item"));
+                    var updated=item.ArrangeDevices(Get("ranges"));
+                    var before=item.DeviceRanges();
+                    var after=updated.DeviceRanges();
+                    if (before==after) return Error("INVALID_EDIT");
+                    var candidate=(program with { Items=[..program.Items.Select(i=>i==item?updated:i)] }).Apply(project);
+                    VisualRun.Check(candidate);
+                    static string Show(string ranges) => ranges=="" ? "整项占用" : ranges;
+                    Description=$"测试项 {item.Id} 的全部调用 · 设备占用块（编号、首步、末步）\n原范围\n{Show(before)}\n新范围\n{Show(after)}\n块结束时交还设备，持续输出会自动关闭并复核。";
+                    _candidate=candidate;
+                    _proposal=operation;
+                }
+                else if (name == "ate_simulate" && (Fields("version","operation","station") || Fields("version","operation","station","proposal")))
                 {
                     string station = Get("station");
                     if (JobState is "LOCAL_REVIEW_REQUIRED" or "RUNNING" or "STOPPING") return Error("WORKSPACE_BUSY");
@@ -353,6 +381,46 @@ internal sealed partial class StudioShare : IDisposable
             }
             catch (Exception e) when (e is not OutOfMemoryException) { return Error("INVALID_EDIT"); }
         }
+    }
+
+    private Reply ReadResources(VisualProject project,string? item)
+    {
+        var program=project.Program!;
+        var env=program.Environment;
+        bool? Authorized(DeviceRole? role)
+        {
+            if (role==null) return null;
+            try { DeviceHost.Current.Authorize([role.Driver],env.Segmented); return true; }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+            { return false; }
+        }
+        static Reply Result(object data)
+        {
+            var response=Ok(data);
+            return JsonSerializer.SerializeToUtf8Bytes(response).Length<=256<<10 ? response : Error("LOCAL_VIEW_ONLY");
+        }
+        if (item==null) return Result(new
+        {
+            version=_version, segmented=env.Segmented,
+            resources=env.Resources.Concat((project.DeviceRoles??[]).Where(d=>!env.Resources.Any(r=>r.Role==d.Id))
+                .Select(d=>new ResourceRule(d.Id,ResourceLifetime.Run))).Select(r=>
+            {
+                var role=project.DeviceRoles?.SingleOrDefault(d=>d.Id==r.Role);
+                var grant=role?.Driver.Domain.Leases(role.Driver,role.Link);
+                return new { role=r.Role,lifetime=r.Lifetime.ToString(),group=r.Group,holdUntilClose=r.HoldUntilClose,
+                    authorizedInStudio=Authorized(role),scopes=grant?.Scopes.ToString(),independentChannels=grant?.IndependentChannels,
+                    passiveReads=grant?.PassiveReads,restore=grant?.Restore.Select(p=>new {write=p.Write,read=p.Read}),
+                    output=grant?.Output };
+            }),
+            items=program.Items.Select(i=>new {id=i.Id,locked=i.Library!=null,blocks=i.Body.Count(p=>p.DeviceScope)})
+        });
+        var method=program.Items.Single(i=>i.Id==item);
+        return Result(new { version=_version,item,locked=method.Library!=null,ranges=method.DeviceRanges(),
+            otherCallCount=(program.OtherFlows??[]).Sum(f=>f.Setup.Concat(f.Main).Count(c=>c.Method==item)),
+            calls=program.Flow.Setup.Concat(program.Flow.Main).Where(c=>c.Method==item)
+                .Select(c=>new {id=c.Node.Id,roles=c.Roles}),
+            steps=method.Body.Select(p=>new {id=p.Node.Id,parent=p.Node.Parent,kind=p.Node.Kind.ToString(),
+                deviceScope=p.DeviceScope,disabled=p.Node.Disabled,role=StationPlan.Role(p.Node),action=p.Node.Action?.Method}) });
     }
 
     private Reply ReadData(string name,JsonElement args)

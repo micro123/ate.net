@@ -51,7 +51,7 @@ if (args is ["--pack-plugin", var folder, var destination])
 }
 if (args.Contains("--pack-plugin")) return 2;
 
-if (args is ["--create-program-example" or "--create-sensors-example" or "--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example", var example])
+if (args is ["--create-output-example" or "--create-program-example" or "--create-sensors-example" or "--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example", var example])
 {
     try
     {
@@ -61,6 +61,7 @@ if (args is ["--create-program-example" or "--create-sensors-example" or "--crea
         {
             "--create-program-example" => Ate.Visual.ProgramExamples.DcModule(),
             "--create-sensors-example" => Ate.Simulation.ModuleExample.Sensors(),
+            "--create-output-example" => Ate.Simulation.ModuleExample.OutputBlocks(),
             "--create-instrument-example" => Ate.Simulation.InstrumentExamples.Circuit(),
             "--create-protocol-example" => Ate.Simulation.InstrumentExamples.Frames(),
             "--create-panel-example" => Ate.Simulation.ModuleExample.Panel(),
@@ -73,7 +74,7 @@ if (args is ["--create-program-example" or "--create-sensors-example" or "--crea
     }
     catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
 }
-if (args.Any(a => a is "--create-program-example" or "--create-sensors-example" or "--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example")) return 2;
+if (args.Any(a => a is "--create-output-example" or "--create-program-example" or "--create-sensors-example" or "--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example")) return 2;
 
 if (args is ["--publish-visual", var sourceFile, var packages])
 {
