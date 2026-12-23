@@ -20,6 +20,15 @@ internal sealed class EntryPoint : IPanelEditor
         PanelControl? Match(IReadOnlyList<AutomationLocatorStep> path) =>
             controls.SingleOrDefault(c => path.SequenceEqual(PanelProcess.Locator(c)));
         var found = new List<PanelControl>();
+        async Task<bool> Available(PanelControl choice)
+        {
+            if (await panel.VisibleAsync(choice, deadline.Token).ConfigureAwait(false) == null) return false;
+            if (!panel.Client.SupportsSemantic || operation is not (PanelOperation.Click or PanelOperation.Enter)) return true;
+            var description = await panel.Client.SemanticAsync(panel.Window, PanelProcess.Locator(choice),
+                new("describe"), deadline.Token).ConfigureAwait(false);
+            var expected = operation == PanelOperation.Click ? "invoke" : "set_value";
+            return description["commands"]?.AsArray().Any(action => action?.GetValue<string>() == expected) == true;
+        }
         try
         {
             if (controls.Length == 0) throw new InvalidDataException("当前操作无可选控件。");
@@ -30,7 +39,7 @@ internal sealed class EntryPoint : IPanelEditor
                     .ConfigureAwait(false);
                 if (path != null)
                 {
-                    if (Match(path) is not { } choice || await panel.VisibleAsync(choice, deadline.Token).ConfigureAwait(false) == null)
+                    if (Match(path) is not { } choice || !await Available(choice).ConfigureAwait(false))
                         throw new InvalidDataException("拾取的控件不支持当前操作，请选择匹配的控件。");
                     found.Add(choice);
                 }
@@ -39,7 +48,7 @@ internal sealed class EntryPoint : IPanelEditor
             {
                 ready(panel);
                 await foreach (var path in GuiElementPicker.ChoicesAsync(panel.Client, panel.Window, deadline.Token).ConfigureAwait(false))
-                    if (Match(path) is { } choice && await panel.VisibleAsync(choice, deadline.Token).ConfigureAwait(false) != null)
+                    if (Match(path) is { } choice && await Available(choice).ConfigureAwait(false))
                         found.Add(choice);
             }
             if (!await panel.CloseAsync().ConfigureAwait(false))
