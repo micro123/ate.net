@@ -191,8 +191,8 @@ public static class ScriptBench
     {
         foreach (var step in run.Steps)
             if (ReadStep(run.PlanId, step) is { } r)
-                yield return (new(r.Verdict, r.Label, $"{r.Value:G7} {r.Unit}",
-                    r.High == null ? "仅记录" : $"[{r.Low:G}, {r.High:G}]"), step);
+                yield return (new(r.Verdict, r.Label, EngineeringText.Format(r.Value, r.Unit, 7),
+                    r.Low is double low && r.High is double high ? EngineeringText.Limits(low, high, r.Unit) : "仅记录"), step);
         foreach (var f in run.Steps.SelectMany(s => Components.ComponentLine.Read(s.Outputs)))
             yield return (new(f.Verdict, f.Name, f.Reading, f.Rule), null);
         foreach (var f in run.Steps.SelectMany(s => Visual.PcsFinding.Read(s.Outputs)))

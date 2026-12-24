@@ -24,9 +24,9 @@ public sealed class NumericReadout : SimpleSharp.Gui.Measurement.NumericReadout
             {
                 ReadingState.Low => range.Low - value, ReadingState.High => value - range.High, _ => 0
             };
-            if (delta > 0 && double.IsFinite(delta)) label += $"  {N(delta)} {s.Unit}";
+            if (delta > 0 && double.IsFinite(delta)) label += $"  {EngineeringText.Format(delta, s.Unit, 7)}";
             if (s.ReviewBand) label = "观察  " + label;
-            rule = $"下限  {range.Low:G}     上限  {range.High:G} {s.Unit}";
+            rule = $"下限  {EngineeringText.Format(range.Low, s.Unit, 12)}     上限  {EngineeringText.Format(range.High, s.Unit, 12)}";
         }
         else
         {
@@ -37,7 +37,9 @@ public sealed class NumericReadout : SimpleSharp.Gui.Measurement.NumericReadout
             string where = index == s.Count - 1 ? "末次" : $"第 {index + 1} 点";
             label = $"{where}  {label}";
         }
-        SetReading(s.Title, value, s.Unit, band, state: label.TrimEnd(), rule: rule, stateColor: color,
+        SetReading(s.Title, value, s.Unit, band, formatted: EngineeringText.Format(value, s.Unit, 7),
+            state: label.TrimEnd(), rule: rule, stateColor: color,
             valueColor: state is ReadingState.Pass or ReadingState.Unrated ? Ink : color);
+        Value.ToolTipText = EngineeringText.Format(value, s.Unit, 15);
     }
 }

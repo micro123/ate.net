@@ -79,7 +79,7 @@ public sealed partial class RunnerBindings
         grid.SelectionColor = Color.FromRgb(0xDEEDFF);
         float station = Math.Clamp(MathF.Round(width * .105f), 48, 108);
         float verdict = small ? 64 : 86;
-        float reading = MathF.Round(width * .19f);
+        float reading = MathF.Round(width * (small ? .19f : .22f));
         float limits = MathF.Round(width * .245f);
         float item = width - station - verdict - reading - limits;
         grid.ColumnDefinitions = [
@@ -242,6 +242,7 @@ public sealed partial class RunnerBindings
         void Cell(int column, string text, Color? color = null)
         {
             var cell = (TextBlock)row.Children[column];
+            cell.ScrollOnOverflow = true;
             cell.ToolTipText = cell.Text = string.IsNullOrEmpty(text) ? "—" : text;
             cell.Foreground = color;
         }

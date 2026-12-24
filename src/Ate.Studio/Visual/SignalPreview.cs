@@ -1,3 +1,4 @@
+using Ate.Controls;
 using Ate.Visual;
 using SimpleSharp.Gui.Charts;
 using SimpleSharp.Gui.Controls;
@@ -29,11 +30,11 @@ public sealed partial class VisualDesk
             }
             scope.Visible = true;
             scope.Data = new([new ChartSeries("wave", "预览",
-                new SampledData(samples.Values, samples.StartMs, samples.PeriodMs), samples.Unit)], "ms");
+                new SampledData(samples.Values, samples.StartMs / 1000, samples.PeriodMs / 1000), samples.Unit)], "s");
             scope.ActiveSeriesId = "wave";
             scope.FitChannel("wave");
-            caption.Text = node.Wave ? $"预览    峰峰值 {Signals.Measure(BlockKind.Span, samples):G6} {samples.Unit}"
-                : $"预览    {Label(node.Kind)} {Signals.Measure(node.Kind, samples):G6} {node.Unit}";
+            var kind = node.Wave ? BlockKind.Span : node.Kind;
+            caption.Text = $"预览    {Label(kind)} {EngineeringText.Format(Signals.Measure(kind, samples), node.Wave ? samples.Unit : node.Unit)}";
         }
         Show(selected);
         return Show;

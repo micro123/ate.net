@@ -147,8 +147,8 @@ internal static partial class ManagedChecks
             {
                 Check(bindings.VisibleLines.Count == 22 && bindings.VisibleLines[0] is
                     { Station: "C", Status: "异常", IsDiagnostic: true, Item: "模拟工装未就位。", Reading: "", Rule: "" } &&
-                    bindings.VisibleLines[1] is { Station: "D", Status: "超限", Reading: "4.74 V", Rule: "[4.95, 5.05]",
-                        Deviation: "低于下限 0.21 V", Load: "0 A" } &&
+                    bindings.VisibleLines[1] is { Station: "D", Status: "超限", Reading: "4.74 V", Rule: "[4.95, 5.05] V",
+                        Deviation: "低于下限 210 mV", Load: "0 A" } &&
                     bindings.VisibleLines.Skip(2).All(r => !r.Attention) &&
                     grid.SelectedIndex == 0 && Field("Identity").Contains("CS-2-C") &&
                     Field("Explanation").Contains("模拟工装未就位"), "prioritize the fault and out-of-range reading");
@@ -162,7 +162,7 @@ internal static partial class ManagedChecks
                 session.PressKey(Key.Down);
                 session.WaitForIdle();
                 Check(grid.SelectedIndex == 1 && Field("Identity").Contains("CS-2-D") &&
-                    Field("Explanation").Contains("低于下限 0.21 V"), "selected limits " + Field("Explanation"));
+                    Field("Explanation").Contains("低于下限 210 mV"), "selected limits " + Field("Explanation"));
                 Click("MonitorKey");
                 Check(model.Monitoring && Field("MonitorTitle").Contains("CS-2-D"), "monitor ignored the selected batch row");
                 Click("MonitorKey");
@@ -186,7 +186,7 @@ internal static partial class ManagedChecks
                     bindings.VisibleLines.Count == 3, "restore grid after Esc");
                 Select("A");
                 Check(bindings.VisibleLines.Count == 9 && bindings.VisibleLines.Where(r => r.ShortItem == "输出电压")
-                    .Select(r => (r.Load, r.Reading)).SequenceEqual([("0 A", "4.99 V"), ("0.5 A", "4.975 V"), ("1 A", "4.96 V")]) &&
+                    .Select(r => (r.Load, r.Reading)).SequenceEqual([("0 A", "4.99 V"), ("500 mA", "4.975 V"), ("1 A", "4.96 V")]) &&
                     !view.Find<Button>("IssueKey").Visible, "repeated labels under distinct loads");
                 Select("C");
                 Check(bindings.VisibleLines.Count == 1 && Field("Identity").Contains("0 项读数"), "fault is not a measurement");

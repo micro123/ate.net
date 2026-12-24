@@ -106,7 +106,7 @@ public sealed partial class MonitorView : ContainerControl
     {
         int last = s.Count - 1;
         var status = Describe(s.State(last), s.ReviewBand);
-        return new(s.Key, s.Title, $"{N(s[last])} {s.Unit}".TrimEnd(), status.Label, status.Ink,
+        return new(s.Key, s.Title, EngineeringText.Format(s[last], s.Unit, 7), status.Label, status.Ink,
             s.Count.ToString(), Total(s), s.HasAlert ? Red : Muted);
     }
 

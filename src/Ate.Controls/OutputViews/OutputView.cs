@@ -230,7 +230,7 @@ public sealed partial class OutputView : ContainerControl
         Empty.Visible = false;
         Footnote.Text = Join(source, rule, data.Origin);
         string text = number is double n && double.IsFinite(n)
-            ? (OutputText.Number(n, data.Precision) + " " + t.Unit).TrimEnd() : "—";
+            ? OutputText.Quantity(n, t.Unit, data.Precision) : "—";
         if (number is double value && double.IsFinite(value))
         {
             if (mode == "gauge" && t.Limits is { Low: double low, High: double high })
@@ -281,20 +281,20 @@ public sealed partial class OutputView : ContainerControl
         if (_content.View == "cursor") { Redraw(_content); return; }
         if (!Chart.Visible) return;
         Plot.Move(index);
-        Tag.ToolTipText = Tag.Text = $"{OutputText.Number(s[index], _content.Precision)} {s.Unit}";
+        Tag.ToolTipText = Tag.Text = OutputText.Quantity(s[index], s.Unit, _content.Precision);
         CursorText.Text = "游标  " + Axis(s,index);
-        Footnote.ToolTipText = Footnote.Text = Join("游标  " + Axis(s, index), $"原始记录 {s.Count} 点", _content.Origin);
+        Footnote.Text = Join($"原始记录 {s.Count} 点", _content.Origin);
+        Footnote.ToolTipText = Join(CursorText.Text, Footnote.Text);
     }
 
-    private static string Axis(MeasurementSeries s, int index) => s.PeriodMs == null ? s.Axis(index) :
-        OutputText.Number(s.Position(index) / 1000) + " s";
+    private static string Axis(MeasurementSeries s, int index) => EngineeringText.Position(s, index);
 
     private void Axes()
     {
         if (!Chart.Visible || _content?.Series is not { Count: > 0 } s) return;
-        TopTick.Text = N(Plot.Top);
-        MiddleTick.Text = Plot.Top == Plot.Bottom ? "" : N(Plot.Top / 2 + Plot.Bottom / 2);
-        LowTick.Text = N(Plot.Bottom);
+        TopTick.Text = EngineeringText.Format(Plot.Top, s.Unit, 5);
+        MiddleTick.Text = Plot.Top == Plot.Bottom ? "" : EngineeringText.Format(Plot.Top / 2 + Plot.Bottom / 2, s.Unit, 5);
+        LowTick.Text = EngineeringText.Format(Plot.Bottom, s.Unit, 5);
         FirstTick.Text = Axis(s, Plot.First);
         LastTick.Text = Axis(s, Plot.Last);
     }

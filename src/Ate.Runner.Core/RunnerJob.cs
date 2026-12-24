@@ -16,15 +16,15 @@ internal readonly record struct StationValue(VerdictRow Row, string Load, string
     {
         if (step == null) return new(row, "", "");
         var values = step.Outputs;
-        string load = managed && values.TryGetValue("argument", out var amps) ? $"{amps.Number:G7} A" : "";
+        string load = managed && values.TryGetValue("argument", out var amps) ? EngineeringText.Format(amps.Number, "A", 7) : "";
         string difference = "";
         if (row.Verdict == TestVerdict.Fail && values.TryGetValue("low", out var low) &&
             values.TryGetValue("high", out var high))
         {
             var value = values["value"].Number;
-            var unit = values["unit"].Text;
-            if (value < low.Number) difference = $"低于下限 {low.Number - value:G6} {unit}";
-            else if (value > high.Number) difference = $"高于上限 {value - high.Number:G6} {unit}";
+            var unit = values["unit"].Text!;
+            if (value < low.Number) difference = "低于下限 " + EngineeringText.Format(low.Number - value, unit);
+            else if (value > high.Number) difference = "高于上限 " + EngineeringText.Format(value - high.Number, unit);
         }
         return new(row, load, difference);
     }

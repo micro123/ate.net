@@ -15,11 +15,11 @@ public sealed partial class MonitorView
     private void UpdateWindow()
     {
         if (Selected is not { } s) return;
-        Minimum.Text = Plot.Bottom == Plot.Top ? "" : N(Plot.Bottom);
-        Maximum.Text = N(Plot.Top);
+        Minimum.Text = Plot.Bottom == Plot.Top ? "" : EngineeringText.Format(Plot.Bottom, s.Unit, 5);
+        Maximum.Text = EngineeringText.Format(Plot.Top, s.Unit, 5);
         Maximum.VerticalAlignment = Plot.Bottom == Plot.Top ? Alignment.Center : Alignment.Start;
-        First.Text = Plot.First == Plot.Last ? "" : s.Axis(Plot.First);
-        Last.Text = Plot.First == Plot.Last ? "" : s.Axis(Plot.Last);
+        First.Text = Plot.First == Plot.Last ? "" : EngineeringText.Position(s, Plot.First);
+        Last.Text = Plot.First == Plot.Last ? "" : EngineeringText.Position(s, Plot.Last);
         ZoomIn.IsEnabled = Plot.Last - Plot.First >= 2;
         ZoomOut.IsEnabled = Fit.IsEnabled = Plot.Last - Plot.First + 1 < s.Count;
     }
@@ -28,9 +28,11 @@ public sealed partial class MonitorView
     {
         if (Selected is not { } s) return;
         Readout.Show(s, Cursor);
-        Position.Text = $"{(Cursor == s.Count - 1 ? "末次" : "游标")}  {s.Axis(Cursor)}";
-        Position.ToolTipText = s.Completed(Cursor) is { } t ? $"{t.ToLocalTime():yyyy-MM-dd HH:mm:ss.fff}" : s.Axis(Cursor);
-        Stats.ToolTipText = Stats.Text = $"最小  {N(s.Min)}    均值  {N(s.Mean)}    最大  {N(s.Max)}    共 {s.Count} 点";
+        string position = EngineeringText.Position(s, Cursor);
+        Position.Text = $"{(Cursor == s.Count - 1 ? "末次" : "游标")}  {position}";
+        Position.ToolTipText = s.Completed(Cursor) is { } t ? $"{t.ToLocalTime():yyyy-MM-dd HH:mm:ss.fff}" : position;
+        string Value(double n) => EngineeringText.Format(n, s.Unit, 7);
+        Stats.ToolTipText = Stats.Text = $"最小  {Value(s.Min)}    均值  {Value(s.Mean)}    最大  {Value(s.Max)}    共 {s.Count} 点";
         AlertsTotal.Foreground = s.Failures > 0 ? Red : s.Reviews > 0 ? Amber : Muted;
         AlertsTotal.Text = s.Reviews > 0 ? $"异常 {Total(s)} 点" :
             s.ReviewBand ? $"范围外 {s.Failures} 点" :

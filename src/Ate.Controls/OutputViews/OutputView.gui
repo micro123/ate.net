@@ -44,9 +44,9 @@ layout for OutputView {
                     Grid {
                         Grid.Row: 1
                         Grid.Column: 1
-                        ColumnSpec: "*,*,*"
+                        ColumnSpec: "*,1.5*,*"
                         TextBlock FirstTick { use MonitorText; FontSize: 13 }
-                        TextBlock CursorText { use MonitorText; Grid.Column: 1; HorizontalAlignment: Center; Foreground: Color.FromRgb(0x0966AF) }
+                        TextBlock CursorText { use MonitorText; Grid.Column: 1; FontSize: 13; HorizontalAlignment: Center; Foreground: Color.FromRgb(0x0966AF) }
                         TextBlock LastTick { use MonitorText; Grid.Column: 2; HorizontalAlignment: End; FontSize: 13 }
                     }
                 }

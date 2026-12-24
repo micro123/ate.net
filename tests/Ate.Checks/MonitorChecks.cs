@@ -14,6 +14,11 @@ internal static partial class VisualChecks
     internal static void Monitor(string root, string[] args)
     {
         var arrival = new MonitorView();
+        var clock = MeasurementSeries.FromSamples("sampleRate", "采样率", "Sa/s", [1e6, 5e8], periodMs: 2e-6);
+        arrival.Show([clock], reset:true);
+        Check(arrival.Readout.Value.Text == "500 MSa/s" && arrival.Position.Text.EndsWith("2 ns") &&
+            arrival.Stats.Text.Contains("1 MSa/s") && clock[1] == 5e8 && clock.PeriodMs == 2e-6,
+            "SI monitor labels must not rescale source data");
         var setup = new MeasurementSeries("setup","设定","V",[5]);
         var rated = new MeasurementSeries("check","电压","V",[5],limits:new(4.95,5.05));
         arrival.Show([setup],live:true,reset:true);

@@ -35,6 +35,9 @@ public static class OutputText
             ? text[1..] : text;
     }
 
+    internal static string Quantity(double value, string unit, int? decimals) =>
+        decimals == null ? EngineeringText.Format(value, unit, 8) : (Number(value, decimals) + " " + unit).TrimEnd();
+
     public static string Format(OutputCell cell, int? decimals = null, bool unit = true)
     {
         var t = cell.Type;
@@ -42,7 +45,7 @@ public static class OutputText
         if (!cell.HasValue) return cell.Reason.Length > 0 ? "—  " + cell.Reason : "—";
         var value = cell.Value;
         var fields = value.Fields;
-        string Numeric(double n) => Number(n, decimals) + (unit && t.Unit != "" ? " " + t.Unit : "");
+        string Numeric(double n) => unit ? Quantity(n, t.Unit, decimals) : Number(n, decimals);
         return t.Kind switch
         {
             OutputKind.Number or OutputKind.Duration => Numeric(value.Number),
