@@ -1,0 +1,21 @@
+{
+  "FrequencyPercent": 1,
+  "RmsPercent": 7,
+  "DutyPoints": 2,
+  "SineSpanPercent": 10,
+  "RectangleSpanPercent": 20,
+  "Groups": [
+    {
+      "Afg1": { "Wave": "Sine",      "Hertz": 5000,  "Vpp": 3 },
+      "Afg2": { "Wave": "Rectangle", "Hertz": 8000,  "Vpp": 4 }
+    },
+    {
+      "Afg1": { "Wave": "Rectangle", "Hertz": 12000, "Vpp": 4 },
+      "Afg2": { "Wave": "Sine",      "Hertz": 16000, "Vpp": 2 }
+    },
+    {
+      "Afg1": { "Wave": "Sine",      "Hertz": 20000, "Vpp": 5 },
+      "Afg2": { "Wave": "Rectangle", "Hertz": 6000,  "Vpp": 3 }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Read-only ZUS oscilloscope driver and WFM recording support.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ate.Instruments/Ate.Instruments.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Communication/SimpleSharp.Communication.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Data.Analysis/SimpleSharp.Data.Analysis.csproj" />
+  </ItemGroup>
+</Project>

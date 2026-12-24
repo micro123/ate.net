@@ -377,6 +377,7 @@ public sealed partial class VisualDesk
         BlockKind.ErrorPercent => "偏差复核", BlockKind.Wait => "等待 (ms)", BlockKind.Note => "记录值", BlockKind.Report => "报告数值",
         BlockKind.Retest => "重新测量", BlockKind.Capture => "采集正弦波", BlockKind.Filter => "三点平均",
         BlockKind.Mean => "平均值", BlockKind.Minimum => "最小值", BlockKind.Maximum => "最大值", BlockKind.StdDev => "标准差",
+        BlockKind.CrossingFrequency => "交越频率", BlockKind.DutyCycle => "正占空比",
         BlockKind.Constant => "数值常量", BlockKind.Absolute => "取绝对值", BlockKind.Add => "相加", BlockKind.Subtract => "相减",
         BlockKind.Multiply => "相乘", BlockKind.Divide => "相除", BlockKind.Ratio => "百分比",
         BlockKind.Lesser => "两数取小", BlockKind.Greater => "两数取大", BlockKind.ConvertUnit => "单位换算",
@@ -548,7 +549,7 @@ public sealed partial class VisualDesk
         return new Block(id, kind, Label(kind), Value: kind switch { BlockKind.Capture or BlockKind.Gain => 1, BlockKind.Supply => 5.01, BlockKind.ErrorPercent => 5, BlockKind.Repeat => 3, _ => 0 },
             Low: kind == BlockKind.Window ? 0 : kind == BlockKind.ErrorPercent ? -1 : 4.95,
             High: kind == BlockKind.Window ? 1000 : kind == BlockKind.ErrorPercent ? 1 : 5.05,
-            Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", BlockKind.Spectrum => "Hz", BlockKind.Repeat => "次", _ => "V" },
+            Unit: kind switch { BlockKind.Load or BlockKind.Sweep => "A", BlockKind.ErrorPercent => "%", BlockKind.Wait => "ms", BlockKind.Repeat => "次", _ => Signals.OutputUnit(kind, "V") },
             Code: kind == BlockKind.Script ? "input" : "",
             Values: kind == BlockKind.Sweep ? "0,0.5,1" : "");
     }

@@ -1,4 +1,8 @@
 <Solution>
+  <Project Path="src/Ate.Instruments.Fy3900/Ate.Instruments.Fy3900.csproj" />
+  <Project Path="src/Ate.Bench.Fy3900Direct/Ate.Bench.Fy3900Direct.csproj" />
+  <Project Path="examples/devices/Fy3900/Ate.Examples.Fy3900.csproj" />
+  <Project Path="examples/projects/Fy3900Direct/Ate.Examples.Fy3900Direct.csproj" />
   <Project Path="src/Ate.Controls/Ate.Controls.csproj" />
   <Project Path="src/Ate.Studio.Mcp/Ate.Studio.Mcp.csproj" />
   <Project Path="src/Ate.Studio.Mcp.Http/Ate.Studio.Mcp.Http.csproj" />
@@ -6,6 +10,7 @@
   <Project Path="tests/Ate.Checks/Ate.Checks.csproj" />
   <Project Path="src/Ate.Engine/Ate.Engine.csproj" />
   <Project Path="src/Ate.Instruments/Ate.Instruments.csproj" />
+  <Project Path="src/Ate.Instruments.Zus/Ate.Instruments.Zus.csproj" />
   <Project Path="src/Ate.DeviceSdk/Ate.DeviceSdk.csproj" />
   <Project Path="src/Ate.DeviceRuntime/Ate.DeviceRuntime.csproj" />
   <Project Path="src/Ate.GuiAutomation.Runtime/Ate.GuiAutomation.Runtime.csproj" />

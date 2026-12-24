@@ -14,7 +14,8 @@ public enum BlockKind
     Group, Sweep, IfFail, IfPass, Break, Supply, Load, Read, Check, ErrorPercent, Wait, Note,
     Retest, Capture, Filter, Rms, Span, Spectrum, Gain, Script, Probe, Mean, Minimum, Maximum, StdDev,
     Report, Constant, Absolute, Add, Subtract, Multiply, Divide, Ratio, Lesser, Greater, ConvertUnit,
-    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection, Channel, Window, Component, Device, Panel
+    Repeat, Continue, IfInside, IfOutside, Call, Parallel, Cleanup, Inspection, Channel, Window, Component, Device, Panel,
+    CrossingFrequency, DutyCycle
 }
 
 public sealed record DiagramPosition(int X, int Y);
@@ -121,7 +122,9 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
     internal DeviceSampling? InstrumentSampling(Block node) => node.Kind == BlockKind.Device && node.Wave
         ? DeviceRoles!.Single(r => r.Id == node.Device).Driver.Domain
             .Resolve(node.Action).Acquisition!(node.Settings!) : null;
-    private int RequiredSchema => Composition != null ||
+    private int RequiredSchema => DeviceRoles?.Any(r=>r?.Driver?.Interface!=null && r.Driver.Domain.MinimumRunner>=10)==true ||
+        Blocks?.Any(b => b?.Kind is BlockKind.CrossingFrequency or BlockKind.DutyCycle) == true ? 10 :
+        Composition != null ||
         DeviceRoles?.Any(r=>r?.Driver?.Interface!=null && r.Driver.Domain.MinimumRunner>=9)==true ? 9 :
         DeviceRoles?.Any(r=>r?.Driver?.RequestLeases==true)==true ||
         Program?.Environment?.Segmented==true || Program?.UsesStructuredValues==true || Program?.OtherFlows != null || Program?.NestedCalls==true || Libraries?.Any(l=>l?.Content?.Methods!=null)==true ? 8 :
@@ -238,7 +241,7 @@ public sealed record VisualProject(string Name, Block[] Blocks, int Schema = 1)
                 throw new InvalidDataException($"{b.Title} 输入类型、单位或遍历范围不匹配");
             if (b.Kind == BlockKind.Channel && b.Values != "" && !Signals.Sources(this).Contains((b.Values, b.Unit)))
                 throw new InvalidDataException($"{b.Title} 缺少原始通道，请先解除引用");
-            if (b.Input != "" && Signals.WaveInput(b.Kind) && b.Unit != (b.Kind == BlockKind.Spectrum ? "Hz" : seen[b.Input].Unit))
+            if (b.Input != "" && Signals.WaveInput(b.Kind) && b.Unit != Signals.OutputUnit(b.Kind, seen[b.Input].Unit))
                 throw new InvalidDataException($"{b.Title} 输出单位不匹配");
             if (b.InputB is { } second)
             {

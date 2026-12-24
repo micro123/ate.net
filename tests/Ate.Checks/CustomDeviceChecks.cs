@@ -23,6 +23,7 @@ internal static partial class StationChecks
 
     internal static async Task CustomDevices(string root)
     {
+        await Fy3900Readback();
         Directory.CreateDirectory(root);
         var source = ExampleType("fy3900");
         var sensor = ExampleType("lamp");

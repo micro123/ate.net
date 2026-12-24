@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Direct connection bench for FY3900 and ZUS oscilloscopes.</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ate.Engine/Ate.Engine.csproj" />
+    <ProjectReference Include="../Ate.Instruments.Fy3900/Ate.Instruments.Fy3900.csproj" />
+    <ProjectReference Include="../Ate.Instruments.Zus/Ate.Instruments.Zus.csproj" />
+    <EmbeddedResource Include="../../examples/projects/Fy3900Direct/direct.json" LogicalName="direct.json" />
+  </ItemGroup>
+</Project>

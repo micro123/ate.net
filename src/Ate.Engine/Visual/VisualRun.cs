@@ -215,7 +215,7 @@ public static partial class VisualRun
                     else value = wave.Values.Max(Math.Abs);
                     break;
                 case BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum or BlockKind.Mean
-                    or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev:
+                    or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev or BlockKind.CrossingFrequency or BlockKind.DutyCycle:
                     value = Signals.Measure(b.Kind, frame.Waves[b.Input], token);
                     break;
                 case BlockKind.Probe:
@@ -338,6 +338,8 @@ public static partial class VisualRun
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
         if (program.Any(op => Signals.Statistical(op.Node.Kind)))
             parameters.Add(new("statisticsMethod", TestValueKind.Text, Default: TestValue.String(Signals.StatisticsVersion)));
+        if (program.Any(op => op.Node.Kind is BlockKind.CrossingFrequency or BlockKind.DutyCycle))
+            parameters.Add(new("timingMethod", TestValueKind.Text, Default: TestValue.String("crossing-30-50-70/1")));
         if (positions != null)
             parameters.Add(new("positionHash", TestValueKind.Text, Default: TestValue.String(
                 DataFiles.DataExport.PlanHash(positions))));

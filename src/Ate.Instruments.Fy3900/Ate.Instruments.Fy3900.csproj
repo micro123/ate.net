@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>FY3900 panel readback and verified paired output switching.</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
+    <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Communication.Serial/SimpleSharp.Communication.Serial.csproj" />
+  </ItemGroup>
+</Project>

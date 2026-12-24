@@ -29,7 +29,8 @@ public sealed class RunPackage : IDisposable
     private const string ProgramFormat = "ATE.NET/Visual/7";
     private const string ExtensionFormat = "ATE.NET/Visual/8";
     private const string CompositeFormat = "ATE.NET/Visual/9";
-    public const int VisualReaderVersion = 9;
+    private const string TimingFormat = "ATE.NET/Visual/10";
+    public const int VisualReaderVersion = 10;
     private sealed record VisualEnvelope(string Format, int Version, VisualProject Project, string Checksum)
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MinimumRunner { get; init; }
@@ -44,7 +45,8 @@ public sealed class RunPackage : IDisposable
         project.Schema == 6 ? new(SeriesFormat,version,project,"") { MinimumRunner = 6 } :
             project.Schema == 7 ? new(ProgramFormat,version,project,"") { MinimumRunner = 7 } :
             project.Schema == 8 ? new(ExtensionFormat,version,project,"") { MinimumRunner = 8 } :
-            new(CompositeFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
+            project.Schema == 9 ? new(CompositeFormat,version,project,"") { MinimumRunner = 9 } :
+            new(TimingFormat,version,project,"") { MinimumRunner = VisualReaderVersion };
     private readonly ScriptRelease? _script;
     public ScriptRelease Release => _script ?? throw new InvalidOperationException("当前运行包为可视化工程");
     internal VisualProject? Visual { get; }
@@ -175,7 +177,7 @@ public sealed class RunPackage : IDisposable
             PackageFormat.CheckGuiSize(bytes.Length);
             throw new GuiPackageUnsupportedException();
         }
-        if (format is VisualFormat or ComposedFormat or DeviceFormat or InstrumentFormat or CustomDeviceFormat or SeriesFormat or ProgramFormat or ExtensionFormat or CompositeFormat)
+        if (format is VisualFormat or ComposedFormat or DeviceFormat or InstrumentFormat or CustomDeviceFormat or SeriesFormat or ProgramFormat or ExtensionFormat or CompositeFormat or TimingFormat)
         {
             var visual = json.RootElement.Deserialize<VisualEnvelope>(VisualProject.Json)!;
             if (visual.Project != null && bytes.Length > visual.Project.MaximumBytes + 1_000_000) throw new InvalidDataException("运行包大小无效");

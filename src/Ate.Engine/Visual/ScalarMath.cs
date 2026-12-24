@@ -63,7 +63,7 @@ public static class ScalarMath
     {
         var next = target with { Input = first, InputB = second };
         if (first != "" && Signals.WaveInput(target.Kind))
-            return next with { Unit = target.Kind == BlockKind.Spectrum ? "Hz" : blocks.First(b => b.Id == first).Unit };
+            return next with { Unit = Signals.OutputUnit(target.Kind, blocks.First(b => b.Id == first).Unit) };
         if (!Binary(target.Kind) || first == "" || second == null) return next;
         string unit = Unit(target.Kind, blocks.First(b => b.Id == first).Unit, blocks.First(b => b.Id == second).Unit);
         if (unit.Length > 32) throw new InvalidDataException("计算结果单位过长，请检查量纲");

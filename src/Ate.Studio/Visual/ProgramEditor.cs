@@ -247,7 +247,8 @@ public sealed partial class VisualDesk
             [BlockKind.Supply,BlockKind.Load,BlockKind.Read,BlockKind.Wait,BlockKind.Constant,BlockKind.Note,
              BlockKind.Report,BlockKind.Check,BlockKind.Repeat,BlockKind.Sweep,BlockKind.Group,BlockKind.IfFail,
              BlockKind.IfPass,BlockKind.IfInside,BlockKind.IfOutside,BlockKind.Break,BlockKind.Continue,BlockKind.Add,
-             BlockKind.Subtract,BlockKind.Multiply,BlockKind.Divide,BlockKind.Absolute,BlockKind.Gain,BlockKind.Capture,BlockKind.Mean];
+             BlockKind.Subtract,BlockKind.Multiply,BlockKind.Divide,BlockKind.Absolute,BlockKind.Gain,BlockKind.Capture,BlockKind.Mean,
+             BlockKind.Span,BlockKind.Rms,BlockKind.CrossingFrequency,BlockKind.DutyCycle];
         foreach(var kind in kinds)
             tools.Add(ProgramButton(kind==BlockKind.Note&&!cleanup?"记录或赋值":Label(kind),()=>{
                 var b=NewBlock(kind) with {Id=NewId()};

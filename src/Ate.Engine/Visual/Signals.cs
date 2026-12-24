@@ -6,7 +6,13 @@ namespace Ate.Visual;
 public static class Signals
 {
     public static bool WaveInput(BlockKind kind) => kind is BlockKind.Filter or BlockKind.Window or BlockKind.Rms or BlockKind.Span or BlockKind.Spectrum
-        or BlockKind.Mean or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev;
+        or BlockKind.Mean or BlockKind.Minimum or BlockKind.Maximum or BlockKind.StdDev or BlockKind.CrossingFrequency or BlockKind.DutyCycle;
+    public static string OutputUnit(BlockKind kind, string sourceUnit) => kind switch
+    {
+        BlockKind.Spectrum or BlockKind.CrossingFrequency => "Hz",
+        BlockKind.DutyCycle => "%",
+        _ => sourceUnit
+    };
     public static bool HasInput(BlockKind kind) => kind is not (BlockKind.Capture or BlockKind.Group or BlockKind.Break or
         BlockKind.Wait or BlockKind.Read or BlockKind.Sweep or BlockKind.Retest or BlockKind.Constant or BlockKind.Continue or BlockKind.Repeat
         or BlockKind.Parallel or BlockKind.Cleanup or BlockKind.Inspection or BlockKind.Channel or BlockKind.Component);
@@ -116,6 +122,12 @@ public static class Signals
             accumulator.Add(samples[i]);
         }
         var stats = accumulator.Snapshot;
+        if (kind is BlockKind.CrossingFrequency or BlockKind.DutyCycle)
+        {
+            var timing = WaveTiming.Measure(samples, 1000 / signal.PeriodMs, stats, token)
+                ?? throw new InvalidDataException("频率与占空比测量需要至少两个完整的上升沿周期");
+            return kind == BlockKind.CrossingFrequency ? timing.FrequencyHz : timing.DutyCyclePercent;
+        }
         double? result = kind switch
         {
             BlockKind.Rms => stats.Rms,

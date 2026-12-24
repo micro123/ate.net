@@ -69,6 +69,17 @@ internal static class SignalChecks
         static Statistics Offline(params double[] values) =>
             DataAnalysis.Calculate(new("key","sample","V",values), 1, values.Length);
 
+        // Partial cycles at both ends must not bias the frequency or the high-time fraction.
+        double[] pulses = [-2, 2, -2, -2, -2, 2, -2, -2, -2, 2, -2];
+        Check(Measure(BlockKind.CrossingFrequency, pulses) == 250 && Measure(BlockKind.DutyCycle, pulses) == 25,
+            "complete cycles at a one-millisecond interval");
+        foreach (var input in new[] { pulses[..8], new double[12] })
+            foreach (var kind in new[] { BlockKind.CrossingFrequency, BlockKind.DutyCycle })
+            {
+                try { Measure(kind, input); throw new Exception("Invalid timing accepted"); }
+                catch (InvalidDataException) { }
+            }
+
         foreach (double level in new[] { 1e-200, 1e200, double.MaxValue, 0d })
             Check(Measure(BlockKind.Rms, level, level) == level && Offline(level,level).Rms == level, "scaled RMS");
         Check(Measure(BlockKind.StdDev,3,4) == .5 && Math.Abs(Offline(3,4).Deviation!.Value - Math.Sqrt(.5)) < 1e-15 &&

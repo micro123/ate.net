@@ -75,6 +75,7 @@ return DesktopThread.Run(() =>
         if (args is ["--driver-series", .. var runners]) { StationChecks.DriverSeries(root,runners).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--series-desktop")) { StationChecks.SeriesDesktop(root,args); return 0; }
         if (args.Contains("--device-module")) { StationChecks.DeviceModule(root).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--fy-direct", ..]) { FyDirectChecks.Run(root, output, args); return 0; }
         if (args.Contains("--standard-instruments")) { StationChecks.StandardInstruments(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--instrument-desktop")) { StationChecks.InstrumentDesktop(root, args); return 0; }
         if (args.Contains("--frame-protocols")) { StationChecks.FrameProtocols(root).GetAwaiter().GetResult(); return 0; }
