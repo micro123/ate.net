@@ -156,8 +156,13 @@ public sealed partial class VisualDesk
         _draft = null;
         UpdateHeader();
         Selected = b.Id;
-        if (Page == "积木") { Refresh(); return; }
         if (DebugPanel != null) DebugPanel.AllowChanges(EditStops, Selected);
-        else Properties(NewInspector(), b);
+        else if (Properties(NewInspector(), b) is { } fields)
+        {
+            // Expanded test programs also use the tree on the Blocks page.
+            // Only a real brick stack needs an inline editor.
+            var board = Shell.Find<ScrollViewer>("Board");
+            if (board.Content is BrickStack stack) stack.EditRow(b.Id, fields);
+        }
     }
 }

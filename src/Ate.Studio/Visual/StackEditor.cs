@@ -7,9 +7,40 @@ namespace Ate;
 
 public sealed partial class VisualDesk
 {
+    private sealed class Brick(Button header) : Panel
+    {
+        internal void SetFields(Grid? fields)
+        {
+            if (Children.Count > 1) RemoveChild(Children[1]);
+            if (fields != null) Add(fields);
+            header.NormalColor = fields == null ? Color.White : Color.FromRgb(0xDCECFB);
+        }
+    }
+
     private sealed class BrickStack() : EditorList("积木")
     {
         internal readonly List<(int First, int Last)> Groups = [];
+        internal readonly Dictionary<string, Brick> Bricks = [];
+        private Brick? _active;
+
+        internal void EditRow(string id, Grid fields)
+        {
+            _active?.SetFields(null);
+            _active = Bricks[id];
+            _active.SetFields(fields);
+        }
+
+        internal float HeaderOffset(string id, float top)
+        {
+            // Closing an editor above the clicked header moves it up by the field height.
+            if (_active != null && _active.Bounds.Y < Bricks[id].Bounds.Y)
+            {
+                var old = _active.Children[1];
+                return Math.Max(0, top - old.Bounds.Height - old.Margin.Vertical);
+            }
+            return top;
+        }
+
         protected override void OnRender(RenderContext draw)
         {
             var rail = Color.FromRgb(0x9376B8);
@@ -83,16 +114,16 @@ public sealed partial class VisualDesk
         {
             int level = levels[b.Id] = levels[b.Parent] + 1;
             int index = rows.Count;
-            var row = Row("", () => Guard(() =>
+            var row = Row("", () =>
             {
-                // The old inline editor disappears above the clicked header.
-                // Compensate for its actual height to keep the header under the pointer.
-                float top = board.VerticalOffset;
-                if (fields?.Parent is Panel expanded && expanded.Bounds.Y < stack.Children[index].Bounds.Y)
-                    top = Math.Max(0, top - fields.Bounds.Height - fields.Margin.Vertical);
-                Select(b.Id);
-                board.SetValue(ScrollViewer.VerticalOffsetProperty, top);
-            }), Selected == b.Id);
+                if (Selected == b.Id) return;
+                float top = stack.HeaderOffset(b.Id, board.VerticalOffset);
+                Guard(() =>
+                {
+                    Inspect(b);
+                    board.SetValue(ScrollViewer.VerticalOffsetProperty, top);
+                });
+            });
             row.Height = 44;
             if (b.Container)
             {
@@ -113,11 +144,14 @@ public sealed partial class VisualDesk
             }
             row.Content = grid;
             EnableDrop(row, b, new(b.Kind));
-            Control brick = b.Id == Selected && fields != null ? new Panel().Add(row, fields) : row;
+            var brick = new Brick(row);
+            brick.Add(row);
+            stack.Bricks.Add(b.Id, brick);
             brick.Margin = new(level * 22, 0, 0, 0);
             rows[brick] = b;
             stack.Add(brick);
         }
+        if (fields != null) stack.EditRow(Selected, fields);
         if (rows.Count == 0) stack.Add(Section("从左侧拖入第一块积木"));
         return stack;
     }

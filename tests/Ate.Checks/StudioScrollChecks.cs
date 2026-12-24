@@ -39,10 +39,14 @@ internal static partial class VisualChecks
         tools.ScrollToBottom();
         app.Ui.WaitForIdle();
         float toolTop = tools.VerticalOffset;
+        var stack = board.Content;
+        var palette = tools.Content;
         foreach (int i in new[] { 20, 18, 21 })
         {
             float y = Brick(i).WindowBounds.Y;
             app.Click(Brick(i));
+            if (i != 21) Check(stack == board.Content && palette == tools.Content,
+                "selection alone must not replace the brick stack or toolbox");
             Check(desk.Selected == plan.Blocks[i].Id && Math.Abs(Brick(i).WindowBounds.Y - y) < 1 &&
                 tools.VerticalOffset == toolTop && toolTop > 0, "brick selection retains clicked header and palette");
             if (i == 18)
@@ -88,6 +92,17 @@ internal static partial class VisualChecks
         app.Ui.WaitForIdle();
         app.Button("Example");
         Check(tools.VerticalOffset == 0 && Tree().VerticalOffset == 0, "new project resets editor scroll");
+        var program = Ate.Simulation.ModuleExample.Sensors();
+        desk.Edit(program, program.Blocks[0].Id);
+        app.Page("测试序列");
+        var expanded = Tree();
+        var row = expanded.GetRealizedItem(2)!;
+        palette = tools.Content;
+        app.Click(row);
+        Check(ReferenceEquals(expanded, board.Content) && expanded.GetRealizedItem(2) == row &&
+            palette == tools.Content && desk.Selected == program.Blocks[2].Id &&
+            app.Panel("Inspector").Children.OfType<TextBlock>().First().Text == program.Blocks[2].Title,
+            "select a program preview row in place on the Blocks page");
         Console.WriteLine("Studio scroll retention checks passed");
     }
 }
