@@ -265,6 +265,47 @@ internal static partial class VisualChecks
             ui.PressKey(Key.Escape);
             ui.WaitUntil(()=>desk.ClosePrompt==null,"Esc preserves the document");
             Check(!ui.Window.IsClosed && desk.Shell.Find<TextBox>("ProjectName").Text=="WF_产品检测方案_all","cancel keeps edits");
+            void CloseDocument(string action)
+            {
+                ui.PressKey(Key.W, KeyModifiers.Ctrl);
+                ui.WaitUntil(() => desk.ClosePrompt != null, "Ctrl+W prompts about the current project");
+                app.Click(WorkflowPage.Tree(desk.ClosePrompt!.Content!).OfType<Button>().Single(b => b.Text == action));
+                ui.WaitUntil(() => desk.ClosePrompt == null, "project prompt dismissed");
+            }
+            CloseDocument("取消");
+            Check(desk.Shell.Find<TextBox>("ProjectName").Text=="WF_产品检测方案_all","cancel preserves name");
+            CloseDocument("不保存关闭");
+            Check(!ui.Window.IsClosed && desk.Project.Name == "Untitled" && desk.Project.Blocks.Length == 0 &&
+                !desk.Shell.Find<Button>("Undo").IsEnabled, "discard resets project but keeps Studio");
+            app.Button("Example");
+            desk.Shell.Find<TextBox>("ProjectName").Text="CloseAndSave";
+            CloseDocument("保存并关闭");
+            Check(!ui.Window.IsClosed && desk.Project.Name == "Untitled" &&
+                Directory.EnumerateFiles(root,"CloseAndSave.atevis", SearchOption.AllDirectories).Any(), "save on close");
+            var path = Directory.EnumerateFiles(root, "CloseAndSave.atevis", SearchOption.AllDirectories).Single();
+            desk.OpenInitialProject(path);
+            var external = desk.Project with { TimeoutMinutes = 12 };
+            var recovery = Path.Combine(root, "visual", "recovery");
+            var otherSessions = Directory.GetFiles(recovery, "*.atevis").ToHashSet();
+            desk.Edit(desk.Project with { TimeoutMinutes = 14 });
+            var checkpoint = Directory.GetFiles(recovery, "*.atevis").Except(otherSessions).Single();
+            external.Save(path);
+            ui.PressKey(Key.W, KeyModifiers.Ctrl);
+            ui.WaitUntil(() => desk.ClosePrompt != null, "close externally modified project");
+            var original = desk.ClosePrompt!;
+            app.Click(WorkflowPage.Tree(original.Content!).OfType<Button>().Single(b => b.Text == "保存并关闭"));
+            ui.WaitUntil(() => desk.ClosePrompt != null && desk.ClosePrompt != original, "close retry after save failure");
+            ui.PressKey(Key.Escape);
+            ui.WaitUntil(() => desk.ClosePrompt == null, "cancel close after save failure");
+            Check(desk.Project.TimeoutMinutes == 14 && Ate.Visual.VisualProject.Read(path).TimeoutMinutes == 12 &&
+                File.Exists(checkpoint) && !ui.Window.IsClosed, "preserve local edits and external file on conflict");
+            CloseDocument("不保存关闭");
+            Check(otherSessions.SetEquals(Directory.GetFiles(recovery, "*.atevis")),
+                "discard removes only the current recovery copy");
+            app.Button("Example");
+            ui.PressKey(Key.W, KeyModifiers.Ctrl);
+            ui.WaitForIdle();
+            Check(!ui.Window.IsClosed && desk.Project.Name == "Untitled" && desk.ClosePrompt == null, "close clean project");
             ui.Window.RequestResize(800,480);
             ui.WaitForIdle();
             Application.Current!.Theme=ConsoleBindings.StudioTheme(teal:true);

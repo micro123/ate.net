@@ -14,6 +14,12 @@ public sealed partial class VisualDesk
     private Func<bool>? _discardOnce;
     internal ContentDialog? ClosePrompt { get; private set; }
 
+    private void UpdateCloseCommand()
+    {
+        Shell.Find<MenuItem>("CloseProjectMenu").IsEnabled = !Busy && !Shell.Find<Border>("RemotePage").Visible &&
+            (!BlankProject || Dirty || _draft != null);
+    }
+
     internal void AttachWindow(GuiWindow window)
     {
         _window = window;
@@ -29,6 +35,27 @@ public sealed partial class VisualDesk
             LeaveMonitor();
             LeaveDesigner();
         };
+    }
+
+    private void CloseProject()
+    {
+        if (_closePrompting) return;
+        if (!Dirty) { ReturnToStart(); return; }
+        if (_window == null) throw new InvalidOperationException("无法打开保存确认。");
+        _closePrompting = true;
+        ShowClosePrompt(_window, ProjectDigest, Name.Text, null, projectOnly:true);
+    }
+
+    private void ReturnToStart()
+    {
+        if (_path is { } file)
+        {
+            _documents.Remove(file);
+            _openFiles.Remove(file);
+        }
+        Replace(new("Untitled", []), null, saveCurrent:false);
+        DiscardCheckpoint();
+        Status = "已关闭工程。可从「文件」菜单重新打开。";
     }
 
     private CloseDecision PrepareClose(CloseRequest request)
@@ -72,7 +99,7 @@ public sealed partial class VisualDesk
         _dispatcher.TryPost(() => ShowClosePrompt(window, digest, name, null));
     }
 
-    private void ShowClosePrompt(GuiWindow window, string digest, string name, string? error)
+    private void ShowClosePrompt(GuiWindow window, string digest, string name, string? error, bool projectOnly = false)
     {
         if (window.IsClosed || ProjectDigest != digest || Name.Text != name)
         {
@@ -81,7 +108,9 @@ public sealed partial class VisualDesk
         }
         try
         {
-            var prompt = new SavePrompt("退出前保存工程更改？",name,"保存并退出",allowDiscard:true,error:error);
+            var prompt = projectOnly
+                ? new SavePrompt("关闭前保存工程更改？", name, "保存并关闭", true, error, "不保存关闭")
+                : new SavePrompt("退出前保存工程更改？", name, "保存并退出", true, error);
             ClosePrompt = prompt.Dialog;
             var task = prompt.Show(window);
             _ = task.ContinueWith(done => _dispatcher.TryPost(() =>
@@ -91,13 +120,13 @@ public sealed partial class VisualDesk
                 if (!done.IsCompletedSuccessfully)
                 {
                     _closePrompting = false;
-                    Status = "无法完成退出确认    " + (done.Exception?.GetBaseException().Message ?? "对话框已关闭");
+                    Status = "无法完成关闭确认    " + (done.Exception?.GetBaseException().Message ?? "对话框已关闭");
                     return;
                 }
                 if (Busy && _targets?.CanCloseOffline != true || _draft != null || ProjectDigest != digest || Name.Text != name)
                 {
                     _closePrompting = false;
-                    Status = "确认期间内容有变化，请重新检查后再退出";
+                    Status = "确认期间内容有变化，请重新检查后再关闭";
                     return;
                 }
                 var choice=done.Result;
@@ -111,17 +140,22 @@ public sealed partial class VisualDesk
                     {
                         Status = e.Message;
                         Log.Write("错误", "保存失败    " + e.Message);
-                        ShowClosePrompt(window, digest, name, e.Message);
+                        ShowClosePrompt(window, digest, name, e.Message, projectOnly);
                         return;
                     }
                 }
                 else if (choice != SaveDecision.Discard)
                 {
                     _closePrompting = false;
-                    Status = "已取消退出";
+                    Status = projectOnly ? "已取消关闭工程" : "已取消退出";
                     return;
                 }
                 _closePrompting = false;
+                if (projectOnly)
+                {
+                    Guard(ReturnToStart);
+                    return;
+                }
                 // An owned window may delay or cancel before our handler runs.
                 Task<CloseResult>? retry = null;
                 if (choice == SaveDecision.Discard)
@@ -138,7 +172,7 @@ public sealed partial class VisualDesk
         {
             ClosePrompt = null;
             _closePrompting = false;
-            Status = "无法显示退出确认    " + e.Message;
+            Status = "无法显示关闭确认    " + e.Message;
         }
     }
 }

@@ -97,6 +97,7 @@ public sealed partial class VisualDesk
             Shell.Find<Button>(key).Click += (_, _) => Guard(action);
             Shell.Find<MenuItem>(key + "Menu").Click += (_, _) => Guard(action);
         }
+        Shell.Find<MenuItem>("CloseProjectMenu").Click += (_, _) => Guard(CloseProject);
         Shell.Find<MenuItem>("StationMenu").Click += (_, _) => Guard(ConfigureStations);
         Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) =>
         {
@@ -792,6 +793,7 @@ public sealed partial class VisualDesk
         bool edit = !Busy && !overlay;
         foreach (string id in new[] { "New","Open","Save","Example","Scripts","Publish","Check","WorkflowMcp" })
             Shell.Find<Button>(id).IsEnabled = Shell.Find<MenuItem>(id + "Menu").IsEnabled = edit;
+        UpdateCloseCommand();
         foreach (string id in new[] { "SaveAsMenu","StationMenu","GuideMenu","ResetMenu","FromBenchMenu","DeviceExtensionsMenu" })
             Shell.Find<MenuItem>(id).IsEnabled = edit;
         Shell.Find<Button>("Undo").IsEnabled = Shell.Find<MenuItem>("UndoMenu").IsEnabled =

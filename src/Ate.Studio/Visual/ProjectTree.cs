@@ -83,7 +83,7 @@ public sealed partial class VisualDesk
         })), Row("打开所选", Open), Row("从工程树移除", () => Guard(() =>
         {
             var file = Current().File;
-            if (file == _path) throw new InvalidDataException("请先切换到其他工程");
+            if (file == _path) { CloseProject(); return; }
             _openFiles.Remove(file);
             _documents.Remove(file);
             Refresh();

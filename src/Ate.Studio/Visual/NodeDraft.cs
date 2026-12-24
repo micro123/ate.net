@@ -18,6 +18,7 @@ public sealed partial class VisualDesk
             $"{Name.Text} / {Project.Model}" + (RemoteSelected ? "   ·   " + _targets!.NameOfTarget : "");
         var status=Shell.Find<TextBlock>("Header");
         status.Text=status.ToolTipText=state.Length == 0 ? mode : $"{mode}    ·    {state}";
+        UpdateCloseCommand();
         Shell.Find<Button>("Undo").IsEnabled = Shell.Find<MenuItem>("UndoMenu").IsEnabled =
             !Busy && !Shell.Find<Border>("RemotePage").Visible && (_draft != null || _undo.Count > 0);
     }

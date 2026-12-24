@@ -15,7 +15,7 @@ internal sealed class SavePrompt
     private readonly Button _save;
     private SaveDecision _choice;
 
-    internal SavePrompt(string title,string names,string saveLabel,bool allowDiscard=false,string? error=null)
+    internal SavePrompt(string title,string names,string saveLabel,bool allowDiscard=false,string? error=null,string discardLabel="不保存退出")
     {
         string detail=allowDiscard ? "不保存将丢失本次修改。" : "将一并保存所有修改过的文件。";
         var heading=Text(title,20,Ink);
@@ -44,7 +44,7 @@ internal sealed class SavePrompt
         var actions=new Grid {ColumnSpec="auto,*,84,126",ColumnSpacing=10};
         if (allowDiscard)
         {
-            var discard=Command("不保存退出",()=>Choose(SaveDecision.Discard));
+            var discard=Command(discardLabel,()=>Choose(SaveDecision.Discard));
             discard.Foreground=Danger;
             discard.BorderThickness=0;
             discard.HoverColor=Rose;

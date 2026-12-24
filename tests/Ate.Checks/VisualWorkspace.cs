@@ -800,7 +800,14 @@ internal static partial class VisualChecks
         OpenFile(1);
         Check(desk.Project.Name == "Second" && VisualProject.Read(firstFile).Blocks[0].Value == 5.04,
             "switch documents saves draft " + desk.Status);
+        ui.PressKey(SimpleSharp.Gui.Key.W, KeyModifiers.Ctrl);
+        ui.WaitForIdle();
+        Check(!ui.Window.IsClosed && desk.Project.Name == "Untitled" && File.Exists(secondFile) &&
+            desk.Shell.Find<MenuItem>("RecentMenu").Children.OfType<MenuItem>().Any(m => m.Text.StartsWith("001Second.atevis")),
+            "close keeps the original file and recent entry " + desk.Status);
         Page("工程文件");
+        Check(!WorkflowPage.Tree(Files()).OfType<TextBlock>().Any(t => t.Text == "001Second.atevis"),
+            "closed document left the project tree");
         OpenFile(0);
         Check(desk.Page == "流程图" && desk.Project.Name == "First", "remember document page");
         Key("Undo");
