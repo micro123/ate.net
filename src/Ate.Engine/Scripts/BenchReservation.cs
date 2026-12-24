@@ -13,7 +13,7 @@ internal sealed class BenchReservation : IDisposable
     private bool _disposed;
     internal static int InUse { get { lock (Owners) return Owners.Count; } }
 
-    internal BenchReservation(StationPlan plan, StationInput[] inputs, bool environment=false) : this(plan.Ports(inputs), environment) { }
+    internal BenchReservation(StationPlan plan, StationInput[] inputs, bool environment=false, IReadOnlySet<string>? roles=null) : this(plan.Ports(inputs, roles), environment) { }
 
     internal void CheckAvailable(string storage) => Visual.ResourceIntent.CheckAvailable(storage,_needs.Select(p=>p.Resource));
 

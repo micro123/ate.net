@@ -152,6 +152,8 @@ public static partial class VisualRun
         }
         long SampleCount(Block node) => node.Kind == BlockKind.Capture ? node.Sampling?.Count ?? 64 :
             project.InstrumentSampling(node)?.Count ?? 0;
+        if (program.Count(i => project.InstrumentSampling(i.Node)?.Native == true) > 16)
+            throw new InvalidDataException("每工位最多读取 16 条原始设备波形，每条最多 100 万点。");
         if (program.Sum(i => SampleCount(i.Node)) > 4_000_000)
             throw new InvalidDataException("每工位的仿真采集展开后不得超过 400 万点");
         if (!program.Any(i => i.Node.Judge || i.Node.Kind is BlockKind.Report or BlockKind.Inspection or BlockKind.Component))

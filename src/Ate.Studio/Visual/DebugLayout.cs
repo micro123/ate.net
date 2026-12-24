@@ -61,7 +61,7 @@ public sealed partial class VisualDesk
         Shell.Find<TextBlock>("DebugPath").Text = "等待第一次暂停";
         Shell.Find<TextBlock>("DebugInput").Text = "";
         DebugLayout(true);
-        if (Page is not ("测试序列" or "流程图" or "数据流" or "数值监视"))
+        if (Page is not ("测试序列" or "流程图" or "数据流" or "数值监视" or "工程视图"))
         {
             _returnPage = Page;
             Page = "测试序列";
@@ -152,11 +152,11 @@ public sealed partial class VisualDesk
         Shell.Find<TextBlock>("DebugInput").Text = value;
         Selected = node.Id;
         if (Page == "测试序列") RevealStep(node.Id);
-        else if (Page != "数值监视") { HighlightStep(node.Id); Inspect(node); }
+        else if (Page is not ("数值监视" or "工程视图")) { HighlightStep(node.Id); Inspect(node); }
         UpdateMarkers();
         DebugPanel!.PauseAt(node.Id, _callers);
         Transport();
-        string target = RemoteSelected ? $"远程  {_targets!.NameOfTarget}    " : "";
+        string target = RemoteSelected ? $"远程  {_targets!.NameOfTarget}    " : Physical ? "实测    " : "";
         Status = $"{target}工位 {DisplayStation}    已暂停    {path}    {value}".TrimEnd();
         string suffix = invocation.HasValue ? "    ·    " + invocation.Value.ToString("N")[..8] : "";
         Log.Write("暂停", $"{path}    {value}{suffix}".TrimEnd(), DisplayStation, node);

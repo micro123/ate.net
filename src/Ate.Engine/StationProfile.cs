@@ -273,10 +273,10 @@ public sealed class StationPlan
 
     internal InstrumentPort? Port(string station, string? role) =>
         role == null ? null : _ports.GetValueOrDefault((station, role));
-    internal IEnumerable<InstrumentPort> Ports(IEnumerable<StationInput> inputs)
+    internal IEnumerable<InstrumentPort> Ports(IEnumerable<StationInput> inputs, IReadOnlySet<string>? roles = null)
     {
         var selected = inputs.Select(s => s.Id).ToHashSet();
-        return _ports.Where(p => selected.Contains(p.Key.Station) && p.Value.DeviceLanguage != "").Select(p => p.Value);
+        return _ports.Where(p => selected.Contains(p.Key.Station) && (roles == null || roles.Contains(p.Key.Role)) && p.Value.DeviceLanguage != "").Select(p => p.Value);
     }
 
     internal static StationProfile? Verify(string folder, TestRunResult run, bool decode = false)

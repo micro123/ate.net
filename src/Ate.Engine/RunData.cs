@@ -23,6 +23,10 @@ public sealed record BatchResult(Guid Id, string Directory, IReadOnlyList<TestRu
 
 internal static class RunData
 {
+    internal static bool LocalMeasurement(TestRunResult run) => run.PlanId == Visual.VisualRun.PlanId &&
+        !run.Simulation && run.Inputs.GetValueOrDefault("localInstruments")?.Boolean == true &&
+        run.Purpose is TestRunPurpose.LiveDebug or TestRunPurpose.Diagnostic;
+
     internal static void Validate(IReadOnlyList<StationInput> inputs, bool single = false)
     {
         if (!inputs.Select(input => input.Id).SequenceEqual(single ? ["A"] : new[] { "A", "B", "C", "D" }))
@@ -87,7 +91,7 @@ internal static class RunData
             samples.Length != instrument.Count || instrument.Channel != channel || instrument.PeriodSeconds != period))
             throw new InvalidDataException("设备波形与本次采样设置不符。");
         if (samples.Length < 2 || !double.IsFinite(period) || period <= 0 ||
-            (sampling == null ? samples.Length > 1024 :
+            (sampling == null ? samples.Length > (instrument?.Native == true ? DeviceSampling.MaxNative : 1024) :
                 device != null || clock != null || firstSample != 0 || sampling.Count != samples.Length ||
                 unit != "V" || sampling.PeriodMs / 1000 != period))
             throw new InvalidDataException("波形格式无效。");
@@ -163,12 +167,14 @@ internal static class RunData
         if (descriptor.StationRunId != result.StationRunId || descriptor.Kind != TestDataKind.RawDevice ||
             descriptor.Source != format || meta is null || meta["samplePeriod"].Unit != "s" || meta["samplePeriod"].Number <= 0 ||
             reader.Stream.Length != meta["sampleCount"].Number * sizeof(double))
-            throw new InvalidDataException("波形来源或格式与仿真程序不一致。");
+            throw new InvalidDataException("波形来源或格式与测试程序不一致。");
         double count = meta["sampleCount"].Number;
         bool valid = format switch
         {
-            InstrumentWave => instrument != null && device != null && count == instrument.Count &&
-                meta["samplePeriod"].Number == instrument.PeriodSeconds && meta["unit"].Text == device.Unit &&
+            InstrumentWave => instrument != null && device != null && (instrument.Native
+                    ? count is >= 2 and <= DeviceSampling.MaxNative && double.IsFinite(meta["samplePeriod"].Number)
+                    : count == instrument.Count && meta["samplePeriod"].Number == instrument.PeriodSeconds) &&
+                meta["unit"].Text == device.Unit &&
                 meta["channel"].Text == instrument.Channel && meta.GetValueOrDefault("coupling")?.Text == instrument.Coupling &&
                 descriptor.Required && descriptor.Invocation?.InvocationId == step.Invocation.InvocationId &&
                 descriptor.DeviceSource is { } origin && origin.Role == device.Device &&

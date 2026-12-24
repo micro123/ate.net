@@ -10,7 +10,10 @@ public sealed record PlanIdentity(string Project, int Version, string Digest)
 }
 
 public sealed record RunSummary(RunKey Key, string Serial, string Station, DateTimeOffset Start, TestRunPurpose Purpose,
-    TestRunState State, TestVerdict Verdict, bool Complete, bool Simulation, Guid? RetestGroup, PlanIdentity? Plan = null);
+    TestRunState State, TestVerdict Verdict, bool Complete, bool Simulation, Guid? RetestGroup, PlanIdentity? Plan = null)
+{
+    internal string? Coverage { get; init; }
+}
 public sealed record RunIndex(RunSummary[] Rows, int Unavailable)
 {
     public int Processing { get; init; }
@@ -89,10 +92,12 @@ public sealed class RunArchive(string storage)
                     var run = TestHistory.Open(data, id);
                     var key = new RunKey(batch, id);
                     if (run.StartedAt < from || run.StartedAt >= until) continue;
-                    string haystack = $"{run.Inputs.GetValueOrDefault("project")?.Text} v{run.PlanVersion} {run.DutId} {batch:N} {batch:D} {run.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm} {run.StationId}";
+                    var coverage = run.Inputs.GetValueOrDefault("coverage")?.Text;
+                    string haystack = $"{run.Inputs.GetValueOrDefault("project")?.Text} v{run.PlanVersion} {run.DutId} {batch:N} {batch:D} {run.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm} {run.StationId} " +
+                        (run.Simulation ? "仿真" : "实测") + (coverage == null ? "" : " 部分 " + coverage);
                     if (!haystack.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
                     rows.Add(new(key, run.DutId, run.StationId, run.StartedAt, run.Purpose, run.State, run.Verdict,
-                        run.EvidenceComplete, run.Simulation, run.RetestGroupId, PlanIdentity.Of(run)));
+                        run.EvidenceComplete, run.Simulation, run.RetestGroupId, PlanIdentity.Of(run)) { Coverage = coverage });
                 }
             }
             catch (BatchBusyException) { processing++; }

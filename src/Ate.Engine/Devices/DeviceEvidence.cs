@@ -63,6 +63,8 @@ internal static class DeviceEvidence
                 v.Number : throw new InvalidDataException($"步骤 {id} 缺少数值证据 {name}。");
             var device = roles[node.Device];
             var op = device.Driver.Domain.Resolve(node.Action);
+            if (node.Settings != null && !node.Settings.Equals(outputs.GetValueOrDefault("deviceArguments")))
+                throw new InvalidDataException($"步骤 {id} 的设备参数与工程快照不符。");
             var model = Model(device);
             DeviceRole? source = op.WaveSlot ? device : op.Acquisition == null ? null :
                 roles.Values.SingleOrDefault(r => r.Driver.Domain.MaxWaveSlot > 0);

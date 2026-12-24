@@ -102,5 +102,8 @@ internal sealed class DeviceForm
     }
 }
 
-internal sealed record DeviceSampling(string Channel, int Count, double PeriodSeconds, string Coupling);
+internal sealed record DeviceSampling(string Channel, int Count, double PeriodSeconds, string Coupling, bool Native = false)
+{
+    internal const int MaxNative = 1_000_000;
+}
 internal sealed record DeviceResult(double Value, double[]? Samples = null, DeviceSampling? Sampling = null);

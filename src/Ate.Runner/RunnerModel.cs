@@ -1,3 +1,4 @@
+using Ate.Desktop;
 using Ate.Outputs;
 using Ate.Scripts;
 using Ate.Visual;
@@ -41,6 +42,29 @@ public sealed partial class RunnerModel : ObservableObject
     internal RunnerJob? Active => _active;
     private RunnerJob? _active;
     internal string? Selected { get; private set; }
+    private readonly Dictionary<RunnerJob, InstrumentTarget> _targets = [];
+    internal InstrumentTarget? Target => _active == null ? null : _targets.GetValueOrDefault(_active);
+    internal string SourceLabel => Single ? "仅复算" : Target?.Label ??
+        (_active is { Finished:true, Physical:true } ? "实测记录" : "仅仿真");
+    internal string TargetStation => Independent ? Selected! : ScanOrder[0];
+    internal bool CanBind => CanChange && Package?.Visual is { HasInspectionPlan:false } &&
+        _active is { Running:false, Finished:false, Confirmed:0 };
+
+    internal void SetTarget(InstrumentTarget? target)
+    {
+        if (!CanBind) return;
+        var job = _active!;
+        if (target != null)
+        {
+            target.Validate(Package!.Visual!, TargetStation);
+            if (target.Live && job.Stations.Length != 1)
+                throw new InvalidDataException("本机仪器需要单工位或独立工位。");
+            _targets[job] = target;
+        }
+        else _targets.Remove(job);
+        job.Status = "已应用" + SourceLabel + "，请核对设备后手动启动。";
+        Bench.Notify(job);
+    }
     internal bool AnyRunning => Bench.AnyRunning;
     internal bool AnyReceipt => Bench.AnyReceipt;
     internal StationProfile? Profile => Bench.Profile;
@@ -114,6 +138,7 @@ public sealed partial class RunnerModel : ObservableObject
     internal string Overview => _overview;
     private void Refresh()
     {
+        _targets.Clear();
         EditingDone?.Invoke();
         ClearMonitor();
         CanChange = Bench.CanChange;
@@ -136,7 +161,7 @@ public sealed partial class RunnerModel : ObservableObject
         Title = $"{release.Name}    /    v{release.Version}";
         Info = $"{Path.GetFileName(Bench.LocalFile) ?? "已启用版本"}    ·    整包  {release.PackageId[..12]}…";
         string details = release.Visual is { } visual
-            ? $"{(visual.InspectionPlan() == null ? "可视化仿真" : "记录复算")}   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
+            ? $"{(visual.InspectionPlan() == null ? "可视化流程" : "记录复算")}   {visual.Model}   /   {visual.Blocks.Length} 个节点\n" + string.Join("\n", visual.Blocks.Select(b => b.Title))
             : (release.Release.Source.CSharp ? "C# / DC/1    仅限可信仿真程序集\n" : "") +
                 (release.Release.Source.DevicePlan()?.Tree() ?? "三文件脚本工程");
         DisplayPages = release.Visual switch
@@ -169,7 +194,7 @@ public sealed partial class RunnerModel : ObservableObject
         HasPages = DisplayPages.Length > 0;
         PageLabel = OpenPageLabel;
         Caption = Operation.Caption == OperatorPlan.Default.Caption && plan.Digest != null
-            ? $"{plan.Ids.Length} 工位仿真" : Operation.Caption;
+            ? $"{plan.Ids.Length} 工位测试" : Operation.Caption;
         SerialHint = Operation.Prefix == "" ? "产品序列号" : "编号前缀    " + Operation.Prefix;
         var mode = Single ? "单工位" : (Independent ? "独立" : "整批") + $" · {plan.Ids.Length} 工位 · 并发 {plan.MaxParallel}";
         Workflow = mode + (Operation.Unique ? " · 跨批排重" : "") + (Operation.Review ? " · 签收" : "");
@@ -219,6 +244,9 @@ public sealed partial class RunnerModel : ObservableObject
                 string.Join("\n",resources.Select(r=>$"{r.Resource}   {r.State}   {string.Join(',',r.Users)}   {string.Join(',',r.Waiting)}   {r.LastEvent}"))+"\n\n"+Details;
         StartText = Independent ? $"启动 {Selected}" : !Single && Operation.StartLabel == OperatorPlan.Default.StartLabel && Package?.Stations.Digest != null
             ? $"启动整批 · {Ids.Length} 件" : Operation.StartLabel;
+        if (Target is { } target)
+            StartText = (target.Live ? "启动实测" : "启动仿真") + (Independent ? " " + Selected : "") +
+                (target.Selection.Partial ? " " + target.Selection.Coverage : "");
         if (job != null) Status = (Independent ? $"工位 {Selected}    " : "") +
             (Bench.Recovering && !job.Finished ? "请选择尚未交接的工位，完成复核与换件。" : job.Status);
         Finished = job?.Finished == true;
@@ -250,8 +278,12 @@ public sealed partial class RunnerModel : ObservableObject
 
     [Command] public void Start() => Apply(job =>
     {
-        if (job.Running || job.Finished) return;
-        Bench.Start(job, HasPages);
+        if (job.Running || job.Finished || Bench.Configuring) return;
+        var target = Target;
+        target?.Validate(Package!.Visual!, TargetStation);
+        if (target?.Live == true && Bench.Jobs.Any(other => other.Running && other.Physical))
+            throw new InvalidOperationException("另一工位正在使用本机仪器，请等待其结束。");
+        Bench.Start(job, HasPages, target?.Selection);
         if (job.Running) Starting?.Invoke(job);
     });
 

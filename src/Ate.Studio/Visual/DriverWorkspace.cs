@@ -17,7 +17,7 @@ internal sealed partial class DriverWorkspace
 {
     private readonly TextBox _id = Field("驱动标识"), _version = Field("驱动版本"), _argument = Field("方法参数"),
         _baud = Field("波特率"), _timeout = Field("通信超时"), _watches = Field("监视表达式");
-    private readonly ComboBox _contract = Select("设备接口", SimulationRuntime.Domains.Select(d => d.Title).ToArray()),
+    private readonly ComboBox _contract = Select("设备接口", SimulationRuntime.ScriptDomains.Select(d => d.Title).ToArray()),
         _model = Select("设备型号"), _option = Select("参数选项"),
         _method = Select("调试方法"), _transport = Select("通信方式"), _fault = Select("模拟故障"),
         _end = Select("结束符", "LF", "CRLF"), _view = Select("显示方式", "脱敏", "模拟文本", "十六进制");
@@ -33,7 +33,7 @@ internal sealed partial class DriverWorkspace
     private readonly Button _template = Command("恢复模板", "DriverTemplate"), _cancel = Command("取消", "StopMethod"),
         _step = Command("单步", "StepMethod"), _continue = Command("继续", "ResumeMethod");
     private readonly Dictionary<DeviceDomain, DriverDraft> _drafts = [];
-    private readonly List<DeviceDomain> _interfaces = [..SimulationRuntime.Domains];
+    private readonly List<DeviceDomain> _interfaces = [..SimulationRuntime.ScriptDomains];
     private readonly Border _typeEditor = new() { Visible = false, BackgroundColor = StudioUi.Canvas };
     private readonly string _storage;
     private readonly IUiDispatcher _dispatcher;

@@ -36,6 +36,7 @@ component VisualShell {
                     MenuItem RecentMenu { Text: "最近工程" }
                     MenuItem RecoverMenu { Text: "恢复异常退出的工程" }
                     MenuItem ExampleMenu { Text: "载入负载扫描示例" }
+                    MenuItem SignalExampleMenu { Text: "载入双路信号直连示例" }
                     MenuItem ScriptsMenu { Text: "打开脚本工作区" }
                     MenuItem ManagedMenu { Text: "打开 C# 仿真工程" }
                     MenuItem { IsSeparator: true }
@@ -48,11 +49,13 @@ component VisualShell {
                 }
                 MenuButton {
                     Text: "视图"
+                    MenuItem ProjectViewMenu { Text: "工程视图" }
                     MenuItem AgentMenu { Text: "Agent 协作…" }
                     MenuItem GuideMenu { Text: "使用引导"; Shortcut: "F1" }
                     MenuItem { IsSeparator: true }
                     MenuItem StationMenu { Text: "工位与仪器…" }
                     MenuItem DeviceBenchMenu { Text: "设备与通信…" }
+                    MenuItem ScopeMenu { Text: "示波器采集…" }
                     MenuItem DriverWorkspaceMenu { Text: "驱动开发…" }
                     MenuItem DeviceExtensionsMenu { Text: "设备扩展管理" }
                     MenuItem { IsSeparator: true }
@@ -61,6 +64,7 @@ component VisualShell {
                 }
                 MenuButton {
                     Text: "调试"
+                    MenuItem EnvironmentMenu { Text: "测试环境…" }
                     MenuItem RemoteMenu { Text: "管理远程目标…" }
                     MenuItem CheckMenu { Text: "检查"; Shortcut: "F6" }
                     MenuItem RunMenu { Text: "仿真或继续"; Shortcut: "F5" }
@@ -109,6 +113,7 @@ component VisualShell {
             Button Check { use WorkKey; Text: "检查"; Width: 60 }
             Separator { Orientation: Vertical; Margin: "5,9" }
             Button DebugLocate { use WorkKey; Text: "当前行"; Width: 82; Visible: false; ToolTipText: "在测试序列中定位实际暂停的步骤" }
+            Button DebugProjectView { use WorkKey; Text: "工程视图"; Width: 94; Visible: false }
             Button DebugView { use WorkKey; Text: "数值监视"; Width: 94; Visible: false }
             Button WorkflowMcp { use WorkKey; Text: "启动 MCP"; Width: 98; ToolTipText: "新建空白测试工作流，启动本机开发服务（固定端口 7463，免令牌）" }
             Button Publish { use PrimaryKey; Foreground: theme.OnAccent; Text: "发布运行包"; Width: 106 }
@@ -140,9 +145,10 @@ component VisualShell {
                 Border {
                     BackgroundColor: theme.Surface
                     Grid {
-                        RowSpec: "42,*"
+                        RowSpec: "42,*,32"
                         TextBox ProjectName { Margin: "9,5"; ToolTipText: "工程名" }
                         ScrollViewer Tabs { Grid.Row: 1; HorizontalScrollBarVisibility: Disabled }
+                        Button MorePages { Grid.Row: 2; use WorkKey; Text: "全部页面…"; ToolTipText: "展开辅助工具与兼容编辑器" }
                     }
                 }
             }

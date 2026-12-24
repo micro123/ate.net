@@ -32,7 +32,7 @@ public sealed partial class VisualDesk
 
     private static Grid HistoryCells(params string[] values)
     {
-        var cells = new Grid { ColumnSpec = "145,56,72,*,*" };
+        var cells = new Grid { ColumnSpec = "135,46,66,112,*,*" };
         for (int i = 0; i < values.Length; ++i)
         {
             var cell = new TextBlock { Text = values[i], Wrap = false,
@@ -197,8 +197,12 @@ public sealed partial class VisualDesk
                         ScrollOnOverflow = true, Margin = new(7, 0), FontSize = 13 });
                 }
                 lines.Add(Section($"{plan.Project}  v{plan.Version}    工位 {row.Station}    {row.Serial}"),
+                    Section(SourceLabel(row)),
                     Section(record.Evidence), Section((record.IntegrityVerified ? "归档校验通过" : "归档待复核") +
                         (record.ReportVerified ? "    报告校验通过" : "    报告未核验")));
+                foreach (var step in record.Run.Steps)
+                    if (step.Outputs.GetValueOrDefault("omitted")?.Text is { } reason)
+                        lines.Add(Hint("未执行    " + step.Outputs.GetValueOrDefault("title")?.Text + "    " + reason));
                 if (record.IntegrityVerified)
                     lines.Add(Row("回放测量数据", () => Guard(() => OpenMonitor(record))));
                 if (record.IntegrityVerified && record.ReportVerified)
@@ -362,7 +366,7 @@ public sealed partial class VisualDesk
                         list.Add(bar);
                     }
                     if (start > 0) list.Add(Row("上一页", () => Show(start - 30)));
-                    var header = HistoryCells("开始时间", "工位", "结果", "工程", "序列号");
+                    var header = HistoryCells("开始时间", "工位", "结果", "来源 / 范围", "工程", "序列号");
                     header.Margin = new(8, 6);
                     header.Height = 24;
                     list.Add(header);
@@ -371,7 +375,7 @@ public sealed partial class VisualDesk
                         var button = Row("", () => Detail(archive, row, storage));
                         button.HorizontalContentAlignment = Alignment.Stretch;
                         var cells = HistoryCells(row.Start.ToLocalTime().ToString("MM-dd HH:mm:ss"), row.Station,
-                            Outcome(row) switch { 0 => "合格", 1 => "超限", _ => "待复核" }, row.Plan?.Project ?? "", row.Serial);
+                            Outcome(row) switch { 0 => "合格", 1 => "超限", _ => "待复核" }, SourceLabel(row), row.Plan?.Project ?? "", row.Serial);
                         button.Content = cells;
                         list.Add(button);
                     }
@@ -390,4 +394,7 @@ public sealed partial class VisualDesk
             Search();
         };
     }
+
+    private static string SourceLabel(RunSummary row) => (row.Simulation ? "仿真" : "实测") +
+        (row.Coverage == null ? "" : " · 部分 " + row.Coverage);
 }

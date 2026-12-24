@@ -33,7 +33,8 @@ internal static class PcsComparison
     internal static bool Compatible(ArchivedRun a, ArchivedRun b)
     {
         if (!a.IntegrityVerified || !b.IntegrityVerified || a.Run.PlanId != b.Run.PlanId ||
-            a.Run.PlanVersion != b.Run.PlanVersion ||
+            a.Run.PlanVersion != b.Run.PlanVersion || a.Run.Simulation != b.Run.Simulation ||
+            a.Run.Inputs.GetValueOrDefault("omittedItems")?.Text != b.Run.Inputs.GetValueOrDefault("omittedItems")?.Text ||
             a.Run.Inputs.GetValueOrDefault("pcsMethod")?.Text != b.Run.Inputs.GetValueOrDefault("pcsMethod")?.Text ||
             a.Run.Inputs.GetValueOrDefault("inspectionMethod")?.Text != b.Run.Inputs.GetValueOrDefault("inspectionMethod")?.Text)
             return false;

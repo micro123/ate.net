@@ -42,23 +42,26 @@ internal sealed partial class RunnerLedger(RunnerInstance instance)
 
     internal Task<BatchResult> Execute(Guid jobId, RunPackage package, byte[] bytes, StationInput[] inputs,
         string[] checks, CancellationToken token, Action<TestRunResult>? completed = null,
-        Action<NodeEvent>? reading = null, Action<Guid>? admitted = null, Action? verifying = null)
+        Action<NodeEvent>? reading = null, Action<Guid>? admitted = null, Action? verifying = null, Devices.ExecutionSelection? selection = null)
     {
         package.ValidateInputs(inputs);
         if (!checks.SequenceEqual(package.Operation.Checks))
             throw new InvalidOperationException("请先逐项核对准备步骤。");
-        Task<BatchResult> Run() => ExecuteWithSlot(jobId, package, bytes, inputs, checks, token, completed, reading, admitted, verifying);
+        Task<BatchResult> Run() => ExecuteWithSlot(jobId, package, bytes, inputs, checks, token, completed, reading, admitted, verifying, selection);
         return package.Stations.Independent ? package.Stations.Dispatch(inputs.Single(), token, Run) : Run();
     }
 
     private async Task<BatchResult> ExecuteWithSlot(Guid jobId, RunPackage package, byte[] bytes, StationInput[] inputs,
         string[] checks, CancellationToken token, Action<TestRunResult>? completed, Action<NodeEvent>? reading,
-        Action<Guid>? admitted, Action? verifying)
+        Action<Guid>? admitted, Action? verifying, Devices.ExecutionSelection? selection)
     {
         var storage = instance.Storage;
         using var capacity = DataFiles.StorageBudget.Original(storage, inputs.Length, token);
         var batch = Guid.NewGuid();
-        var identity = ExecutionIdentity.For(batch, package, TestRunPurpose.Simulation, inputs);
+        var identity = ExecutionIdentity.For(batch, package, selection?.Purpose ?? TestRunPurpose.Simulation, inputs) with
+        {
+            OmittedItems = selection is { Partial:true } ? string.Join(",",selection.Omitted.Keys.Order()) : null
+        };
         var operation = new OperatorAdmission(batch, DateTimeOffset.UtcNow, package.Name, package.Version, package.Digest, inputs, checks);
         var ticket = new RunTicket(instance.Id, jobId, identity, operation, package.Stations.Profile?.Encode(),
             package.Operation.Unique, package.Operation.Review)
@@ -109,7 +112,7 @@ internal sealed partial class RunnerLedger(RunnerInstance instance)
         try
         {
             var result = await package.ExecutePrepared(storage, inputs, token, completed, reading, Admit,
-                ticket.Submitted == null ? null : Register).ConfigureAwait(false);
+                ticket.Submitted == null ? null : Register, selection).ConfigureAwait(false);
             verifying?.Invoke();
             var ids = result.Results.Select(r => r.StationRunId).ToArray();
             await Verify(ticket, ids).ConfigureAwait(false);

@@ -27,7 +27,7 @@ internal static class DeviceParameterEditor
             }
             bool flag = port.Kind == TestValueKind.Boolean;
             string[] choices = flag ? ["false", "true"] : [..port.Choices!];
-            string[] labels = flag ? ["否", "是"] : choices;
+            string[] labels = flag ? ["否", "是"] : choices.SequenceEqual(["sine","rectangle"]) ? ["正弦波","矩形波"] : choices;
             var select = VisualDesk.Options(panel, field.Title, labels, labels[Array.IndexOf(choices, text)]);
             select.Name = name;
             select.AccessibleName = field.Title;

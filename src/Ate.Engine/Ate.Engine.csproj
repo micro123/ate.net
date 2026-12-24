@@ -8,6 +8,7 @@
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.Core/SimpleSharp.Core.csproj" />
     <EmbeddedResource Include="Scripts/Sdk/*.js" LogicalName="Ate.Sdk.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Ate.Checks" />
+    <InternalsVisibleTo Include="Ate.Desktop.Instruments" />
     <InternalsVisibleTo Include="Ate.Controls" />
     <InternalsVisibleTo Include="Ate.Pcs.Analysis" />
     <InternalsVisibleTo Include="Ate.Studio" />

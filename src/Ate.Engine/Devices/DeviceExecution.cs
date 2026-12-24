@@ -29,12 +29,14 @@ internal sealed class DeviceExecution : IAsyncDisposable
     private readonly List<VirtualLease> _leases = [];
     private readonly BoundDevice[] _bindings;
     private readonly Dictionary<(string Station, string Role), BoundDevice> _map;
+    private readonly ILocalEquipment? _local;
     private IDeviceBatch? _batch;
     private bool _borrowed;
     internal ITestEngineExtension[] Providers => _batch?.Providers ?? [];
 
-    private DeviceExecution(BoundDevice[] bindings)
+    private DeviceExecution(BoundDevice[] bindings, ILocalEquipment? local)
     {
+        _local = local;
         _bindings = bindings;
         _map = bindings.ToDictionary(b => (b.Station, b.Role));
     }
@@ -105,17 +107,21 @@ internal sealed class DeviceExecution : IAsyncDisposable
         return [..result];
     }
 
-    internal static DeviceExecution Prepare(VisualProject project, StationPlan plan, StationInput[] stations)
+    internal static DeviceExecution Prepare(VisualProject project, StationPlan plan, StationInput[] stations, ExecutionSelection? selection = null)
     {
+        selection?.Validate(project);
+        if (selection?.Local != null && stations.Length != 1) throw new InvalidDataException("实测请仅选择一个本机工位。");
         var roles = project.DeviceRoles!;
         var disabled = project.DisabledSteps();
+        if (selection != null) disabled.UnionWith(selection.Skipped);
         var active = project.Blocks.Where(b => b.Kind == BlockKind.Device && !disabled.Contains(b.Id))
             .Select(b => b.Device).ToHashSet();
         var bindings = Bind(project, plan, project.Program?.Environment.Segmented==true ? plan.Ids : stations.Select(s => s.Id))
             .Where(b => active.Contains(b.Role)).ToArray();
         DeviceHost.Current.CheckBindings(roles, active, project.Composition);
-        DeviceHost.Current.Authorize(roles.Select(r => r.Driver).Distinct().ToArray(), project.Program?.Environment.Segmented == true);
-        return new(bindings);
+        var required = selection is { Partial:true } ? roles.Where(r => active.Contains(r.Id)) : roles;
+        DeviceHost.Current.Authorize(required.Select(r => r.Driver).Distinct().ToArray(), project.Program?.Environment.Segmented == true);
+        return new(bindings, selection?.Local);
     }
 
     internal async Task OpenAsync(CancellationToken token, EnvironmentSession? environment=null)
@@ -127,7 +133,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
                 _leases.Add(await VirtualLease.EnterAsync(device.Resource, token).ConfigureAwait(false));
         token.ThrowIfCancellationRequested();
         _borrowed = environment!=null;
-        _batch = environment?.Devices(_bindings) ?? DeviceHost.Current.Prepare(_bindings);
+        _batch = _local != null ? _local.Prepare(_bindings) : environment?.Devices(_bindings) ?? DeviceHost.Current.Prepare(_bindings);
     }
 
     internal Task ConnectAsync(TestEngineHost host, CancellationToken token, StationInput[] stations) =>
@@ -173,7 +179,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
     }
 
     internal async Task<DeviceResult> InvokeAsync(TestStepContext context, Block block, double argument,
-        HashSet<string> protectedRoles, Dictionary<string, TestValue> evidence, CancellationToken token)
+        HashSet<string> protectedRoles, Dictionary<string, TestValue> evidence, CancellationToken token, Func<bool>? normalExit = null)
     {
         var device = _map[(context.Invocation.StationId, block.Device)];
         var domain = device.Driver.Domain;
@@ -190,6 +196,11 @@ internal sealed class DeviceExecution : IAsyncDisposable
         {
             async Task Cleanup(TestStepContext cleanup, CancellationToken ct)
             {
+                if (domain.FinishOutputs is { } finish)
+                {
+                    await finish(block.Device, cleanup, normalExit?.Invoke() == true, ct);
+                    return;
+                }
                 if (endpoint == null) { await domain.Cleanup!(block.Device, cleanup, ct); return; }
                 var output = domain.Leases(device.Driver,device.Link)!.Output!;
                 await cleanup.DeviceAsync(block.Device, endpoint.Method(output.Disable), cancellationToken:ct);
@@ -215,7 +226,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
         evidence["driver"] = TestValue.String(device.Driver.Id + "@" + device.Driver.Version);
         evidence["driverDigest"] = TestValue.String(device.Driver.Digest);
         evidence["identity"] = TestValue.String(binding.PhysicalId);
-        evidence["transport"] = TestValue.String(device.Link.Transport);
+        evidence["transport"] = TestValue.String(_local?.Transport(device) ?? device.Link.Transport);
         evidence["method"] = TestValue.String(primitive.Method.Name);
         if (primitive.Acquisition == null && values.Count > 0)
             evidence["deviceReading"] = TestValue.Record(values);
@@ -228,6 +239,7 @@ internal sealed class DeviceExecution : IAsyncDisposable
         if (primitive.Acquisition is { } acquisition)
         {
             var spec = acquisition(block.Settings!);
+            if (spec.Native) return _batch.TakeWave(device, value.Text!, spec);
             if (value.Kind != TestValueKind.Array || value.Items.Count != spec.Count ||
                 value.Items.Any(v => v.Kind != TestValueKind.Number || v.Unit != primitive.Unit))
                 throw new InvalidDataException("示波器采样点数或单位不符。");

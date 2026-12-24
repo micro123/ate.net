@@ -8,7 +8,11 @@ namespace Ate.Runner;
 
 // Retain only the display fields for the current workpiece. The archive owns the
 // step outputs, waveforms and device evidence. Recovery uses the same projection.
-internal sealed record StationResult(string Status, int Steps, TimeSpan Elapsed, StationValue[] Rows, string Diagnostic);
+internal sealed record StationResult(string Status, int Steps, TimeSpan Elapsed, StationValue[] Rows, string Diagnostic,
+    string? Coverage = null)
+{
+    public string Caption => Coverage == null ? Status : $"部分 {Coverage} · {Status}";
+}
 
 internal readonly record struct StationValue(VerdictRow Row, string Load, string Deviation)
 {
@@ -110,6 +114,8 @@ internal sealed class RunnerJob
     public OutputFrame? CompletedOutputs { get; private set; }
     public string OutputError { get; private set; } = "";
     private OperatorPlan Operation => _package.Operation;
+    private TestRunPurpose _purpose = TestRunPurpose.Simulation;
+    internal bool Physical => _purpose == TestRunPurpose.Diagnostic;
     private bool Replay => _package.Visual?.HasInspectionPlan == true;
 
     public RunnerJob(RunPackage package, IEnumerable<string> ids, string storage, Action<Action> post, Action<RunnerJob> changed,
@@ -155,7 +161,7 @@ internal sealed class RunnerJob
                 if (BatchId is not { } id) throw new InvalidDataException("不存在有效批次。");
                 if (_ledger != null) _ledger.Review(id);
                 else Durable.Write(Path.Combine(directory, "review.json"),
-                    ReviewReceipt.For(ExecutionIdentity.For(id, _package, TestRunPurpose.Simulation, Inputs())));
+                    ReviewReceipt.For(ExecutionIdentity.For(id, _package, _purpose, Inputs())));
             }
             catch (Exception e) { Status = "签收记录未保存，请检查目录。 " + e.Message; return; }
         }
@@ -171,6 +177,7 @@ internal sealed class RunnerJob
 
     internal void Restore(RecoveredRun record)
     {
+        _purpose = record.Ticket.Identity.Purpose;
         JobId = record.Ticket.JobId;
         BatchId = record.Ticket.Identity.Batch;
         LastDirectory = Path.Combine(_storage, BatchId.Value.ToString("N"));
@@ -214,7 +221,7 @@ internal sealed class RunnerJob
         foreach (var station in Stations) station.Reset();
     }
 
-    public void Start(Action<NodeEvent>? reading, bool composed, Action<NodeEvent>? live)
+    public void Start(Action<NodeEvent>? reading, bool composed, Action<NodeEvent>? live, Devices.ExecutionSelection? selection = null)
     {
         if (Running || Finished) return;
         var package = _package;
@@ -222,15 +229,17 @@ internal sealed class RunnerJob
         try { _validate(inputs); }
         catch (ArgumentException e) { Status = e.Message; return; }
         if (NeedsCheck) { Status = "请先按顺序核对准备步骤。"; return; }
+        _purpose = selection?.Purpose ?? TestRunPurpose.Simulation;
+        var mode = selection?.Local != null ? "实测" : Replay ? "复算" : "仿真";
         var confirmed = Operation.Checks.Take(Confirmed).ToArray();
         var monitor = reading != null;
         foreach (var s in Stations)
         {
             s.State = package.Stations.Independent ? "排队中" : "运行中";
-            s.Summary = Replay ? "复算记录…" : "执行仿真序列…";
+            s.Summary = Replay ? "复算记录…" : $"执行{mode}序列…";
         }
         Status = Replay ? "正在复算 PCS 记录…" : package.Stations.Independent ? "等待空闲执行名额…" :
-            $"正在执行 {inputs.Length} 工位仿真…";
+            $"正在执行 {inputs.Length} 工位{mode}…";
         Details = "";
         Phase = package.Stations.Independent ? "queued" : "admitting";
         var jobId = Guid.NewGuid();
@@ -249,7 +258,7 @@ internal sealed class RunnerJob
                     BatchId = id;
                     Phase = "running";
                     Stations[0].State = "运行中";
-                    if (!token.IsCancellationRequested) Status = "正在执行仿真…";
+                    if (!token.IsCancellationRequested) Status = $"正在执行{mode}…";
                     _changed(this);
                 });
             }
@@ -259,9 +268,9 @@ internal sealed class RunnerJob
                 var readings = monitor ? QueueReadings(reading!) : null;
                 if (live != null) readings += live;
                 var batch = _ledger == null
-                    ? await package.RunAsync(_storage, inputs, token, Completed, confirmed, readings, () => Admitted(null))
+                    ? await package.RunSelectedAsync(_storage, inputs, token, Completed, confirmed, readings, () => Admitted(null),selection)
                     : await _ledger.Execute(jobId, package, _bytes, inputs, confirmed, token, Completed, readings,
-                        id => Admitted(id), () => _post(() => { Phase = "archiving"; _changed(this); }));
+                        id => Admitted(id), () => _post(() => { Phase = "archiving"; _changed(this); }),selection);
                 var measurements = new Dictionary<string, MeasurementSeries[]>();
                 var pages = new List<VisualOutputs>();
                 string outputError = "";
@@ -298,7 +307,9 @@ internal sealed class RunnerJob
                     CompletedOutputs = frame;
                     OutputError = outputError;
                     CanReport = Directory.Exists(Path.Combine(batch.Directory, "reports"));
-                    Details = text;
+                    Details = selection is { Partial:true } ?
+                        "部分运行 " + selection.Coverage + "\n" + string.Join("\n", selection.Omitted.Select(pair =>
+                            "未执行 · " + package.Visual!.Blocks.Single(b => b.Id == pair.Key).Title + "    " + pair.Value)) + "\n" + text : text;
                     if (Replay && batch.Results.Single().State == TestRunState.Completed)
                         LoadPcsRows(batch.Results.Single());
                     bool review = batch.Results.Any(r => r.State != TestRunState.Completed || !r.EvidenceComplete ||
@@ -306,6 +317,9 @@ internal sealed class RunnerJob
                     Status = batch.Results.Any(r => r.State == TestRunState.Cancelled) ? "取消完成，请复核已记录的结果。" :
                         summary != null ? summary : review ? "存在未判定、异常或未完成的记录，请复核。" :
                         $"测试结束    合格 {batch.Results.Count(r => r.Verdict == TestVerdict.Pass)}    超限 {batch.Results.Count(r => r.Verdict == TestVerdict.Fail)}";
+                    if (selection is { Partial:true })
+                        Status = $"部分运行 {selection.Coverage}    " + (batch.Results.All(r=>r.State == TestRunState.Completed && r.EvidenceComplete)
+                            ? batch.Results.Any(r=>r.Verdict == TestVerdict.Fail) ? "已选项存在超限" : "整套未判定" : Status);
                     if (DataFile != null) Status += "  " + DataFile.Message;
                     if (batch.TemplateFailed) Status += "  模板报告失败。";
                     Finished = true;
@@ -381,11 +395,14 @@ internal sealed class RunnerJob
             r.Errors.Concat(r.Steps.SelectMany(s => s.Diagnostics)).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) ?? "";
         var summary = r.State != TestRunState.Completed ? "请查看运行明细" : main == null ? "" : $"{main.Label}    {main.Reading}";
         if (clauses.Length > 0 && r.State == TestRunState.Completed) summary = Components.ClauseSummary.Summary(clauses);
+        var coverage = r.Inputs.GetValueOrDefault("coverage")?.Text;
+        int steps = coverage == null ? r.Steps.Count :
+            r.Steps.Count(s => s.Outputs.ContainsKey("node") && !s.Outputs.ContainsKey("omitted"));
         var row = Stations.Single(s => s.Id == r.StationId);
         row.RunId = r.StationRunId;
         row.Verdict = r.Verdict.ToString();
-        row.Result = new(state, r.Steps.Count, r.FinishedAt - r.StartedAt, rows, diagnostic);
-        row.State = $"{state}   {r.Steps.Count} 步";
+        row.Result = new(state, steps, r.FinishedAt - r.StartedAt, rows, diagnostic, coverage);
+        row.State = $"{row.Result.Caption}   {steps} 步";
         row.Summary = summary;
         _changed(this);
     }

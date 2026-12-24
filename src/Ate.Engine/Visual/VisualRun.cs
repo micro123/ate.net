@@ -31,6 +31,10 @@ public static partial class VisualRun
         public StationPlan? Plan { get; init; }
         public DeviceExecution? Devices { get; init; }
         public IPanelSession? Panel { get; init; }
+        public ExecutionSelection? Selection { get; init; }
+        public CancellationToken Stop { get; init; }
+        public int Remaining;
+        public bool NormalExit() => Volatile.Read(ref Remaining) == 0 && !Stop.IsCancellationRequested;
         public readonly HashSet<string> ProtectedRoles = [];
         public readonly StationSubmission Submission = new();
         public ValueSpace? Values;
@@ -53,6 +57,24 @@ public static partial class VisualRun
         public async Task<TestStepOutput> ExecuteAsync(TestStepContext context, CancellationToken token)
         {
             var frame = frames[context.Invocation.StationId];
+            var result = await Dispatch(frame, context, token);
+            Interlocked.Decrement(ref frame.Remaining);
+            return result;
+        }
+
+        private async Task<TestStepOutput> Dispatch(Frame frame, TestStepContext context, CancellationToken token)
+        {
+            if (frame.Selection is { Partial: true } selection && selection.Skipped.Contains(op.Node.Id))
+            {
+                var skipped = Skipped(frame, op.Node, scalar);
+                if (!selection.Omitted.TryGetValue(op.Node.Id, out string? reason)) return skipped;
+                var outputs = new Dictionary<string, TestValue>(skipped.Values)
+                {
+                    ["node"] = TestValue.String(op.Node.Id), ["title"] = TestValue.String(op.Node.Title),
+                    ["omitted"] = TestValue.String(reason)
+                };
+                return new(outputs, TestVerdict.Indeterminate);
+            }
             if(frame.Values is not { } values) return await Run(frame,context,token);
             var b=op.Node;
             try
@@ -154,7 +176,7 @@ public static partial class VisualRun
                     // Reject a dynamic request before it creates a restoration obligation
                     // or enters the communication error path.
                     frame.Project.Composition?.Point(b.Device)?.CheckArgument(b.Action!.Method,input);
-                    Task<DeviceResult> Invoke() => frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token);
+                    Task<DeviceResult> Invoke() => frame.Devices!.InvokeAsync(context, b, input, frame.ProtectedRoles, output, token, frame.NormalExit);
                     var result=await (frame.Values?.InvokeAsync(b,context.Invocation.InvocationId,Invoke,token)??Invoke());
                     value = result.Value;
                     if (result.Sampling is { } acquisition)
@@ -272,9 +294,10 @@ public static partial class VisualRun
     private static (TestRegistry Registry, CompiledTestPlan Plan) Build(VisualProject project, int version,
         Dictionary<string, Frame> frames, Func<NodeEvent, CancellationToken, Task>? observe, Action<NodeEvent>? reading = null, StationPlan? stationsPlan = null,
         PublishedDebug? debug = null, DeviceExecution? devices = null, string? packageId = null,
-        List<DataFiles.PlannedStep>? positions = null)
+        List<DataFiles.PlannedStep>? positions = null, ExecutionSelection? selection = null)
     {
         var program = Compile(project);
+        foreach (var frame in frames.Values) frame.Remaining = program.Length;
         var layout = project.Program?.Expand();
         positions?.AddRange(program.Select(p => new DataFiles.PlannedStep(p.Index, p.Node.Id, p.Axes)));
         var registry = DeviceExecution.Registry(project, devices?.Providers ?? []);
@@ -295,11 +318,12 @@ public static partial class VisualRun
                  new("resource", TestValueKind.Text, false), new("channel", TestValueKind.Text, false),
                  new("waitMs", TestValueKind.Number, false, Unit: "ms"),
                  new("wave", TestValueKind.Artifact, false), PcsFinding.Schema, ..flows.Scalars(op),
+                 ..selection?.Omitted.ContainsKey(op.Node.Id) == true ? new TestParameter[]{new("omitted",TestValueKind.Text,false)} : [],
                  ..primitive != null ? DeviceExecution.Evidence(primitive) : Array.Empty<TestParameter>(),
                  ..primitive != null && project.Schema >= 6 ? DeviceEvidence.Ports(project.Composition != null) : Array.Empty<TestParameter>(),
                  ..op.Node.Panel != null ? PanelEvidence : Array.Empty<TestParameter>(),
                  ..project.Program!=null ? new TestParameter[]{new("program",TestValueKind.Text,false)} : []],Create);
-            if (role != null)
+            if (role != null && selection?.Skipped.Contains(op.Node.Id) != true)
             {
                 var binding = project.Composition?.Find(role.Id);
                 var required = binding == null ? role.Driver.Interface : new TestContractId("ate.composite." + binding.Model,1);
@@ -336,6 +360,13 @@ public static partial class VisualRun
         }
         List<TestParameter> parameters = [new("project", TestValueKind.Text, Default: TestValue.String(project.Name)),
             new("sourceHash", TestValueKind.Text, Default: TestValue.String(project.Digest()))];
+        if (selection?.Local != null)
+            parameters.Add(new("localInstruments", TestValueKind.Boolean, Default: TestValue.Bool(true)));
+        if (selection is { Partial: true })
+        {
+            parameters.Add(new("coverage", TestValueKind.Text, Default: TestValue.String(selection.Coverage)));
+            parameters.Add(new("omittedItems", TestValueKind.Text, Default: TestValue.String(string.Join(",", selection.Omitted.Keys.Order()))));
+        }
         if (program.Any(op => Signals.Statistical(op.Node.Kind)))
             parameters.Add(new("statisticsMethod", TestValueKind.Text, Default: TestValue.String(Signals.StatisticsVersion)));
         if (program.Any(op => op.Node.Kind is BlockKind.CrossingFrequency or BlockKind.DutyCycle))
@@ -390,8 +421,9 @@ public static partial class VisualRun
         Func<NodeEvent, CancellationToken, Task>? observe = null, OperatorAdmission? admission = null, Action<NodeEvent>? reading = null,
         Dictionary<string,ExtensionStore.Installed>? approved = null, StationPlan? stationsPlan = null,
         PublishedDebug? debug = null, DeviceExecution? devices = null, Action<string, Guid>? registered = null, string? packageId = null,
-        IPanelSession? preparedPanel = null, EnvironmentOwner? environment=null)
+        IPanelSession? preparedPanel = null, EnvironmentOwner? environment=null, ExecutionSelection? selection = null)
     {
+        selection?.Validate(project);
         if (admission == null && debug == null) token.ThrowIfCancellationRequested();
         var stations = inputs.ToArray();
         using var capacity = admission == null && debug == null && version == 0
@@ -411,23 +443,25 @@ public static partial class VisualRun
         using var extensions = new ExtensionExecution(approved ?? ExtensionStore.Verify(project));
         stationsPlan ??= StationPlan.For(project);
         await using var panel = preparedPanel ?? GuiAutomationHost.Current.PreparePanel(project, stationsPlan, stations);
-        using var reservation = devices == null && project.Program==null ? new BenchReservation(stationsPlan, stations) : null;
+        var required = selection is { Partial:true } ? selection.ActiveRoles : null;
+        using var reservation = devices == null && project.Program==null ? new BenchReservation(stationsPlan, stations, roles:required) : null;
         using var local=project.Program!=null && environment==null ? new EnvironmentOwner() : null;
         var owner=environment??local;
         var layout=project.Program?.Expand();
-        await using var equipment = devices ?? (project.DeviceRoles == null ? null : DeviceExecution.Prepare(project, stationsPlan, stations));
+        await using var equipment = devices ?? (project.DeviceRoles == null ? null : DeviceExecution.Prepare(project, stationsPlan, stations, selection));
         string folder = Path.Combine(storage, id.ToString("N"));
         project.Save(Path.Combine(folder, "source.atevis"));
         stationsPlan.Save(folder);
         admission?.Save(folder);
-        var session=owner?.Get(storage,project,stationsPlan);
-        if(session==null) ResourceIntent.CheckAvailable(storage,stationsPlan.Ports(stations).Select(p=>p.Resource));
-        else session.CheckExtensions(stations);
+        using var execution = owner?.Enter(storage,project,stationsPlan,required,transient:environment == null);
+        var session = execution?.Session;
+        if(session==null) ResourceIntent.CheckAvailable(storage,stationsPlan.Ports(stations,required).Select(p=>p.Resource));
+        else session.CheckExtensions(stations,required);
         if (equipment != null) await equipment.OpenAsync(token,project.Program?.Environment.Segmented==true ? session : null);
         var frames = stations.ToDictionary(s => s.Id, s => new Frame(project, s, id, extensions)
-            { Plan = stationsPlan, Devices = equipment, Panel = panel });
+            { Plan = stationsPlan, Devices = equipment, Panel = panel, Selection = selection, Stop = token });
         var positions = new List<DataFiles.PlannedStep>();
-        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan, debug, equipment, packageId, positions);
+        var (registry, plan) = Build(project, Math.Max(version, 1), frames, observe, reading, stationsPlan, debug, equipment, packageId, positions, selection);
         DataFiles.DataExport.PreservePlan(folder,positions);
         TestRunResult[] runs;
         await using (var data = new TestDataStore(Path.Combine(folder, "data")) { UseWindowsWriteThrough = true })
@@ -438,10 +472,10 @@ public static partial class VisualRun
             foreach (var s in stations) host.ConfigureStation(new(s.Id, equipment?.Station(s.Id) ?? []));
             runs = await Task.WhenAll(stations.Select(async s =>
             {
-                var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 || debug != null ? TestRunPurpose.LiveDebug : TestRunPurpose.Simulation,
+                var options = new TestRunOptions(CampaignId: id, Purpose: version == 0 || debug != null ? TestRunPurpose.LiveDebug : selection?.Purpose ?? TestRunPurpose.Simulation,
                     Report: new("visual", 1, project.Name), ReportDirectory: Path.Combine(folder, "reports", s.Id), ReportRequired: true);
                 var frame=frames[s.Id];
-                if(session!=null) frame.Values=new(project.Program!,layout!,s,stationsPlan,session,frame.Numbers,token,equipment);
+                if(session!=null) frame.Values=new(project.Program!,layout!,s,stationsPlan,session,frame.Numbers,token,equipment,selection);
                 TestRunResult? run=null;
                 try
                 {

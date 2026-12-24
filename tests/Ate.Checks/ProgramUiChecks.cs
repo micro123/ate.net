@@ -8,7 +8,20 @@ internal static partial class VisualChecks
     {
         using var app=new PcsWorkspace(root);
         var desk=app.Desk;
+        Check(!WorkflowPage.Tree(app.Panel("Tools")).OfType<Button>().Any(b => b.Text=="应用时限"), "project option in toolbox");
         app.Page("测试环境");
+        app.Choose("Tools", "执行设置");
+        TextBox Timeout() => WorkflowPage.Tree(app.Panel("Board")).OfType<TextBox>().Single(t => t.Name=="ProjectTimeout");
+        void ApplyTimeout() => app.Click(WorkflowPage.Tree(app.Panel("Board")).OfType<Button>().Single(t => t.Text=="应用时限"));
+        Timeout().Text = "0";
+        ApplyTimeout();
+        Check(desk.Project.TimeoutMinutes == null && desk.Status.Contains("1440"), "invalid time limit");
+        Timeout().Text = "28";
+        ApplyTimeout();
+        Check(desk.Project.TimeoutMinutes == 28, "project time limit");
+        app.Button("Undo");
+        Check(desk.Project.TimeoutMinutes == null, "undo time limit");
+        app.Choose("Tools","设备需求");
         app.Choose("Board","打开直流模块 · 环境与参数化测试项示例");
         Check(desk.Project.Program!=null && desk.Page=="测试流程","new program "+desk.Status);
         if(args.Contains("--capture")) app.Capture("program-flow");

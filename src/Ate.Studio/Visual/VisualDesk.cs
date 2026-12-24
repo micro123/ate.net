@@ -30,7 +30,8 @@ public sealed partial class VisualDesk
     private readonly Image _pauseIcon;
     private Panel? _navigation;
     private readonly Dictionary<string, Button> _navigationTabs = [];
-    private string? _activePage;
+    private bool _allPages;
+    private (string Page, bool All, bool Program, bool Inspection, bool Display) _navigationState;
     private string? _path, _saved;
     private CancellationTokenSource? _stop;
     private bool _running;
@@ -97,7 +98,16 @@ public sealed partial class VisualDesk
             Shell.Find<Button>(key).Click += (_, _) => Guard(action);
             Shell.Find<MenuItem>(key + "Menu").Click += (_, _) => Guard(action);
         }
+        Shell.Find<MenuItem>("ProjectViewMenu").Click += (_, _) => OpenProjectView();
+        Shell.Find<Button>("DebugProjectView").Click += (_, _) => OpenProjectView();
         Shell.Find<MenuItem>("CloseProjectMenu").Click += (_, _) => Guard(CloseProject);
+        Shell.Find<MenuItem>("SignalExampleMenu").Click += (_, _) => Guard(LoadSignalExample);
+        Shell.Find<MenuItem>("EnvironmentMenu").Click += (_, _) => Guard(() => { _environmentView = "设备需求"; ProgramGo("测试环境"); });
+        Shell.Find<Button>("MorePages").Click += (_, _) =>
+        {
+            _allPages = !_allPages;
+            Navigation();
+        };
         Shell.Find<MenuItem>("StationMenu").Click += (_, _) => Guard(ConfigureStations);
         Shell.Find<MenuItem>("ResetMenu").Click += async (_, _) =>
         {
@@ -153,7 +163,7 @@ public sealed partial class VisualDesk
             {
                 var tab = Row(page, () =>
                 {
-                    if (_running && page is "数值监视" or "测试序列")
+                    if (_running && page is "数值监视" or "测试序列" or "工程视图")
                     {
                         if (Page == page) return;
                         string status = Status;
@@ -182,15 +192,28 @@ public sealed partial class VisualDesk
             });
             navigation.Content = tabs;
         }
-        if (Page == _activePage) return;
-        _activePage = Page;
+        bool program = Project.Program != null;
+        if (_navigationState == (Page, _allPages, program, Project.HasInspectionPlan, HasDisplay)) return;
+        _navigationState = (Page, _allPages, program, Project.HasInspectionPlan, HasDisplay);
+        Shell.Find<Button>("MorePages").Text = _allPages ? "收起辅助页面" : "全部页面…";
         foreach (var (page, tab) in _navigationTabs)
         {
             bool selected = page == Page;
+            bool primary = page switch
+            {
+                "测试环境" or "规格库" or "视图设计" or "报告" or "运行历史" => true,
+                "测试流程" or "测试项库" => program,
+                "测试序列" => !program,
+                "检测方案" => Project.HasInspectionPlan,
+                "工程视图" => HasDisplay,
+                _ => false
+            };
+            tab.Visible = selected || primary || _allPages && !(program && page == "积木") && page != "工程视图";
             tab.NormalColor = tab.BorderColor = selected ? Color.FromRgb(0xDCECFB) : Color.White;
             tab.Foreground = Color.FromRgb(selected ? 0x075FABu : 0x253950u);
         }
-        BringActiveTab();
+        if (!_allPages) navigation.VerticalOffset = 0;
+        _dispatcher.TryPost(BringActiveTab);
     }
 
     private void BringActiveTab()
@@ -234,6 +257,10 @@ public sealed partial class VisualDesk
         if (saveCurrent && _saved != null && Dirty) Save();
         StopSharing();
         RememberDocument();
+        _pendingTarget = false;
+        _targetDraft = null;
+        _targetProfile = null;
+        InstrumentTarget = null;
         Project = project;
         Stations = null;
         Name.Text = project.Name;
@@ -264,6 +291,8 @@ public sealed partial class VisualDesk
         ResetLibraries();
         _undo.Clear(); _redo.Clear(); _collapsed.Clear();
         Selected = Project.Blocks.FirstOrDefault()?.Id ?? "";
+        _environmentView = "设备需求";
+        _allPages = false;
         Page = project.Program==null ? "测试序列" : "测试流程";
         RestoreDocument();
         foreach (string area in new[] { "Tools", "Board", "Inspector" })
@@ -417,24 +446,35 @@ public sealed partial class VisualDesk
 
     internal void Refresh()
     {
+        if (_pendingTarget && InstrumentsEditor is { Changed:true } draft)
+            _targetDraft = draft.Draft();
+        InstrumentsEditor?.Cancel();
+        InstrumentsEditor = null;
+        _currentDeck = null;
         LeaveMonitor();
         LeaveDesigner();
         Journal?.Dispose();
         Journal = null;
         var ids = StationIds;
         if (!ids.Contains(Station)) Station = ids[0];
+        if (InstrumentTarget is { } applied && (applied.Station != Station ||
+            applied.Selection.ProjectHash != ProjectDigest || _targetProfile != Stations))
+            _pendingTarget = true;
+        if (!_pendingTarget) _targetDraft = null;
         Log.SetStations(RemoteSelected ? _targets!.Stations : ids);
         _draft = null;
         _treeBinding?.Dispose();
         _treeBinding = null;
+        // A structured program has a single read-only expansion, including old saved "积木" locations.
+        if (Project.Program != null && Page == "积木") Page = "测试序列";
         Navigation();
-        Shell.Find<DockItem>("FlowDocument").Title = Page;
+        Shell.Find<DockItem>("FlowDocument").Title = Project.Program != null && Page == "测试序列" ? "展开序列" : Page;
         UpdateHeader();
         var tools = new EditorList(Page) { Spacing = 4, Padding = new(6) };
         var board = Shell.Find<ScrollViewer>("Board");
         tools.Show(Shell.Find<ScrollViewer>("Tools"));
         var props = NewInspector();
-        Status = $"{(!Project.HasInspectionPlan ? "仿真" : "PCS")}   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程时自动保存，退出时确认修改";
+        Status = $"{OperationLabel}   /   {Page}    {Project.Blocks.Length} 节点    {(Dirty ? "已修改" : Project.Name)}    ·    切换工程时自动保存，退出时确认修改";
         Transport();
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         board.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -447,6 +487,7 @@ public sealed partial class VisualDesk
         if (Page == "工程文件") { ProjectTree(tools, board, props); return; }
         if (Page == "运行历史") { History(tools, board, props); return; }
         if (Page == "数值监视") { Monitor(tools, board, props); return; }
+        if (Page == "工程视图") { ProjectView(tools,board,props); return; }
         if (Page == "视图设计") { DesignPage(tools, board, props); return; }
         if (Page == "检测方案") { PcsWorkspace(tools, board, props); return; }
         if (Page == "仪器") Instruments(tools, board, props);
@@ -460,6 +501,7 @@ public sealed partial class VisualDesk
             var joint = Row("联合仿真 · 直流监视器与万用表", () => Guard(() => NewDeviceProject(ModuleExample.Panel())));
             Decorate(joint, "dc-panel");
             list.Add(Section("设备工程"),
+                Row("双路信号直连 · FY3900 与示波器",()=>Guard(LoadSignalExample)),
                 Row("直流模块 · 环境与参数化测试项",()=>Guard(LoadProgramExample)),
                 Row("温度与电压 · 分时采集",()=>Guard(()=>OpenProgramExample(ModuleExample.Sensors()))),
                 Row("上电与关断 · 设备占用块",()=>Guard(()=>OpenProgramExample(ModuleExample.OutputBlocks()))),
@@ -516,16 +558,6 @@ public sealed partial class VisualDesk
         if (Page == "测试序列" && !Project.HasPanel && ProductModels.All.FirstOrDefault(m => m.Id == Project.Model) is { } product)
             ProductTools(tools, product);
         var palette = Toolbox(tools);
-        if (Page == "测试序列")
-        {
-            tools.Add(Section("执行设置"));
-            var timeout = Field(tools, "工程时限（分钟）", N(Project.TimeoutMinutes ?? 10));
-            tools.Add(Row("应用时限", () => Guard(() =>
-            {
-                if (!int.TryParse(timeout.Text, out int minutes)) throw new InvalidDataException("运行时限请填写整数分钟");
-                Edit(Project with { TimeoutMinutes = minutes == 10 ? null : minutes });
-            })));
-        }
         board.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         bool welcome = Page=="测试序列" && BlankProject;
         board.VerticalScrollBarVisibility = welcome ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
@@ -778,6 +810,9 @@ public sealed partial class VisualDesk
 
     private void SelectTarget(string id)
     {
+        InstrumentsEditor?.Cancel();
+        InstrumentsEditor = null;
+        _targetDraft = null;
         Station = id;
         ResetReadings();
         _viewResult = null;
@@ -794,7 +829,7 @@ public sealed partial class VisualDesk
         foreach (string id in new[] { "New","Open","Save","Example","Scripts","Publish","Check","WorkflowMcp" })
             Shell.Find<Button>(id).IsEnabled = Shell.Find<MenuItem>(id + "Menu").IsEnabled = edit;
         UpdateCloseCommand();
-        foreach (string id in new[] { "SaveAsMenu","StationMenu","GuideMenu","ResetMenu","FromBenchMenu","DeviceExtensionsMenu" })
+        foreach (string id in new[] { "SaveAsMenu","SignalExampleMenu","EnvironmentMenu","StationMenu","GuideMenu","ResetMenu","FromBenchMenu","DeviceExtensionsMenu" })
             Shell.Find<MenuItem>(id).IsEnabled = edit;
         Shell.Find<Button>("Undo").IsEnabled = Shell.Find<MenuItem>("UndoMenu").IsEnabled =
             edit && (_draft != null || _undo.Count > 0);
@@ -805,9 +840,13 @@ public sealed partial class VisualDesk
         Shell.Find<ScrollViewer>("Board").IsEnabled = !_previewingPanel && (!Busy || Page != "积木");
         var target = Shell.Find<Button>("Target");
         target.Text = "工位  " + (archivedStation ?? Station);
-        target.ToolTipText = target.Text + "  ·  单击切换仿真工位";
+        target.ToolTipText = target.Text + "  ·  单击切换工位";
         target.IsEnabled = !Busy && StationIds.Length > 1 && archivedStation == null;
-        Shell.Find<Button>("Run").Text = !Project.HasInspectionPlan ? "仿真" : "复算";
+        Shell.Find<Button>("Run").Text = Physical ? "实测" : OperationLabel == "复算" ? "复算" : "仿真";
+        Shell.Find<Button>("Run").ToolTipText = _pendingTarget ? "请先应用执行目标" : OperationLabel + "    F5";
+        Shell.Find<MenuItem>("ProjectViewMenu").IsEnabled = HasDisplay && !RemoteSelected && !overlay && (!Busy || _running);
+        Shell.Find<Button>("DebugProjectView").Visible = InDebugLayout && HasDisplay && !RemoteSelected;
+        Shell.Find<Button>("DebugProjectView").Text = Page == "工程视图" ? "测试序列" : "工程视图";
         Shell.Find<Button>("Run").IsEnabled = archivedStation == null && !Busy;
         Shell.Find<MenuItem>("RunMenu").IsEnabled = archivedStation == null && (!Busy || Paused);
         Shell.Find<Button>("Stop").IsEnabled = Shell.Find<MenuItem>("StopMenu").IsEnabled = Busy;
@@ -817,7 +856,12 @@ public sealed partial class VisualDesk
         entry.Foreground = _targets?.Stale == true ? Color.FromRgb(0xB42339) : Application.Current!.Theme.Foreground;
         entry.ToolTipText = RemoteSelected ? _targets!.NameOfTarget : "管理本机和远程 Runner";
         if (RemoteSelected) RemoteTransport(archivedStation != null);
-        else Shell.Find<MenuItem>("RunMenu").Text = "仿真或继续";
+        else Shell.Find<MenuItem>("RunMenu").Text = Physical ? "实测或继续" : "仿真或继续";
+        if (_pendingTarget && !RemoteSelected && !Busy)
+        {
+            Shell.Find<Button>("Run").IsEnabled = Shell.Find<MenuItem>("RunMenu").IsEnabled = false;
+            Shell.Find<Button>("Step").IsEnabled = Shell.Find<MenuItem>("StepMenu").IsEnabled = false;
+        }
         if (overlay)
         {
             target.IsEnabled = false;
@@ -840,6 +884,7 @@ public sealed partial class VisualDesk
     {
         if (RemoteSelected) { RequestDebug(false); return; }
         if (ArchivedDeck != null) throw new InvalidOperationException("历史只读，请先返回工程");
+        var selection = ExecutionTarget();
         _variables.Clear(); _preview = null;
         _viewResult = null;
         ResetMonitor();
@@ -847,11 +892,16 @@ public sealed partial class VisualDesk
         var source = Project;
         var station = Station;
         var profile = Stations;
+        var serial = source.RequiredSerial is { Length: > 0 } known ? known : (Physical ? "LOCAL-" : "SIM-") + station;
+        _pageData = HasDisplay ? new(source,serial) : null;
         _running = true;
         var token = (_stop = new()).Token;
-        if (_next != null || _breakpoints.Count > 0) BeginDebug();
-        if (Page == "数值监视" || ShowingInspectionResults) Refresh();
-        string operation = !source.HasInspectionPlan ? "仿真" : "复算";
+        if (Physical || _next != null || _breakpoints.Count > 0) BeginDebug();
+        if (Page is "数值监视" or "工程视图" || ShowingInspectionResults) Refresh();
+        string operation = OperationLabel;
+        if (selection != null)
+            foreach (var (id, reason) in selection.Omitted)
+                Log.Write("未执行", source.Blocks.First(b => b.Id == id).Title + "    " + reason, station);
         Status = $"正在{operation}…"; Transport();
         Log.Write("开始", source.Name + "    草稿" + operation, station);
         Pending = Task.Run(async () =>
@@ -863,12 +913,11 @@ public sealed partial class VisualDesk
             string level, message;
             try
             {
-                var serial = source.RequiredSerial is { Length: > 0 } known ? known : "SIM-" + station;
                 var plan = StationPlan.For(source, profile);
                 StationInput[] inputs = [new(station, serial)];
                 var session = source.HasPanel ? PanelHost.PreparePanel(source, plan, inputs) : null;
                 var batch = await DataFiles.DataExport.Finish(VisualRun.Execute(_storage, source, inputs, token, observe: Observe,
-                    stationsPlan: plan, preparedPanel: session));
+                    stationsPlan: plan, preparedPanel: session, selection:selection));
                 result = batch.Results.Single();
                 ArchivedRun? record = null;
                 if (source.Display != null || source.Template != null || source.Inspections != null || result.Steps.Any(s => s.Outputs.ContainsKey("wave")))
@@ -898,13 +947,15 @@ public sealed partial class VisualDesk
                 _next = null; _position = null;
                 _stop?.Dispose();
                 _stop = null;
+                _pageData = null;
+                _viewResult = finished;
                 EndDebug();
                 HighlightStep(Selected);
                 _preview = preview;
                 FinishMonitor(result, readings);
                 _viewResult = finished;
                 if (Page == "视图设计") _previewMode = finished == null ? 1 : 3;
-                if (Page is "报告" or "视图设计" || ShowingInspectionResults) Refresh();
+                if (Page is "报告" or "视图设计" or "工程视图" || ShowingInspectionResults) Refresh();
                 else
                 {
                     if (Page is "测试序列" or "流程图" or "数据流" or "积木" &&
@@ -921,11 +972,16 @@ public sealed partial class VisualDesk
 
     private Task Observe(NodeEvent e, CancellationToken token)
     {
-        if (e.Before) return Before(e, token);
+        if (e.Before)
+        {
+            if (_pageData != null) _dispatcher.TryPost(() => ObserveProject(e));
+            return Before(e, token);
+        }
         _dispatcher.TryPost(() =>
         {
             var b = e.Block;
             if(e.Variables!=null) Log.Write("变量",e.Variables,e.Station,b);
+            ObserveProject(e);
             MonitorReading(e);
             if (b.HasOutput && !b.Wave) SetReading(b.Id,e.Value);
             Log.WriteFindings(e);

@@ -12,7 +12,7 @@ internal static partial class StationChecks
         Directory.CreateDirectory(root);
         var data = Path.Combine(root, "drivers");
         var declarations = new List<CSharpSource>();
-        foreach (var domain in SimulationRuntime.Domains)
+        foreach (var domain in SimulationRuntime.ScriptDomains)
         {
             var draft = DriverDraft.New(domain);
             var sdk = ContractSdk.FromDevice(domain.Contract);
@@ -51,7 +51,7 @@ internal static partial class StationChecks
         var module = CSharpCompiler.Compile(new CSharpModuleOptions { AssemblyName = "DeviceContracts", WarningsAsErrors = true },
             declarations, CSharpReference.ForRuntime());
         Check(module.Diagnostics.Count == 0, "generated C# declarations compile together");
-        Console.WriteLine($"{SimulationRuntime.Domains.Length} templates · {SimulationRuntime.Domains.Sum(d => d.Primitives.Length)} typed methods · approved cleanup · method and package checks · redacted by default");
+        Console.WriteLine($"{SimulationRuntime.ScriptDomains.Length} templates · {SimulationRuntime.ScriptDomains.Sum(d => d.Primitives.Length)} typed methods · approved cleanup · method and package checks · redacted by default");
         var source = DriverDraft.New(SimulationRuntime.Source);
         var brokenInit = source with { Source = "throw new Error('PRIVATE_SENTINEL');\n" + source.Source };
         var startup = await new DriverProbe(brokenInit).RunAsync(data, true, default);

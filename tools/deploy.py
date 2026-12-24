@@ -43,6 +43,7 @@ EXTRA = LEGACY_EXTRA | set(("SimpleSharp.Communication.Serial System.IO.Ports Cl
                             "DocumentFormat.OpenXml DocumentFormat.OpenXml.Framework ExcelNumberFormat "
                             "RBush.Signed SixLabors.Fonts System.IO.Packaging").split())
 ROSLYN = {"Microsoft.CodeAnalysis.Common", "Microsoft.CodeAnalysis.CSharp"}
+DESKTOP_ADAPTERS = {"Ate.Desktop.Instruments", "Ate.Instruments.Fy3900", "Ate.Instruments.Zus"}
 SHARED_RESULTS = {"SimpleSharp.Communication.Simulation", "SimpleSharp.TestEngine.Results"}
 MEASUREMENT = {"SimpleSharp.Gui.Measurement"}
 AUTHORING = {"SimpleSharp.Scripting.CSharp", "SimpleSharp.Gui.CodeEditor",
@@ -181,15 +182,20 @@ def host_checklist(data, app, version, rid):
             native.add("libsimple_sharp_native.so")
     if app == APPS[0]:
         expected.update(EXTRA)
-        # Old Host/3 editors remain installable. Only a complete, matching compiler
-        # pair is accepted, and neither executable Runner can carry the compiler.
+        # Older Studio archives can have the read-only scope tool alone.
+        if "Ate.Instruments.Zus.dll" in data:
+            require("Ate.Instruments" in expected, "scope window requires instrument contracts")
+            expected.add("Ate.Instruments.Zus")
         if "Microsoft.CodeAnalysis.CSharp.dll" in data:
             expected.update(ROSLYN)
-        if rid == "linux-x64":
-            virtual.update({"runtime.native.System.IO.Ports", "runtime.linux-x64.runtime.native.System.IO.Ports"})
-            native.add("libSystem.IO.Ports.Native.so")
     else:
         expected.add("Ate.Runner.Core")
+    if "Ate.Desktop.Instruments.dll" in data or "Ate.Instruments.Fy3900.dll" in data:
+        require(app in APPS and "Ate.Instruments" in expected, "manual instruments require the desktop host")
+        expected.update(DESKTOP_ADAPTERS | {"SimpleSharp.Communication.Serial", "System.IO.Ports"})
+    if "System.IO.Ports" in expected and rid.startswith("linux-"):
+        virtual.update({"runtime.native.System.IO.Ports", f"runtime.{rid}.runtime.native.System.IO.Ports"})
+        native.add("libSystem.IO.Ports.Native.so")
     manifest = runtime_checklist(data, app, version, rid, expected, native, other, virtual)
     if rid == "win-x64" and app in APPS:
         return encode(json.loads(manifest) | {"userDirectory": desktop_data_directory(app)})
@@ -223,6 +229,22 @@ def runtime_checklist(data, app, version, rid, expected, native, other, virtual)
         sdk = graph["targets"][target][engine].get("dependencies", {}).get("Ate.DeviceSdk")
         require((sdk is None and "Ate.DeviceSdk" not in expected) or
                 (isinstance(sdk, str) and f"Ate.DeviceSdk/{sdk}" in deps), "driver SDK dependency differs from the engine")
+    if app == APPS[0]:
+        studio = next(key for key in deps if key.startswith("Ate.Studio/"))
+        editor = graph["targets"][target][studio].get("dependencies", {})
+        scope = editor.get("Ate.Instruments.Zus")
+        require((scope is None and "Ate.Instruments.Zus" not in expected) or
+                (isinstance(scope, str) and f"Ate.Instruments.Zus/{scope}" in deps), "scope dependency differs from Studio")
+    host = next(key for key in deps if key.startswith(app + "/"))
+    adapters = graph["targets"][target][host].get("dependencies", {}).get("Ate.Desktop.Instruments")
+    if DESKTOP_ADAPTERS <= expected:
+        key = f"Ate.Desktop.Instruments/{adapters}"
+        require(key in deps, "manual instrument dependency differs from desktop host")
+        instruments = graph["targets"][target][key].get("dependencies", {})
+        for name in ("Ate.Instruments.Fy3900", "Ate.Instruments.Zus"):
+            require(f"{name}/{instruments.get(name)}" in deps, "desktop instruments missing " + name)
+    else:
+        require(adapters is None, "manual instruments not installed")
     if ROSLYN <= expected:
         require({d for d in deps if d.split("/")[0] in ROSLYN} == {d + "/5.6.0" for d in ROSLYN},
                 "unexpected Studio compiler version")
@@ -237,17 +259,21 @@ def runtime_checklist(data, app, version, rid, expected, native, other, virtual)
             require(len(runtime_files) == 1 and all(path.split("/")[-1] == filename and
                     detail.get("localPath", filename) == filename for path, detail in runtime_files.items()),
                     "runtime assets differ for " + key)
-        ports = "runtimes/linux-x64/native/libSystem.IO.Ports.Native.so"
+        ports = f"runtimes/{rid}/native/libSystem.IO.Ports.Native.so"
         require(set(assets.get("native", {})) ==
-                ({ports} if assembly == "runtime.linux-x64.runtime.native.System.IO.Ports" else set()),
+                ({ports} if assembly == f"runtime.{rid}.runtime.native.System.IO.Ports" else set()),
                 "native assets differ for " + key)
     size = sum(map(len, data.values()))
     limit = STUDIO_MAX if app == APPS[0] and ROSLYN <= expected else MAX
     if app == APPS[1] and rid == "win-x64":
         limit = 50 * 1024 * 1024
     require(size < limit, "distribution too large")
-    return encode({"format": PORTABLE, "app": app, "version": version, "rid": rid,
-                   "entry": exe, "deployment": "framework-dependent", "simulationOnly": True,
+    # Physical I/O requires an explicit manual choice on a desktop host.
+    tools = {"readOnlyInstruments": ["zus.scope"]} if "Ate.Instruments.Zus" in expected else {}
+    if DESKTOP_ADAPTERS <= expected:
+        tools["manualInstrumentTests"] = ["signal.dual-generator", "measurement.waveform-recorder"]
+    return encode({"format": PORTABLE, "app": app, "version": version, "rid": rid, **tools,
+                   "entry": exe, "deployment": "framework-dependent", "simulationOnly": not DESKTOP_ADAPTERS <= expected,
                    "runtime": framework, "dependencies": deps, "bytes": size,
                    "files": {name: {"bytes": len(b), "sha256": digest(b)} for name, b in data.items()}})
 
@@ -271,8 +297,8 @@ def verify(data):
 def read_archive(path):
     with zipfile.ZipFile(path) as z:
         largest = files(APPS[0]) | {MANIFEST, "Ate.Remote.dll", "Ate.DeviceRuntime.dll", "Ate.DeviceSdk.dll",
-                                    "Ate.Power.dll", "Ate.Instruments.dll"}
-        largest |= {ASSEMBLIES.get(name, name) + ".dll" for name in ROSLYN | SHARED_RESULTS | MEASUREMENT | AUTHORING}
+                                    "Ate.Power.dll", "Ate.Instruments.dll", "Ate.Instruments.Zus.dll"}
+        largest |= {ASSEMBLIES.get(name, name) + ".dll" for name in ROSLYN | SHARED_RESULTS | MEASUREMENT | AUTHORING | DESKTOP_ADAPTERS}
         require(len(z.infolist()) <= len(largest) and sum(i.file_size for i in z.infolist()) <= STUDIO_MAX, "oversize archive")
         require(len(z.namelist()) == len(set(z.namelist())), "duplicate filenames")
         data = {i.filename: z.read(i) for i in z.infolist()}

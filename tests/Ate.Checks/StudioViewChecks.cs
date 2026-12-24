@@ -71,6 +71,22 @@ internal static partial class VisualChecks
         Check(ui.Context.FloatingWindows.Windows.Any(w=>w.IsOpen && w.Content is MenuView),"enabled menu opens");
         ui.PressKey(Key.Escape);
         ui.WaitForIdle();
+        var view = bar.Children.OfType<MenuButton>().Single(m => m.Text == "调试");
+        var environment = desk.Shell.Find<MenuItem>("EnvironmentMenu");
+        var items = view.Children.OfType<MenuItem>().ToList();
+        int at = items.IndexOf(environment);
+        Check(at == 0, "Environment entry under Debug");
+        bool clicked = false;
+        environment.Click += (_, _) => clicked = true;
+        app.Click(view);
+        var menu = (MenuView)ui.Context.FloatingWindows.Windows.Single(w => w.IsOpen && w.Content is MenuView).Content;
+        var popup = (Panel)menu.Children.OfType<ScrollViewer>().Single().Content!;
+        var entry = popup.Children[at];
+        var r = entry.WindowBounds;
+        ui.Move(r.Right - 18, r.Y + r.Height / 2);
+        ViewShot(ui, "menu-environment", args.Contains("--capture-environment"));
+        app.Click(entry);
+        Check(clicked && desk.Page == "测试环境", "Environment must open in the main workspace");
         app.Page("操作台");
         app.Choose("Tools","工位与仪器");
         Hover();
@@ -99,7 +115,26 @@ internal static partial class VisualChecks
         ui.WaitForIdle();
         Check(trigger.IsFocused,"Escape restores menu focus");
         Shot("keyboard");
-        Console.WriteLine("Studio menu activation, disabled input and restored keyboard focus passed");
+        void FileCommand(string id)
+        {
+            var command = desk.Shell.Find<MenuItem>(id);
+            var index = file.Children.OfType<MenuItem>().ToList().IndexOf(command);
+            Check(index >= 0 && command.IsEnabled, id);
+            app.Click(file);
+            var open = (MenuView)ui.Context.FloatingWindows.Windows.Single(w => w.IsOpen && w.Content is MenuView).Content;
+            var content = (Panel)open.Children.OfType<ScrollViewer>().Single().Content!;
+            app.Click(content.Children[index]);
+        }
+        FileCommand("SignalExampleMenu");
+        Check(desk.Project.Name == "FY3900_Scope", "open editable signal example from File");
+        FileCommand("CloseProjectMenu");
+        ui.WaitUntil(() => desk.ClosePrompt != null, "close project from File");
+        Shot("close-project");
+        app.Click(WorkflowPage.Tree(desk.ClosePrompt!.Content!).OfType<Button>().Single(b => b.Text == "不保存关闭"));
+        ui.WaitUntil(() => desk.ClosePrompt == null, "discard from File");
+        Check(!ui.Window.IsClosed && desk.Project.Name == "Untitled" && !desk.Shell.Find<MenuItem>("CloseProjectMenu").IsEnabled,
+            "File command closes only the current project and disables repeated close at the start page");
+        Console.WriteLine("Studio menu activation, disabled input, restored keyboard focus and File > Close Project passed");
     }
 
     private static void DeviceDirectoryView(string root, bool capture)

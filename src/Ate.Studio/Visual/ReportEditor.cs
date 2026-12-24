@@ -67,7 +67,7 @@ public sealed partial class VisualDesk
         {
             list.Add(Section(string.Join("    ", template.Fields.Where(f => f.Visible).Select(f => ReportTemplate.Labels[f.Key]))),
                 ReportRow("序", "测试项", "测量值", "单位", "限值", "判定"),
-                Section(!Project.HasInspectionPlan ? "应用模板后运行仿真，即可逐页预览核验后的结果。" : "应用模板后点击复算，查看条款总览和记录曲线。"));
+                Section(!Project.HasInspectionPlan ? "应用模板并完成测试后，可逐页预览核验后的结果。" : "应用模板后点击复算，查看条款总览和记录曲线。"));
             if (Project.HasInspectionPlan)
             {
                 var sections = (template.PcsSections ?? PcsReport.DefaultSections())
@@ -99,7 +99,7 @@ public sealed partial class VisualDesk
             Grid.SetColumn(next, 2);
             controls.Add(previous, label, next);
             paper.Add(controls, new TextBlock { Text = report.Title, FontSize = 20, Wrap = true },
-                Section(report.Identity + "    " + report.Result));
+                Section(report.Source + "    " + report.Identity + "    " + report.Result));
             if (report.Pcs != null)
                 paper.Add(Row("返回条款总览", () => PcsOverview(board, report, Show)));
             foreach (var header in report.Headers) paper.Add(Section(header.Name + "    " + header.Value));

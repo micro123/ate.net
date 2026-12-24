@@ -39,6 +39,7 @@ internal static partial class StationChecks
         void Use(string id,string area="Board")
         {
             ui.WaitForIdle();
+            if (area == "Tabs") StudioNavigation.Reveal(ui, desk, id);
             var c=Find<Control>(id,area);
             Area(area).BringIntoView(c);
             Click(ui,c);

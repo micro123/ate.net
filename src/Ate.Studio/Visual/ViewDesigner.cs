@@ -81,7 +81,7 @@ public sealed partial class VisualDesk
         shell.Pages.Items = Views.Pages.Length > 0 ? Views.Pages.Select(p => p.Name).ToArray() : ["新页面"];
         shell.Pages.SelectedIndex = _pageIndex;
         shell.Preview.Items = _viewResult == null ? new[] { "示例预览","暂无数据","异常示例" } :
-            ["示例预览","暂无数据","异常示例","本次仿真"];
+            ["示例预览","暂无数据","异常示例","本次运行"];
         shell.Preview.SelectedIndex = _previewMode;
         shell.Preview.SelectionChanged += (_,_) => DeferDesign(() => { _previewMode = shell.Preview.SelectedIndex; Refresh(); });
         shell.Pages.SelectionChanged += (_,_) => DeferDesign(() => { SelectPage(shell.Pages.SelectedIndex); Refresh(); });

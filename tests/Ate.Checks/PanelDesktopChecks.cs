@@ -75,6 +75,7 @@ internal static partial class StationChecks
         void Use(string group, string name)
         {
             ui.WaitForIdle();
+            if (group == "Tabs") StudioNavigation.Reveal(ui, desk, name);
             var button = Button(group, name);
             Scroll(group).BringIntoView(button);
             Click(ui, button);

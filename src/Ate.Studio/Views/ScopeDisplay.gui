@@ -1,0 +1,54 @@
+namespace Ate.Views
+using SimpleSharp.Gui.Charts
+
+layout for ScopeDisplay {
+    Grid {
+        RowSpec: "30,*,66"
+        RowSpacing: 6
+        Grid {
+            Grid.Row: 0
+            ColumnSpec: "*,auto,auto,auto,auto"
+            ColumnSpacing: 10
+            TextBlock ScopeHeading { Text: "尚未读取波形"; VerticalAlignment: Center; Wrap: false; ScrollOnOverflow: true }
+            TextBlock FirstTraceKey { Grid.Column: 1; VerticalAlignment: Center; Wrap: false }
+            TextBlock SecondTraceKey { Grid.Column: 2; VerticalAlignment: Center; Wrap: false }
+            TextBlock ScopeSamples { Grid.Column: 3; Foreground: theme.MutedForeground; VerticalAlignment: Center; Wrap: false }
+            ComboBox ActiveTrace { Grid.Column: 4; Width: 156; Visible: false; AccessibleName: "统计与导出通道" }
+        }
+        Border {
+            Grid.Row: 1
+            BackgroundColor: theme.Surface
+            BorderColor: theme.StudioRule; BorderThickness: 1; CornerRadius: 4
+            Grid {
+                WaveformView ScopePlot { Visible: false }
+                Grid EmptyScope {
+                    HorizontalAlignment: Center; VerticalAlignment: Center
+                    RowSpec: "32,26"
+                    TextBlock EmptyTitle { Text: "读取示波器波形，或打开本地 WFM 记录"; FontSize: 18; HorizontalAlignment: Center; VerticalAlignment: Center }
+                    TextBlock EmptyHelp { Grid.Row: 1; Text: "屏幕波形可在运行中读取，内存波形需先在仪器上停止采集。"; FontSize: 14; Foreground: theme.MutedForeground; HorizontalAlignment: Center; VerticalAlignment: Center }
+                }
+            }
+        }
+        Border {
+            Grid.Row: 2
+            BackgroundColor: theme.Surface
+            BorderColor: theme.StudioRule; BorderThickness: 1; CornerRadius: 4
+            Padding: "14,6"
+            Grid {
+                ColumnSpec: "*,*,*,*,*"
+                ColumnSpacing: 10
+                RowSpec: "20,*"
+                TextBlock { Text: "估算频率"; FontSize: 13; Foreground: theme.MutedForeground }
+                TextBlock { Grid.Column: 1; Text: "峰峰值"; FontSize: 13; Foreground: theme.MutedForeground }
+                TextBlock { Grid.Column: 2; Text: "有效值"; FontSize: 13; Foreground: theme.MutedForeground }
+                TextBlock { Grid.Column: 3; Text: "平均值"; FontSize: 13; Foreground: theme.MutedForeground }
+                TextBlock { Grid.Column: 4; Text: "正占空比"; FontSize: 13; Foreground: theme.MutedForeground }
+                TextBlock ScopeFrequency { Grid.Row: 1; Text: "—"; FontSize: 18; Foreground: theme.Accent; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+                TextBlock ScopeSpan { Grid.Row: 1; Grid.Column: 1; Text: "—"; FontSize: 18; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+                TextBlock ScopeRms { Grid.Row: 1; Grid.Column: 2; Text: "—"; FontSize: 18; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+                TextBlock ScopeMean { Grid.Row: 1; Grid.Column: 3; Text: "—"; FontSize: 18; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+                TextBlock ScopeDuty { Grid.Row: 1; Grid.Column: 4; Text: "—"; FontSize: 18; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center }
+            }
+        }
+    }
+}

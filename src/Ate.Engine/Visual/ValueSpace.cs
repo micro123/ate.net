@@ -45,7 +45,7 @@ internal sealed class ValueSpace
     internal bool Cleaning(string id)=>_ops[id].Phase is ProgramPhase.Cleanup or ProgramPhase.Fault;
     internal bool Setup(string id)=>_ops[id].Phase==ProgramPhase.Setup;
     internal ValueSpace(TestProgram program,ProgramLayout layout,StationInput input,StationPlan plan,
-        EnvironmentSession session,ConcurrentDictionary<string,double> numbers,CancellationToken cancel,DeviceExecution? equipment=null)
+        EnvironmentSession session,ConcurrentDictionary<string,double> numbers,CancellationToken cancel,DeviceExecution? equipment=null, ExecutionSelection? selection=null)
     {
         _equipment=equipment;
         _session=session;
@@ -56,6 +56,10 @@ internal sealed class ValueSpace
             .ToLookup(b=>(_ops[b.Id].Call!.Node.Id,_ops[b.Id].Scope),b=>StationPlan.Role(b)!);
         _station=input.Id;
         _routes=session.Routes[_station];
+        if (selection is { Partial:true })
+        {
+            _routes = [.._routes.Where(r => selection.ActiveRoles.Contains(r.Rule.Role))];
+        }
         _whole=!program.Environment.Segmented && _routes.Any(r=>r.Rule.Lifetime is ResourceLifetime.Run or ResourceLifetime.Shared);
         _held=_whole?_routes:[.._routes.Where(r=>r.Rule.Lifetime is ResourceLifetime.Run or ResourceLifetime.Shared)];
         _short=[.._routes.Except(_held)];
@@ -64,7 +68,7 @@ internal sealed class ValueSpace
         _values["S.id"]=input.Id;
         _values["S.serial"]=input.Serial;
         _values["S.index"]=(double)(plan.Ids.IndexOf(_station)+1);
-        Token=session.Register(_station,cancel);
+        Token=session.Register(_station,cancel,_routes);
     }
 
     private static TestValue Typed(object value, ProgramValue d) => value switch

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Ate.Desktop</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ate.Checks" />
+    <InternalsVisibleTo Include="Ate.Studio" />
+    <InternalsVisibleTo Include="Ate.Runner" />
+    <ProjectReference Include="../Ate.Controls/Ate.Controls.csproj" />
+    <ProjectReference Include="../Ate.DeviceRuntime/Ate.DeviceRuntime.csproj" />
+    <ProjectReference Include="../Ate.Instruments.Fy3900/Ate.Instruments.Fy3900.csproj" />
+    <ProjectReference Include="../Ate.Instruments.Zus/Ate.Instruments.Zus.csproj" />
+  </ItemGroup>
+  <Import Project="$(SimpleSharpRoot)/tools/SimpleSharp.Gui.DslCompiler/SimpleSharp.Gui.Dsl.targets" />
+  <Import Project="$(SimpleSharpRoot)/Directory.Build.targets" />
+</Project>

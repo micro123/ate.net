@@ -72,6 +72,7 @@ internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, st
     internal DeviceForm? Form { get; init; }
     internal int? DecimalPlaces { get; init; }
     internal bool WaveSlot { get; init; }
+    internal bool NativeWave { get; init; }
     internal DeviceOption[]? Options { get; init; }
     internal Func<TestValue, DeviceSampling>? Acquisition { get; init; }
     internal TestParameter? Input => Form == null ? Method.Inputs.SingleOrDefault() : null;
@@ -86,7 +87,7 @@ internal sealed record DevicePrimitive(string Title, TestDeviceMethod Method, st
             return port;
         }
     }
-    internal string Unit => (Acquisition != null ? Output?.Element : Output ?? Input)?.Unit ?? "";
+    internal string Unit => NativeWave ? "V" : (Acquisition != null ? Output?.Element : Output ?? Input)?.Unit ?? "";
     internal DeviceAction Action => new(Method.Name, Result) { Wave = Acquisition != null };
     internal IReadOnlyDictionary<string, TestValue> Arguments(double argument, TestValue? settings)
     {
@@ -121,6 +122,7 @@ internal sealed record DeviceDomain(string Title, ITestEngineExtension Extension
     internal Func<DeviceDriver, SimulationLink, DeviceLeaseCapabilities?>? ApproveLeases { get; init; }
     internal bool ReadsOutputCircuit { get; init; }
     internal bool DrivesOutputCircuit { get; init; }
+    internal Func<string, TestStepContext, bool, CancellationToken, Task>? FinishOutputs { get; init; }
 
     internal DeviceLeaseCapabilities? Leases(DeviceDriver driver, SimulationLink link)
     {
@@ -233,6 +235,8 @@ internal interface IDeviceBatch : IAsyncDisposable
     ITestEngineExtension[] Providers { get; }
     Task ConnectAsync(TestEngineHost host, CancellationToken token, IReadOnlySet<string>? stations = null);
     void Select(BoundDevice device);
+    DeviceResult TakeWave(BoundDevice device, string receipt, DeviceSampling spec) =>
+        throw new InvalidDataException("当前设备不支持原始波形传输。");
     DeviceExcitation? Excitation(BoundDevice device);
 }
 

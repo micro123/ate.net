@@ -158,11 +158,11 @@ internal sealed class RunnerBench(Action<Action> post, string storage, RunnerLed
             throw new ArgumentException("该编号已在其他工位，请核对产品。");
     }
 
-    internal void Start(RunnerJob job, bool composed = false)
+    internal void Start(RunnerJob job, bool composed = false, Devices.ExecutionSelection? selection = null)
     {
         if (!CanStart || !Jobs.Contains(job)) return;
         PackageLibrary.CheckRuntime(Package!);
-        job.Start(Reading, composed, LiveReading);
+        job.Start(Reading, composed, LiveReading, selection);
     }
 
     internal void Restore(RunPackage original, byte[] bytes, List<RecoveredRun> records)

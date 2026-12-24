@@ -1,0 +1,55 @@
+namespace Ate.Desktop
+
+layout for EnvironmentEditor {
+    Panel {
+        Spacing: 7
+        Grid {
+            ColumnSpec: "*,148"
+            ColumnSpacing: 12
+            TextBlock { Text: "执行目标"; FontSize: 18; Wrap: false; VerticalAlignment: Center }
+            ComboBox TargetMode { Grid.Column: 1; AccessibleName: "执行目标"; Height: 34 }
+        }
+        Panel Connections {
+            Spacing: 5
+            Grid {
+                ColumnSpec: "*,1.45*,72"
+                ColumnSpacing: 8
+                TextBlock { Text: "FY3900 串口"; Wrap: false; ScrollOnOverflow: true }
+                TextBlock { Grid.Column: 1; Text: "ZUS 示波器地址"; Wrap: false; ScrollOnOverflow: true }
+                TextBlock { Grid.Column: 2; Text: "端口"; Wrap: false }
+            }
+            Grid {
+                ColumnSpec: "*,1.45*,72"
+                ColumnSpacing: 8
+                TextBox SignalPort { AccessibleName: "信号源串口"; Height: 34 }
+                TextBox ScopeHost { Grid.Column: 1; AccessibleName: "示波器地址"; Height: 34 }
+                TextBox ScopePort { Grid.Column: 2; AccessibleName: "示波器端口"; Text: "5025"; Height: 34 }
+            }
+            Grid {
+                ColumnSpec: "142,*"
+                ColumnSpacing: 10
+                Button ProbeDevices { Text: "连接并只读检查"; Height: 34 }
+                TextBlock ProbeStatus { Grid.Column: 1; Wrap: true; VerticalAlignment: Center }
+            }
+        }
+        Border { Height: 1; BackgroundColor: Color.FromRgb(0xC9D4DE) }
+        TextBlock { Text: "工程需要的设备"; FontSize: 16 }
+        Border RoleArea {}
+        Border { Height: 1; BackgroundColor: Color.FromRgb(0xC9D4DE) }
+        Grid {
+            ColumnSpec: "*,148"
+            ColumnSpacing: 12
+            TextBlock { Text: "测试项"; FontSize: 16; VerticalAlignment: Center }
+            ComboBox RunRange { Grid.Column: 1; AccessibleName: "执行范围"; Height: 34 }
+        }
+        Border ItemArea {}
+        TextBlock ScopeSummary { Wrap: true }
+        TextBlock Safety { Text: "启动后会改变两路输出。暂停时保持输出，正常结束恢复原设置，异常时尝试关断。"; Wrap: true; Foreground: Color.FromRgb(0x914600) }
+        Grid {
+            ColumnSpec: "*,132"
+            ColumnSpacing: 12
+            TextBlock Feedback { VerticalAlignment: Center; Wrap: true }
+            Button UseTarget { Grid.Column: 1; Text: "应用执行目标"; Height: 36; NormalColor: Color.FromRgb(0x12689A); Foreground: Color.White }
+        }
+    }
+}

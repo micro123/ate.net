@@ -237,13 +237,16 @@ internal static class DataExport
         }
         string origin = record.Snapshot switch
         {
+            { DeviceRoles:not null } when RunData.LocalMeasurement(run) => "本机实测",
             { HasPanel:true } => "独立界面",
             { Tables:not null } or { HasInspectionPlan:true } => "冻结记录或复算",
-            { DeviceRoles:not null } => "设备仿真",
+            { DeviceRoles:not null } when run.Simulation => "设备仿真",
             _ when run.PlanId == "script-bench" => "脚本",
             _ when run.Simulation => "内置仿真",
             _ => "来源未证明"
         };
+        if (origin != "来源未证明" && run.Inputs.GetValueOrDefault("coverage")?.Text is { } coverage)
+            origin += " · 部分 " + coverage;
         string? calculation = run.Inputs.GetValueOrDefault("inspectionMethod")?.Text ?? run.Inputs.GetValueOrDefault("pcsMethod")?.Text;
         if (run.Inputs.GetValueOrDefault("statisticsMethod")?.Text is { } stats)
             calculation = calculation == null ? stats : calculation + "+" + stats;

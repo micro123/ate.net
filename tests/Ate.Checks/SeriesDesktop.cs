@@ -181,6 +181,7 @@ internal static partial class StationChecks
             void Choose(string key,string name)
             {
                 ui.WaitForIdle();
+                if (key == "Tabs") StudioNavigation.Reveal(ui, desk, name);
                 var button = Panel(key).Children.OfType<Button>().SingleOrDefault(b => b.Text == name || b.Name == name)
                     ?? throw new InvalidOperationException(key+" / "+name+" / "+desk.Status);
                 Show(button);

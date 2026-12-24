@@ -17,28 +17,40 @@ internal static class ProductChecks
         var executable = RunnerClient.Published;
         var folder = Path.GetDirectoryName(executable)!;
         using var deps = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "Ate.Runner.deps.json")));
-        // Match the current desktop Host/3 profile in tools/deploy.py. Simulation,
-        // results and measurement rendering run on the station. Serial, IDE,
-        // authoring and automation assemblies must be absent even as loose files.
+        // The desktop host includes the manual instrument adapters. IDE, authoring
+        // and automation assemblies must still be absent even as loose files.
         var runtime = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Ate.Runner", "Ate.Runner.Core", "Ate.Engine", "Ate.Controls", "Ate.Remote",
             "Ate.DeviceRuntime", "Ate.DeviceSdk", "Ate.Instruments", "Ate.Power", "Acornima", "Jint",
+            "Ate.Desktop.Instruments", "Ate.Instruments.Fy3900", "Ate.Instruments.Zus",
+            "SimpleSharp.Communication.Serial", "System.IO.Ports",
             "SimpleSharp.Core", "SimpleSharp.Values", "SimpleSharp.Communication", "SimpleSharp.Communication.Simulation",
             "SimpleSharp.TestEngine", "SimpleSharp.TestEngine.Communication", "SimpleSharp.TestEngine.Results",
             "SimpleSharp.Data", "SimpleSharp.Data.Analysis", "SimpleSharp.Data.Pipeline",
             "SimpleSharp.Gui", "SimpleSharp.Gui.Platform", "SimpleSharp.Gui.RuntimeDsl", "SimpleSharp.Gui.Measurement"
         };
+        var target = deps.RootElement.GetProperty("runtimeTarget").GetProperty("name").GetString()!;
+        string rid = target.Split('/')[^1];
+        if (rid is "linux-x64" or "linux-arm64")
+        {
+            runtime.Add("runtime.native.System.IO.Ports");
+            runtime.Add($"runtime.{rid}.runtime.native.System.IO.Ports");
+            Check(File.Exists(Path.Combine(folder, "libSystem.IO.Ports.Native.so")), "Missing native serial transport");
+        }
         var libraries = deps.RootElement.GetProperty("libraries").EnumerateObject().Select(p => p.Name.Split('/')[0]).ToArray();
         Check(libraries.Length == runtime.Count && runtime.SetEquals(libraries),
             "Runner dependency mismatch: " + string.Join(", ", libraries.Except(runtime).Concat(runtime.Except(libraries))));
-        var target = deps.RootElement.GetProperty("runtimeTarget").GetProperty("name").GetString()!;
         var graph = deps.RootElement.GetProperty("targets").GetProperty(target);
         foreach (var (owner, dependency) in new[]
         {
             ("Ate.Engine", "Ate.DeviceSdk"),
             ("Ate.Engine", "SimpleSharp.TestEngine.Results"),
             ("Ate.DeviceRuntime", "SimpleSharp.Communication.Simulation"),
+            ("Ate.Runner", "Ate.Desktop.Instruments"),
+            ("Ate.Desktop.Instruments", "Ate.Instruments.Fy3900"),
+            ("Ate.Desktop.Instruments", "Ate.Instruments.Zus"),
+            ("SimpleSharp.Communication.Serial", "System.IO.Ports"),
             ("Ate.Controls", "SimpleSharp.Gui.Measurement")
         })
         {
@@ -52,10 +64,10 @@ internal static class ProductChecks
             var name = Path.GetFileName(file);
             if (name.StartsWith("Ate.", StringComparison.OrdinalIgnoreCase) ||
                 name.StartsWith("SimpleSharp.", StringComparison.OrdinalIgnoreCase))
-                Check(runtime.Contains(Path.GetFileNameWithoutExtension(name)) ||
+                Check(name == Path.GetFileName(executable) || runtime.Contains(Path.GetFileNameWithoutExtension(name)) ||
                     name is "Ate.Runner.deps.json" or "Ate.Runner.runtimeconfig.json" or "SimpleSharp.Gui.Pinyin-LICENSE.txt", name);
             Check(!name.EndsWith(".js", StringComparison.OrdinalIgnoreCase) &&
-                !name.StartsWith("System.IO.Ports.", StringComparison.OrdinalIgnoreCase) &&
+                (!name.StartsWith("System.IO.Ports.", StringComparison.OrdinalIgnoreCase) || name == "System.IO.Ports.dll") &&
                 !name.StartsWith("Microsoft.CodeAnalysis", StringComparison.OrdinalIgnoreCase) &&
                 !name.StartsWith("ClosedXML.", StringComparison.OrdinalIgnoreCase), name);
         }

@@ -298,6 +298,13 @@ public sealed partial class VisualDesk
             props.Add(ProgramButton("应用调用",()=>Apply(selected with {Node=Header(),Arguments=Entries(args),
                 Results=Entries(results),Variables=Entries(vars),Roles=Entries(roles),StopOnFail=stop.IsChecked,Specification=spec.Text})));
         }
+        else if (node.Kind == BlockKind.Device &&
+            Project.DeviceRoles?.SingleOrDefault(r => r.Id == node.Device)?.Driver.Domain.Resolve(node.Action).Form is { } form)
+        {
+            props.Add(Section(node.Device + " · 设备参数"));
+            var edit = Ate.Views.DeviceParameterEditor.Add(props, form, node.Settings!);
+            props.Add(ProgramButton("应用步骤", () => Apply(selected with { Node = Header() with { Settings = edit() } })));
+        }
         else
         {
             var id=Field(props,"步骤编号",node.Id);

@@ -67,8 +67,13 @@ def check_application(directory, app, installed=None):
         meta = json.loads(z.read("ate-release.json"))
         files = meta["files"]
         host = meta["format"] == "ATE.NET/Host/3"
+        manual = host and "Ate.Desktop.Instruments.dll" in files
         require((host or meta["format"] in ("ATE.NET/Windows/1", "ATE.NET/Windows/2")) and meta["app"] == app and
-                meta["simulationOnly"] is True and meta["rid"] == "win-x64", name + " release type")
+                meta["simulationOnly"] is (not manual) and meta["rid"] == "win-x64", name + " release type")
+        require(meta.get("manualInstrumentTests") == (["signal.dual-generator", "measurement.waveform-recorder"]
+                if manual else None), name + " instrument capabilities")
+        require(meta.get("readOnlyInstruments") == (["zus.scope"] if "Ate.Instruments.Zus.dll" in files else None),
+                name + " scope capabilities")
         if host:
             require(meta.get("entry") == app + ".exe" and meta.get("deployment") == "framework-dependent",
                     name + " desktop entry")
@@ -102,14 +107,18 @@ def check_application(directory, app, installed=None):
             if "Ate.Controls" in libraries:
                 runtime.add("Ate.Controls")
         if host:
-            # Both desktop applications now include the simulator. The serial implementation
-            # and authoring tools remain exclusive to Studio. Check the set independently of pack.
+            # Check both current manual-test hosts and older simulation-only hosts independently of pack.
             runtime |= {"Ate.Remote", "Ate.DeviceRuntime", "Ate.Instruments", "Ate.Power", "SimpleSharp.Values",
                         "SimpleSharp.Communication", "SimpleSharp.TestEngine.Communication"}
             if "Ate.DeviceSdk" in libraries:
                 runtime.add("Ate.DeviceSdk")
             if app == "Ate.Runner":
                 runtime.add("Ate.Runner.Core")
+            if manual:
+                runtime |= {"Ate.Desktop.Instruments", "Ate.Instruments.Fy3900", "Ate.Instruments.Zus",
+                            "SimpleSharp.Communication.Serial", "System.IO.Ports"}
+            elif app == "Ate.Studio" and "Ate.Instruments.Zus" in libraries:
+                studio.add("Ate.Instruments.Zus")
             if "SimpleSharp.TestEngine.Results" in libraries:
                 runtime |= {"SimpleSharp.Communication.Simulation", "SimpleSharp.TestEngine.Results",
                             "SimpleSharp.Gui.Measurement"}

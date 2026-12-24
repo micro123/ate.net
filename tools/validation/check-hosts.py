@@ -40,6 +40,41 @@ def check(archive, root, installed):
     assert exe.name == meta["entry"]
     reject(lambda: deploy["verify"]({**data, "Ate.Checks.dll": b"extra"}))
     reject(lambda: deploy["verify"]({**data, exe.name: b"wrong machine"}))
+    scope = "Ate.Instruments.Zus.dll"
+    if scope in data:
+        assert app in deploy["APPS"] and meta["readOnlyInstruments"] == ["zus.scope"]
+        reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != scope}))
+        if app == "Ate.Studio":
+            graph = json.loads(data[app + ".deps.json"])
+            targets = graph["targets"][graph["runtimeTarget"]["name"]]
+            studio, = [v for k, v in targets.items() if k.startswith("Ate.Studio/")]
+            studio["dependencies"].pop("Ate.Instruments.Zus")
+            partial = {k: v for k, v in data.items() if k != deploy["MANIFEST"]}
+            partial[app + ".deps.json"] = json.dumps(graph).encode()
+            reject(lambda: deploy["host_checklist"](partial, app, meta["version"], rid))
+    else:
+        assert "readOnlyInstruments" not in meta
+        reject(lambda: deploy["verify"]({**data, scope: b"unexpected scope driver"}))
+    bench = {name + ".dll" for name in deploy["DESKTOP_ADAPTERS"]}
+    if "Ate.Desktop.Instruments.dll" in data:
+        assert app in deploy["APPS"] and bench <= data.keys() and scope in data
+        assert not meta["simulationOnly"] and meta["manualInstrumentTests"] == [
+            "signal.dual-generator", "measurement.waveform-recorder"]
+        for omit in bench:
+            reject(lambda: deploy["verify"]({k: v for k, v in data.items() if k != omit}))
+        for owner, dependency in ((app, "Ate.Desktop.Instruments"),
+                                  ("Ate.Desktop.Instruments", "Ate.Instruments.Fy3900"),
+                                  ("Ate.Desktop.Instruments", "Ate.Instruments.Zus")):
+            graph = json.loads(data[app + ".deps.json"])
+            targets = graph["targets"][graph["runtimeTarget"]["name"]]
+            entry, = [v for k, v in targets.items() if k.startswith(owner + "/")]
+            entry["dependencies"].pop(dependency)
+            partial = {k: v for k, v in data.items() if k != deploy["MANIFEST"]}
+            partial[app + ".deps.json"] = json.dumps(graph).encode()
+            reject(lambda: deploy["host_checklist"](partial, app, meta["version"], rid))
+    else:
+        assert meta["simulationOnly"] and "manualInstrumentTests" not in meta
+        reject(lambda: deploy["verify"]({**data, "Ate.Instruments.Fy3900.dll": b"unexpected generator driver"}))
     compiler = {"Microsoft.CodeAnalysis.dll", "Microsoft.CodeAnalysis.CSharp.dll"}
     if app == "Ate.Studio" and compiler.intersection(data):
         assert compiler <= data.keys()
@@ -172,14 +207,15 @@ def check_device_system(installed, root):
 
     check_dc_module(run, root, [("Ate.Runner", "tcp"), ("Ate.Runner.Headless", "uart")])
 
-    for command, name, roles in [
-            ("--create-instrument-example", "InstrumentCircuit", {"source", "matrix", "relay", "volts", "amps", "power", "scope", "oven"}),
-            ("--create-protocol-example", "ProtocolCheck", {"busRtu", "busTcp", "can", "sensor"})]:
+    for command, name, minimum, roles in [
+            ("--create-instrument-example", "InstrumentCircuit", 4, {"source", "matrix", "relay", "volts", "amps", "power", "scope", "oven"}),
+            ("--create-signal-example", "FY3900_Scope", 10, {"afg", "scope"}),
+            ("--create-protocol-example", "ProtocolCheck", 4, {"busRtu", "busTcp", "can", "sensor"})]:
         source = root / (name + ".atevis")
         run("Ate.Studio", command, source)
         run("Ate.Studio", "--publish-visual", source, root / name)
         package, = (root / name).glob("*.atepkg")
-        assert json.loads(package.read_bytes())["MinimumRunner"] == 4
+        assert json.loads(package.read_bytes())["MinimumRunner"] == minimum
         source.unlink()
         profile = root / (name + ".atestations")
         profile.write_text(json.dumps({"Schema": 1, "Stations": ["A"], "Mode": "Batch",

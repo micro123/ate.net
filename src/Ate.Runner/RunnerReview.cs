@@ -66,6 +66,7 @@ internal sealed record ReviewLine(string Station, string Serial, string Status, 
         {
             "异常" => "执行异常，请查看运行记录",
             "已取消" => "运行已取消",
+            "待复核" when result.Coverage != null => $"已测 {result.Coverage}，整套未判定",
             "待复核" => "结果或记录需复核",
             "超限" => "综合判定超限，请查看运行记录",
             _ => "无测量读数"

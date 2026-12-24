@@ -104,7 +104,7 @@ def release_cases(directory):
     read = ZipFile.read
     cases = [("version", other(version), "differs from Release"),
              ("userDirectory", "Runner", "user data location"),
-             ("simulationOnly", False, "release type")]
+             ("simulationOnly", not meta["simulationOnly"], "release type")]
     if meta["format"] == "ATE.NET/Host/3":
         cases += [("entry", "Ate.Runner.exe", "desktop entry"),
                   ("deployment", "self-contained", "desktop entry")]

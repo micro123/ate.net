@@ -62,7 +62,9 @@ internal sealed partial class SimulationRuntime(DeviceAudience audience) : IDevi
         [new("读取温度", TemperatureProbe.Contract.Methods[0], "temperature")])
     { ApproveLeases = Simulator(new(DeviceLeaseScope.Operation | DeviceLeaseScope.Item, ["readTemperature"])) };
 
-    internal static readonly DeviceDomain[] Domains = [Source, Load, Meter, Temperature, ..StandardDomains.All, ..FrameDomains.All];
+    internal static readonly DeviceDomain[] Domains = [Source, Load, Meter, Temperature, ..StandardDomains.All, ..FrameDomains.All,
+        SignalDomains.Generator, SignalDomains.Recorder];
+    internal static readonly DeviceDomain[] ScriptDomains = [..Domains.Where(d => d.Languages.Contains("JavaScript"))];
 
     internal static string Template(DeviceDomain domain) => domain == Source ? "source" : domain == Load ? "load" :
         domain == Meter ? "meter" : domain == Temperature ? "temperature" :
@@ -254,6 +256,9 @@ internal sealed partial class SimulationBatch : IDeviceBatch, ITestEngineExtensi
             if (definition.Id != device.Id || definition.Configuration.Count != 0 ||
                 (device.Composite?.Device.Contract.Identity ?? driver.Interface) != contract.Identity)
                 throw new InvalidDataException("设备身份或配置与冻结的工位不一致。");
+            if (batch.OpenLocal != null) return batch.OpenLocal(device,batch._buffers,token);
+            if (driver.Domain == SignalDomains.Generator || driver.Domain == SignalDomains.Recorder)
+                return Task.FromResult<ITestDeviceSession>(new SignalSession(batch,device));
             if (device.Composite is { } endpoint) return batch.OpenComposite(device, endpoint.Device, contract, definition, token);
             var domain = driver.Domain;
             Task<ITestDeviceSession> Script(TestServicePlan services, Func<ITestServiceResolver, IScriptDevicePolicy> create)

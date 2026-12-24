@@ -22,9 +22,15 @@
 
 [非标准设备上手](docs/custom-devices.md)介绍如何在「驱动开发」中用动作表定义设备、生成驱动、安装授权并在多工位测试中使用。附[指示灯检测盒](examples/devices/lamp.atedevice)和[FY3900 信号源](examples/devices/fy3900.atedevice)两份可导入的虚拟 UART 示例。
 
+[FY3900 实机只读驱动](docs/custom-devices.md#fy3900-实机只读回查)可从命令行核对型号及双通道设定，兼容多余换行。导入的虚拟 UART 驱动继续用于仿真。桌面实测使用下文的通用仪器步骤。
+
 [系列驱动和任意波实操](docs/driver-families.md)演示如何用一份驱动定义多种型号、专属命令和参数档位，按工位分配型号，导入 CSV、绘制周期并用示波器仿真核对。
 
 [标准仪器与帧协议仿真](docs/standard-instruments.md)提供八仪器电阻与纹波联测、Modbus RTU/TCP、CAN 数据帧及自定义串行采集示例，涵盖结构化参数编辑、波形回放和故障验证。
+
+[ZUS 示波器采集](docs/zus-scope.md)可从「视图 → 示波器采集」通过局域网只读查询、读取单路或双路波形、保存与回看 WFM，并按通道导出 CSV。
+
+[双路信号直连工程](docs/fy3900-direct.md)用通用信号源和示波器步骤编排。Studio 从「文件 → 载入双路信号直连示例」进入，在「测试环境」选择模拟设备或本机仪器，也可只选满足条件的测试项。Studio 可单步调试，桌面 Runner 可独立配置后手动实测，两端共用工程视图。本机示例使用 FY3900 与 ZUS 兼容示波器，正常完成后恢复信号源初态。
 
 [直流监视器与仪器联合仿真](docs/panel-simulation.md)把 GUI 操作和设备测量放进同一运行。Studio 的「产品模板 → 联合仿真 · 直流监视器与万用表」可离线编辑。拾取控件、查找可见候选和运行时需要在本机显式启用 Windows 模拟面板。
 
@@ -57,7 +63,7 @@
 
 启动 Studio 后，点“载入示例”打开负载扫描，或从“产品模板”选择模拟工程。若要自行搭建，选择对应型号的“空白工程”，在测试序列工具箱点“添加扫描”，选择通道或负载，逐项点击产品测项。每次会插入一对测量和判定步骤，可分别修改参数和限值。
 
-双击序列容器行展开或折叠，F2 改名，Ctrl+D 禁用。可以将工具箱中的步骤拖入序列、流程图、数据流或积木。属性可点“应用参数”，切换步骤或保存时也会提交有效修改。Ctrl+Shift+S 另存。切换工程时自动保存，退出时有未保存的修改会提示保存、放弃或取消。异常退出后可从文件菜单恢复已提交的修改。
+双击序列容器行展开或折叠，F2 改名，Ctrl+D 禁用。可以将工具箱中的步骤拖入序列、流程图、数据流或积木。属性可点“应用参数”，切换步骤或保存时也会提交有效修改。Ctrl+Shift+S 另存。切换工程时自动保存。「文件 → 关闭工程」或 Ctrl+W 保留主窗口，关闭工程或退出时有修改会提示保存、放弃或取消。异常退出后可从文件菜单恢复已提交的修改。
 
 选择工位后点“仿真”。在运行输出中按 Ctrl+F 搜索，结合来源和类型筛选。双击记录定位步骤，Ctrl+C 复制当前行，Ctrl+Shift+C 复制筛选结果，Ctrl+E 导出筛选结果。需要脚本时打开“脚本工具”或使用 `--scripts`。
 
@@ -114,18 +120,18 @@ Windows 先按 GuiNet 说明准备匹配的 Release 原生库和依赖，默认�
 ```powershell
 dotnet build tests/Ate.Checks/Ate.Checks.csproj -c Release
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --stations
-dotnet publish src/Ate.Runner -c Release --no-build
+dotnet publish src/Ate.Runner -c Release -r win-x64 --self-contained false -o build/managed/publish/Ate.Runner/release
 dotnet publish src/Ate.Studio -c Release -r win-x64 --self-contained false
 dotnet run --project tests/Ate.Checks -c Release --no-build -- --products --published --win32 --sample
 ```
 
-Studio 兼容原工程的串口记录输入，指定 `win-x64` 只发布对应平台的实现。Runner 没有串口和采集依赖。两个独立输出目录分别是 `build/managed/publish/Ate.Studio/release_win-x64` 和 `build/managed/publish/Ate.Runner/release`。请分发对应程序的完整运行文件，包括原生 DLL、依赖、运行时配置和许可证。部署机需要匹配的 .NET 10 x64 运行时，无需 SDK、Node.js、工程源码目录或另一款程序。运行包中包含执行所需的 JavaScript。验证命令可在 `build/validation/VirtualLab-v1.atepkg` 留下示例包。
+Studio 和桌面 Runner 包含本机仪器适配，指定 `win-x64` 只发布对应平台的实现。无界面 Runner 保留仿真执行。两个独立输出目录分别是 `build/managed/publish/Ate.Studio/release_win-x64` 和 `build/managed/publish/Ate.Runner/release`。请分发对应程序的完整运行文件，包括原生 DLL、依赖、运行时配置和许可证。部署机需要匹配的 .NET 10 x64 运行时，无需 SDK、Node.js、工程源码目录或另一款程序。运行包中包含执行所需的 JavaScript。验证命令可在 `build/validation/VirtualLab-v1.atepkg` 留下示例包。
 
 在 Studio 的脚本工作区按 Ctrl+Alt+E 检查并授权[本地仿真插件](docs/scripting.md#仿真插件)。运行包包含插件和依赖的冻结版本。要另选工作区，可按顺序指定 `Ate.Studio.exe --data-root <studio-data> --runner-data <runner-data> --scripts` 和 `Ate.Runner.exe --data-root <runner-data> [运行包]`。尖括号替换为相互独立的数据目录，中括号表示可选。Studio 的第二个选项指定历史页中 Runner 的查询目录，不会重新启动测试。未指定的选项使用相应的默认目录。
 
 ### 独立分发和回退
 
-发布后可用 Python 3.10 或更新版本执行下列命令。打包、版本切换和独立验收脚本使用 Python。直接在两台机器各解压一款软件时只需对应运行时。默认压缩包位于 `build/managed/publish/`，内有 `ate-release.json`，列出依赖、运行时、默认数据位置、文件长度和 SHA-256。只分发核对过来源的压缩包。不要把用户数据放入安装目录。
+发布后可用 Python 3.10 或更新版本执行下列命令。打包、版本切换和独立验收脚本使用 Python。直接在两台机器各解压一款软件时只需对应运行时。默认压缩包位于 `build/managed/publish/`，内有 `ate-release.json`，列出依赖、运行时、默认数据位置、文件长度和 SHA-256。支持本机实测的桌面包在清单中以 `manualInstrumentTests` 列出接口，并标记 `simulationOnly` 为 `false`。打开工程和装载运行包后默认仿真，桌面用户需单独配置和启动实机测试。只分发核对过来源的压缩包。不要把用户数据放入安装目录。
 
 ~~~powershell
 python3 tools/deploy.py pack --version (git rev-parse --short HEAD) --check-revision

@@ -80,6 +80,7 @@ public sealed partial class RemotePanel : ContainerControl
         _view.Find<ViewDeck>("Deck").IsEnabled = !visible;
         _view.Find<MonitorView>("Monitor").IsEnabled = !visible;
         _container.Visible = visible;
+        _view.Find<Button>("EnvironmentKey").IsEnabled = !visible && _view.ViewModel.CanBind;
         if (visible) Refresh();
     }
 

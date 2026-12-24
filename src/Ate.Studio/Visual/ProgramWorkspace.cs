@@ -11,7 +11,7 @@ namespace Ate;
 public sealed partial class VisualDesk
 {
     private string _programKey="", _itemId="", _programView="主测试";
-    private string _environmentView="变量与常量";
+    private string _environmentView="设备需求";
     private string _methodView="接口";
     private ItemExtraction? _itemPreview;
     private string _previewDigest="";
@@ -27,6 +27,12 @@ public sealed partial class VisualDesk
         if(item!="") { _itemId=item; _methodView=key==""?"接口":"测试步骤"; }
         if(page=="测试流程" && key!="")
             _programView=Project.Program?.Flow.Setup.Any(s=>s.Node.Id==key)==true?"测试准备":"主测试";
+        Refresh();
+    }
+    private void LoadSignalExample()
+    {
+        OpenProgramExample(Simulation.SignalExample.Create());
+        Stations = new(["A"], StationMode.Batch, 1, []);
         Refresh();
     }
     private void LoadProgramExample()=>OpenProgramExample(ProgramExamples.DcModule());
@@ -67,6 +73,33 @@ public sealed partial class VisualDesk
     {
         var list=new EditorList(Page+_itemId+_environmentView+_programView+_methodView){Padding=new(16),Spacing=6};
         list.Show(board);
+        if (Page == "测试环境")
+        {
+            EnvironmentTools(tools);
+            if (_environmentView == "执行设置")
+            {
+                ProgramHeading(list, "执行设置", "以下设置保存在当前工程中，应用于所有工位。");
+                list.Add(Section("运行时限"), Hint("限制每个工位完成整次测试的总时间。默认 10 分钟，范围 1 至 1440 分钟。"));
+                var row = new Panel { Spacing = 4, Width = 232, HorizontalAlignment = Alignment.Start };
+                var timeout = Field(row, "工程时限（分钟）", N(Project.TimeoutMinutes ?? 10));
+                timeout.Name = "ProjectTimeout";
+                row.Add(ProgramButton("应用时限", () =>
+                {
+                    if (!int.TryParse(timeout.Text, out int minutes) || minutes is < 1 or > 1440)
+                        throw new InvalidDataException("请填写 1 至 1440 的整数分钟数。");
+                    if (minutes != (Project.TimeoutMinutes ?? 10))
+                        Edit(Project with { TimeoutMinutes = minutes == 10 ? null : minutes });
+                    Status = $"工程时限为 {minutes} 分钟。";
+                }));
+                list.Add(row);
+                return;
+            }
+            if (_environmentView == "设备需求")
+            {
+                RequirementsPage(list, props);
+                return;
+            }
+        }
         if(Project.Program is not {} program)
         {
             if(Page=="测试项库" && _itemPreview!=null && _previewDigest==ProjectDigest)
@@ -98,21 +131,43 @@ public sealed partial class VisualDesk
             foreach(var capability in ProgramCapabilities.Inspect(Project))
                 panel.Add(Hint((capability.Available?"":"需处理 · ")+capability.Kind+" · "+capability.Identity+"    "+capability.Description));
             panel.Add(ProgramButton("管理工程引用",()=>ShowLibrary("")));
-        }),ProgramButton("查看展开序列",()=>{Page="测试序列";Refresh();}),
-            ProgramButton("工位与仪器…",ConfigureStations));
+        }),ProgramButton("查看展开序列",()=>{Page="测试序列";Refresh();}));
+        if (Page != "测试环境") tools.Add(ProgramButton("工位与仪器…",ConfigureStations));
         Status="修改表单后请点应用。F6 检查工程，F5 仿真当前工位，F11 进入调用。";
+    }
+
+    private void EnvironmentTools(Panel tools)
+    {
+        tools.Add(Section("当前工程"));
+        string[] pages = Project.Program == null ? ["设备需求", "执行设置"] :
+            ["设备需求", "执行设置", "设备与接线", "变量与常量", "环境生命周期", "运行约束"];
+        if (!pages.Contains(_environmentView)) _environmentView = pages[0];
+        foreach (string view in pages)
+            tools.Add(ProgramButton(view, () => { _environmentView = view; _programKey = ""; Refresh(); }, _environmentView == view));
+        tools.Add(Section("设备与工位"), ProgramButton("设备角色", ManageProjectRoles),
+            ProgramButton("组合设备与试配", () => OpenComposites("设备需求")),
+            ProgramButton("工位与仪器…", ConfigureStations));
+        if (Project.Devices.Length != 0 || Project.DeviceRoles == null)
+            tools.Add(Section("直流仿真"), ProgramButton("模拟仪器", () => ProgramGo("仪器")),
+                ProgramButton("台架接线", () => ProgramGo("台架")));
+    }
+
+    private void ManageProjectRoles() => ManageRoles();
+
+    private void RequirementsPage(Panel list, Panel props)
+    {
+        SetupExecution(list, props);
+        props.Add(Section("设备角色"), ProgramButton("定义设备角色", ManageProjectRoles));
+        if (Project.Program == null)
+            list.Add(Section("测试程序"), ProgramButton("启用测试程序", () => SaveProgram(TestProgram.Import(Project))),
+                ProgramButton("打开直流模块 · 环境与参数化测试项示例", LoadProgramExample));
+        else list.Add(ProgramButton("打开测试流程", () => ProgramGo("测试流程")));
     }
 
     private void EnvironmentPage(TestProgram program,Panel tools,Panel list,Panel props)
     {
         var env=program.Environment;
         void Apply(TestEnvironment next)=>SaveProgram(program with {Environment=next});
-        tools.Add(Section("测试环境"));
-        foreach(string view in new[]{"变量与常量","设备与接线","环境生命周期","运行约束"})
-            tools.Add(ProgramButton(view,()=>{_environmentView=view;_programKey="";Refresh();},_environmentView==view));
-        tools.Add(ProgramButton("设备需求与试配",()=>OpenComposites("设备需求")));
-        foreach(string page in new[]{"设备角色","仪器","台架"})
-            tools.Add(ProgramButton(page,()=>{Page=page;Refresh();}));
         if(_environmentView=="变量与常量")
         {
             ProgramHeading(list,"变量与常量","G 由当前环境共享，S 随每件产品重建。表达式使用 G.id、S.id、S.serial 或 S.index。");

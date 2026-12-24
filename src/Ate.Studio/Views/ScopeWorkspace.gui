@@ -1,0 +1,37 @@
+namespace Ate.Views
+
+layout for ScopeWorkspace {
+    Grid {
+        RowSpec: "34,34,*,28"
+        Padding: "12,10"
+        RowSpacing: 8
+        Grid {
+            ColumnSpec: "42,*,36,74,94,76,118"
+            ColumnSpacing: 8
+            TextBlock { Text: "地址"; VerticalAlignment: Center }
+            TextBox HostField { Grid.Column: 1; AccessibleName: "示波器 IP 地址或主机名" }
+            TextBlock { Grid.Column: 2; Text: "端口"; VerticalAlignment: Center }
+            TextBox PortField { Grid.Column: 3; Text: "5025"; AccessibleName: "SCPI 端口" }
+            Button CheckScope { Grid.Column: 4; Text: "查询状态" }
+            Button CancelScope { Grid.Column: 5; Text: "取消" }
+            Button OpenWfm { Grid.Column: 6; Text: "打开 WFM…" }
+        }
+        Grid {
+            Grid.Row: 1
+            ColumnSpec: "42,122,112,96,*,70,110,106"
+            ColumnSpacing: 8
+            TextBlock { Text: "通道"; VerticalAlignment: Center }
+            ComboBox ScopeChannel { Grid.Column: 1; AccessibleName: "波形通道" }
+            ComboBox ScopeSource { Grid.Column: 2; AccessibleName: "波形来源" }
+            Button AcquireScope { Grid.Column: 3; Text: "读取波形"; use PrimaryKey }
+            Button FitTrace { Grid.Column: 5; Text: "全览" }
+            Button ExportWfm { Grid.Column: 6; Text: "另存 WFM…" }
+            Button ExportScopeCsv { Grid.Column: 7; Text: "导出 CSV…" }
+        }
+        Border ScopeBody { Grid.Row: 2 }
+        TextBlock ScopeStatus {
+            Grid.Row: 3; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: Center
+            Text: "SCPI / TCP    请填写设备地址。查询和读取均不会修改示波器设置。"
+        }
+    }
+}

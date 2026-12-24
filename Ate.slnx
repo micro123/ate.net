@@ -3,6 +3,7 @@
   <Project Path="src/Ate.Bench.Fy3900Direct/Ate.Bench.Fy3900Direct.csproj" />
   <Project Path="examples/devices/Fy3900/Ate.Examples.Fy3900.csproj" />
   <Project Path="examples/projects/Fy3900Direct/Ate.Examples.Fy3900Direct.csproj" />
+  <Project Path="src/Ate.Desktop.Instruments/Ate.Desktop.Instruments.csproj" />
   <Project Path="src/Ate.Controls/Ate.Controls.csproj" />
   <Project Path="src/Ate.Studio.Mcp/Ate.Studio.Mcp.csproj" />
   <Project Path="src/Ate.Studio.Mcp.Http/Ate.Studio.Mcp.Http.csproj" />

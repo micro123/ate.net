@@ -51,7 +51,7 @@ if (args is ["--pack-plugin", var folder, var destination])
 }
 if (args.Contains("--pack-plugin")) return 2;
 
-if (args is ["--create-output-example" or "--create-program-example" or "--create-sensors-example" or "--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example", var example])
+if (args is ["--create-output-example" or "--create-program-example" or "--create-sensors-example" or "--create-device-example" or "--create-instrument-example" or "--create-signal-example" or "--create-protocol-example" or "--create-panel-example", var example])
 {
     try
     {
@@ -62,6 +62,7 @@ if (args is ["--create-output-example" or "--create-program-example" or "--creat
             "--create-program-example" => Ate.Visual.ProgramExamples.DcModule(),
             "--create-sensors-example" => Ate.Simulation.ModuleExample.Sensors(),
             "--create-output-example" => Ate.Simulation.ModuleExample.OutputBlocks(),
+            "--create-signal-example" => Ate.Simulation.SignalExample.Create(),
             "--create-instrument-example" => Ate.Simulation.InstrumentExamples.Circuit(),
             "--create-protocol-example" => Ate.Simulation.InstrumentExamples.Frames(),
             "--create-panel-example" => Ate.Simulation.ModuleExample.Panel(),
@@ -74,7 +75,7 @@ if (args is ["--create-output-example" or "--create-program-example" or "--creat
     }
     catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
 }
-if (args.Any(a => a is "--create-output-example" or "--create-program-example" or "--create-sensors-example" or "--create-device-example" or "--create-instrument-example" or "--create-protocol-example" or "--create-panel-example")) return 2;
+if (args.Any(a => a is "--create-output-example" or "--create-program-example" or "--create-sensors-example" or "--create-device-example" or "--create-instrument-example" or "--create-signal-example" or "--create-protocol-example" or "--create-panel-example")) return 2;
 
 if (args is ["--publish-visual", var sourceFile, var packages])
 {
@@ -119,6 +120,7 @@ if (args.Length >= 2 && args[0] == "--runner-data" && !string.IsNullOrWhiteSpace
 }
 if (args.Contains("--data-root") || args.Contains("--runner-data")) return 2;
 
+if (args is ["--zus-scope", _, ..]) return ScopeCommands.RunAsync(args[1..]).GetAwaiter().GetResult();
 if (args is [var guiProject] && guiProject.EndsWith(".ategui", StringComparison.OrdinalIgnoreCase))
 {
     Console.Error.WriteLine("请为当前 Studio 安装 GUI 自动化编辑器。");
@@ -160,6 +162,7 @@ return DesktopThread.Run(() =>
     bool fullscreen = args.Contains("--fullscreen");
     var size = ConsoleBindings.LaunchSize(app);
     var title = args is ["--device-bench"] ? "ATE.NET Studio  |  设备与通信"
+        : args is ["--zus-scope"] ? "ATE.NET Studio  |  示波器采集"
         : args is ["--driver-workspace"] ? "ATE.NET Studio  |  驱动开发"
         : testPlan != null ? "ATE.NET Studio  |  " + (testPlan.Title ?? testPlan.Id)
         : legacy ? "ATE.NET  |  四工位操作台" : "ATE.NET Studio  |  测试工程开发";
@@ -169,6 +172,29 @@ return DesktopThread.Run(() =>
     var desktop = platform.ForWindow(window);
     desktop.SetIcons(new(new PlatformImage(logo.Width, logo.Height, logo.Pixels.Span)));
     if (!fullscreen) desktop.SetSizeConstraints(new(DesktopLayout.MinimumSize));
+    if (args is ["--zus-scope"])
+    {
+        string? Choose(ScopeFile operation)
+        {
+            if (operation == ScopeFile.Open)
+                return platform.Files.OpenFile(window, new() { Title = "打开波形记录", Filters = [new("ZUS 波形", "*.wfm")] }).Paths.FirstOrDefault();
+            string extension = operation == ScopeFile.Csv ? "csv" : "wfm";
+            string label = operation == ScopeFile.Csv ? "CSV 数据" : "ZUS 波形";
+            return platform.Files.SaveFile(window, new() { Title = "另存" + label,
+                DefaultName = "waveform." + extension, DefaultExtension = extension,
+                Filters = [new(label, "*." + extension)] }).Paths.FirstOrDefault();
+        }
+        var workspace = new ScopeWorkspace(app.Dispatcher, Choose);
+        window.Closing += (_, e) =>
+        {
+            if (!workspace.Busy) return;
+            e.Cancel = true;
+            workspace.CloseWhenIdle(window.RequestClose);
+        };
+        window.Mount(StudioUi.ToolWindow("scope", "示波器采集  ·  ZUS", workspace, "仅读取"));
+        app.Run(window);
+        return 0;
+    }
     if (args is ["--driver-workspace"])
     {
         string? Choose(DriverFile kind, string name)
@@ -257,7 +283,7 @@ return DesktopThread.Run(() =>
             : platform.Files.OpenFile(window, new() { Title = "打开工位配置", Filters = [new("工位配置", "*.atestations")] }).Paths.FirstOrDefault();
         desk.ChooseSpecFile = save => save ? PickVisualFile("导出规格", "规格.xlsx", "xlsx", "Excel 工作簿")
             : platform.Files.OpenFile(window, new() { Title = "导入规格", Filters = [new("Excel 工作簿", "*.xlsx")] }).Paths.FirstOrDefault();
-        desk.ChoosePreviewPath = () => PickVisualFile("导出打印版", "仿真报告.html", "html", "HTML 报告");
+        desk.ChoosePreviewPath = () => PickVisualFile("导出打印版", "测试报告.html", "html", "HTML 报告");
         desk.ChooseCanLog = () => platform.Files.OpenFile(window, new() { Title = "打开 candump 日志",
             Filters = [new("CAN 日志", "*.log;*.txt")] }).Paths.FirstOrDefault();
         desk.ChoosePointFile = name => name == null
@@ -297,6 +323,9 @@ return DesktopThread.Run(() =>
         desk.Shell.Find<MenuItem>("DeviceBenchMenu").Click += (_, _) =>
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Ate.Scripts.ScriptWorker.Executable())
                 { ArgumentList = { "--data-root", storage, "--device-bench" } })?.Dispose();
+        desk.Shell.Find<MenuItem>("ScopeMenu").Click += (_, _) =>
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Ate.Scripts.ScriptWorker.Executable())
+                { ArgumentList = { "--data-root", storage, "--zus-scope" } })?.Dispose();
         desk.Shell.Find<MenuItem>("DriverWorkspaceMenu").Click += (_, _) =>
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Ate.Scripts.ScriptWorker.Executable())
                 { ArgumentList = { "--data-root", storage, "--driver-workspace" } })?.Dispose();
@@ -305,6 +334,8 @@ return DesktopThread.Run(() =>
         string[] files = args.Where(arg => arg != "--fullscreen").ToArray();
         if (files is [var project] && project.EndsWith(".atevis", StringComparison.OrdinalIgnoreCase))
             desk.OpenInitialProject(project);
+        else if (files is ["--instruments", var source, var serial, var host, ..] && files.Length <= 5)
+            desk.ConnectLocal(source,serial,host,files.Length == 5 ? files[4] : "5025");
         app.Dispatcher.TryPost(() => _ = desk.RestoreWorkspace());
         try { app.Run(window); }
         finally { desk.ShutdownTarget(); }

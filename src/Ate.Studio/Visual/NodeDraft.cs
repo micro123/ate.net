@@ -12,6 +12,8 @@ public sealed partial class VisualDesk
     {
         var state = _draft != null ? "属性待应用" : Dirty ? "已修改" : "";
         string mode = Project.HasPanel ? "本机联合仿真" : !Project.HasInspectionPlan ? "仅仿真" : Project.Inspections == null && Page == "检测方案" && _pcsPage == "设备采集" ? "只读采集" : "记录复算";
+        if (_pendingTarget) mode = "目标待应用";
+        else if (InstrumentTarget != null || OperationLabel == "复算") mode = OperationLabel;
         if (RemoteSelected) mode = _targets!.Stale ? "数据已过期" : "远程仿真";
         var title = Shell.Find<TextBlock>("HeaderProject");
         title.Text = title.ToolTipText = BlankProject && Name.Text==Project.Name ? "空白工程" :

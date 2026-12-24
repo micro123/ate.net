@@ -88,6 +88,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
     internal const string Missing = "〔缺失〕";
     internal Visual.PcsReport? Pcs { get; init; }
     internal RunKey? Origin { get; init; }
+    internal string Source { get; init; } = "仅仿真";
     internal Visual.PanelImage[] PanelImages { get; init; } = [];
     internal Components.ClauseSummary[] Clauses { get; init; } = [];
 
@@ -95,8 +96,9 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
     {
         template.Validate();
         var run = record.Run;
-        if (!run.Simulation || run.StationRunId != key.Run || !record.IntegrityVerified || !record.ReportVerified)
-            throw new InvalidDataException("仅接受证据完整且原报告已核验的仿真记录。");
+        bool local = RunData.LocalMeasurement(run) && record.Snapshot?.DeviceRoles != null;
+        if (!run.Simulation && !local || run.StationRunId != key.Run || !record.IntegrityVerified || !record.ReportVerified)
+            throw new InvalidDataException("仅接受来源可识别、证据完整且原报告已核验的测试记录。");
         var plan = PlanIdentity.Of(run);
         static string Timestamp(DateTimeOffset stamp) => stamp.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         var headers = template.Fields.Where(f => f.Visible).Select(f => new ReportHeader(ReportTemplate.Labels[f.Key], f.Key switch
@@ -125,6 +127,8 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
             {
                 if (Scripts.ScriptBench.ReadStep(run.PlanId,step) is { } m) Add(m.Label,m.Unit,m.Value,m.Low,m.High,m.Verdict);
                 var title = step.Outputs.GetValueOrDefault("title")?.Text;
+                if (step.Outputs.GetValueOrDefault("omitted")?.Text is { } reason)
+                    rows.Add(new(rows.Count + 1, title ?? Missing, "—", "—", reason, "未执行", ""));
                 bool inspection = step.Outputs.ContainsKey("basis");
                 foreach (var line in Components.ComponentLine.Read(step.Outputs))
                 {
@@ -157,10 +161,14 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
         var pcs = Visual.PcsReport.From(record,rows,template);
         string purpose = pcs == null ? run.Purpose.ToString() : run.Purpose == TestRunPurpose.LiveDebug ? "Studio 调试" : "Runner 复算";
         string state = pcs == null ? run.State.ToString() : run.State == TestRunState.Completed ? "已完成" : "未完成";
-        return new(template.Title, $"{plan.Project} {version}    /    {run.DutId}    /    {purpose}",
+        string source = local ? "本机实测" : "仅仿真";
+        if (run.Inputs.GetValueOrDefault("coverage")?.Text is { } coverage)
+            status = "部分运行 " + coverage + "    " + (run.Verdict == TestVerdict.Fail ? "已选项超限" : "整套未判定");
+        string reportTitle = local && template.Title == ReportTemplate.Default.Title ? "实测报告" : template.Title;
+        return new(reportTitle, $"{plan.Project} {version}    /    {run.DutId}    /    {purpose}",
             $"{state}    ·    {status}", $"运行 {key.Run:N}    工程摘要 {plan.Digest}",
             $"{digits}，判定沿用历史记录", headers, pages.Length == 0 ? [[]] : pages, template.Footer, template.HideSummary)
-            { Origin = key, Pcs = pcs, Clauses=Components.ClauseSummary.Read(run), PanelImages=record.PanelImages };
+            { Origin = key, Source = source, Pcs = pcs, Clauses=Components.ClauseSummary.Read(run), PanelImages=record.PanelImages };
     }
 
     internal static (int Passed, int Judged) Summary(ReportLine[] rows) =>
@@ -186,7 +194,7 @@ internal sealed record HistoryReport(string Title, string Identity, string Resul
                 """);
         for (int i = 0; i < Pages.Length; i++)
         {
-            builder.Append($"<section><header><b>ATE.NET　仅仿真</b><b>{H(Result)}</b></header><h1>{H(Title)}</h1>")
+            builder.Append($"<section><header><b>ATE.NET　{H(Source)}</b><b>{H(Result)}</b></header><h1>{H(Title)}</h1>")
                 .Append($"<p>{H(Identity)}</p><p>");
             foreach (var field in Headers) builder.Append($"<span>{H(field.Name)}　{H(field.Value)}</span>");
             if (i == 0 && Clauses.Length > 0)

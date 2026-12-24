@@ -34,14 +34,48 @@ public sealed record ResourceIntent(string Key, string Resource, Guid Generation
 internal sealed class EnvironmentOwner(params EnvironmentServiceFactory[] factories) : IDisposable
 {
     private EnvironmentSession? _current;
+    private IReadOnlySet<string>? _roles;
+    private int _running;
     private bool _closed;
     private Lazy<bool>? _close;
-    internal EnvironmentSession Get(string storage,VisualProject project,StationPlan plan)
+
+    internal sealed class Run(EnvironmentOwner owner, EnvironmentSession session) : IDisposable
+    {
+        internal EnvironmentSession Session => session;
+        public void Dispose() { lock (owner) owner._running--; }
+    }
+
+    internal Run Enter(string storage, VisualProject project, StationPlan plan, IReadOnlySet<string>? roles, bool transient)
+    {
+        // An independent multi-station program or an environment with shared state
+        // must keep its resource pool and global variables across product changes.
+        if (!transient && (factories.Length != 0 || plan.Independent && plan.Ids.Length > 1 ||
+            project.Program!.Environment is not { Globals.Length:0, Resources.Length:0,
+                Initialize.Length:0, Fault.Length:0, Close.Length:0 })) roles = null;
+        lock (this)
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            if (_current != null && _current.Storage != Path.GetFullPath(storage))
+                throw new InvalidOperationException("同一环境不可跨运行目录");
+            if (_current != null && !(_roles == roles || _roles != null && roles != null && _roles.SetEquals(roles)))
+            {
+                if (_running != 0) throw new InvalidOperationException("请在工位空闲后切换设备范围。");
+                _current.Close();
+                _current = null;
+            }
+            var session = Get(storage, project, plan, roles);
+            _roles = roles;
+            _running++;
+            return new(this,session);
+        }
+    }
+
+    internal EnvironmentSession Get(string storage,VisualProject project,StationPlan plan, IReadOnlySet<string>? roles=null)
     {
         lock(this)
         {
             ObjectDisposedException.ThrowIf(_closed,this);
-            var current=_current??=new(storage,project,plan,factories);
+            var current=_current??=new(storage,project,plan,roles,factories);
             if(current.Storage!=Path.GetFullPath(storage)) throw new InvalidOperationException("同一环境不可跨运行目录");
             return current;
         }
@@ -168,16 +202,16 @@ internal sealed class EnvironmentSession
     private static string? State(ResourceRule rule) => rule.Lifetime == ResourceLifetime.Shared
         ? rule.Setpoint.ToString("R", CultureInfo.InvariantCulture) : null;
 
-    internal EnvironmentSession(string storage, VisualProject project, StationPlan plan, params EnvironmentServiceFactory[] factories)
+    internal EnvironmentSession(string storage, VisualProject project, StationPlan plan, IReadOnlySet<string>? roles, params EnvironmentServiceFactory[] factories)
     {
         Storage = Path.GetFullPath(storage);
         _env = project.Program!.Environment;
-        Routes = plan.Ids.ToDictionary(id => id, id => ResourceRules.For(project, plan, id));
+        Routes = plan.Ids.ToDictionary(id => id, id => ResourceRules.For(project, plan, id).Where(r=>roles == null || roles.Contains(r.Rule.Role)).ToArray());
         _bindings = Routes.Values.SelectMany(routes => routes).DistinctBy(r => r.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(b => b.Key, StringComparer.OrdinalIgnoreCase);
         var resources = _bindings.Values.Select(b => new TestEnvironmentResource(b.Port.Resource,
             b.Port.Access == InstrumentAccess.Channels ? b.Port.Channel : null, State(b.Rule), b.Rule.HoldUntilClose));
-        _owner = new(plan, [.. plan.Ids.Select(id => new StationInput(id, ""))], true);
+        _owner = new(plan, [.. plan.Ids.Select(id => new StationInput(id, ""))], true, roles);
         try
         {
             var root = ResourceIntent.Root(Storage);
@@ -227,14 +261,14 @@ internal sealed class EnvironmentSession
         }, [.. s.Users], [.. s.Waiting], _values.GetValueOrDefault(s.Key), s.Generation ?? Guid.Empty,
         s.Reason ?? _last.GetValueOrDefault(s.Key, "")))];
 
-    internal CancellationToken Register(string station, CancellationToken parent) =>
-        _session.Register(station, Routes[station].Select(b => b.Key), parent);
+    internal CancellationToken Register(string station, CancellationToken parent, ResourceBinding[]? routes = null) =>
+        _session.Register(station, (routes ?? Routes[station]).Select(b => b.Key), parent);
 
     internal void Leave(string station) => _session.Leave(station);
 
-    internal void CheckExtensions(StationInput[] stations)
+    internal void CheckExtensions(StationInput[] stations, IReadOnlySet<string>? roles = null)
     {
-        foreach (var route in stations.SelectMany(s => Routes[s.Id]).Where(b => b.Extension))
+        foreach (var route in stations.SelectMany(s => Routes[s.Id]).Where(b => b.Extension && (roles == null || roles.Contains(b.Rule.Role))))
             if (Status(route.Key).State == TestEnvironmentResourceState.Quarantined)
                 throw new InvalidOperationException(route.Key + " 已隔离，禁止建立设备会话");
     }

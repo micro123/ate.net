@@ -32,6 +32,11 @@ component RunnerWindow {
                     BackgroundColor: theme.ConsoleKey; CornerRadius: 4; Padding: "11,4"; VerticalAlignment: Center
                     TextBlock SourceMode { Text: "仅仿真"; Wrap: false; FontSize: 15; Foreground: theme.Cyan; VerticalAlignment: Center }
                 }
+                Button EnvironmentKey {
+                    Text: "测试环境"; Width: 120; Height: 44; Visible: false; FontSize: 15
+                    NormalColor: theme.ConsoleBar; HoverColor: theme.ConsoleKey; PressedColor: theme.Accent
+                    BorderThickness: 0; Foreground: theme.OnAccent
+                }
                 Button RemoteKey {
                     Text: "远程调试"; Width: 138; Height: 44; Visible: false; FontSize: 15
                     NormalColor: theme.ConsoleBar; HoverColor: theme.ConsoleKey; PressedColor: theme.Accent

@@ -324,6 +324,7 @@ internal static partial class VisualChecks
         LogFilters(ui, desk, root, Click, args.Contains("--capture"));
         void Page(string page)
         {
+            StudioNavigation.Reveal(ui, desk, page);
             var tabs = (Panel)desk.Shell.Find<ScrollViewer>("Tabs").Content!;
             var tab = tabs.Children.OfType<Button>().Single(b => b.Text.Trim().EndsWith(page));
             desk.Shell.Find<ScrollViewer>("Tabs").BringIntoView(tab);
@@ -832,6 +833,7 @@ internal static partial class VisualChecks
         Check(workspace.Resize("content", .62f).Succeeded, "resize output");
         ui.WaitForIdle();
         float outputHeight = desk.Log.WindowBounds.Height;
+        StudioNavigation.Reveal(ui, desk, "使用引导");
         navigation.ScrollToBottom();
         ui.WaitForIdle();
         float offset = navigation.VerticalOffset;

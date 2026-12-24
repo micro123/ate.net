@@ -83,13 +83,15 @@ public sealed partial class RunnerCard : ContainerControl
             string.IsNullOrWhiteSpace(_station.Serial) ? "待录入" : job.NeedsCheck ? "待确认" : "已录入");
         if (_duplicate && job.CanEdit) state = "重号";
         var tone = RunnerTone.For(state);
-        Result.Text = job.ReceiptPending && _model.Independent ? state + " · 待签收" : state;
+        var caption = result != null && !idleRecovery ? result.Caption : state;
+        Result.Text = job.ReceiptPending && _model.Independent ? caption + " · 待签收" : caption;
         Result.Foreground = tone.Ink;
         SerialEditor.ToolTipText = state == "重号" ? "该编号也在其他工位，请核对后重新录入。" : null;
         StatusTag.BackgroundColor = tone.Fill;
         string description = result switch
         {
             null => _station.Summary,
+            { Coverage: not null, Status: "待复核", Diagnostic: "" } => $"{result.Rows.Length} 项读数",
             { Status: "合格" } => $"{result.Rows.Length} 项读数    ·    {result.Elapsed.TotalSeconds:F2} s",
             { Status: "超限", Rows: [var first, ..] } when first.Row.Status == "超限" =>
                 _tiles ? $"{first.Row.Label}   {first.Row.Reading}" :

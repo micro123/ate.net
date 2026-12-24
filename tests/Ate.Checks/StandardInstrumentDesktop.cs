@@ -27,6 +27,7 @@ internal static partial class StationChecks
         void Use(string name, string title)
         {
             ui.WaitForIdle();
+            if (name == "Tabs") StudioNavigation.Reveal(ui, desk, title);
             var target = Panel(name).Children.OfType<Button>().Single(b => b.Text == title || b.Name == title);
             desk.Shell.Find<ScrollViewer>(name).BringIntoView(target);
             Click(ui, target);

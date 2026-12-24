@@ -1,4 +1,5 @@
 using Ate.Controls;
+using Ate.Desktop;
 using Ate.Visual;
 using SimpleSharp.Gui;
 using SimpleSharp.Gui.Controls;
@@ -33,6 +34,9 @@ public sealed partial class RunnerBindings : IDisposable
         Image Command(string key, string icon) => DesktopIcons.Command(view, key, icon, size: 22, spacing: 6);
         Command("BrowseKey", "open");
         Command("SettingsKey", "station");
+        var environment = view.Find<Button>("EnvironmentKey");
+        DesktopIcons.Attach(environment, "instrument", 20);
+        environment.Click += (_, _) => ConfigureEnvironment();
         _model.ConfirmReplacement = ConfirmReplacement;
         view.Find<Button>("SettingsKey").Click += (_, _) => ConfirmReplacement(Configure);
         Command("ReportKey", "report");
@@ -88,6 +92,7 @@ public sealed partial class RunnerBindings : IDisposable
 
     private void UpdateStations(RunnerJob job)
     {
+        UpdateEnvironment();
         if (job.Finished && !job.Running) ClearObservation(job);
         if (_model.Independent && _lastSelected != _model.Selected)
         {
@@ -125,22 +130,76 @@ public sealed partial class RunnerBindings : IDisposable
         if (!_model.CanChange) return;
         Dismiss();
         var host = _view.Find<Border>("StationSettings");
-        void Show(bool editing)
-        {
-            _view.Find<Grid>("PackageBar").IsEnabled = _view.Find<Grid>("Body").IsEnabled =
-                _view.Find<Grid>("Actions").IsEnabled = !editing;
-            _model.Bench.SetConfiguring(editing);
-            host.Visible = editing;
-            _view.Find<Button>("RemoteKey").IsEnabled = !editing;
-        }
         host.Child = new StationEditor(_model.Package?.Stations, _model.Profile, _model.ChooseStations,
-            profile => _model.Package?.WithStations(profile), _model.Configure, () =>
+            profile => _model.Package?.WithStations(profile), _model.Configure, () => Settings(false));
+        Settings(true);
+    }
+
+    internal EnvironmentEditor? InstrumentsEditor { get; private set; }
+
+    private void UpdateEnvironment()
+    {
+        _view.Find<TextBlock>("SourceMode").Text = _model.SourceLabel;
+        var key = _view.Find<Button>("EnvironmentKey");
+        key.Visible = _model.Package?.Visual is { HasInspectionPlan:false } visual &&
+            (visual.DeviceRoles != null || visual.Program != null || visual.Blocks.Any(b => b.Kind == BlockKind.Group));
+        key.IsEnabled = _model.CanBind && !_model.Bench.Configuring && !_view.Find<Border>("RemoteHost").Visible;
+    }
+
+    private void Settings(bool editing)
+    {
+        var host = _view.Find<Border>("StationSettings");
+        if (!editing)
+        {
+            Dismiss();
+            InstrumentsEditor?.Cancel();
+            InstrumentsEditor = null;
+            host.Child = null;
+        }
+        _view.Find<Grid>("PackageBar").IsEnabled = _view.Find<Grid>("Body").IsEnabled =
+            _view.Find<Grid>("Actions").IsEnabled = !editing;
+        _model.Bench.SetConfiguring(editing);
+        host.Visible = editing;
+        _view.Find<Button>("RemoteKey").IsEnabled = !editing;
+        UpdateEnvironment();
+    }
+
+    private void ConfigureEnvironment()
+    {
+        if (!_model.CanBind || _model.Bench.Configuring || _view.Find<Border>("RemoteHost").Visible) return;
+        Dismiss();
+        var job = _model.Active!;
+        bool single = job.Stations.Length == 1;
+        var editor = InstrumentsEditor = new EnvironmentEditor(_model.Package!.Visual!, _model.TargetStation,
+            _model.Target, target =>
             {
-                Dismiss();
-                host.Child = null;
-                Show(false);
-            });
-        Show(true);
+                if (_model.Active != job || !_model.CanBind) return;
+                if (target?.Selection.Local is LocalInstruments local)
+                    local.Notify = message => _window.Application.Dispatcher.TryPost(() =>
+                    {
+                        if (_window.IsClosed || !job.Running || !_model.Bench.Jobs.Contains(job)) return;
+                        job.Status = message;
+                        _model.Bench.Notify(job);
+                    });
+                _model.SetTarget(target);
+                Settings(false);
+            }, single);
+        var title = new TextBlock
+        {
+            Text = single ? "测试环境    /    工位 " + _model.TargetStation :
+                "整批测试    /    实测请先在「工位与仪器」选择单工位或独立模式",
+            VerticalAlignment = Alignment.Center, FontSize = 17, Wrap = true
+        };
+        var cancel = new Button { Text = "取消", Height = 40, Name = "CancelEnvironment" };
+        cancel.Click += (_, _) => Settings(false);
+        var form = new ScrollViewer { Content = editor, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var layout = new Grid { RowSpec = "auto,*", ColumnSpec = "*,100", RowSpacing = 12, Padding = new(20,12) };
+        Grid.SetColumn(cancel,1);
+        Grid.SetRow(form,1);
+        Grid.SetColumnSpan(form,2);
+        layout.Add(title,cancel,form);
+        _view.Find<Border>("StationSettings").Child = layout;
+        Settings(true);
     }
 
     private void Dismiss() => _window.VirtualKeyboard.Hide();
@@ -320,7 +379,7 @@ public sealed partial class RunnerBindings : IDisposable
         SizeRows();
         LayoutStations();
         StationScroll.Content = _slots;
-        _view.Find<TextBlock>("SourceMode").Text = _model.Single ? "仅复算" : "仅仿真";
+        UpdateEnvironment();
         _view.Find<TextBlock>("PcsProfile").Visible = _model.Single;
         BindCards();
         BindPlan();
@@ -414,6 +473,7 @@ public sealed partial class RunnerBindings : IDisposable
 
     public void Dispose()
     {
+        InstrumentsEditor?.Cancel();
         _model.Reading -= OnReading;
         _model.Reading -= ObservePage;
         _pageObservers.Clear();

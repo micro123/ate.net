@@ -23,6 +23,8 @@ return DesktopThread.Run(() =>
     Environment.SetEnvironmentVariable("ATE_DEVICE_EXTENSION_ROOT", Path.Combine(root, "device-extensions"));
     try
     {
+        if (args.Contains("--instrument-project")) { InstrumentProjectChecks.Run(root,output,args).GetAwaiter().GetResult(); return 0; }
+        if (args.Contains("--signal-desktop")) { VisualChecks.SignalDesktop(root,args); return 0; }
         if (args.Contains("--extensions-program")) { ExtensionProgramChecks.Run(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--device-handover")) { StationChecks.DeviceHandover(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--composite-devices")) { StationChecks.CompositeDevices(root).GetAwaiter().GetResult(); return 0; }
@@ -75,6 +77,7 @@ return DesktopThread.Run(() =>
         if (args is ["--driver-series", .. var runners]) { StationChecks.DriverSeries(root,runners).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--series-desktop")) { StationChecks.SeriesDesktop(root,args); return 0; }
         if (args.Contains("--device-module")) { StationChecks.DeviceModule(root).GetAwaiter().GetResult(); return 0; }
+        if (args is ["--zus-scope", ..]) { ZusScopeChecks.Run(root, output, args); return 0; }
         if (args is ["--fy-direct", ..]) { FyDirectChecks.Run(root, output, args); return 0; }
         if (args.Contains("--standard-instruments")) { StationChecks.StandardInstruments(root).GetAwaiter().GetResult(); return 0; }
         if (args.Contains("--instrument-desktop")) { StationChecks.InstrumentDesktop(root, args); return 0; }

@@ -38,7 +38,8 @@ public sealed partial class VisualDesk
         int next = 0;
         var roots = _openFiles.Order().Select(file => new Entry(++next, file)).ToArray();
         var children = roots.ToDictionary(root => root.Key, root => Pages.Keys
-            .Where(page => page is not ("工程文件" or "产品模板" or "使用引导"))
+            .Where(page => page is not ("工程文件" or "产品模板" or "使用引导") &&
+                !(root.File == _path && Project.Program != null && page == "积木"))
             .Select(page => new Entry(++next, root.File, page)).ToArray());
         var items = roots.Concat(children.Values.SelectMany(x => x)).ToDictionary(e => e.Key);
         void Display(Control view, Entry e)

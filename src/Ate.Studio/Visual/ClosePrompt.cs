@@ -28,6 +28,7 @@ public sealed partial class VisualDesk
         window.Closed += (_, _) =>
         {
             _windowClosed = true;
+            InstrumentsEditor?.Cancel();
             Workflows?.Dispose();
             StopSharing();
             CloseData();

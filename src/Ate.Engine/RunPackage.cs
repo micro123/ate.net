@@ -226,19 +226,24 @@ public sealed class RunPackage : IDisposable
 
     public Task<BatchResult> RunAsync(string storage, StationInput[] inputs, CancellationToken token,
         Action<SimpleSharp.TestEngine.TestRunResult>? completed = null, IReadOnlyList<string>? confirmed = null,
-        Action<NodeEvent>? reading = null, Action? admitted = null)
+        Action<NodeEvent>? reading = null, Action? admitted = null) =>
+        RunSelectedAsync(storage, inputs, token, completed, confirmed, reading, admitted, null);
+
+    internal Task<BatchResult> RunSelectedAsync(string storage, StationInput[] inputs, CancellationToken token,
+        Action<SimpleSharp.TestEngine.TestRunResult>? completed, IReadOnlyList<string>? confirmed,
+        Action<NodeEvent>? reading, Action? admitted, ExecutionSelection? selection)
     {
         var snapshot = inputs.ToArray();
         ValidateInputs(snapshot);
         var checks = confirmed?.ToArray() ?? [];
         if (!checks.SequenceEqual(Operation.Checks))
             throw new InvalidOperationException("必须按操作台流程逐项确认后再启动。");
-        Task<BatchResult> Execute() => RunAdmitted(storage, snapshot, token, completed, checks, reading, admitted);
+        Task<BatchResult> Execute() => RunAdmitted(storage, snapshot, token, completed, checks, reading, admitted, selection);
         return DataFiles.DataExport.Finish(Stations.Independent ? Stations.Dispatch(snapshot[0], token, Execute) : Execute());
     }
 
     private async Task<BatchResult> RunAdmitted(string storage, StationInput[] snapshot, CancellationToken token,
-        Action<SimpleSharp.TestEngine.TestRunResult>? completed, string[] checks, Action<NodeEvent>? reading, Action? admitted)
+        Action<SimpleSharp.TestEngine.TestRunResult>? completed, string[] checks, Action<NodeEvent>? reading, Action? admitted, ExecutionSelection? selection)
     {
         token.ThrowIfCancellationRequested();
         using var capacity = DataFiles.StorageBudget.Original(storage, snapshot.Length, token);
@@ -252,32 +257,33 @@ public sealed class RunPackage : IDisposable
             }
             admitted?.Invoke();
             return prepared;
-        });
+        }, selection:selection);
     }
 
     // Hosted runs assign the batch only after acquiring an execution slot. The
     // callback returns after the durable intent and serial reservation agree.
     internal Task<BatchResult> ExecutePrepared(string storage, StationInput[] snapshot, CancellationToken token,
         Action<SimpleSharp.TestEngine.TestRunResult>? completed, Action<NodeEvent>? reading, Func<OperatorAdmission?> admit,
-        Action<string, Guid>? registered = null)
+        Action<string, Guid>? registered = null, ExecutionSelection? selection = null)
     {
         token.ThrowIfCancellationRequested();
+        if (selection != null) selection.Validate(Visual ?? throw new InvalidOperationException("请选择可视化工程。"));
         var approved = Visual == null ? null : Components.ExtensionStore.Verify(Visual);
         var panel = Visual == null ? null : Components.GuiAutomationHost.Current.PreparePanel(Visual, Stations, snapshot);
-        var devices = Visual?.DeviceRoles == null ? null : DeviceExecution.Prepare(Visual, Stations, snapshot);
+        var devices = Visual?.DeviceRoles == null ? null : DeviceExecution.Prepare(Visual, Stations, snapshot, selection);
         if (devices != null) return RunDevices();
         async Task<BatchResult> RunDevices()
         {
-            using var reservation = _environment==null?new BenchReservation(Stations, snapshot):null;
+            using var reservation = _environment==null?new BenchReservation(Stations, snapshot, roles:selection is { Partial:true } ? selection.ActiveRoles : null):null;
             token.ThrowIfCancellationRequested();
             return await VisualRun.Execute(storage, Visual!, snapshot, token, Version, completed, admission: admit(),
                 reading: reading, approved: approved, stationsPlan: Stations, devices: devices, registered: registered,
-                packageId: PackageId, preparedPanel: panel,environment:_environment).ConfigureAwait(false);
+                packageId: PackageId, preparedPanel: panel,environment:_environment,selection:selection).ConfigureAwait(false);
         }
         token.ThrowIfCancellationRequested();
         var admission = admit();
         if (Visual != null) return VisualRun.Execute(storage, Visual, snapshot, token, Version, completed,
-            admission: admission, reading: reading, approved: approved, stationsPlan: Stations, registered:registered, packageId:PackageId,environment:_environment);
+            admission: admission, reading: reading, approved: approved, stationsPlan: Stations, registered:registered, packageId:PackageId,environment:_environment,selection:selection);
         return ScriptBench.ExecuteAsync(storage, Release.Source, snapshot, Release, token,
             completed ?? (_ => { }), Release.Name, admission: admission, stationsPlan: Stations, registered:registered,
             packageId: Release.Managed == null ? null : PackageId);

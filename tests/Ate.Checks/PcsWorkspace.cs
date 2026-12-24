@@ -51,6 +51,7 @@ internal static partial class VisualChecks
         internal void Button(string id) => Click(Desk.Shell.Find<Button>(id));
         internal void Choose(string area, string text)
         {
+            if (area == "Tabs") StudioNavigation.Reveal(Ui, Desk, text);
             var button = Panel(area).Children.OfType<Button>().Single(b => b.Text == text && b.Visible);
             View(area).BringIntoView(button);
             Click(button);

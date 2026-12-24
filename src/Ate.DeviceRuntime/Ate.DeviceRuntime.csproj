@@ -11,6 +11,7 @@
     <ProjectReference Include="$(SimpleSharpRoot)/src/SimpleSharp.TestEngine.Communication/SimpleSharp.TestEngine.Communication.csproj" />
     <EmbeddedResource Include="Simulation/Drivers/*.js" LogicalName="Ate.Drivers.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Ate.Checks" />
+    <InternalsVisibleTo Include="Ate.Desktop.Instruments" />
     <InternalsVisibleTo Include="Ate.Studio" />
     <InternalsVisibleTo Include="Ate.Runner.Core" />
   </ItemGroup>

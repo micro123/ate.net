@@ -79,7 +79,7 @@ public sealed partial class VisualDesk
         _gate = null;
         RunningDebug();
         Transport();
-        Status = "正在仿真…";
+        Status = "正在" + OperationLabel + "…";
         gate.TrySetResult();
     }
 

@@ -6,6 +6,9 @@ namespace Ate.Runner;
 internal sealed record ExecutionIdentity(Guid Batch, string PackageId, string Project, int Version, string Digest,
     string? StationProfileHash, TestRunPurpose Purpose, StationInput[] Stations)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OmittedItems { get; init; }
+
     internal static ExecutionIdentity For(Guid batch, RunPackage package, TestRunPurpose purpose, StationInput[] stations) =>
         new(batch, package.PackageId, package.Name, package.Version, package.Digest, package.Stations.Digest, purpose, stations);
 
@@ -15,7 +18,11 @@ internal sealed record ExecutionIdentity(Guid Batch, string PackageId, string Pr
     {
         var run = record.Run;
         var input = Stations.SingleOrDefault(s => s.Id == run.StationId);
-        if (input == null || run.DutId != input.Serial || run.CampaignId != Batch || !run.Simulation ||
+        if (input == null || run.DutId != input.Serial || run.CampaignId != Batch ||
+            run.Simulation != (Purpose != TestRunPurpose.Diagnostic) ||
+            run.Inputs.ContainsKey("localInstruments") != (Purpose == TestRunPurpose.Diagnostic) ||
+            run.Inputs.GetValueOrDefault("omittedItems")?.Text != OmittedItems ||
+            OmittedItems != null && run.Verdict == TestVerdict.Pass ||
             run.Purpose != Purpose || run.PlanVersion != Version ||
             (Purpose == TestRunPurpose.LiveDebug || record.Snapshot?.DeviceRoles != null) &&
                 run.Inputs.GetValueOrDefault("packageId")?.Text != PackageId ||
@@ -70,7 +77,9 @@ internal sealed record RunTicket(Guid RunnerId, Guid JobId, ExecutionIdentity Id
     {
         if (Identity.PackageId != package.PackageId || Identity.Digest != package.Digest ||
             Identity.Project != package.Name || Identity.Version != package.Version ||
-            Identity.Purpose != TestRunPurpose.Simulation || Identity.StationProfileHash != package.Stations.Digest ||
+            Identity.Purpose is not (TestRunPurpose.Simulation or TestRunPurpose.Diagnostic) ||
+            Identity.Purpose == TestRunPurpose.Diagnostic && (package.Visual?.DeviceRoles == null || Identity.Stations.Length != 1) ||
+            Identity.StationProfileHash != package.Stations.Digest ||
             Operation.Batch != Identity.Batch || Operation.Digest != package.Digest || Operation.Project != package.Name ||
             Operation.Version != package.Version || !Operation.Stations.SequenceEqual(Identity.Stations) ||
             !Operation.Confirmed.SequenceEqual(package.Operation.Checks) ||
